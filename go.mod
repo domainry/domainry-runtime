@@ -35,7 +35,7 @@ require (
 	github.com/domainry/domainry-notification-sdk v0.1.27
 	github.com/domainry/domainry-report v0.1.46
 	github.com/domainry/domainry-report-sdk v0.1.31
-	github.com/domainry/domainry-scheduler v0.1.50
+	github.com/domainry/domainry-scheduler v0.1.51
 	github.com/domainry/domainry-scheduler-sdk v0.1.29
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.10.0

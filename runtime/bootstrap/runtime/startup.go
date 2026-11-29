@@ -477,15 +477,6 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	if integrationOwner.Binding != nil {
 		integrationTriggers.Bind(newRuntimeIntegrationTriggerSink(records, identityPrincipals))
 	}
-	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, cfg)
-	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding)
-	monitoringHost := newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...)
-	var monitoringBinding monitoringsdk.Binding
-	if monitoringFactory != nil {
-		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}
-		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, monitoringHost)
-		mustCompleteRuntimeStartup(err)
-	}
 	var schedulerBinding schedulersdk.Binding
 	if schedulerFactory != nil {
 		application := schedulersdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}
@@ -503,6 +494,19 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		}
 		mustCompleteRuntimeStartup(schedulerBinding.Descriptor().Validate())
 		mustCompleteRuntimeStartup(schedulerBinding.Reconcile(ctx))
+	}
+	// Monitoring freezes the source-owned provider registry when its host is
+	// built. Open and reconcile Scheduler first so its Module provider is part
+	// of that immutable registry; remote SaaS bindings intentionally expose no
+	// local provider and are skipped by monitoringProvidersFrom.
+	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, cfg)
+	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, schedulerBinding)
+	monitoringHost := newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...)
+	var monitoringBinding monitoringsdk.Binding
+	if monitoringFactory != nil {
+		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}
+		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, monitoringHost)
+		mustCompleteRuntimeStartup(err)
 	}
 	moduleBindings := newRuntimeModuleBindingInventory(
 		notificationBinding, integrationOwner.Binding, schedulerBinding, monitoringBinding,
