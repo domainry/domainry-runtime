@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.28.1
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
-	github.com/domainry/domainry-agent v0.1.113-0.20261129123046-6ba7a88ea128
+	github.com/domainry/domainry-agent v0.1.113-0.20261129131517-70e3d50e2f7b
 	github.com/domainry/domainry-agent-sdk v0.1.66-0.20261129094002-32bd55361f4e
 	github.com/domainry/domainry-audit v0.1.47
 	github.com/domainry/domainry-audit-sdk v0.1.23
