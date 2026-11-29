@@ -68,7 +68,7 @@ func workflowRecordWorkerService(now time.Time, worker *workflowRuntimeWorkerEdg
 		registry.items[workflow.Key] = workflow
 	}
 	processes := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}
-	dependencies := workerplatform.NewDependencies("workflow-runtime-worker")
+	dependencies := workerplatform.NewDependencies("workflow-runtime-worker", workerplatform.DefaultConcurrencyLimit)
 	dependencies.Clock = workflowFixedClock{now: now}
 	return NewWorkflowApplicationService(WorkflowDependencies{
 		Processes: processes, Workers: worker, WorkflowRegistry: registry, Schema: workflowSchemaProviderEdgeStub{},

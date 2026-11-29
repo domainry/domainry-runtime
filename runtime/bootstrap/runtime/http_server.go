@@ -52,6 +52,9 @@ func BindHTTP(ctx context.Context, runtime *Runtime) *Runtime {
 		KnowledgeSearch:          runtimeKnowledgeSearchSource(runtime.knowledgeRetrieval),
 		BlobStore:                runtime.blobStore,
 	})
+	if runtime.monitoringSources != nil {
+		runtime.monitoringSources.bindHTTP(runtime.api)
+	}
 	return runtime
 }
 

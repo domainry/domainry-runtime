@@ -19,14 +19,15 @@ type Limits struct {
 }
 
 type Stats struct {
-	ActiveConnections  int
-	OpenedTotal        uint64
-	ClosedTotal        uint64
-	RejectedTotal      uint64
-	OpenFailedTotal    uint64
-	PublishedTotal     uint64
-	PublishFailedTotal uint64
-	BackplaneMode      string
+	ActiveConnections     int
+	GlobalConnectionLimit int
+	OpenedTotal           uint64
+	ClosedTotal           uint64
+	RejectedTotal         uint64
+	OpenFailedTotal       uint64
+	PublishedTotal        uint64
+	PublishFailedTotal    uint64
+	BackplaneMode         string
 }
 
 type BusinessEventApplicationService struct {
@@ -136,14 +137,15 @@ func (s *BusinessEventApplicationService) Snapshot(ctx context.Context) Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return Stats{
-		ActiveConnections:  s.global,
-		OpenedTotal:        s.opened,
-		ClosedTotal:        s.closed,
-		RejectedTotal:      s.rejected,
-		OpenFailedTotal:    s.openFailed,
-		PublishedTotal:     s.published,
-		PublishFailedTotal: s.publishFailed,
-		BackplaneMode:      mode,
+		ActiveConnections:     s.global,
+		GlobalConnectionLimit: s.limits.GlobalConnections,
+		OpenedTotal:           s.opened,
+		ClosedTotal:           s.closed,
+		RejectedTotal:         s.rejected,
+		OpenFailedTotal:       s.openFailed,
+		PublishedTotal:        s.published,
+		PublishFailedTotal:    s.publishFailed,
+		BackplaneMode:         mode,
 	}
 }
 

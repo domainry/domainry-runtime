@@ -28,6 +28,9 @@ func TestRuntimeStoreNilAndDialectContracts(t *testing.T) {
 	if readiness := nilStore.DatabaseReadiness(); readiness.Ready || readiness.ReadReady || readiness.WriteReady || readiness.MigrationCompatible {
 		t.Fatalf("nil readiness = %#v", readiness)
 	}
+	if _, ok := nilStore.MonitoringDatabaseSnapshot(); ok {
+		t.Fatal("nil store exposed a monitoring database snapshot")
+	}
 
 	store := &RuntimeStore{}
 	if readiness := store.DatabaseReadiness(); readiness.Ready || readiness.ReadReady {
@@ -76,6 +79,10 @@ func TestRuntimeStoreOpenContextAndKeyProviderEdges(t *testing.T) {
 	}
 	if readiness := store.DatabaseReadiness(); !readiness.Ready || !readiness.ReadReady || !readiness.WriteReady || !readiness.MigrationCompatible {
 		t.Fatalf("sqlite readiness = %#v", readiness)
+	}
+	monitoring, ok := store.MonitoringDatabaseSnapshot()
+	if !ok || !monitoring.Ready || monitoring.MaxOpenConnections < 1 || monitoring.InUse < 0 || monitoring.WaitCount < 0 {
+		t.Fatalf("sqlite monitoring snapshot = %#v ok=%v", monitoring, ok)
 	}
 	if err := store.CloseContext(t.Context()); err != nil {
 		t.Fatalf("close context: %v", err)

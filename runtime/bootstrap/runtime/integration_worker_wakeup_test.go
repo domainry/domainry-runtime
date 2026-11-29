@@ -135,7 +135,7 @@ func newIntegrationWakeupTestRuntime(t *testing.T) *Runtime {
 		t.Fatal(err)
 	}
 	runtime := &Runtime{
-		store: store, worker: workerplatform.NewDependencies("integration-wakeup-test"),
+		store: store, worker: workerplatform.NewDependencies("integration-wakeup-test", workerplatform.DefaultConcurrencyLimit),
 		cfg:                     config.Config{WorkerPollInterval: time.Hour, WorkerBatchSize: 7},
 		operationsControlLoader: func(context.Context) ([]operationsmodel.OperationsControl, error) { return nil, nil },
 	}

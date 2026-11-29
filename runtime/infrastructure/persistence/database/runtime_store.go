@@ -457,6 +457,33 @@ type DatabaseReadiness struct {
 	MigrationConnectionReady bool   `json:"migration_connection_ready"`
 }
 
+// DatabaseMonitoringSnapshot is the bounded, source-owned pool projection
+// consumed by Runtime monitoring. It deliberately carries no DSN, schema,
+// statement, database name, or tenant identity.
+type DatabaseMonitoringSnapshot struct {
+	Ready              bool
+	PoolDegraded       bool
+	OpenConnections    int
+	InUse              int
+	Idle               int
+	MaxOpenConnections int
+	WaitCount          int64
+	WaitDuration       time.Duration
+}
+
+func (s *RuntimeStore) MonitoringDatabaseSnapshot() (DatabaseMonitoringSnapshot, bool) {
+	if s == nil || s.db == nil {
+		return DatabaseMonitoringSnapshot{}, false
+	}
+	stats := s.db.Stats()
+	readiness := s.DatabaseReadiness()
+	return DatabaseMonitoringSnapshot{
+		Ready: readiness.Ready, PoolDegraded: readiness.PoolDegraded,
+		OpenConnections: stats.OpenConnections, InUse: stats.InUse, Idle: stats.Idle,
+		MaxOpenConnections: stats.MaxOpenConnections, WaitCount: stats.WaitCount, WaitDuration: stats.WaitDuration,
+	}, true
+}
+
 func (s *RuntimeStore) DatabaseReadiness() DatabaseReadiness {
 	if s == nil || s.postgresProfile == nil {
 		ready := s != nil && s.db != nil

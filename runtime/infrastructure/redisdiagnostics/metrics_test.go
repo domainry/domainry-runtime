@@ -32,6 +32,10 @@ func TestOpenMetricsExposesBoundedApplicationRedisEvidence(t *testing.T) {
 	ObserveFallback(ComponentPrincipalCache)
 	ObserveRateLimitDecision(true)
 	ObserveRateLimitDecision(false)
+	snapshot := Snapshot(t.Context(), ComponentPrincipalCache)
+	if !snapshot.Registered || !snapshot.Available || snapshot.TotalConns == 0 || snapshot.OperationCount < 3 || snapshot.FallbackCount != 1 {
+		t.Fatalf("Redis snapshot=%+v", snapshot)
+	}
 
 	output := OpenMetrics()
 	for _, expected := range []string{
@@ -51,6 +55,26 @@ func TestOpenMetricsExposesBoundedApplicationRedisEvidence(t *testing.T) {
 		if strings.Contains(output, forbidden) {
 			t.Fatalf("Redis metrics leaked %q: %s", forbidden, output)
 		}
+	}
+}
+
+func TestSnapshotDistinguishesMissingAndUnavailableRedis(t *testing.T) {
+	runtimeCollector.mu.Lock()
+	runtimeCollector.operations = map[operationKey]*operationMetric{}
+	runtimeCollector.fallbacks = map[string]uint64{}
+	runtimeCollector.decisions = map[string]uint64{}
+	runtimeCollector.clients = map[string]redis.UniversalClient{}
+	runtimeCollector.mu.Unlock()
+	if snapshot := Snapshot(t.Context(), ComponentRateLimit); snapshot.Registered || snapshot.Available {
+		t.Fatalf("missing Redis snapshot=%+v", snapshot)
+	}
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	Install(client, ComponentRateLimit)
+	server.Close()
+	if snapshot := Snapshot(t.Context(), ComponentRateLimit); !snapshot.Registered || snapshot.Available {
+		t.Fatalf("unavailable Redis snapshot=%+v", snapshot)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	workerplatform "github.com/domainry/domainry-foundation/worker"
 	identityprincipal "github.com/domainry/domainry-identity-sdk/authorization/principal"
 	"github.com/domainry/domainry-runtime/runtime/platform/productbrand"
 )
@@ -191,6 +192,7 @@ type Config struct {
 	IntegrationHealthGoogleSyncDelayLimit           time.Duration
 	WorkerPollInterval                              time.Duration
 	WorkerBatchSize                                 int
+	WorkerConcurrencyLimit                          int
 	WorkerLeaseTTL                                  time.Duration
 	SchedulerEnabled                                bool
 	SchedulerPollInterval                           time.Duration
@@ -383,6 +385,7 @@ func FromEnv() Config {
 		IntegrationHealthGoogleSyncDelayLimit:           durationEnv("INTEGRATION_HEALTH_GOOGLE_SYNC_DELAY_LIMIT", 5*time.Minute),
 		WorkerPollInterval:                              durationEnv("WORKER_POLL_INTERVAL", workerPollDefault),
 		WorkerBatchSize:                                 intEnv("WORKER_BATCH_SIZE", 25),
+		WorkerConcurrencyLimit:                          intEnv("WORKER_CONCURRENCY_LIMIT", workerplatform.DefaultConcurrencyLimit),
 		WorkerLeaseTTL:                                  durationEnv("WORKER_LEASE_TTL", 5*time.Minute),
 		SchedulerEnabled:                                boolEnv("SCHEDULER_ENABLED", true),
 		SchedulerPollInterval:                           durationEnv("SCHEDULER_POLL_INTERVAL", schedulerPollDefault),

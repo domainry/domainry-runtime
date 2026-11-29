@@ -32,6 +32,9 @@ func NewLocalStore(root string) (*LocalStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve local blob root: %w", err)
 	}
+	if err := os.MkdirAll(absolute, 0o700); err != nil {
+		return nil, fmt.Errorf("create local blob root: %w", err)
+	}
 	return &LocalStore{root: absolute}, nil
 }
 

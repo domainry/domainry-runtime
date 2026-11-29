@@ -364,6 +364,9 @@ func (c Config) Validate() error {
 	if c.EffectiveWorkerBatchSize() < 1 || c.EffectiveWorkerBatchSize() > 1000 {
 		return fmt.Errorf("WORKER_BATCH_SIZE must be between 1 and 1000")
 	}
+	if c.WorkerConcurrencyLimit < 1 || c.WorkerConcurrencyLimit > 10_000 {
+		return fmt.Errorf("WORKER_CONCURRENCY_LIMIT must be between 1 and 10000")
+	}
 	if c.EffectiveWorkerPollInterval() <= 0 {
 		return fmt.Errorf("WORKER_POLL_INTERVAL must be positive")
 	}

@@ -102,7 +102,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		startupOptions.BlobStore, err = blobstore.NewLocalStore(uploadDirectory)
 		mustCompleteRuntimeStartup(err)
 	}
-	workerDependencies, err := newRuntimeWorkerDependencies(cfg.RuntimeWorkerID)
+	workerDependencies, err := newRuntimeWorkerDependencies(cfg.RuntimeWorkerID, cfg.WorkerConcurrencyLimit)
 	mustCompleteRuntimeStartup(err)
 	var releaseCohort *deploymentapplication.DeploymentRuntimeReleaseCohortApplicationService
 	releaseAdmission := &deploymentapplication.RuntimeReleaseAdmission{}
@@ -477,10 +477,11 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	if integrationOwner.Binding != nil {
 		integrationTriggers.Bind(newRuntimeIntegrationTriggerSink(records, identityPrincipals))
 	}
+	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, cfg)
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
 		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}
-		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, newMonitoringModuleHost(records.Applications().RuntimeStatus, projectModel.ProjectKey, projectModel.ContentHash))
+		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash))
 		mustCompleteRuntimeStartup(err)
 	}
 	var schedulerBinding schedulersdk.Binding
@@ -599,6 +600,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		notificationHTTP:         notificationHTTP,
 		notificationBinding:      notificationBinding,
 		monitoringBinding:        monitoringBinding,
+		monitoringSources:        monitoringSources,
 		schedulerBinding:         schedulerBinding,
 		agentBinding:             agentBinding,
 		knowledgeBinding:         knowledgeOwner.binding,

@@ -7,7 +7,7 @@ import (
 )
 
 func TestProductionWorkerDependenciesCannotEnableFaultInjection(t *testing.T) {
-	dependencies, err := newRuntimeWorkerDependencies("runtime-1")
+	dependencies, err := newRuntimeWorkerDependencies("runtime-1", 17)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,14 +17,17 @@ func TestProductionWorkerDependenciesCannotEnableFaultInjection(t *testing.T) {
 	if dependencies.IDs == nil || dependencies.Random == nil || dependencies.Clock == nil {
 		t.Fatalf("missing injectable dependency: %#v", dependencies)
 	}
+	if dependencies.Control.Snapshot().Limit != 17 {
+		t.Fatalf("worker concurrency limit=%d", dependencies.Control.Snapshot().Limit)
+	}
 }
 
 func TestRuntimeWorkerIdentityIsProcessScoped(t *testing.T) {
-	first, err := newRuntimeWorkerDependencies("pod-a")
+	first, err := newRuntimeWorkerDependencies("pod-a", 8)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := newRuntimeWorkerDependencies("pod-b")
+	second, err := newRuntimeWorkerDependencies("pod-b", 8)
 	if err != nil {
 		t.Fatal(err)
 	}

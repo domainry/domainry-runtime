@@ -19,7 +19,7 @@ require (
 	github.com/domainry/domainry-connector-sdk v0.1.25
 	github.com/domainry/domainry-data-exchange v0.3.42
 	github.com/domainry/domainry-data-exchange-sdk v0.3.23
-	github.com/domainry/domainry-foundation v0.2.31
+	github.com/domainry/domainry-foundation v0.2.32
 	github.com/domainry/domainry-identity v0.2.96
 	github.com/domainry/domainry-identity-sdk v0.1.48
 	github.com/domainry/domainry-integration v0.1.65
@@ -140,7 +140,7 @@ require (
 	golang.org/x/crypto v0.55.0 // indirect
 	golang.org/x/net v0.58.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/sys v0.47.0
 	golang.org/x/text v0.41.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260803160001-6ac0973c030d // indirect

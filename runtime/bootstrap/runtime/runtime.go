@@ -76,6 +76,7 @@ type Runtime struct {
 	notificationHTTP           *notificationfacade.NotificationApplicationService
 	notificationBinding        notificationsdk.Binding
 	monitoringBinding          monitoringsdk.Binding
+	monitoringSources          *runtimeMonitoringSources
 	schedulerBinding           schedulersdk.Binding
 	agentBinding               agentsdk.Binding
 	knowledgeBinding           knowledgemodulehost.ModuleBinding

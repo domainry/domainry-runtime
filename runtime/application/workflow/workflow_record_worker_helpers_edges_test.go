@@ -94,7 +94,7 @@ func TestProcessScheduledWorkflowExecutionsFilteringPagingConditionsLimitsAndFai
 			return map[string]definitionmodel.ObjectSchema{"order": {Key: "order"}}
 		},
 		Schema: workflowSchemaProviderEdgeStub{}, ActionExists: func(context.Context, string) bool { return true },
-		Worker: workerplatform.NewDependencies("scheduled-test"),
+		Worker: workerplatform.NewDependencies("scheduled-test", workerplatform.DefaultConcurrencyLimit),
 		Audit: func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any) {
 		},
 		AuditMetadata: func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any) {

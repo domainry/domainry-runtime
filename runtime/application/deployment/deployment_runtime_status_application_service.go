@@ -33,10 +33,6 @@ type RuntimeSchemaProvider interface {
 	SchemaForPrincipal(context.Context, principalmodel.Principal) appschemamodel.ApplicationSchemaSnapshot
 }
 
-type IdempotencyMetricsProvider interface {
-	IdempotencyMetrics(context.Context) idempotency.MetricsSnapshot
-}
-
 type LifecycleHealthProvider interface {
 	Health(context.Context, lifecycleaccess.SystemScope, time.Time) (map[string]any, error)
 }

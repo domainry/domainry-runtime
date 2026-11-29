@@ -12,9 +12,10 @@ import (
 )
 
 var (
-	ErrBlobNotFound         = errors.New("runtime blob not found")
-	ErrBlobTooLarge         = errors.New("runtime blob exceeds maximum size")
-	ErrBlobIdentityConflict = errors.New("runtime blob identity conflict")
+	ErrBlobNotFound               = errors.New("runtime blob not found")
+	ErrBlobTooLarge               = errors.New("runtime blob exceeds maximum size")
+	ErrBlobIdentityConflict       = errors.New("runtime blob identity conflict")
+	ErrStorageCapacityUnavailable = errors.New("runtime storage capacity is unavailable")
 )
 
 type AdapterDescriptor struct {
@@ -56,6 +57,20 @@ type BlobStore interface {
 	Open(context.Context, string, string) (io.ReadCloser, error)
 	Stat(context.Context, string, string) (BlobInfo, error)
 	Delete(context.Context, string, string) error
+}
+
+// StorageCapacitySnapshot is a source-owned byte capacity projection. Used,
+// reserved, and available must describe the same filesystem or object-storage
+// scope and add up to TotalBytes.
+type StorageCapacitySnapshot struct {
+	UsedBytes      uint64
+	ReservedBytes  uint64
+	AvailableBytes uint64
+	TotalBytes     uint64
+}
+
+type StorageCapacitySource interface {
+	Capacity(context.Context) (StorageCapacitySnapshot, error)
 }
 
 type FileScanRequest struct {

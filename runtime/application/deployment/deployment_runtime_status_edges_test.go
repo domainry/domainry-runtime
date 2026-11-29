@@ -24,15 +24,6 @@ import (
 
 var errDeploymentStatus = errors.New("deployment status failed")
 
-type providerRunMonitorFixture struct {
-	snapshot integrationsdk.ProviderRunSnapshot
-	err      error
-}
-
-func (m providerRunMonitorFixture) ProviderRunSnapshot(context.Context) (integrationsdk.ProviderRunSnapshot, error) {
-	return m.snapshot, m.err
-}
-
 type deploymentStatusFixture struct {
 	snapshot          appschemamodel.ApplicationSchemaSnapshot
 	schedulerStatus   map[string]any
@@ -58,7 +49,6 @@ type deploymentStatusFixture struct {
 	cleanupErr        error
 	cleanupCalls      chan deploymentmodel.IdempotencyCleanupRequest
 	cleanupWaitCancel bool
-	idempotencyMetric idempotency.MetricsSnapshot
 }
 
 func (f *deploymentStatusFixture) SchemaForPrincipal(context.Context, principalmodel.Principal) appschemamodel.ApplicationSchemaSnapshot {
@@ -114,10 +104,6 @@ func (f *deploymentStatusFixture) RunIdempotencyCleanup(ctx context.Context, req
 	}
 	return f.cleanupResult, f.cleanupErr
 }
-func (f *deploymentStatusFixture) IdempotencyMetrics(context.Context) idempotency.MetricsSnapshot {
-	return f.idempotencyMetric
-}
-
 func deploymentStatusService(fixture *deploymentStatusFixture) *DeploymentRuntimeStatusApplicationService {
 	return NewDeploymentRuntimeStatusApplicationService(fixture, fixture, fixture, fixture, fixture, fixture, fixture)
 }
@@ -306,61 +292,6 @@ func TestDeploymentMetricOwnersSuccessAndFailure(t *testing.T) {
 	}
 	if counts, err := service.businessRecordCounts(t.Context()); !errors.Is(err, errDeploymentStatus) || len(counts) != 0 {
 		t.Fatalf("failed record counts=%v err=%v", counts, err)
-	}
-}
-
-func TestDeploymentMonitoringMetricSectionsCollectOwnerObservationsAndErrors(t *testing.T) {
-	t.Parallel()
-
-	fixture := &deploymentStatusFixture{
-		snapshot:     appschemamodel.ApplicationSchemaSnapshot{Objects: []definitionmodel.ObjectSchema{{Key: "object"}}},
-		recordTotals: map[string]int{"object": 1}, recordErrors: map[string]error{}, migration: deploymentmodel.MigrationStatus{Current: true}, schedulerStatus: nil,
-		operational: deploymentmodel.IdempotencyOperationalStatus{Backlog: map[string]int{}},
-	}
-	service := deploymentStatusService(fixture)
-	payload, errorsPayload := service.MonitoringMetricSections(t.Context())
-	if payload["objects"] != 1 || payload["idempotency"] == nil || payload["scheduler"] == nil {
-		t.Fatalf("success metrics=%#v", payload)
-	}
-	if len(errorsPayload) != 0 {
-		t.Fatalf("unexpected metrics errors=%#v", errorsPayload)
-	}
-	fixture.workflowErr, fixture.auditErr, fixture.pingErr, fixture.migrationErr = errDeploymentStatus, errDeploymentStatus, errDeploymentStatus, errDeploymentStatus
-	fixture.operationalErr, fixture.schedulerErr, fixture.invocationErr = errDeploymentStatus, errDeploymentStatus, errDeploymentStatus
-	fixture.recordErrors["object"] = errDeploymentStatus
-	payload, errorsPayload = service.MonitoringMetricSections(t.Context())
-	for _, key := range []string{"workflow", "audit", "storage", "migration", "idempotency", "scheduler", "domain", "business_actions"} {
-		if errorsPayload[key] == "" {
-			t.Errorf("missing metrics error %q: payload=%#v errors=%#v", key, payload, errorsPayload)
-		}
-	}
-
-	fixture.schedulerStatus = map[string]any{"runtime_available": true}
-	payload, _ = service.MonitoringMetricSections(t.Context())
-	if payload["scheduler"].(map[string]any)["runtime_available"] != true {
-		t.Fatalf("non-nil scheduler metrics=%#v", payload)
-	}
-
-	withoutIdempotencyMetrics := NewDeploymentRuntimeStatusApplicationService(fixture, fixture, readinessRepository{migration: deploymentmodel.MigrationStatus{Current: true}}, fixture, fixture, fixture, fixture)
-	payload, _ = withoutIdempotencyMetrics.MonitoringMetricSections(t.Context())
-	if _, exists := payload["idempotency"]; exists {
-		t.Fatalf("unexpected idempotency metrics=%#v", payload)
-	}
-}
-
-func TestDeploymentMonitoringIncludesIntegrationOwnerObservationAndFailure(t *testing.T) {
-	fixture := &deploymentStatusFixture{recordTotals: map[string]int{}, recordErrors: map[string]error{}, migration: deploymentmodel.MigrationStatus{Current: true}}
-	service := deploymentStatusService(fixture)
-	service.ConfigureIntegrationProviderRuns(providerRunMonitorFixture{snapshot: integrationsdk.ProviderRunSnapshot{ReadyDue: 12, ExpiredProcessing: 2}})
-	payload, errorsPayload := service.MonitoringMetricSections(t.Context())
-	section, ok := payload["integration"].(map[string]any)
-	if !ok || section["provider_runs"].(integrationsdk.ProviderRunSnapshot).ReadyDue != 12 || errorsPayload["integration"] != "" {
-		t.Fatalf("integration metrics=%#v errors=%#v", payload["integration"], errorsPayload)
-	}
-	service.ConfigureIntegrationProviderRuns(providerRunMonitorFixture{err: errDeploymentStatus})
-	payload, errorsPayload = service.MonitoringMetricSections(t.Context())
-	if _, ok := payload["integration"]; ok || errorsPayload["integration"] != errDeploymentStatus.Error() {
-		t.Fatalf("failed integration metrics=%#v errors=%#v", payload["integration"], errorsPayload)
 	}
 }
 

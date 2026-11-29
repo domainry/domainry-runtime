@@ -164,7 +164,7 @@ func TestWorkflowDeadlineNotificationTransactionBoundaries(t *testing.T) {
 	task := workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "new", UpdatedAt: "now"}
 	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor"}}
 	newService := func(compiler func(notificationmodel.NotificationIntent) (notificationmodel.NotificationEvent, error), commit WorkflowTaskNotificationCommitter) *WorkflowApplicationService {
-		service := NewWorkflowApplicationService(WorkflowDependencies{Processes: store, CompileNotification: compiler, TaskNotificationCommit: commit, Worker: workerplatform.NewDependencies("workflow-notification-edges")})
+		service := NewWorkflowApplicationService(WorkflowDependencies{Processes: store, CompileNotification: compiler, TaskNotificationCommit: commit, Worker: workerplatform.NewDependencies("workflow-notification-edges", workerplatform.DefaultConcurrencyLimit)})
 		service.workerRepo = worker
 		return service
 	}

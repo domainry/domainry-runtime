@@ -37,7 +37,7 @@ func TestBusinessEventServiceEnforcesIdentityWorkspaceCapacityAndCleanup(t *test
 	}
 	second.Close()
 	stats := service.Snapshot(t.Context())
-	if stats.ActiveConnections != 0 || stats.OpenedTotal != 2 || stats.ClosedTotal != 2 || stats.RejectedTotal != 1 {
+	if stats.ActiveConnections != 0 || stats.GlobalConnectionLimit != 2 || stats.OpenedTotal != 2 || stats.ClosedTotal != 2 || stats.RejectedTotal != 1 {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
 }

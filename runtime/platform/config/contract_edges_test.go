@@ -143,6 +143,7 @@ func TestConfigValidationRejectsEachRuntimeBoundary(t *testing.T) {
 		{"integration Feishu rate-limit count", func(cfg *Config) { cfg.IntegrationHealthFeishuRateLimitHourLimit = -1 }, "count limits"},
 		{"integration Gmail history count", func(cfg *Config) { cfg.IntegrationHealthGoogleGmailHistoryGapHourLimit = -1 }, "count limits"},
 		{"integration health duration", func(cfg *Config) { cfg.IntegrationHealthGoogleSyncDelayLimit = 0 }, "duration limits"},
+		{"worker concurrency", func(cfg *Config) { cfg.WorkerConcurrencyLimit = 0 }, "WORKER_CONCURRENCY_LIMIT"},
 		{"scheduler lease", func(cfg *Config) { cfg.SchedulerLeaseTTL = cfg.SchedulerPollInterval }, "SCHEDULER_LEASE_TTL"},
 		{"empty port", func(cfg *Config) { cfg.Port = " " }, "PORT is required"},
 		{"invalid port", func(cfg *Config) { cfg.Port = ":70000" }, "PORT must be"},

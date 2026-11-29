@@ -16,6 +16,37 @@ import (
 
 const runtimeModulePath = "github.com/domainry/domainry-runtime/runtime/"
 
+func TestRuntimeMonitoringUsesOnlyTypedOwnerObservations(t *testing.T) {
+	root := runtimeRoot(t)
+	providerPath := filepath.Join(root, "bootstrap", "runtime", "runtime_monitoring_provider.go")
+	provider, err := os.ReadFile(providerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(provider)
+	for _, required := range []string{
+		"runtime.http_in_flight", "runtime.http_rate", "runtime.sse_connections", "runtime.db_pool",
+		"runtime.worker_concurrency", "runtime.object_storage", "runtime.idempotency_cleanup",
+		"runtime.redis_principal_cache", "runtime.redis_rate_limit", "runtime.migration",
+	} {
+		if !strings.Contains(content, required) {
+			t.Errorf("Runtime typed Monitoring Provider is missing %q", required)
+		}
+	}
+	if strings.Contains(content, "map[string]any") {
+		t.Fatal("Runtime typed Monitoring Provider regressed to map[string]any")
+	}
+	walkProductionGo(t, root, func(path string, file *ast.File) {
+		ast.Inspect(file, func(node ast.Node) bool {
+			declaration, ok := node.(*ast.FuncDecl)
+			if ok && declaration.Name.Name == "MonitoringMetricSections" {
+				t.Errorf("legacy untyped MonitoringMetricSections returned in %s", path)
+			}
+			return true
+		})
+	})
+}
+
 func TestRuntimeDDDLayerImportBoundary(t *testing.T) {
 	forbidden := map[string][]string{
 		"domain":      {"application/", "bootstrap/", "infrastructure/", "transport/"},

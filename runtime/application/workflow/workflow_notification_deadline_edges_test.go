@@ -77,7 +77,7 @@ func workflowDeadlineService(worker *workflowDeadlineWorkerEdgeStub, invoke func
 	dependencies := WorkflowDependencies{
 		Schema:       workflowSchemaProviderEdgeStub{},
 		InvokeAction: invoke,
-		Worker:       workerplatform.NewDependencies("workflow-deadline-test"),
+		Worker:       workerplatform.NewDependencies("workflow-deadline-test", workerplatform.DefaultConcurrencyLimit),
 	}
 	service := NewWorkflowApplicationService(dependencies)
 	service.workerRepo = worker

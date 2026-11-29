@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,6 +52,21 @@ func TestLocalStoreStageCommitOpenStatDelete(t *testing.T) {
 	}
 	if _, err := store.Stat(t.Context(), "workspace-a", key); !errors.Is(err, runtimefile.ErrBlobNotFound) {
 		t.Fatalf("deleted stat err=%v", err)
+	}
+}
+
+func TestLocalStoreReportsFilesystemCapacity(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "new", "blob-root")
+	store, err := NewLocalStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capacity, err := store.Capacity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capacity.TotalBytes == 0 || capacity.UsedBytes+capacity.ReservedBytes+capacity.AvailableBytes != capacity.TotalBytes {
+		t.Fatalf("capacity=%+v", capacity)
 	}
 }
 

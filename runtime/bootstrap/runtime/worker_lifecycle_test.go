@@ -31,7 +31,7 @@ func TestRuntimeStopWorkersCancelsAndWaits(t *testing.T) {
 
 func TestRuntimeStopWorkersDrainsInFlightBeforeCancellation(t *testing.T) {
 	workerID, _ := workerplatform.NewWorkerID("runtime-drain-test")
-	runtime := &Runtime{worker: workerplatform.NewDependencies(workerID)}
+	runtime := &Runtime{worker: workerplatform.NewDependencies(workerID, workerplatform.DefaultConcurrencyLimit)}
 	started, release, cancelledEarly := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
 	runtime.startTrackedWorker(t.Context(), func(ctx context.Context) <-chan struct{} {
 		done := make(chan struct{})
@@ -155,7 +155,7 @@ func TestWorkflowContinuationWorkerProcessesImmediateQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dependencies := workerplatform.NewDependencies(workerID)
+	dependencies := workerplatform.NewDependencies(workerID, workerplatform.DefaultConcurrencyLimit)
 	ctx, cancel := context.WithCancel(t.Context())
 	called := make(chan struct{}, 1)
 	done := startWorkflowContinuationWorkerLoop(ctx, time.Hour, 7, dependencies.Control, nil, func(_ context.Context, limit int, principal principalmodel.Principal) (workflowmodel.WorkflowProcessResult, error) {
@@ -184,7 +184,7 @@ func TestWorkflowContinuationWorkerProcessesImmediateQueue(t *testing.T) {
 }
 
 func TestWorkflowContinuationWorkerExecutesCommittedLocator(t *testing.T) {
-	dependencies := workerplatform.NewDependencies("workflow-continuation-wakeup")
+	dependencies := workerplatform.NewDependencies("workflow-continuation-wakeup", workerplatform.DefaultConcurrencyLimit)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	wakeups := make(chan workflowapplication.WorkflowContinuationLocator, 1)

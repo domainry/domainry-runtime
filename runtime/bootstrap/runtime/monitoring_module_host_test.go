@@ -6,27 +6,96 @@ import (
 	"testing"
 	"time"
 
+	capacityplatform "github.com/domainry/domainry-foundation/capacity"
+	workerplatform "github.com/domainry/domainry-foundation/worker"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	"github.com/domainry/domainry-runtime/pkg/runtimefile"
+	businesseventapplication "github.com/domainry/domainry-runtime/runtime/application/businessevent"
 	deploymentmodel "github.com/domainry/domainry-runtime/runtime/domain/deployment/model"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/redisdiagnostics"
+	"github.com/domainry/domainry-runtime/runtime/platform/config"
+	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
 )
 
 type runtimeMonitoringStatusStub struct {
-	storageErr   error
-	migration    deploymentmodel.MigrationStatus
-	migrationErr error
+	storageErr    error
+	migration     deploymentmodel.MigrationStatus
+	migrationErr  error
+	idempotency   deploymentmodel.IdempotencyOperationalStatus
+	idempotentErr error
 }
 
-func (stub runtimeMonitoringStatusStub) MonitoringStorageStatus(context.Context) (map[string]any, error) {
-	return map[string]any{"ping": "ok"}, stub.storageErr
+func (stub runtimeMonitoringStatusStub) StorageReadiness(context.Context) error {
+	return stub.storageErr
 }
 
 func (stub runtimeMonitoringStatusStub) MonitoringMigrationStatus(context.Context) (deploymentmodel.MigrationStatus, error) {
 	return stub.migration, stub.migrationErr
 }
 
+func (stub runtimeMonitoringStatusStub) IdempotencyOperationalStatusForSystem(context.Context, principalmodel.SystemScope) (deploymentmodel.IdempotencyOperationalStatus, error) {
+	return stub.idempotency, stub.idempotentErr
+}
+
+type runtimeDatabaseMonitoringStub struct {
+	snapshot  persistence.DatabaseMonitoringSnapshot
+	available bool
+}
+
+func (stub runtimeDatabaseMonitoringStub) MonitoringDatabaseSnapshot() (persistence.DatabaseMonitoringSnapshot, bool) {
+	return stub.snapshot, stub.available
+}
+
+type runtimeWorkerMonitoringStub struct {
+	snapshot workerplatform.ControllerSnapshot
+}
+
+func (stub runtimeWorkerMonitoringStub) Snapshot() workerplatform.ControllerSnapshot {
+	return stub.snapshot
+}
+
+type runtimeHTTPMonitoringStub struct {
+	snapshot runtimehttp.RuntimeCapacitySnapshot
+}
+
+func (stub runtimeHTTPMonitoringStub) MonitoringCapacitySnapshot(context.Context) runtimehttp.RuntimeCapacitySnapshot {
+	return stub.snapshot
+}
+
+type runtimeStorageCapacityStub struct {
+	runtimefile.BlobStore
+	snapshot runtimefile.StorageCapacitySnapshot
+	err      error
+}
+
+func (stub runtimeStorageCapacityStub) Capacity(context.Context) (runtimefile.StorageCapacitySnapshot, error) {
+	return stub.snapshot, stub.err
+}
+
+func healthyRuntimeMonitoringSources() *runtimeMonitoringSources {
+	sources := newRuntimeMonitoringSources(
+		runtimeMonitoringStatusStub{
+			migration:   deploymentmodel.MigrationStatus{Current: true},
+			idempotency: deploymentmodel.IdempotencyOperationalStatus{BacklogTotal: 4, Cleanup: deploymentmodel.IdempotencyCleanupStatus{State: "running"}},
+		},
+		runtimeDatabaseMonitoringStub{snapshot: persistence.DatabaseMonitoringSnapshot{Ready: true, InUse: 4, MaxOpenConnections: 10}, available: true},
+		runtimeWorkerMonitoringStub{snapshot: workerplatform.ControllerSnapshot{State: workerplatform.ShutdownRunning, InFlight: 2, Limit: 8}},
+		runtimeStorageCapacityStub{snapshot: runtimefile.StorageCapacitySnapshot{UsedBytes: 25, ReservedBytes: 5, AvailableBytes: 70, TotalBytes: 100}},
+		config.Config{},
+	)
+	sources.bindHTTP(runtimeHTTPMonitoringStub{snapshot: runtimehttp.RuntimeCapacitySnapshot{
+		Admission: capacityplatform.Snapshot{GlobalInFlight: 3, GlobalLimit: 10, GlobalRate: 20, GlobalRateLimit: 100}, AdmissionAvailable: true,
+		EventStream: businesseventapplication.Stats{ActiveConnections: 2, GlobalConnectionLimit: 20, BackplaneMode: "memory"}, EventStreamAvailable: true,
+	}})
+	return sources
+}
+
 func TestRuntimeMonitoringProviderPublishesTypedOwnerFacts(t *testing.T) {
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	provider := newRuntimeMonitoringProvider(runtimeMonitoringStatusStub{migration: deploymentmodel.MigrationStatus{Current: true}})
+	provider := newRuntimeMonitoringProvider(healthyRuntimeMonitoringSources())
 	provider.now = func() time.Time { return at }
 	observation, err := provider.Observe(t.Context())
 	if err != nil {
@@ -35,20 +104,105 @@ func TestRuntimeMonitoringProviderPublishesTypedOwnerFacts(t *testing.T) {
 	if err = observation.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if observation.Status != monitoringcontract.OwnerStatusHealthy || len(observation.Capacities) != 1 || observation.Capacities[0].Meta.Availability != monitoringcontract.AvailabilityUnknown || len(observation.Dependencies) != 2 {
+	if observation.Status != monitoringcontract.OwnerStatusHealthy || len(observation.Capacities) != 6 || len(observation.Queues) != 1 || len(observation.Dependencies) != 8 {
 		t.Fatalf("observation=%+v", observation)
+	}
+	assertRuntimeCapacity(t, observation, runtimeHTTPInFlightCapacityKey, 3, 10, 7)
+	assertRuntimeCapacity(t, observation, runtimeDatabaseCapacityKey, 4, 10, 6)
+	assertRuntimeCapacity(t, observation, runtimeWorkerCapacityKey, 2, 8, 6)
+	assertRuntimeCapacity(t, observation, runtimeObjectStorageCapacityKey, 25, 100, 70)
+	if observation.Queues[0].State != monitoringcontract.QueueStateConverging || number(observation.Queues[0].Depth) != 4 {
+		t.Fatalf("idempotency queue=%+v", observation.Queues[0])
+	}
+	for _, key := range []string{runtimeRedisPrincipalDependencyKey, runtimeRedisRateDependencyKey} {
+		dependency := runtimeDependency(t, observation, key)
+		if dependency.Required || dependency.State != monitoringcontract.DependencyNotConfigured || dependency.Meta.Availability != monitoringcontract.AvailabilityNotConfigured {
+			t.Fatalf("Redis dependency=%+v", dependency)
+		}
 	}
 }
 
-func TestRuntimeMonitoringProviderDegradesWithoutLeakingOwnerErrors(t *testing.T) {
-	provider := newRuntimeMonitoringProvider(runtimeMonitoringStatusStub{
-		storageErr: errors.New("database password must not escape"), migration: deploymentmodel.MigrationStatus{Current: false},
-	})
+func TestRuntimeMonitoringProviderSurfacesFailuresWithoutLeakingErrors(t *testing.T) {
+	secretErr := errors.New("database password and redis token must not escape")
+	sources := newRuntimeMonitoringSources(
+		runtimeMonitoringStatusStub{storageErr: secretErr, migration: deploymentmodel.MigrationStatus{Current: false}, idempotentErr: secretErr},
+		runtimeDatabaseMonitoringStub{snapshot: persistence.DatabaseMonitoringSnapshot{Ready: false, MaxOpenConnections: 10}, available: true},
+		runtimeWorkerMonitoringStub{snapshot: workerplatform.ControllerSnapshot{State: workerplatform.ShutdownPaused, Limit: 8}},
+		runtimeStorageCapacityStub{err: secretErr},
+		config.Config{RateLimitBackend: "redis", PrincipalCacheBackend: "redis"},
+	)
+	sources.redisSnapshot = func(context.Context, string) redisdiagnostics.ComponentSnapshot {
+		return redisdiagnostics.ComponentSnapshot{Registered: true, Available: false}
+	}
+	provider := newRuntimeMonitoringProvider(sources)
 	observation, err := provider.Observe(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if observation.Status != monitoringcontract.OwnerStatusDegraded || observation.Dependencies[0].State != monitoringcontract.DependencyDegraded || observation.Dependencies[1].State != monitoringcontract.DependencyUnavailable {
-		t.Fatalf("observation=%+v", observation)
+	if err = observation.Validate(); err != nil {
+		t.Fatal(err)
 	}
+	if observation.Status != monitoringcontract.OwnerStatusUnavailable {
+		t.Fatalf("status=%s observation=%+v", observation.Status, observation)
+	}
+	if runtimeDependency(t, observation, runtimeDatabaseDependencyKey).State != monitoringcontract.DependencyUnavailable ||
+		runtimeDependency(t, observation, runtimeMigrationDependencyKey).State != monitoringcontract.DependencyDegraded ||
+		runtimeDependency(t, observation, runtimeWorkerDependencyKey).State != monitoringcontract.DependencyDegraded ||
+		runtimeDependency(t, observation, runtimeRedisRateDependencyKey).State != monitoringcontract.DependencyUnavailable {
+		t.Fatalf("dependencies=%+v", observation.Dependencies)
+	}
+	if observation.Queues[0].Meta.ErrorCode != "runtime_idempotency_snapshot_unavailable" || observation.Queues[0].Depth != nil {
+		t.Fatalf("idempotency queue=%+v", observation.Queues[0])
+	}
+}
+
+func TestRuntimeMonitoringProviderRejectsMissingSources(t *testing.T) {
+	provider := newRuntimeMonitoringProvider(nil)
+	if _, err := provider.Observe(t.Context()); err == nil {
+		t.Fatal("missing Runtime monitoring sources were accepted")
+	}
+}
+
+func TestRuntimeMonitoringHostCollectsCompleteSnapshot(t *testing.T) {
+	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema")
+	snapshot, err := monitoringmodulehost.CollectSnapshotAt(t.Context(), "runtime-1", host, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Owners) != 1 || len(snapshot.Errors) != 0 || snapshot.Owners[0].Descriptor.Owner != runtimeMonitoringOwner || snapshot.Owners[0].Status != monitoringcontract.OwnerStatusHealthy {
+		t.Fatalf("snapshot=%+v", snapshot)
+	}
+}
+
+func assertRuntimeCapacity(t *testing.T, observation monitoringcontract.OwnerObservation, key string, current, limit, headroom float64) {
+	t.Helper()
+	for _, capacity := range observation.Capacities {
+		if capacity.Key != key {
+			continue
+		}
+		if number(capacity.Current) != current || number(capacity.ConfiguredLimit) != limit || number(capacity.Headroom) != headroom || capacity.Meta.Availability != monitoringcontract.AvailabilityAvailable {
+			t.Fatalf("capacity %s=%+v", key, capacity)
+		}
+		return
+	}
+	t.Fatalf("capacity %s is missing", key)
+}
+
+func runtimeDependency(t *testing.T, observation monitoringcontract.OwnerObservation, key string) monitoringcontract.DependencyObservation {
+	t.Helper()
+	for _, dependency := range observation.Dependencies {
+		if dependency.Key == key {
+			return dependency
+		}
+	}
+	t.Fatalf("dependency %s is missing", key)
+	return monitoringcontract.DependencyObservation{}
+}
+
+func number(value *float64) float64 {
+	if value == nil {
+		return -1
+	}
+	return *value
 }

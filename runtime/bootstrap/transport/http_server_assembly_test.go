@@ -193,12 +193,12 @@ func TestAssembleRuntimeHTTPServerPersistentGraphWiresOptionalOwners(t *testing.
 			IdentityWorkspaceID:            "workspace-primary",
 			IdentityAudience:               "domainry-runtime",
 		},
-		WorkerControl: workerplatform.NewController(),
+		WorkerControl: workerplatform.NewController(workerplatform.DefaultConcurrencyLimit),
 	})
 	if server == nil {
 		t.Fatal("persistent server is nil")
 	}
-	workerMetrics := runtimeOptionalWorkerMetrics(workerplatform.NewController())
+	workerMetrics := runtimeOptionalWorkerMetrics(workerplatform.NewController(workerplatform.DefaultConcurrencyLimit))
 	if workerMetrics == "" {
 		t.Fatalf("worker metrics missing: %q", workerMetrics)
 	}

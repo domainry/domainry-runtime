@@ -1,6 +1,7 @@
 package redisdiagnostics
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
@@ -43,6 +44,49 @@ var runtimeCollector = collector{
 	fallbacks:  map[string]uint64{},
 	decisions:  map[string]uint64{},
 	clients:    map[string]redis.UniversalClient{},
+}
+
+// ComponentSnapshot is the bounded application-side Redis health projection.
+// It intentionally excludes addresses, keys, commands, credentials, and raw
+// server errors.
+type ComponentSnapshot struct {
+	Component       string
+	Registered      bool
+	Available       bool
+	TotalConns      uint32
+	IdleConns       uint32
+	PendingRequests uint32
+	OperationCount  uint64
+	ErrorCount      uint64
+	FallbackCount   uint64
+}
+
+func Snapshot(ctx context.Context, component string) ComponentSnapshot {
+	component = boundedComponent(component)
+	runtimeCollector.mu.RLock()
+	client := runtimeCollector.clients[component]
+	runtimeCollector.mu.RUnlock()
+	snapshot := ComponentSnapshot{Component: component, Registered: client != nil}
+	if client == nil {
+		return snapshot
+	}
+	snapshot.Available = client.Ping(ctx).Err() == nil
+	if stats := client.PoolStats(); stats != nil {
+		snapshot.TotalConns, snapshot.IdleConns, snapshot.PendingRequests = stats.TotalConns, stats.IdleConns, stats.PendingRequests
+	}
+	runtimeCollector.mu.RLock()
+	for key, metric := range runtimeCollector.operations {
+		if key.component != component {
+			continue
+		}
+		snapshot.OperationCount += metric.count
+		if key.outcome == "error" {
+			snapshot.ErrorCount += metric.count
+		}
+	}
+	snapshot.FallbackCount = runtimeCollector.fallbacks[component]
+	runtimeCollector.mu.RUnlock()
+	return snapshot
 }
 
 func registerClient(component string, client redis.UniversalClient) {

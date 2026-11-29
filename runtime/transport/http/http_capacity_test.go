@@ -40,6 +40,17 @@ func TestHTTPAdmissionReturnsStableOverloadContract(t *testing.T) {
 	<-firstDone
 }
 
+func TestHTTPAdmissionExposesControllerCapacitySnapshot(t *testing.T) {
+	router := &HTTPRouter{capacityController: capacityplatform.NewController(capacityplatform.Limits{GlobalInFlight: 7, GlobalRate: 90}, nil)}
+	snapshot, available := router.AdmissionCapacitySnapshot()
+	if !available || snapshot.GlobalLimit != 7 || snapshot.GlobalRateLimit != 90 || snapshot.GlobalInFlight != 0 {
+		t.Fatalf("available=%v snapshot=%+v", available, snapshot)
+	}
+	if _, available = (*HTTPRouter)(nil).AdmissionCapacitySnapshot(); available {
+		t.Fatal("nil router reported admission capacity")
+	}
+}
+
 func TestHTTPAdmissionPropagatesRequestDeadline(t *testing.T) {
 	router := &HTTPRouter{capacityController: capacityplatform.NewController(capacityplatform.Limits{}, nil), requestTimeout: 10 * time.Millisecond}
 	handler := router.withAdmission(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

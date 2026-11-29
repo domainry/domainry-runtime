@@ -9,7 +9,41 @@ import (
 	"time"
 
 	capacityplatform "github.com/domainry/domainry-foundation/capacity"
+	businesseventapplication "github.com/domainry/domainry-runtime/runtime/application/businessevent"
 )
+
+type RuntimeCapacitySnapshot struct {
+	Admission            capacityplatform.Snapshot
+	AdmissionAvailable   bool
+	EventStream          businesseventapplication.Stats
+	EventStreamAvailable bool
+}
+
+func (s *HTTPRouter) MonitoringCapacitySnapshot(ctx context.Context) RuntimeCapacitySnapshot {
+	admission, admissionAvailable := s.AdmissionCapacitySnapshot()
+	eventStream, eventStreamAvailable := s.EventStreamCapacitySnapshot(ctx)
+	return RuntimeCapacitySnapshot{
+		Admission: admission, AdmissionAvailable: admissionAvailable,
+		EventStream: eventStream, EventStreamAvailable: eventStreamAvailable,
+	}
+}
+
+// AdmissionCapacitySnapshot exposes the exact process admission controller
+// facts used by request handling. Monitoring reads this typed snapshot instead
+// of parsing OpenMetrics or duplicating configured limits.
+func (s *HTTPRouter) AdmissionCapacitySnapshot() (capacityplatform.Snapshot, bool) {
+	if s == nil || s.capacityController == nil {
+		return capacityplatform.Snapshot{}, false
+	}
+	return s.capacityController.Snapshot(), true
+}
+
+func (s *HTTPRouter) EventStreamCapacitySnapshot(ctx context.Context) (businesseventapplication.Stats, bool) {
+	if s == nil || s.businessEvents == nil {
+		return businesseventapplication.Stats{}, false
+	}
+	return s.businessEvents.Snapshot(ctx), true
+}
 
 func (s *HTTPRouter) withAdmission(routes *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

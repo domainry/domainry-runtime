@@ -78,7 +78,7 @@ func TestControlledWorkersReconstructOwnerPauseAndResumeIndependently(t *testing
 		t.Fatal(err)
 	}
 	workerID, _ := workerplatform.NewWorkerID("instance-a")
-	runtime := &Runtime{store: store, worker: workerplatform.NewDependencies(workerID), operationsControlPollInterval: 10 * time.Millisecond}
+	runtime := &Runtime{store: store, worker: workerplatform.NewDependencies(workerID, workerplatform.DefaultConcurrencyLimit), operationsControlPollInterval: 10 * time.Millisecond}
 	controls := operationspersistence.NewOperationsStore(store)
 	now := time.Now().UTC()
 	pauseWorkflow := operationsmodel.OperationsControl{SystemPurpose: operationsmodel.OperationsSystemPurposeRuntimeControl, Kind: operationsmodel.OperationsControlWorkerPause, Owner: "workflow", State: operationsmodel.OperationsControlActive, Reason: "incident", UpdatedBy: "admin", Revision: 1, UpdatedAt: now}
@@ -124,8 +124,8 @@ func TestControlledWorkersSupportTwoInstanceRollingDrain(t *testing.T) {
 	}
 	workerA, _ := workerplatform.NewWorkerID("instance-a")
 	workerB, _ := workerplatform.NewWorkerID("instance-b")
-	runtimeA := &Runtime{store: store, worker: workerplatform.NewDependencies(workerA), operationsControlPollInterval: 10 * time.Millisecond}
-	runtimeB := &Runtime{store: store, worker: workerplatform.NewDependencies(workerB), operationsControlPollInterval: 10 * time.Millisecond}
+	runtimeA := &Runtime{store: store, worker: workerplatform.NewDependencies(workerA, workerplatform.DefaultConcurrencyLimit), operationsControlPollInterval: 10 * time.Millisecond}
+	runtimeB := &Runtime{store: store, worker: workerplatform.NewDependencies(workerB, workerplatform.DefaultConcurrencyLimit), operationsControlPollInterval: 10 * time.Millisecond}
 	var startsA, startsB, stopsA, stopsB atomic.Int32
 	runtimeA.startControlledWorker(t.Context(), "workflow", operationsTestWorker(&startsA, &stopsA))
 	runtimeB.startControlledWorker(t.Context(), "workflow", operationsTestWorker(&startsB, &stopsB))
@@ -164,7 +164,7 @@ func TestControlledInstanceDrainWaitsForInFlightTick(t *testing.T) {
 		t.Fatal(err)
 	}
 	workerID, _ := workerplatform.NewWorkerID("instance-a")
-	runtime := &Runtime{store: store, worker: workerplatform.NewDependencies(workerID), operationsControlPollInterval: 10 * time.Millisecond}
+	runtime := &Runtime{store: store, worker: workerplatform.NewDependencies(workerID, workerplatform.DefaultConcurrencyLimit), operationsControlPollInterval: 10 * time.Millisecond}
 	started, release, cancelled := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
 	runtime.startControlledWorker(t.Context(), "workflow", func(ctx context.Context) <-chan struct{} {
 		done := make(chan struct{})
@@ -212,7 +212,7 @@ func TestControlledWorkerDoesNotHideAChildThatHasNotReleasedResources(t *testing
 		t.Fatal(err)
 	}
 	workerID, _ := workerplatform.NewWorkerID("instance-resource-release")
-	runtime := &Runtime{store: store, worker: workerplatform.NewDependencies(workerID), operationsControlPollInterval: time.Minute}
+	runtime := &Runtime{store: store, worker: workerplatform.NewDependencies(workerID, workerplatform.DefaultConcurrencyLimit), operationsControlPollInterval: time.Minute}
 	childStarted := make(chan struct{})
 	childCancelled := make(chan struct{})
 	releaseChild := make(chan struct{})

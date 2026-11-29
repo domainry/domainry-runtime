@@ -66,6 +66,7 @@ type runtimeConstructionInput struct {
 	notificationHTTP         *notificationfacade.NotificationApplicationService
 	notificationBinding      notificationsdk.Binding
 	monitoringBinding        monitoringsdk.Binding
+	monitoringSources        *runtimeMonitoringSources
 	schedulerBinding         schedulersdk.Binding
 	agentBinding             agentsdk.Binding
 	knowledgeBinding         knowledgemodulehost.ModuleBinding
@@ -118,6 +119,7 @@ func constructRuntime(input runtimeConstructionInput) *Runtime {
 		notificationHTTP:           input.notificationHTTP,
 		notificationBinding:        input.notificationBinding,
 		monitoringBinding:          input.monitoringBinding,
+		monitoringSources:          input.monitoringSources,
 		schedulerBinding:           input.schedulerBinding,
 		agentBinding:               input.agentBinding,
 		knowledgeBinding:           input.knowledgeBinding,
