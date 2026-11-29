@@ -14,7 +14,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/domainry/domainry-agent v0.1.113
 	github.com/domainry/domainry-agent-sdk v0.1.66-0.20261129143104-f8ee01b7af34
-	github.com/domainry/domainry-audit v0.1.47
+	github.com/domainry/domainry-audit v0.1.48
 	github.com/domainry/domainry-audit-sdk v0.1.23
 	github.com/domainry/domainry-connector-sdk v0.1.25
 	github.com/domainry/domainry-data-exchange v0.3.43
