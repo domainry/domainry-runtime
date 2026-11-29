@@ -8,11 +8,26 @@ import (
 
 	workerplatform "github.com/domainry/domainry-foundation/worker"
 	integrationsdk "github.com/domainry/domainry-integration-sdk"
+	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	workflowapplication "github.com/domainry/domainry-runtime/runtime/application/workflow"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
+
+type notificationMonitoringLifecycleStub struct {
+	notificationsdk.Binding
+	updates chan notificationMonitoringLifecycleUpdate
+}
+
+type notificationMonitoringLifecycleUpdate struct {
+	lane    string
+	running bool
+}
+
+func (stub *notificationMonitoringLifecycleStub) SetMonitoringProviderWorkerLaneRunning(lane string, running bool) {
+	stub.updates <- notificationMonitoringLifecycleUpdate{lane: lane, running: running}
+}
 
 func TestRuntimeStopWorkersCancelsAndWaits(t *testing.T) {
 	application := &Runtime{}
@@ -136,6 +151,25 @@ func TestRuntimeNotificationWorkerSkipsMissingManagementService(t *testing.T) {
 	runtime.StartNotificationPublicationWorker(t.Context())
 	if len(runtime.workerCancels) != 0 {
 		t.Fatalf("notification worker started without management service: %d", len(runtime.workerCancels))
+	}
+}
+
+func TestRuntimeNotificationMonitoringTracksPhysicalWorkerLaneLifecycle(t *testing.T) {
+	stub := &notificationMonitoringLifecycleStub{updates: make(chan notificationMonitoringLifecycleUpdate, 2)}
+	runtime := &Runtime{notificationBinding: stub}
+	done := make(chan struct{})
+	observed := runtime.observeNotificationProviderWorker("inbox", done)
+	if update := <-stub.updates; update.lane != "inbox" || !update.running {
+		t.Fatalf("start update=%+v", update)
+	}
+	close(done)
+	if update := <-stub.updates; update.lane != "inbox" || update.running {
+		t.Fatalf("stop update=%+v", update)
+	}
+	select {
+	case <-observed:
+	case <-time.After(time.Second):
+		t.Fatal("observed Notification worker did not stop")
 	}
 }
 

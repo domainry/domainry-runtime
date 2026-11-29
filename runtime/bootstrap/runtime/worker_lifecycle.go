@@ -111,7 +111,7 @@ func (a *Runtime) startNotificationChannelWorker(ctx context.Context) {
 			batch = 25
 		}
 		wakeups := a.store.WorkerWakeups().Subscribe("notification_channel", 64)
-		return workerplatform.StartWakeableRecoveryLoop(workerCtx, runtimeWorkerIdentity("notification_channel"), notificationChannelRecoveryInterval(a.cfg.EffectiveWorkerPollInterval()), wakeups, func(tickCtx context.Context) (workerplatform.TickResult, error) {
+		done := workerplatform.StartWakeableRecoveryLoop(workerCtx, runtimeWorkerIdentity("notification_channel"), notificationChannelRecoveryInterval(a.cfg.EffectiveWorkerPollInterval()), wakeups, func(tickCtx context.Context) (workerplatform.TickResult, error) {
 			return runControlledRuntimeWorkerTick(tickCtx, a.worker.Control, func(operationCtx context.Context) (workerplatform.TickResult, error) {
 				processed, err := a.notificationWorkers.ProcessDueChannelPlans(operationCtx, batch)
 				return workerplatform.TickResult{Worked: processed > 0, ProcessedCount: processed}, err
@@ -122,6 +122,7 @@ func (a *Runtime) startNotificationChannelWorker(ctx context.Context) {
 				return workerplatform.TickResult{Worked: worked, ProcessedCount: boolCount(worked)}, err
 			})
 		})
+		return a.observeNotificationProviderWorker("delivery", done)
 	})
 }
 
@@ -324,6 +325,23 @@ func (a *Runtime) observeIntegrationProviderWorker(done <-chan struct{}) <-chan 
 	return observed
 }
 
+func (a *Runtime) observeNotificationProviderWorker(lane string, done <-chan struct{}) <-chan struct{} {
+	lifecycle, ok := a.notificationBinding.(interface {
+		SetMonitoringProviderWorkerLaneRunning(string, bool)
+	})
+	if !ok || lifecycle == nil {
+		return done
+	}
+	lifecycle.SetMonitoringProviderWorkerLaneRunning(lane, true)
+	observed := make(chan struct{})
+	go func() {
+		defer close(observed)
+		<-done
+		lifecycle.SetMonitoringProviderWorkerLaneRunning(lane, false)
+	}()
+	return observed
+}
+
 func (a *Runtime) StartNotificationPublicationWorker(ctx context.Context) {
 	if a.notificationWorkers == nil && a.notificationRelay == nil {
 		return
@@ -394,7 +412,7 @@ func (a *Runtime) startNotificationInboxWorker(ctx context.Context) {
 			batch = 25
 		}
 		wakeups := a.store.WorkerWakeups().Subscribe("notification_inbox", 64)
-		return workerplatform.StartWakeableRecoveryLoop(workerCtx, runtimeWorkerIdentity("notification_inbox"), notificationInboxRecoveryInterval(a.cfg.EffectiveWorkerPollInterval()), wakeups, func(tickCtx context.Context) (workerplatform.TickResult, error) {
+		done := workerplatform.StartWakeableRecoveryLoop(workerCtx, runtimeWorkerIdentity("notification_inbox"), notificationInboxRecoveryInterval(a.cfg.EffectiveWorkerPollInterval()), wakeups, func(tickCtx context.Context) (workerplatform.TickResult, error) {
 			return runControlledRuntimeWorkerTick(tickCtx, a.worker.Control, func(operationCtx context.Context) (workerplatform.TickResult, error) {
 				processed, err := a.notificationWorkers.ProcessDueInboxEvents(operationCtx, batch)
 				return workerplatform.TickResult{Worked: processed > 0, ProcessedCount: processed}, err
@@ -405,6 +423,7 @@ func (a *Runtime) startNotificationInboxWorker(ctx context.Context) {
 				return workerplatform.TickResult{Worked: worked, ProcessedCount: boolCount(worked)}, err
 			})
 		})
+		return a.observeNotificationProviderWorker("inbox", done)
 	})
 }
 
