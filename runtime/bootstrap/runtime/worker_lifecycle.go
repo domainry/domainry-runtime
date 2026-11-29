@@ -303,10 +303,25 @@ func (a *Runtime) startIntegrationOwnerLoop(ctx context.Context, name, _ string,
 			}, func(executeCtx context.Context, _ struct{}) (workerplatform.TickResult, error) {
 				return tick(executeCtx)
 			})
-			return workerplatform.Join(recovery, push)
+			return a.observeIntegrationProviderWorker(workerplatform.Join(recovery, push))
 		}
 		return workerplatform.StartWakeableAdaptiveLoop(workerCtx, runtimeWorkerIdentity(name), interval, maxInterval, wakeups, tick)
 	})
+}
+
+func (a *Runtime) observeIntegrationProviderWorker(done <-chan struct{}) <-chan struct{} {
+	lifecycle, ok := a.integrationBinding.(interface{ SetMonitoringProviderWorkerRunning(bool) })
+	if !ok || lifecycle == nil {
+		return done
+	}
+	lifecycle.SetMonitoringProviderWorkerRunning(true)
+	observed := make(chan struct{})
+	go func() {
+		defer close(observed)
+		<-done
+		lifecycle.SetMonitoringProviderWorkerRunning(false)
+	}()
+	return observed
 }
 
 func (a *Runtime) StartNotificationPublicationWorker(ctx context.Context) {
