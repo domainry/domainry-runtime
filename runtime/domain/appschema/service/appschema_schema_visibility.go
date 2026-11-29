@@ -82,7 +82,7 @@ func SnapshotForPrincipal(snapshot appschemamodel.ApplicationSchemaSnapshot, pri
 		}
 	}
 	snapshot.IdentityProfileExtensions = visibleProfileExtensions
-	snapshot.Skills, snapshot.Agents = visibleAgentRegistryForPrincipal(snapshot.Skills, snapshot.Agents, principal, visibleObjectKeys)
+	snapshot.Skills, snapshot.Agents = visibleAgentRegistryForPrincipal(snapshot.Skills, snapshot.Agents, principal, visibleObjectKeys, visibleActionKeys)
 	snapshot.AgentTasks, snapshot.AgentEntrypoints = visibleAgentContractsForPrincipal(snapshot, principal, visibleObjectKeys, visibleActionKeys)
 	snapshot.AgentServicePrincipals = nil
 	snapshot.SchemaHash = SchemaSnapshotHash(snapshot)
@@ -196,11 +196,11 @@ func actionAllowed(principal principalmodel.Principal, action definitionmodel.Ac
 	return principal.HasExactPermission(strings.TrimSpace(action.Key))
 }
 
-func visibleAgentRegistryForPrincipal(skills []agentsdk.SkillSchema, agents []agentsdk.AgentSchema, principal principalmodel.Principal, visibleObjects map[string]bool) ([]agentsdk.SkillSchema, []agentsdk.AgentSchema) {
+func visibleAgentRegistryForPrincipal(skills []agentsdk.SkillSchema, agents []agentsdk.AgentSchema, principal principalmodel.Principal, visibleObjects, visibleActions map[string]bool) ([]agentsdk.SkillSchema, []agentsdk.AgentSchema) {
 	visibleSkills := make([]agentsdk.SkillSchema, 0, len(skills))
 	skillByKey := map[string]agentsdk.SkillSchema{}
 	for _, skill := range skills {
-		allowedTools := visibleAgentToolsForPrincipal(skill.AllowedTools, principal, visibleObjects)
+		allowedTools := visibleAgentToolsForPrincipal(skill.AllowedTools, principal, visibleObjects, visibleActions)
 		if len(skill.AllowedTools) > 0 && len(allowedTools) == 0 {
 			continue
 		}
@@ -210,7 +210,7 @@ func visibleAgentRegistryForPrincipal(skills []agentsdk.SkillSchema, agents []ag
 	}
 	visibleAgents := make([]agentsdk.AgentSchema, 0, len(agents))
 	for _, agent := range agents {
-		tools := visibleAgentToolsForPrincipal(agent.Tools, principal, visibleObjects)
+		tools := visibleAgentToolsForPrincipal(agent.Tools, principal, visibleObjects, visibleActions)
 		if len(agent.Tools) > 0 && len(tools) == 0 {
 			continue
 		}
@@ -230,12 +230,12 @@ func visibleAgentRegistryForPrincipal(skills []agentsdk.SkillSchema, agents []ag
 	return visibleSkills, visibleAgents
 }
 
-func visibleAgentToolsForPrincipal(tools []string, principal principalmodel.Principal, visibleObjects map[string]bool) []string {
+func visibleAgentToolsForPrincipal(tools []string, principal principalmodel.Principal, visibleObjects, visibleActions map[string]bool) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, tool := range tools {
 		tool = strings.TrimSpace(tool)
-		if tool != "" && !seen[tool] && agentToolAllowedForPrincipal(tool, principal, visibleObjects) {
+		if tool != "" && !seen[tool] && agentToolAllowedForPrincipal(tool, principal, visibleObjects, visibleActions) {
 			seen[tool] = true
 			out = append(out, tool)
 		}
@@ -243,7 +243,7 @@ func visibleAgentToolsForPrincipal(tools []string, principal principalmodel.Prin
 	return out
 }
 
-func agentToolAllowedForPrincipal(tool string, principal principalmodel.Principal, visibleObjects map[string]bool) bool {
+func agentToolAllowedForPrincipal(tool string, principal principalmodel.Principal, visibleObjects, visibleActions map[string]bool) bool {
 	switch strings.TrimSpace(tool) {
 	case agentsdk.AgentToolKnowledgeSearch, agentsdk.AgentToolKnowledgeRead:
 		// Knowledge tools have no project Object or Integration grant. Their
@@ -251,6 +251,13 @@ func agentToolAllowedForPrincipal(tool string, principal principalmodel.Principa
 		return principal.Known
 	case "listObjects", "listFields", "searchRecords", "getRecord", "list_objects", "list_fields", "search_records", "query_records", "get_record":
 		return len(visibleObjects) > 0
+	case agentsdk.AgentToolInvokeAction:
+		// invoke_action is a Runtime gateway capability, not an independent
+		// grant. A concrete call is still checked against the frozen Agent
+		// context, exact allowed Action and current record scope. Keep the
+		// capability visible only when at least one Object and one Action
+		// survived the principal projection.
+		return principal.Known && len(visibleObjects) > 0 && len(visibleActions) > 0
 	case "createRecord", "create_record":
 		return principalCanUseAnyObjectAction(principal, visibleObjects, "create")
 	case "updateRecord", "update_record":

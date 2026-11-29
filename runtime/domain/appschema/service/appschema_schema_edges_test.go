@@ -91,7 +91,7 @@ func TestSnapshotVisibilityFiltersObjectsActionsReportsAndAgentRegistry(t *testi
 			{Key: "passive"},
 		},
 		Agents: []agentsdk.AgentSchema{
-			{Key: "sales-agent", Tools: []string{"getRecord", "crm_sync"}, SkillKeys: []string{"search", "integration", "hidden"}},
+			{Key: "sales-agent", Tools: []string{"getRecord", "crm_sync", agentsdk.AgentToolInvokeAction}, SkillKeys: []string{"search", "integration", "hidden"}},
 			{Key: "hidden-agent", Tools: []string{"admin_sync"}},
 			{Key: "missing-skill", SkillKeys: []string{"hidden"}},
 			{Key: "passive"},
@@ -122,7 +122,7 @@ func TestSnapshotVisibilityFiltersObjectsActionsReportsAndAgentRegistry(t *testi
 	if len(filtered.Reports) != 3 || len(filtered.IdentityProfileExtensions) != 1 {
 		t.Fatalf("visibility reports=%v extensions=%v", filtered.Reports, filtered.IdentityProfileExtensions)
 	}
-	if len(filtered.Skills) != 3 || len(filtered.Agents) != 2 || len(filtered.Skills[0].AllowedTools) != 1 {
+	if len(filtered.Skills) != 3 || len(filtered.Agents) != 2 || len(filtered.Skills[0].AllowedTools) != 1 || !agentStringContains(filtered.Agents[0].Tools, agentsdk.AgentToolInvokeAction) {
 		t.Fatalf("agent registry skills=%v agents=%v", filtered.Skills, filtered.Agents)
 	}
 	if len(filtered.AgentTasks) != 1 || filtered.AgentTasks[0].Key != "customer-review" || len(filtered.AgentTasks[0].AllowedObjects) != 1 || len(filtered.AgentTasks[0].AllowedActions) != 1 {
@@ -158,15 +158,16 @@ func TestVisibilityPermissionAndToolHelperEdges(t *testing.T) {
 	if !principalCanUseAnyObjectAction(principal, visible, "create") || principalCanUseAnyObjectAction(principal, visible, "delete") {
 		t.Fatal("object action visibility mismatch")
 	}
-	for _, tool := range []string{"listObjects", "listFields", "searchRecords", "getRecord", "list_objects", "list_fields", "search_records", "query_records", "get_record", "createRecord", "create_record", "external"} {
-		if !agentToolAllowedForPrincipal(tool, principal, visible) {
+	visibleActions := map[string]bool{"customer.approve": true}
+	for _, tool := range []string{"listObjects", "listFields", "searchRecords", "getRecord", "list_objects", "list_fields", "search_records", "query_records", "get_record", "createRecord", "create_record", "external", agentsdk.AgentToolInvokeAction} {
+		if !agentToolAllowedForPrincipal(tool, principal, visible, visibleActions) {
 			t.Fatalf("tool %q should be allowed", tool)
 		}
 	}
-	if agentToolAllowedForPrincipal("updateRecord", principal, visible) || agentToolAllowedForPrincipal("update_record", principal, visible) || agentToolAllowedForPrincipal("listObjects", principal, nil) || agentToolAllowedForPrincipal("query_records", principal, nil) {
+	if agentToolAllowedForPrincipal("updateRecord", principal, visible, visibleActions) || agentToolAllowedForPrincipal("update_record", principal, visible, visibleActions) || agentToolAllowedForPrincipal("listObjects", principal, nil, visibleActions) || agentToolAllowedForPrincipal("query_records", principal, nil, visibleActions) || agentToolAllowedForPrincipal(agentsdk.AgentToolInvokeAction, principal, visible, nil) {
 		t.Fatal("unauthorized object tool allowed")
 	}
-	tools := visibleAgentToolsForPrincipal([]string{" external ", "external", "", "admin"}, principal, visible)
+	tools := visibleAgentToolsForPrincipal([]string{" external ", "external", "", "admin"}, principal, visible, visibleActions)
 	if len(tools) != 2 || tools[0] != "external" || tools[1] != "admin" {
 		t.Fatalf("tools=%v", tools)
 	}
@@ -201,14 +202,14 @@ func TestKnowledgeTaskToolVisibilityKeepsResourceAuthorizationIndependent(t *tes
 	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}
 	tools := []string{agentsdk.AgentToolKnowledgeSearch, agentsdk.AgentToolKnowledgeRead}
 	for _, tool := range tools {
-		if !agentToolAllowedForPrincipal(tool, principal, nil) {
+		if !agentToolAllowedForPrincipal(tool, principal, nil, nil) {
 			t.Fatal("Knowledge read was mistaken for a project Object or Integration grant", tool)
 		}
-		if agentToolAllowedForPrincipal(tool, principalmodel.Principal{}, nil) {
+		if agentToolAllowedForPrincipal(tool, principalmodel.Principal{}, nil, nil) {
 			t.Fatal("anonymous Knowledge tool was exposed", tool)
 		}
 	}
-	if agentToolAllowedForPrincipal("knowledge_delete", principal, nil) || agentToolAllowedForPrincipal(agentsdk.AgentToolGetRecord, principal, nil) || agentToolAllowedForPrincipal("external", principal, nil) {
+	if agentToolAllowedForPrincipal("knowledge_delete", principal, nil, nil) || agentToolAllowedForPrincipal(agentsdk.AgentToolGetRecord, principal, nil, nil) || agentToolAllowedForPrincipal("external", principal, nil, nil) {
 		t.Fatal("Knowledge visibility widened another tool")
 	}
 	source := appschemamodel.ApplicationSchemaSnapshot{
