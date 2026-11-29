@@ -33,7 +33,7 @@ require (
 	github.com/domainry/domainry-monitoring-sdk v0.2.2
 	github.com/domainry/domainry-notification v0.1.44
 	github.com/domainry/domainry-notification-sdk v0.1.27
-	github.com/domainry/domainry-report v0.1.46
+	github.com/domainry/domainry-report v0.1.47
 	github.com/domainry/domainry-report-sdk v0.1.31
 	github.com/domainry/domainry-scheduler v0.1.51
 	github.com/domainry/domainry-scheduler-sdk v0.1.29

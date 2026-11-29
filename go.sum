@@ -136,8 +136,8 @@ github.com/domainry/domainry-notification-sdk v0.1.27 h1:lHET+28l9HBAD/HZxdHjNEz
 github.com/domainry/domainry-notification-sdk v0.1.27/go.mod h1:lMGqlir3tSYGG2MFR7tUx6c7HIyIo8QhMQBa6Q2TJMk=
 github.com/domainry/domainry-orm v0.1.34 h1:uCF3QlJBJgG7n6J1Q2xS8XD9+645rW88iv9a0WlQXsI=
 github.com/domainry/domainry-orm v0.1.34/go.mod h1:gB/ooN737tsBYHbeHqCpngEprvdvZKp0Zygtzv+IPJY=
-github.com/domainry/domainry-report v0.1.46 h1:P7P456SuQyhP5SraJE0nwHoRqmV4pSjqQ7i1L+jjfsI=
-github.com/domainry/domainry-report v0.1.46/go.mod h1:Aah7/pwYM8kPNUFjLUYPmv41AQxh8GgZlJEKA/d8Feo=
+github.com/domainry/domainry-report v0.1.47 h1:16fhOsrUv000+uK30Ocp2y6bV2Ura2TPb7ZfL0WJjcM=
+github.com/domainry/domainry-report v0.1.47/go.mod h1:DPSI+rXM9Eel04y0lNDIl5dcA1JDFcHVQoLBI8oq6tM=
 github.com/domainry/domainry-report-sdk v0.1.31 h1:EQ4VYsuczPGWW9eRqTB5GQg0gh1DEzQWU2n2t9HyRto=
 github.com/domainry/domainry-report-sdk v0.1.31/go.mod h1:UX4LF1Ar3nrGwNQ76kjsvWvPmAtffeDg/mS8Z2P++tg=
 github.com/domainry/domainry-scheduler v0.1.51 h1:z78IZHmdV+vNmSuHTUSj8XY9wF0XpwVQguc87u73/ZU=
