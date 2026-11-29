@@ -8,10 +8,28 @@ import (
 
 	"github.com/domainry/domainry-foundation/idempotency"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
 	deploymentapplication "github.com/domainry/domainry-runtime/runtime/application/deployment"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/redisdiagnostics"
 )
+
+func runtimeOwnerOpenMetrics(ctx context.Context, runtimeID string, host monitoringmodulehost.Host) string {
+	if host == nil || strings.TrimSpace(runtimeID) == "" {
+		return ""
+	}
+	var output strings.Builder
+	output.WriteString("# HELP domainry_monitoring_export_success Whether the typed owner snapshot was exported successfully.\n# TYPE domainry_monitoring_export_success gauge\n")
+	var snapshot strings.Builder
+	if err := monitoringopenmetrics.WriteHost(ctx, &snapshot, runtimeID, host); err != nil {
+		output.WriteString("domainry_monitoring_export_success 0\n")
+		return output.String()
+	}
+	output.WriteString("domainry_monitoring_export_success 1\n")
+	output.WriteString(snapshot.String())
+	return output.String()
+}
 
 func runtimeTechnicalOpenMetrics(ctx context.Context, store *persistence.RuntimeStore, status *deploymentapplication.DeploymentRuntimeStatusApplicationService) string {
 	var output strings.Builder

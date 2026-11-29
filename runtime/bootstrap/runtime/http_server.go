@@ -29,6 +29,7 @@ func BindHTTP(ctx context.Context, runtime *Runtime) *Runtime {
 		PrincipalCache:       runtime.principalCache,
 		AuthorizationActions: runtime.authorizationActions,
 		MonitoringBinding:    runtime.monitoringBinding,
+		MonitoringHost:       runtime.monitoringHost,
 		SchedulerBinding:     runtime.schedulerBinding,
 		IntegrationBinding:   runtime.integrationBinding,
 		LifecycleBinding:     runtime.lifecycleBinding,

@@ -10,11 +10,51 @@ import (
 
 	"github.com/domainry/domainry-foundation/idempotency"
 	"github.com/domainry/domainry-foundation/mutation"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	deploymentapplication "github.com/domainry/domainry-runtime/runtime/application/deployment"
 	deploymentmodel "github.com/domainry/domainry-runtime/runtime/domain/deployment/model"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
+
+type technicalMonitoringHost struct {
+	provider monitoringmodulehost.Provider
+}
+
+func (host technicalMonitoringHost) Identity() monitoringcontract.Identity {
+	return monitoringcontract.Identity{ServiceName: "domainry-runtime"}
+}
+
+func (host technicalMonitoringHost) Providers() []monitoringmodulehost.Provider {
+	return []monitoringmodulehost.Provider{host.provider}
+}
+
+type technicalMonitoringProvider struct {
+	descriptor monitoringcontract.OwnerDescriptor
+}
+
+func newTechnicalMonitoringProvider() technicalMonitoringProvider {
+	return technicalMonitoringProvider{descriptor: monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{
+		Owner: "agent", Module: "agent", Service: "domainry-agent", Topology: "module", FreshnessSeconds: 30,
+		CapacityKeys: []string{"agent.workspace_queue"},
+	})}
+}
+
+func (provider technicalMonitoringProvider) Descriptor() monitoringcontract.OwnerDescriptor {
+	return provider.descriptor
+}
+
+func (provider technicalMonitoringProvider) Observe(context.Context) (monitoringcontract.OwnerObservation, error) {
+	now := time.Now().UTC()
+	return monitoringcontract.OwnerObservation{
+		Descriptor: provider.descriptor, ObservedAt: now, Status: monitoringcontract.OwnerStatusHealthy,
+		Capacities: []monitoringcontract.CapacityObservation{{
+			Key: "agent.workspace_queue", Owner: "agent", ResourceKind: "queue", Meta: monitoringcontract.AvailableMeta(now, "admission", "runs", 0),
+			Current: monitoringcontract.Number(7), ConfiguredLimit: monitoringcontract.Number(10), State: monitoringcontract.CapacityStateWarning, ThresholdProfile: "capacity",
+		}},
+	}, nil
+}
 
 type technicalMetricsRuntimeStatusRepository struct {
 	status deploymentmodel.MigrationStatus
@@ -82,5 +122,23 @@ func TestRuntimeTechnicalMetricsCoverAbsentAndMigrationStatusOutcomes(t *testing
 				t.Fatalf("output=%s", output)
 			}
 		})
+	}
+}
+
+func TestRuntimeOwnerMetricsExposeEmbeddedProviderCapacity(t *testing.T) {
+	host := technicalMonitoringHost{provider: newTechnicalMonitoringProvider()}
+	output := runtimeOwnerOpenMetrics(t.Context(), "runtime-a", host)
+	for _, expected := range []string{
+		"domainry_monitoring_export_success 1",
+		`domainry_owner_capacity_current{owner="agent",key="workspace_queue",unit="runs"} 7`,
+		`domainry_owner_capacity_limit{owner="agent",key="workspace_queue",unit="runs"} 10`,
+		`domainry_owner_capacity_utilization_ratio{owner="agent",key="workspace_queue"} 0.7`,
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("owner metrics missing %q:\n%s", expected, output)
+		}
+	}
+	if strings.Contains(output, "runtime-a") {
+		t.Fatalf("runtime identifier leaked into metrics: %s", output)
 	}
 }

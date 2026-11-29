@@ -478,11 +478,12 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		integrationTriggers.Bind(newRuntimeIntegrationTriggerSink(records, identityPrincipals))
 	}
 	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, cfg)
+	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding)
+	monitoringHost := newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...)
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
 		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}
-		monitoringProviders := monitoringProvidersFrom(identityBinding)
-		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...))
+		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, monitoringHost)
 		mustCompleteRuntimeStartup(err)
 	}
 	var schedulerBinding schedulersdk.Binding
@@ -602,6 +603,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		notificationBinding:      notificationBinding,
 		monitoringBinding:        monitoringBinding,
 		monitoringSources:        monitoringSources,
+		monitoringHost:           monitoringHost,
 		schedulerBinding:         schedulerBinding,
 		agentBinding:             agentBinding,
 		knowledgeBinding:         knowledgeOwner.binding,

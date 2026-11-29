@@ -21,6 +21,7 @@ import (
 	lifecyclesdk "github.com/domainry/domainry-lifecycle-sdk"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
@@ -77,6 +78,7 @@ type Runtime struct {
 	notificationBinding        notificationsdk.Binding
 	monitoringBinding          monitoringsdk.Binding
 	monitoringSources          *runtimeMonitoringSources
+	monitoringHost             monitoringmodulehost.Host
 	schedulerBinding           schedulersdk.Binding
 	agentBinding               agentsdk.Binding
 	knowledgeBinding           knowledgemodulehost.ModuleBinding

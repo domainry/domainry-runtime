@@ -17,6 +17,7 @@ import (
 	integrationsdk "github.com/domainry/domainry-integration-sdk"
 	lifecyclesdk "github.com/domainry/domainry-lifecycle-sdk"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	toolsdk "github.com/domainry/domainry-tools-sdk"
 
@@ -58,6 +59,7 @@ type HTTPServerDependencies struct {
 	PrincipalCache           identityprincipal.Cache
 	AuthorizationActions     func() *actioncontract.Registry
 	MonitoringBinding        monitoringsdk.Binding
+	MonitoringHost           monitoringmodulehost.Host
 	SchedulerBinding         schedulersdk.Binding
 	Store                    *persistence.RuntimeStore
 	IntegrationBinding       integrationsdk.Binding
@@ -194,7 +196,9 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		RuntimeHealth:      records.Applications().RuntimeStatus,
 		RuntimeReadiness:   records.Applications().RuntimeStatus,
 		TechnicalMetrics: func(ctx context.Context) string {
-			return runtimeTechnicalOpenMetrics(ctx, dependencies.Store, records.Applications().RuntimeStatus) + runtimeOptionalWorkerMetrics(dependencies.WorkerControl)
+			return runtimeTechnicalOpenMetrics(ctx, dependencies.Store, records.Applications().RuntimeStatus) +
+				runtimeOptionalWorkerMetrics(dependencies.WorkerControl) +
+				runtimeOwnerOpenMetrics(ctx, dependencies.Config.RuntimeInstanceID, dependencies.MonitoringHost)
 		},
 		RuntimeInstanceID:       dependencies.RuntimeInstanceID,
 		OperationsControlState:  runtimeOperationsControlState(dependencies.Store),
