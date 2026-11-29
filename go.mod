@@ -19,7 +19,7 @@ require (
 	github.com/domainry/domainry-connector-sdk v0.1.25
 	github.com/domainry/domainry-data-exchange v0.3.42
 	github.com/domainry/domainry-data-exchange-sdk v0.3.23
-	github.com/domainry/domainry-foundation v0.2.30
+	github.com/domainry/domainry-foundation v0.2.31
 	github.com/domainry/domainry-identity v0.2.96
 	github.com/domainry/domainry-identity-sdk v0.1.48
 	github.com/domainry/domainry-integration v0.1.65
@@ -30,7 +30,7 @@ require (
 	github.com/domainry/domainry-lifecycle-sdk v0.1.34
 	github.com/domainry/domainry-metadata v0.1.41
 	github.com/domainry/domainry-metadata-sdk v0.1.21
-	github.com/domainry/domainry-monitoring-sdk v0.1.19
+	github.com/domainry/domainry-monitoring-sdk v0.2.1
 	github.com/domainry/domainry-notification v0.1.43
 	github.com/domainry/domainry-notification-sdk v0.1.27
 	github.com/domainry/domainry-report v0.1.46

@@ -191,7 +191,7 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		}),
 		WorkspaceAdmission: workspaceAdmission,
 		SecurityAudit:      records.Applications().Audit,
-		RuntimeHealth:      dependencies.MonitoringBinding,
+		RuntimeHealth:      records.Applications().RuntimeStatus,
 		RuntimeReadiness:   records.Applications().RuntimeStatus,
 		TechnicalMetrics: func(ctx context.Context) string {
 			return runtimeTechnicalOpenMetrics(ctx, dependencies.Store, records.Applications().RuntimeStatus) + runtimeOptionalWorkerMetrics(dependencies.WorkerControl)

@@ -21,7 +21,6 @@ func TestProjectMainCompilesUsingOnlyGeneratedCompositionAndRuntimehost(t *testi
 		"example.com/domainry-project",
 		map[string]string{
 			"github.com/domainry/domainry-connectors": "v0.1.30",
-			"github.com/domainry/domainry-monitoring": "v0.1.35",
 		},
 	)
 
@@ -32,13 +31,16 @@ func TestProjectMainCompilesUsingOnlyGeneratedCompositionAndRuntimehost(t *testi
 	compositionSource := []byte(`package composition
 
 import (
+	"context"
 	agentmodule "github.com/domainry/domainry-agent/module"
 	"github.com/domainry/domainry-connector-sdk"
 	connectorscatalog "github.com/domainry/domainry-connectors/catalog"
 	dataexchangemodule "github.com/domainry/domainry-data-exchange/module"
 	identitymodule "github.com/domainry/domainry-identity/module"
 	integrationmodule "github.com/domainry/domainry-integration/module"
-	monitoringmodule "github.com/domainry/domainry-monitoring/module"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationmodule "github.com/domainry/domainry-notification/module"
 	reportmodule "github.com/domainry/domainry-report/module"
 	schedulermodule "github.com/domainry/domainry-scheduler/module"
@@ -57,12 +59,34 @@ func RuntimeOptions(runtimeVersion string) runtimehost.Options {
 		IntegrationFactory: newIntegrationFactory(),
 		ReportFactory: reportmodule.NewFactory(),
 		NotificationFactory: notificationmodule.NewFactory(notificationmodule.OptionsFromEnvironment()),
-		MonitoringFactory: monitoringmodule.NewFactory(monitoringmodule.OptionsFromEnvironment()),
+		MonitoringFactory: generatedMonitoringFactory{},
 		SchedulerFactory: schedulermodule.NewFactory(schedulermodule.OptionsFromEnvironment()),
 		DataExchangeFactory: dataexchangemodule.NewFactory(dataexchangemodule.Options{}),
 		AgentFactory: newAgentFactory(),
 	}
 }
+
+type generatedMonitoringFactory struct{}
+
+func (generatedMonitoringFactory) Open(context.Context, monitoringsdk.ApplicationRef) (monitoringsdk.Binding, error) {
+	return generatedMonitoringBinding{}, nil
+}
+
+func (generatedMonitoringFactory) OpenModule(context.Context, monitoringsdk.ApplicationRef, monitoringmodulehost.Host) (monitoringsdk.Binding, error) {
+	return generatedMonitoringBinding{}, nil
+}
+
+type generatedMonitoringBinding struct{}
+
+func (generatedMonitoringBinding) Descriptor() monitoringsdk.Descriptor {
+	return monitoringsdk.Descriptor{ProtocolVersion: monitoringsdk.ProtocolVersionV2, Mode: monitoringsdk.DeploymentModeModule, Capabilities: []string{monitoringsdk.CapabilitySnapshot}}
+}
+
+func (generatedMonitoringBinding) Snapshot(context.Context) (monitoringcontract.ObservationEnvelope, error) {
+	return monitoringcontract.ObservationEnvelope{}, nil
+}
+
+func (generatedMonitoringBinding) Close(context.Context) error { return nil }
 
 func newIntegrationFactory() *integrationmodule.Factory {
 	options := integrationmodule.OptionsFromEnvironment()
@@ -98,13 +122,16 @@ func TestProjectMainCompilesUsingSaaSFactoryWithoutIdentityModule(t *testing.T) 
 	compositionSource := []byte(`package composition
 
 import (
+	"context"
 	agentmodule "github.com/domainry/domainry-agent/module"
 	"github.com/domainry/domainry-connector-sdk"
 	dataexchangemodule "github.com/domainry/domainry-data-exchange/module"
 	identityremote "github.com/domainry/domainry-identity-sdk/remote"
 	integrationremote "github.com/domainry/domainry-integration-sdk/remote"
 	integrationmodule "github.com/domainry/domainry-integration/module"
-	monitoringremote "github.com/domainry/domainry-monitoring-sdk/remote"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationremote "github.com/domainry/domainry-notification-sdk/remote"
 	notificationmodule "github.com/domainry/domainry-notification/module"
 	reportmodule "github.com/domainry/domainry-report/module"
@@ -125,12 +152,34 @@ func RuntimeOptions(runtimeVersion string) runtimehost.Options {
 		IntegrationFactory: integrationmodule.NewSaaSFactory(integrationremote.NewFactory(integrationremote.Options{})),
 		ReportFactory: reportmodule.NewFactory(),
 		NotificationFactory: notificationmodule.NewSaaSFactory(notificationremote.NewFactory(notificationremote.ConfigFromEnvironment())),
-		MonitoringFactory: monitoringremote.NewFactory(monitoringremote.ConfigFromEnvironment()),
+		MonitoringFactory: generatedMonitoringFactory{},
 		SchedulerFactory: schedulermodule.NewHTTPSaaSFactory(schedulerhttp.ConfigFromEnvironment()),
 		DataExchangeFactory: dataexchangemodule.NewSaaSFactory(nil),
 		AgentFactory: agentmodule.NewSaaSFactory(agentmodule.SaaSOptionsFromEnvironment()),
 	}
 }
+
+type generatedMonitoringFactory struct{}
+
+func (generatedMonitoringFactory) Open(context.Context, monitoringsdk.ApplicationRef) (monitoringsdk.Binding, error) {
+	return generatedMonitoringBinding{}, nil
+}
+
+func (generatedMonitoringFactory) OpenModule(context.Context, monitoringsdk.ApplicationRef, monitoringmodulehost.Host) (monitoringsdk.Binding, error) {
+	return generatedMonitoringBinding{}, nil
+}
+
+type generatedMonitoringBinding struct{}
+
+func (generatedMonitoringBinding) Descriptor() monitoringsdk.Descriptor {
+	return monitoringsdk.Descriptor{ProtocolVersion: monitoringsdk.ProtocolVersionV2, Mode: monitoringsdk.DeploymentModeModule, Capabilities: []string{monitoringsdk.CapabilitySnapshot}}
+}
+
+func (generatedMonitoringBinding) Snapshot(context.Context) (monitoringcontract.ObservationEnvelope, error) {
+	return monitoringcontract.ObservationEnvelope{}, nil
+}
+
+func (generatedMonitoringBinding) Close(context.Context) error { return nil }
 `)
 	if err := os.WriteFile(filepath.Join(compositionDir, "extensions.gen.go"), compositionSource, 0o600); err != nil {
 		t.Fatal(err)
