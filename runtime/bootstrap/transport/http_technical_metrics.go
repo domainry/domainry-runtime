@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/domainry/domainry-foundation/idempotency"
+	"github.com/domainry/domainry-foundation/telemetry"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
 	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
@@ -34,6 +35,7 @@ func runtimeOwnerOpenMetrics(ctx context.Context, runtimeID string, host monitor
 func runtimeTechnicalOpenMetrics(ctx context.Context, store *persistence.RuntimeStore, status *deploymentapplication.DeploymentRuntimeStatusApplicationService) string {
 	var output strings.Builder
 	output.WriteString(workerplatform.OpenMetrics(ctx))
+	output.WriteString(telemetry.LibraryOpenMetrics(ctx))
 	output.WriteString(redisdiagnostics.OpenMetrics())
 	if store != nil {
 		stats := store.DB().Stats()

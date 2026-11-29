@@ -16,10 +16,10 @@ require (
 	github.com/domainry/domainry-agent-sdk v0.1.66-0.20261129143104-f8ee01b7af34
 	github.com/domainry/domainry-audit v0.1.48
 	github.com/domainry/domainry-audit-sdk v0.1.23
-	github.com/domainry/domainry-connector-sdk v0.1.25
+	github.com/domainry/domainry-connector-sdk v0.1.26
 	github.com/domainry/domainry-data-exchange v0.3.43
 	github.com/domainry/domainry-data-exchange-sdk v0.3.23
-	github.com/domainry/domainry-foundation v0.2.32
+	github.com/domainry/domainry-foundation v0.2.33
 	github.com/domainry/domainry-identity v0.2.97
 	github.com/domainry/domainry-identity-sdk v0.1.48
 	github.com/domainry/domainry-integration v0.1.67
@@ -112,8 +112,8 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/domainry/domainry-orm v0.1.34
-	github.com/domainry/domainry-tools v0.1.36-0.20261129120455-cccff43bcd85
+	github.com/domainry/domainry-orm v0.1.35
+	github.com/domainry/domainry-tools v0.1.36
 	github.com/domainry/domainry-tools-sdk v0.1.30
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect

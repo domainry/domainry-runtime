@@ -10,6 +10,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/idempotency"
 	"github.com/domainry/domainry-foundation/mutation"
+	"github.com/domainry/domainry-foundation/telemetry"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
 	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	deploymentapplication "github.com/domainry/domainry-runtime/runtime/application/deployment"
@@ -67,6 +68,8 @@ func (r technicalMetricsRuntimeStatusRepository) MigrationStatus(context.Context
 }
 
 func TestRuntimeTechnicalMetricsExposeBoundedDatabaseAndWorkerOutcomes(t *testing.T) {
+	_, finishLibraryOperation := telemetry.StartLibraryOperation(t.Context(), telemetry.LibraryTools, "invoke")
+	finishLibraryOperation(telemetry.LibraryOutcomeSuccess)
 	store, err := persistence.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "metrics.db")})
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +91,7 @@ func TestRuntimeTechnicalMetricsExposeBoundedDatabaseAndWorkerOutcomes(t *testin
 		// explicit failed observation above is the second bounded attempt.
 		`domainry_runtime_migration_lock_attempts_total 2`,
 		`domainry_runtime_migration_lock_failures_total 1`,
+		`domainry_library_operation_duration_seconds_count{library="tools",operation="invoke",outcome="success"}`,
 	} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("technical metrics missing %q:\n%s", expected, output)
