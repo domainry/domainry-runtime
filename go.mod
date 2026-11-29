@@ -17,7 +17,7 @@ require (
 	github.com/domainry/domainry-audit v0.1.47
 	github.com/domainry/domainry-audit-sdk v0.1.23
 	github.com/domainry/domainry-connector-sdk v0.1.25
-	github.com/domainry/domainry-data-exchange v0.3.42
+	github.com/domainry/domainry-data-exchange v0.3.43
 	github.com/domainry/domainry-data-exchange-sdk v0.3.23
 	github.com/domainry/domainry-foundation v0.2.32
 	github.com/domainry/domainry-identity v0.2.97
