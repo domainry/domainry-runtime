@@ -16,6 +16,7 @@ import (
 
 type conversationBusinessEvidenceSource interface {
 	BusinessSourceIdentity() string
+	BusinessCatalog(context.Context, agentsdk.ConversationBusinessCatalogQuery, agentsdk.ConversationAuthority) (agentsdk.ConversationBusinessCatalogPage, error)
 	QueryBusinessRecords(context.Context, agentsdk.ConversationBusinessQuery, agentsdk.ConversationAuthority) (agentsdk.ConversationBusinessRecordPage, error)
 	QueryRelatedBusinessRecords(context.Context, agentsdk.ConversationBusinessRelatedQuery, agentsdk.ConversationAuthority) (agentsdk.ConversationBusinessRelatedPage, error)
 	GetBusinessRecord(context.Context, agentsdk.ConversationBusinessGet, agentsdk.ConversationAuthority) (agentsdk.ConversationBusinessRecord, error)
@@ -69,6 +70,12 @@ func (s conversationToolsBusinessSource) ReadConversationBusiness(ctx context.Co
 	var value any
 	var err error
 	switch strings.TrimSpace(request.Operation) {
+	case "business_catalog":
+		var query agentsdk.ConversationBusinessCatalogQuery
+		if decodeConversationBusinessInput(request.Input, &query) != nil {
+			return toolsdk.ConversationBusinessEvidence{}, fmt.Errorf("conversation business catalog input is invalid")
+		}
+		value, err = s.source.BusinessCatalog(ctx, query, authority)
 	case "query_records":
 		var query agentsdk.ConversationBusinessQuery
 		if decodeConversationBusinessInput(request.Input, &query) != nil {

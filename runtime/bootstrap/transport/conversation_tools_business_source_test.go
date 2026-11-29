@@ -10,6 +10,7 @@ import (
 )
 
 type conversationBusinessEvidenceSourceStub struct {
+	catalog     agentsdk.ConversationBusinessCatalogQuery
 	query       agentsdk.ConversationBusinessQuery
 	related     agentsdk.ConversationBusinessRelatedQuery
 	revalidated agentsdk.ConversationBusinessEvidence
@@ -17,6 +18,10 @@ type conversationBusinessEvidenceSourceStub struct {
 
 func (*conversationBusinessEvidenceSourceStub) BusinessSourceIdentity() string {
 	return "runtime-business-v1"
+}
+func (s *conversationBusinessEvidenceSourceStub) BusinessCatalog(_ context.Context, query agentsdk.ConversationBusinessCatalogQuery, _ agentsdk.ConversationAuthority) (agentsdk.ConversationBusinessCatalogPage, error) {
+	s.catalog = query
+	return agentsdk.ConversationBusinessCatalogPage{Items: []agentsdk.ConversationBusinessObject{{Key: "account", Version: "1"}}, Complete: true}, nil
 }
 func (s *conversationBusinessEvidenceSourceStub) QueryBusinessRecords(_ context.Context, query agentsdk.ConversationBusinessQuery, _ agentsdk.ConversationAuthority) (agentsdk.ConversationBusinessRecordPage, error) {
 	s.query = query
@@ -70,6 +75,21 @@ func TestConversationToolsBusinessSourceOwnsReadEvidenceAndRevalidation(t *testi
 	}
 	if err = source.RevalidateConversationBusiness(t.Context(), evidence, authority); err != nil || stub.revalidated.HostProof != "source-proof" || stub.revalidated.ScopeSHA256 != evidence.ScopeSHA256 {
 		t.Fatalf("revalidated=%#v err=%v", stub.revalidated, err)
+	}
+}
+
+func TestConversationToolsBusinessSourceOwnsCatalogEvidence(t *testing.T) {
+	stub := &conversationBusinessEvidenceSourceStub{}
+	source := conversationToolsBusinessSource{source: stub}
+	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", WorkspaceID: "workspace-1", UserID: "user-1"}
+	evidence, err := source.ReadConversationBusiness(t.Context(), toolsdk.ConversationBusinessRead{
+		Operation: "business_catalog", Input: json.RawMessage(`{"kind":"objects","limit":5}`),
+	}, authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stub.catalog.Kind != "objects" || stub.catalog.Limit != 5 || evidence.Operation != "business_catalog" || evidence.HostProof != "source-proof" || len(evidence.Data) == 0 {
+		t.Fatalf("catalog=%#v evidence=%#v", stub.catalog, evidence)
 	}
 }
 

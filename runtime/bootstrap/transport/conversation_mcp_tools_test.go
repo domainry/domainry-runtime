@@ -116,6 +116,22 @@ func TestRuntimePublishesBusinessSourceCapabilityOnlyWhenAssembled(t *testing.T)
 	if !probe.capabilities.Business {
 		t.Fatal("assembled ConversationBusinessHost was not published to the product tool factory")
 	}
+	factory := toolmodule.NewConversationToolFactory()
+	without := (runtimeAgentApplicationHost{conversationToolsFactory: factory}).ConversationToolDefinitions()
+	with := (runtimeAgentApplicationHost{conversationToolsFactory: factory, conversations: &agentapplication.ConversationBusinessHost{}}).ConversationToolDefinitions()
+	for _, key := range []string{"business_catalog", "query_records", "get_record", "query_related_records"} {
+		contains := func(definitions []agent.ConversationToolDefinition) bool {
+			for _, definition := range definitions {
+				if definition.Key == key {
+					return true
+				}
+			}
+			return false
+		}
+		if contains(without) || !contains(with) {
+			t.Fatalf("business tool publication mismatch for %s", key)
+		}
+	}
 }
 
 func TestRuntimePublishesAndAssemblesAccountReadPortsIndependentlyFromWrites(t *testing.T) {

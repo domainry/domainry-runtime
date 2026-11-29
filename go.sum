@@ -144,8 +144,8 @@ github.com/domainry/domainry-scheduler v0.1.50 h1:s/r0JZt1e+RPVTDhXMQbCfyUQXy+3z
 github.com/domainry/domainry-scheduler v0.1.50/go.mod h1:R4ANotoQiYqcCnUk2iGqU8tjLKoc9bx62L/09FqYXv0=
 github.com/domainry/domainry-scheduler-sdk v0.1.29 h1:lroq6wQWX/sc8vWeobxCVxjprt/1Uhpvae+B/xFxKqM=
 github.com/domainry/domainry-scheduler-sdk v0.1.29/go.mod h1:zaZlg48GQ++Tn2LftYinnRyohODW2btqyYhP4vP8Rr8=
-github.com/domainry/domainry-tools v0.1.35 h1:qreFMj7cizVTFad6shNNLDlNtg4Zsi3eiAvCGGnxJAM=
-github.com/domainry/domainry-tools v0.1.35/go.mod h1:Jk3ENIkJd92T0qNGNRnif6a4t3WRlrkPhacF/do69c0=
+github.com/domainry/domainry-tools v0.1.36-0.20261129120455-cccff43bcd85 h1:WHpKxpvU6WdJ85FZKFmYEdZder/riDEbkgHU2wvf31M=
+github.com/domainry/domainry-tools v0.1.36-0.20261129120455-cccff43bcd85/go.mod h1:l39MKfnhNvcthUZM5shsCfd7UZPhsDjsNtqddkP/798=
 github.com/domainry/domainry-tools-sdk v0.1.30 h1:IOXUIatSg50Q2cRhIOPPIo3ebhDv925ylCDD+N0zWcs=
 github.com/domainry/domainry-tools-sdk v0.1.30/go.mod h1:yC4OBIZCSZxUV93gAw+H5KAi2kZAUCSHNAjBS5menWs=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
