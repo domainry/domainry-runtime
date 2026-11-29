@@ -132,7 +132,9 @@ type Options struct {
 	// subprocesses. The zero value denies every executable.
 	ConnectorProcesses ConnectorProcessPolicy
 	// AgentCodingWorkspace explicitly enables the local coding execution world.
-	// Nil leaves filesystem, terminal, process and LSP tools unpublished.
+	// Nil leaves filesystem, terminal, process and LSP tools unpublished. A
+	// non-Darwin deployment must explicitly select codingruntime.outer_sandbox
+	// only when its whole process is already inside a task container or VM.
 	AgentCodingWorkspace *codingruntime.Options
 	// BlobStore and FileScanner are deployment-owned infrastructure adapters.
 	// They do not participate in project extension identity or receive business

@@ -32,17 +32,28 @@ type Options struct {
 	WorkspaceRoot   string
 	Shell           string
 	LanguageServers []LanguageServer
+	// IsolationMode selects the deployment-owned process boundary. Empty uses
+	// Darwin sandbox-exec and fails closed elsewhere. outer_sandbox is valid
+	// only when the whole process already runs inside a task container or VM
+	// whose filesystem and network policy are owned by the caller.
+	IsolationMode string
 }
 
+const (
+	IsolationModeDarwinSandbox = "darwin_sandbox"
+	IsolationModeOuterSandbox  = "outer_sandbox"
+)
+
 type Runtime struct {
-	rootPath string
-	root     *os.Root
-	shell    string
-	lsp      map[string]LanguageServer
-	fileMu   sync.Mutex
-	mu       sync.Mutex
-	scopes   map[string]*scopeState
-	receipts map[string]agentsdk.ConversationToolResult
+	rootPath      string
+	root          *os.Root
+	shell         string
+	lsp           map[string]LanguageServer
+	fileMu        sync.Mutex
+	mu            sync.Mutex
+	scopes        map[string]*scopeState
+	receipts      map[string]agentsdk.ConversationToolResult
+	isolationMode string
 }
 
 type scopeState struct {
@@ -116,7 +127,15 @@ func New(options Options) (*Runtime, error) {
 		root.Close()
 		return nil, fmt.Errorf("coding shell must be absolute")
 	}
-	r := &Runtime{rootPath: path, root: root, shell: shell, lsp: map[string]LanguageServer{}, scopes: map[string]*scopeState{}, receipts: map[string]agentsdk.ConversationToolResult{}}
+	isolationMode := strings.TrimSpace(options.IsolationMode)
+	if isolationMode == "" {
+		isolationMode = IsolationModeDarwinSandbox
+	}
+	if isolationMode != IsolationModeDarwinSandbox && isolationMode != IsolationModeOuterSandbox {
+		root.Close()
+		return nil, fmt.Errorf("coding runtime isolation mode is invalid")
+	}
+	r := &Runtime{rootPath: path, root: root, shell: shell, lsp: map[string]LanguageServer{}, scopes: map[string]*scopeState{}, receipts: map[string]agentsdk.ConversationToolResult{}, isolationMode: isolationMode}
 	for _, server := range options.LanguageServers {
 		if strings.TrimSpace(server.LanguageID) == "" || len(server.Command) == 0 || !filepath.IsAbs(server.Command[0]) {
 			root.Close()
@@ -135,13 +154,15 @@ func New(options Options) (*Runtime, error) {
 			r.lsp[ext] = server
 		}
 	}
-	if runtime.GOOS != "darwin" {
-		root.Close()
-		return nil, fmt.Errorf("coding runtime requires a configured OS sandbox; this build supports darwin sandbox-exec")
-	}
-	if _, err = os.Stat("/usr/bin/sandbox-exec"); err != nil {
-		root.Close()
-		return nil, fmt.Errorf("coding runtime sandbox is unavailable")
+	if isolationMode == IsolationModeDarwinSandbox {
+		if runtime.GOOS != "darwin" {
+			root.Close()
+			return nil, fmt.Errorf("coding runtime requires an explicit outer sandbox on this operating system")
+		}
+		if _, err = os.Stat("/usr/bin/sandbox-exec"); err != nil {
+			root.Close()
+			return nil, fmt.Errorf("coding runtime sandbox is unavailable")
+		}
 	}
 	return r, nil
 }
@@ -307,11 +328,19 @@ func (r *Runtime) sandboxCommand(ctx context.Context, directory string, argv []s
 	if err != nil || !info.IsDir() {
 		return nil, errors.New("coding_working_directory_invalid")
 	}
-	escaped := strings.ReplaceAll(r.rootPath, "\\", "\\\\")
-	escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
-	profile := `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "` + escaped + `"))`
-	args := append([]string{"-p", profile, "--"}, argv...)
-	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", args...)
+	var cmd *exec.Cmd
+	if r.isolationMode == IsolationModeOuterSandbox {
+		if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+			return nil, errors.New("coding_command_invalid")
+		}
+		cmd = exec.CommandContext(ctx, argv[0], argv[1:]...)
+	} else {
+		escaped := strings.ReplaceAll(r.rootPath, "\\", "\\\\")
+		escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
+		profile := `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "` + escaped + `"))`
+		args := append([]string{"-p", profile, "--"}, argv...)
+		cmd = exec.CommandContext(ctx, "/usr/bin/sandbox-exec", args...)
+	}
 	cmd.Dir = cwd
 	tmp := filepath.Join(r.rootPath, ".domainry-tmp")
 	_ = os.MkdirAll(tmp, 0700)

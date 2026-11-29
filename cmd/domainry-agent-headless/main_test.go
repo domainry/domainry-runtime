@@ -1,0 +1,113 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
+	const credential = "headless-test-secret"
+	const sessionID = "platform-session-001"
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		if request.Header.Get("X-Api-Key") != credential || request.Header.Get("X-Session-Id") != sessionID || request.Header.Get("X-Conversation-Id") != sessionID || request.Header.Get("X-Channel") != "internal_proxy_usage" || request.Header.Get("X-Client-Name") != "domainry-agent" {
+			t.Errorf("platform routing headers are incomplete: %+v", request.Header)
+		}
+		writer.Header().Set("Content-Type", "text/event-stream")
+		if requests.Load() == 1 {
+			writeSSE(writer,
+				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "write-main", "type": "function", "function": map[string]any{"name": "coding_file_write", "arguments": `{"path":"main.go","content":"package main\n","expected_sha256":"missing"}`}}}}, "finish_reason": ""}}},
+				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}}},
+				map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 4}},
+			)
+			return
+		}
+		writeSSE(writer,
+			map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "content": "implemented"}, "finish_reason": ""}}},
+			map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}}},
+			map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": 8, "completion_tokens": 2}},
+		)
+	}))
+	defer server.Close()
+	workspace := t.TempDir()
+	prompt := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(prompt, []byte("Create main.go."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(context.Background(), []string{
+		"--prompt-file", prompt, "--workdir", workspace, "--session-id", sessionID,
+		"--model", "fixture", "--protocol", "chat_completions", "--base-url", server.URL,
+		"--timeout", "10s", "--max-output-tokens", "4096",
+	}, &stdout, &stderr, func(name string) string {
+		if name == modelAPIKeyEnvironment {
+			return credential
+		}
+		if name == outerSandboxEnvironment {
+			return "1"
+		}
+		return ""
+	})
+	if code != 0 {
+		t.Fatalf("headless command failed: stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+	var envelope resultEnvelope
+	if err := json.Unmarshal(stdout.Bytes(), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Schema != resultSchema || envelope.Version != resultVersion || envelope.Status != "completed" || envelope.ProfileVersion == "" || envelope.Output != "implemented" || envelope.Run == nil {
+		t.Fatalf("unexpected result envelope: %+v", envelope)
+	}
+	if envelope.Run.Metrics.ModelCalls != 2 || envelope.Run.Metrics.ToolCalls != 1 || envelope.Run.Metrics.ConfirmationDecisions != 1 || requests.Load() != 2 {
+		t.Fatalf("execution evidence is incomplete: requests=%d run=%+v", requests.Load(), envelope.Run)
+	}
+	content, err := os.ReadFile(filepath.Join(workspace, "main.go"))
+	if err != nil || string(content) != "package main\n" {
+		t.Fatalf("coding effect is missing: content=%q err=%v", content, err)
+	}
+	if strings.Contains(stdout.String(), credential) || strings.Contains(stderr.String(), credential) {
+		t.Fatal("model credential reached command output")
+	}
+}
+
+func TestRunReturnsSanitizedConfigurationFailure(t *testing.T) {
+	const credential = "configuration-secret"
+	prompt := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(prompt, []byte("task"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{
+		"--prompt-file", prompt, "--workdir", t.TempDir(), "--session-id", "session",
+		"--model", "fixture", "--base-url", "://invalid",
+	}, &stdout, &stderr, func(name string) string {
+		if name == outerSandboxEnvironment {
+			return "1"
+		}
+		return credential
+	})
+	if code == 0 || !strings.Contains(stdout.String(), "model_configuration_invalid") {
+		t.Fatalf("configuration failure was not classified: code=%d output=%s", code, stdout.String())
+	}
+	if strings.Contains(stdout.String(), credential) || strings.Contains(stderr.String(), credential) {
+		t.Fatal("model credential reached failure output")
+	}
+}
+
+func writeSSE(writer http.ResponseWriter, frames ...map[string]any) {
+	for _, frame := range frames {
+		raw, _ := json.Marshal(frame)
+		fmt.Fprintf(writer, "data: %s\n\n", raw)
+	}
+	fmt.Fprint(writer, "data: [DONE]\n\n")
+}

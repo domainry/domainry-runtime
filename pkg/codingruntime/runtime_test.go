@@ -142,6 +142,28 @@ func TestRestrictedCodingWorkspace(t *testing.T) {
 	}
 }
 
+func TestOuterSandboxMustBeExplicitAndRunsInsideWorkspace(t *testing.T) {
+	root := t.TempDir()
+	if _, err := New(Options{WorkspaceRoot: root, IsolationMode: "unknown"}); err == nil || !strings.Contains(err.Error(), "isolation mode") {
+		t.Fatalf("unknown isolation mode was accepted: %v", err)
+	}
+	runtime, err := New(Options{WorkspaceRoot: root, IsolationMode: IsolationModeOuterSandbox})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	scope := agentsdk.ConversationCodingScope{RuntimeID: "runtime", WorkspaceID: "workspace", UserID: "user", ConversationID: "conversation", RunID: "run"}
+	started, err := runtime.ExecuteConversationCoding(t.Context(), codingRequest(scope, "coding_process_start", map[string]any{"argv": []string{"/bin/sh", "-c", "pwd; printf outer-ok"}}, "outer-start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	processID := resultObject(t, started)["process_id"].(string)
+	output := waitOutput(t, runtime, scope, "coding_process_read", "process_id", processID)
+	if !strings.Contains(output, root) || !strings.Contains(output, "outer-ok") {
+		t.Fatalf("outer sandbox command did not use the workspace: %q", output)
+	}
+}
+
 func waitProcessExit(t *testing.T, runtime *Runtime, scope agentsdk.ConversationCodingScope, id string) {
 	t.Helper()
 	for i := 0; i < 100; i++ {
