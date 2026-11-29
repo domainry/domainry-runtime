@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -77,12 +78,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	client := &http.Client{Timeout: min(2*time.Minute, cfg.timeout), Transport: &sessionHeaders{
 		base: http.DefaultTransport, sessionID: cfg.sessionID,
 	}}
+	modelURL, err := conversationModelURL(cfg.baseURL, cfg.protocol)
+	if err != nil {
+		return writeFailure(stdout, "model_configuration_invalid")
+	}
 	efforts := []string{}
 	if cfg.reasoningEffort != "" {
 		efforts = append(efforts, cfg.reasoningEffort)
 	}
 	model, err := agentmodule.NewConversationModel(agentmodule.ConversationModelConfig{
-		Provider: cfg.provider, Protocol: cfg.protocol, BaseURL: cfg.baseURL, APIKey: credential, Model: cfg.model,
+		Provider: cfg.provider, Protocol: cfg.protocol, URL: modelURL, APIKey: credential, Model: cfg.model,
 		ContextTokenLimit: cfg.contextTokens, MaxOutputTokens: cfg.maxOutputTokens,
 		StructuredOutput: true, ReasoningEfforts: efforts, DefaultReasoningEffort: cfg.reasoningEffort, Client: client,
 	})
@@ -116,6 +121,28 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		return 1
 	}
 	return 0
+}
+
+func conversationModelURL(baseURL, protocol string) (string, error) {
+	routes := map[string]string{
+		"responses":        "/responses",
+		"messages":         "/messages",
+		"chat_completions": "/chat/completions",
+	}
+	route, ok := routes[protocol]
+	if !ok {
+		return "", fmt.Errorf("unsupported model protocol")
+	}
+	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(baseURL), "/"))
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawPath != "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return "", fmt.Errorf("invalid model endpoint base URL")
+	}
+	basePath := strings.TrimRight(parsed.Path, "/")
+	if basePath == "" {
+		basePath = "/v1"
+	}
+	parsed.Path = basePath + route
+	return parsed.String(), nil
 }
 
 func parseConfig(args []string, stderr io.Writer) (config, string) {

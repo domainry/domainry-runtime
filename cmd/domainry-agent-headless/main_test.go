@@ -20,6 +20,9 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		requests.Add(1)
+		if request.URL.Path != "/openai/v1/chat/completions" {
+			t.Errorf("unexpected model route: %s", request.URL.Path)
+		}
 		if request.Header.Get("X-Api-Key") != credential || request.Header.Get("X-Session-Id") != sessionID || request.Header.Get("X-Conversation-Id") != sessionID || request.Header.Get("X-Channel") != "internal_proxy_usage" || request.Header.Get("X-Client-Name") != "domainry-agent" {
 			t.Errorf("platform routing headers are incomplete: %+v", request.Header)
 		}
@@ -47,7 +50,7 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{
 		"--prompt-file", prompt, "--workdir", workspace, "--session-id", sessionID,
-		"--model", "fixture", "--protocol", "chat_completions", "--base-url", server.URL,
+		"--model", "fixture", "--protocol", "chat_completions", "--base-url", server.URL + "/openai/v1/",
 		"--timeout", "10s", "--max-output-tokens", "4096",
 	}, &stdout, &stderr, func(name string) string {
 		if name == modelAPIKeyEnvironment {
@@ -77,6 +80,30 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), credential) || strings.Contains(stderr.String(), credential) {
 		t.Fatal("model credential reached command output")
+	}
+}
+
+func TestConversationModelURL(t *testing.T) {
+	tests := []struct {
+		base, protocol, expected string
+		valid                    bool
+	}{
+		{"https://models.example.test", "responses", "https://models.example.test/v1/responses", true},
+		{"https://models.example.test/v1/", "messages", "https://models.example.test/v1/messages", true},
+		{"http://gateway.internal/openai/v1", "chat_completions", "http://gateway.internal/openai/v1/chat/completions", true},
+		{"https://user:secret@models.example.test/v1", "responses", "", false},
+		{"https://models.example.test/v1?secret=value", "responses", "", false},
+		{"https://models.example.test/v1#fragment", "responses", "", false},
+		{"https://models.example.test/v1", "unknown", "", false},
+	}
+	for _, test := range tests {
+		actual, err := conversationModelURL(test.base, test.protocol)
+		if test.valid && (err != nil || actual != test.expected) {
+			t.Errorf("conversationModelURL(%q, %q) = %q, %v; want %q", test.base, test.protocol, actual, err, test.expected)
+		}
+		if !test.valid && err == nil {
+			t.Errorf("conversationModelURL(%q, %q) unexpectedly accepted %q", test.base, test.protocol, actual)
+		}
 	}
 }
 
