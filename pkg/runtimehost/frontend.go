@@ -89,14 +89,19 @@ func loadProjectFrontendAssets(executablePath, expectedSHA256 string, readFile f
 }
 
 func (a *projectFrontendAssets) wrap(next http.Handler, hasProjectHTTP bool) http.Handler {
-	if a == nil {
-		return next
-	}
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if backendPath, normalize := runtimeOwnedFrontendAPIPath(request.URL.Path, hasProjectHTTP); normalize {
 			cloned := request.Clone(request.Context())
 			cloned.URL.Path = backendPath
 			next.ServeHTTP(newNormalizedAPIResponseWriter(writer, request.URL.Path, backendPath), cloned)
+			return
+		}
+		// The browser-facing /api contract is a transport concern, not a
+		// consequence of shipping HTML. Headless Enterprise products and black-box
+		// evaluation processes still use the same public API paths as Deck even
+		// when no source-owned frontend archive is installed.
+		if a == nil {
+			next.ServeHTTP(writer, request)
 			return
 		}
 		if request.Method != http.MethodGet && request.Method != http.MethodHead {
@@ -177,9 +182,11 @@ func runtimeOwnedFrontendAPIPath(path string, hasProjectHTTP bool) (string, bool
 	backendPath := strings.TrimPrefix(path, "/api")
 	for _, prefix := range []string{
 		"/agent",
+		"/audit",
 		"/auth",
 		"/data-exchange",
 		"/discovery",
+		"/health",
 		"/identity",
 		"/integration",
 		"/lifecycle",

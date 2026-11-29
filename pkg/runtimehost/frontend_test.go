@@ -149,3 +149,45 @@ func TestPackagedFrontendRejectsUnsafeArchiveEntries(t *testing.T) {
 		t.Fatal("unsafe frontend archive must be rejected")
 	}
 }
+
+func TestBrowserAPIPathsDoNotDependOnFrontendAssets(t *testing.T) {
+	forwardedPath := ""
+	handler := (*projectFrontendAssets)(nil).wrap(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		forwardedPath = request.URL.Path
+		if request.URL.Path == "/auth/login" {
+			http.SetCookie(writer, &http.Cookie{Name: "refresh", Value: "opaque", Path: "/auth", HttpOnly: true})
+		}
+		writer.WriteHeader(http.StatusTeapot)
+	}), false)
+
+	for _, test := range []struct {
+		method string
+		path   string
+		want   string
+	}{
+		{http.MethodPost, "/api/auth/login", "/auth/login"},
+		{http.MethodPost, "/api/agent/runs", "/agent/runs"},
+		{http.MethodGet, "/api/audit/events", "/audit/events"},
+		{http.MethodGet, "/api/discovery/schema/administration", "/discovery/schema/administration"},
+		{http.MethodGet, "/api/health", "/health"},
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+		if response.Code != http.StatusTeapot || forwardedPath != test.want {
+			t.Fatalf("%s %s response=%d path=%q, want %q", test.method, test.path, response.Code, forwardedPath, test.want)
+		}
+	}
+
+	login := httptest.NewRecorder()
+	handler.ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/auth/login", nil))
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Path != "/api/auth" || !cookies[0].HttpOnly {
+		t.Fatalf("browser API cookie=%#v", cookies)
+	}
+
+	unowned := httptest.NewRecorder()
+	handler.ServeHTTP(unowned, httptest.NewRequest(http.MethodGet, "/api/project/evaluation", nil))
+	if unowned.Code != http.StatusTeapot || forwardedPath != "/api/project/evaluation" {
+		t.Fatalf("project API response=%d path=%q", unowned.Code, forwardedPath)
+	}
+}
