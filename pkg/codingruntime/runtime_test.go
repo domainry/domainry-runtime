@@ -102,6 +102,34 @@ func TestRestrictedCodingWorkspace(t *testing.T) {
 	if len(resultObject(t, search)["matches"].([]any)) != 1 {
 		t.Fatal("search did not observe edit")
 	}
+	foreground, _ := runtime.ExecuteConversationCoding(ctx, codingRequest(scope, "coding_process_run", map[string]any{
+		"argv": []string{"/bin/sh", "-c", "printf 0123456789foreground-ok; exit 7"}, "max_output_bytes": 16,
+	}, "foreground"))
+	foregroundValue := resultObject(t, foreground)
+	if foregroundValue["output"] != "789foreground-ok" || foregroundValue["exit_code"] != float64(7) || foregroundValue["truncated"] != true || foregroundValue["dropped_bytes"] != float64(7) {
+		t.Fatalf("foreground result = %#v", foregroundValue)
+	}
+	first, _ := runtime.ExecuteConversationCoding(ctx, codingRequest(scope, "coding_process_run", map[string]any{
+		"argv": []string{"/bin/sh", "-c", "printf x >> foreground.log"},
+	}, "foreground-receipt"))
+	if firstValue := resultObject(t, first); firstValue["exit_code"] != float64(0) {
+		t.Fatalf("foreground write failed: %#v", firstValue)
+	}
+	second, _ := runtime.ExecuteConversationCoding(ctx, codingRequest(scope, "coding_process_run", map[string]any{
+		"argv": []string{"/bin/sh", "-c", "printf duplicate >> foreground.log"},
+	}, "foreground-receipt"))
+	if string(first.Content) != string(second.Content) {
+		t.Fatalf("foreground receipt changed: first=%s second=%s", first.Content, second.Content)
+	}
+	if content, err := os.ReadFile(filepath.Join(root, "foreground.log")); err != nil || string(content) != "x" {
+		t.Fatalf("foreground command repeated: content=%q err=%v", content, err)
+	}
+	timedOut, _ := runtime.ExecuteConversationCoding(ctx, codingRequest(scope, "coding_process_run", map[string]any{
+		"argv": []string{"/bin/sh", "-c", "sleep 1"}, "timeout_ms": 10,
+	}, "foreground-timeout"))
+	if timedOut.Status != "uncertain" || timedOut.ErrorCode != "coding_process_timeout" {
+		t.Fatalf("foreground timeout = %+v", timedOut)
+	}
 
 	opened, _ := runtime.ExecuteConversationCoding(ctx, codingRequest(scope, "coding_terminal_open", map[string]any{}, "terminal-open"))
 	terminalID := resultObject(t, opened)["terminal_id"].(string)

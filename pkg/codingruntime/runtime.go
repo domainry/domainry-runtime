@@ -106,6 +106,18 @@ func (b *boundedBuffer) read(cursor int64, maxBytes int) (string, int64, bool, e
 	return string(b.data[start:end]), b.base + int64(end), end < len(b.data), nil
 }
 
+func (b *boundedBuffer) tail(maxBytes int) (string, bool, int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	dropped := b.base
+	start := 0
+	if len(b.data) > maxBytes {
+		start = len(b.data) - maxBytes
+		dropped += int64(start)
+	}
+	return string(b.data[start:]), dropped > 0, dropped
+}
+
 func New(options Options) (*Runtime, error) {
 	path, err := filepath.Abs(strings.TrimSpace(options.WorkspaceRoot))
 	if err != nil || path == "" || strings.ContainsAny(path, "\x00\r\n") {
@@ -114,6 +126,10 @@ func New(options Options) (*Runtime, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("coding workspace root must be an existing directory")
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve coding workspace root: %w", err)
 	}
 	root, err := os.OpenRoot(path)
 	if err != nil {
@@ -224,6 +240,8 @@ func (r *Runtime) ExecuteConversationCoding(ctx context.Context, request agentsd
 		result = r.processRead(key, request.Arguments, true)
 	case "coding_terminal_close":
 		result = r.processStop(key, request.Arguments, true)
+	case "coding_process_run":
+		result = r.processRun(ctx, request.Arguments)
 	case "coding_process_start":
 		result = r.processStart(ctx, key, request.Arguments)
 	case "coding_process_read":

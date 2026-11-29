@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/creack/pty"
 	agentsdk "github.com/domainry/domainry-agent-sdk"
@@ -92,6 +93,89 @@ func (r *Runtime) terminalSend(key string, raw json.RawMessage) agentsdk.Convers
 		return failed("coding_terminal_write_failed")
 	}
 	return completed(map[string]any{"kind": "terminal_input", "terminal_id": in.ID, "bytes": len(in.Input)})
+}
+
+func (r *Runtime) processRun(ctx context.Context, raw json.RawMessage) agentsdk.ConversationToolResult {
+	var in struct {
+		Argv           []string `json:"argv"`
+		Directory      string   `json:"working_directory"`
+		TimeoutMillis  int      `json:"timeout_ms"`
+		MaxOutputBytes int      `json:"max_output_bytes"`
+	}
+	if json.Unmarshal(raw, &in) != nil || len(in.Argv) == 0 {
+		return failed("coding_input_invalid")
+	}
+	if in.TimeoutMillis == 0 {
+		in.TimeoutMillis = 120_000
+	}
+	if in.MaxOutputBytes == 0 {
+		in.MaxOutputBytes = 32_768
+	}
+	if in.TimeoutMillis < 1 || in.TimeoutMillis > 300_000 || in.MaxOutputBytes < 1 || in.MaxOutputBytes > 65_536 {
+		return failed("coding_input_invalid")
+	}
+	executionCtx, cancel := context.WithTimeout(ctx, time.Duration(in.TimeoutMillis)*time.Millisecond)
+	defer cancel()
+	cmd, err := r.sandboxCommand(executionCtx, in.Directory, in.Argv)
+	if err != nil {
+		return failed("coding_process_unavailable")
+	}
+	configureProcessGroup(cmd)
+	output := &boundedBuffer{}
+	cmd.Stdout, cmd.Stderr = output, output
+	started := time.Now()
+	if err = cmd.Start(); err != nil {
+		return failed("coding_process_unavailable")
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	interrupted := false
+	select {
+	case err = <-done:
+	case <-executionCtx.Done():
+		interrupted = true
+		if cmd.Process != nil {
+			_ = terminateProcessGroup(cmd.Process, false)
+		}
+		select {
+		case err = <-done:
+		case <-time.After(500 * time.Millisecond):
+			if cmd.Process != nil {
+				_ = terminateProcessGroup(cmd.Process, true)
+			}
+			select {
+			case err = <-done:
+			case <-time.After(2 * time.Second):
+				err = executionCtx.Err()
+			}
+		}
+	}
+	text, truncated, dropped := output.tail(in.MaxOutputBytes)
+	exitCode := 0
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			exitCode = exit.ExitCode()
+		} else {
+			exitCode = -1
+		}
+	}
+	payload := map[string]any{
+		"kind": "process_result", "status": "exited", "output": text, "exit_code": exitCode,
+		"duration_ms": time.Since(started).Milliseconds(), "truncated": truncated, "dropped_bytes": dropped,
+	}
+	if interrupted {
+		code := "coding_process_cancelled"
+		payload["status"] = "cancelled"
+		if errors.Is(executionCtx.Err(), context.DeadlineExceeded) {
+			code = "coding_process_timeout"
+			payload["status"] = "timed_out"
+		}
+		payload["error"] = code
+		encoded, _ := json.Marshal(payload)
+		return agentsdk.ConversationToolResult{Status: "uncertain", ErrorCode: code, Content: encoded}
+	}
+	return completed(payload)
 }
 
 func (r *Runtime) processStart(ctx context.Context, key string, raw json.RawMessage) agentsdk.ConversationToolResult {

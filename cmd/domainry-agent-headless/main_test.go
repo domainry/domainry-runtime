@@ -29,7 +29,7 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 		writer.Header().Set("Content-Type", "text/event-stream")
 		if requests.Load() == 1 {
 			writeSSE(writer,
-				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "write-main", "type": "function", "function": map[string]any{"name": "coding_file_write", "arguments": `{"path":"main.go","content":"package main\n","expected_sha256":"missing"}`}}}}, "finish_reason": ""}}},
+				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "write-main", "type": "function", "function": map[string]any{"name": "coding_process_run", "arguments": `{"argv":["/bin/sh","-c","printf 'package main\\n' > main.go"]}`}}}}, "finish_reason": ""}}},
 				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}}},
 				map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 4}},
 			)
@@ -68,7 +68,7 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if envelope.Schema != resultSchema || envelope.Version != resultVersion || envelope.Status != "completed" || envelope.ProfileVersion == "" || envelope.Output != "implemented" || envelope.Run == nil {
+	if envelope.Schema != resultSchema || envelope.Version != resultVersion || envelope.Status != "completed" || envelope.ProfileVersion != "domainry-coding-v2" || envelope.Output != "implemented" || envelope.Run == nil {
 		t.Fatalf("unexpected result envelope: %+v", envelope)
 	}
 	if envelope.Run.Metrics.ModelCalls != 2 || envelope.Run.Metrics.ToolCalls != 1 || envelope.Run.Metrics.ConfirmationDecisions != 1 || requests.Load() != 2 {
