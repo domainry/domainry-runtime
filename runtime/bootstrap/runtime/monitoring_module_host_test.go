@@ -71,6 +71,14 @@ type runtimeStorageCapacityStub struct {
 	err      error
 }
 
+type monitoringProviderBindingStub struct {
+	provider monitoringmodulehost.Provider
+}
+
+func (stub monitoringProviderBindingStub) MonitoringProvider() monitoringmodulehost.Provider {
+	return stub.provider
+}
+
 func (stub runtimeStorageCapacityStub) Capacity(context.Context) (runtimefile.StorageCapacitySnapshot, error) {
 	return stub.snapshot, stub.err
 }
@@ -172,6 +180,18 @@ func TestRuntimeMonitoringHostCollectsCompleteSnapshot(t *testing.T) {
 	}
 	if len(snapshot.Owners) != 1 || len(snapshot.Errors) != 0 || snapshot.Owners[0].Descriptor.Owner != runtimeMonitoringOwner || snapshot.Owners[0].Status != monitoringcontract.OwnerStatusHealthy {
 		t.Fatalf("snapshot=%+v", snapshot)
+	}
+}
+
+func TestRuntimeMonitoringHostRegistersModuleProviderBridge(t *testing.T) {
+	moduleProvider := newRuntimeMonitoringProvider(healthyRuntimeMonitoringSources())
+	providers := monitoringProvidersFrom(struct{}{}, monitoringProviderBindingStub{}, monitoringProviderBindingStub{provider: moduleProvider})
+	if len(providers) != 1 || providers[0].Descriptor().Owner != runtimeMonitoringOwner {
+		t.Fatalf("providers=%+v", providers)
+	}
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", providers...)
+	if len(host.Providers()) != 2 {
+		t.Fatalf("host providers=%d", len(host.Providers()))
 	}
 }
 

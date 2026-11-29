@@ -481,7 +481,8 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
 		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}
-		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash))
+		monitoringProviders := monitoringProvidersFrom(identityBinding)
+		monitoringBinding, err = openMonitoringBinding(ctx, monitoringFactory, application, newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...))
 		mustCompleteRuntimeStartup(err)
 	}
 	var schedulerBinding schedulersdk.Binding
