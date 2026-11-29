@@ -140,8 +140,8 @@ github.com/domainry/domainry-report v0.1.47 h1:16fhOsrUv000+uK30Ocp2y6bV2Ura2TPb
 github.com/domainry/domainry-report v0.1.47/go.mod h1:DPSI+rXM9Eel04y0lNDIl5dcA1JDFcHVQoLBI8oq6tM=
 github.com/domainry/domainry-report-sdk v0.1.31 h1:EQ4VYsuczPGWW9eRqTB5GQg0gh1DEzQWU2n2t9HyRto=
 github.com/domainry/domainry-report-sdk v0.1.31/go.mod h1:UX4LF1Ar3nrGwNQ76kjsvWvPmAtffeDg/mS8Z2P++tg=
-github.com/domainry/domainry-scheduler v0.1.51 h1:z78IZHmdV+vNmSuHTUSj8XY9wF0XpwVQguc87u73/ZU=
-github.com/domainry/domainry-scheduler v0.1.51/go.mod h1:qftkB+FPQBGhAQWQxty5/Uo29IkRixneEAh/MvwtQqU=
+github.com/domainry/domainry-scheduler v0.1.53 h1:yWPa9BUl1M1+sLhaWxzUgcNZ5jgf8jE4UhcSUDpQkfw=
+github.com/domainry/domainry-scheduler v0.1.53/go.mod h1:Zm3YDdgFZjyWxoctvT+FbJmGcmjqv1uT8MqEmBOOWVY=
 github.com/domainry/domainry-scheduler-sdk v0.1.29 h1:lroq6wQWX/sc8vWeobxCVxjprt/1Uhpvae+B/xFxKqM=
 github.com/domainry/domainry-scheduler-sdk v0.1.29/go.mod h1:zaZlg48GQ++Tn2LftYinnRyohODW2btqyYhP4vP8Rr8=
 github.com/domainry/domainry-tools v0.1.36 h1:v+uKL3Yast+6ZzTZQISyGdcJ3KNZH7Gw+KQAuVSkKi8=
