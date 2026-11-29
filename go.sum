@@ -102,8 +102,8 @@ github.com/domainry/domainry-connector-sdk v0.1.26 h1:plwdOAOolNlfEIjBB0ZbX32a38
 github.com/domainry/domainry-connector-sdk v0.1.26/go.mod h1:T4KYOw1kLFjuavMliXGeLP9wRSCYDeoRqlDAu4wZ3SI=
 github.com/domainry/domainry-connectors v0.1.35 h1:kggiOKg9nx5Wt4Xjx1BvkBNeTW2IC1coGIEwo8oourA=
 github.com/domainry/domainry-connectors v0.1.35/go.mod h1:NisvDfwX7dr5r6BStnCxdoaR3pGf7DCJz+CHl3a149c=
-github.com/domainry/domainry-data-exchange v0.3.43 h1:giXolckko1ePXoiNNCzImODonIDRpvlTxRYjqaKF+Y8=
-github.com/domainry/domainry-data-exchange v0.3.43/go.mod h1:tKGFn8ULvvZIE5JEi6fX12aKdDaexX7kPBmnFb0hw78=
+github.com/domainry/domainry-data-exchange v0.3.44 h1:R3O021kaD39tsMsehotQ5qEESyK7hCu2TmzwnG7j0S0=
+github.com/domainry/domainry-data-exchange v0.3.44/go.mod h1:FiQrHNRug9QBQlFWGhOAWII/+mREJNn4QAMEUYmEEgI=
 github.com/domainry/domainry-data-exchange-sdk v0.3.23 h1:rYls9H7VgcXJNM1exuO+RABsloAd6L6/tA8znjsyGNU=
 github.com/domainry/domainry-data-exchange-sdk v0.3.23/go.mod h1:4T9VXJP6q6xZjKAQU/hclnC/DkjwKyApyD/SJ6JxqxY=
 github.com/domainry/domainry-foundation v0.2.33 h1:+/EJ5EmiwVhv90TisqGnVBrsg5cW27TpAzFjmCIpa0I=
