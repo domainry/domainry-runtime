@@ -501,7 +501,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	// local provider and are skipped by monitoringProvidersFrom.
 	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, cfg)
 	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, schedulerBinding, notificationBinding, serviceAssembly.dataExchangeBinding, reportBinding, auditBinding, serviceAssembly.lifecycleBinding, metadataBinding)
-	monitoringHost := newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...)
+	monitoringHost := newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, auditBinding.Appender(), monitoringProviders...)
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
 		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}

@@ -2,10 +2,15 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
 	capacityplatform "github.com/domainry/domainry-foundation/capacity"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
@@ -173,7 +178,7 @@ func TestRuntimeMonitoringProviderRejectsMissingSources(t *testing.T) {
 
 func TestRuntimeMonitoringHostCollectsCompleteSnapshot(t *testing.T) {
 	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema")
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", nil)
 	snapshot, err := monitoringmodulehost.CollectSnapshotAt(t.Context(), "runtime-1", host, at)
 	if err != nil {
 		t.Fatal(err)
@@ -189,9 +194,89 @@ func TestRuntimeMonitoringHostRegistersModuleProviderBridge(t *testing.T) {
 	if len(providers) != 1 || providers[0].Descriptor().Owner != runtimeMonitoringOwner {
 		t.Fatalf("providers=%+v", providers)
 	}
-	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", providers...)
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", nil, providers...)
 	if len(host.Providers()) != 2 {
 		t.Fatalf("host providers=%d", len(host.Providers()))
+	}
+}
+
+type traceDetailProviderStub struct {
+	descriptor monitoringcontract.OwnerDescriptor
+	detail     monitoringcontract.TraceDetail
+	err        error
+	principal  monitoringcontract.TraceDetailPrincipal
+}
+
+func (provider *traceDetailProviderStub) Descriptor() monitoringcontract.OwnerDescriptor {
+	return provider.descriptor
+}
+func (*traceDetailProviderStub) Observe(context.Context) (monitoringcontract.OwnerObservation, error) {
+	return monitoringcontract.OwnerObservation{}, errors.New("not used")
+}
+func (provider *traceDetailProviderStub) ResolveTraceDetail(_ context.Context, _ monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	provider.principal = principal
+	return provider.detail, provider.err
+}
+
+type traceDetailAuditStub struct {
+	request auditcontract.AppendRequest
+	err     error
+}
+
+func (audit *traceDetailAuditStub) Append(_ context.Context, request auditcontract.AppendRequest) (auditcontract.Event, error) {
+	audit.request = request
+	return auditcontract.Event{}, audit.err
+}
+
+func TestRuntimeMonitoringTraceDetailRequiresSuccessfulAuditBeforeDisclosure(t *testing.T) {
+	content := json.RawMessage(`{"prompt":"[redacted]"}`)
+	digest := sha256.Sum256(content)
+	request := monitoringcontract.TraceDetailRequest{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: "agent", OwnerExecutionID: "run-1",
+		ContentReference: "model_attempt:0:1", SpanKind: "model", OperationKey: "agent.conversation.model",
+	}
+	provider := &traceDetailProviderStub{
+		descriptor: monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: "agent", Module: "agent", Service: "domainry-agent", Topology: "module", FreshnessSeconds: 60}),
+		detail: monitoringcontract.TraceDetail{
+			ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: request.Owner, OwnerExecutionID: request.OwnerExecutionID,
+			ContentReference: request.ContentReference, SpanKind: request.SpanKind, Title: "Model attempt", Redacted: true, RetrievedAt: time.Now().UTC(),
+			Sections: []monitoringcontract.TraceDetailSection{{Key: "input", Label: "Input", MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: content, PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(content))}},
+		},
+	}
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-1", SubjectID: "user-1", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "0123456789abcdef0123456789abcdef"}
+	audit := &traceDetailAuditStub{}
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", audit, provider)
+	detail, err := host.ResolveTraceDetail(t.Context(), request, principal)
+	if err != nil || len(detail.Sections) != 1 {
+		t.Fatalf("detail=%+v err=%v", detail, err)
+	}
+	if provider.principal != principal {
+		t.Fatalf("Owner principal=%+v want=%+v", provider.principal, principal)
+	}
+	if audit.request.Family != auditcontract.EventFamilyRuntimeOperations || audit.request.Event != "monitoring.trace_detail.viewed" || audit.request.Actor.WorkspaceID != principal.WorkspaceID || audit.request.Actor.SubjectID != principal.SubjectID || audit.request.OwnerRunID != request.OwnerExecutionID || !strings.HasPrefix(audit.request.IdempotencyKey, "monitoring-trace-detail:") {
+		t.Fatalf("audit request=%+v", audit.request)
+	}
+	encoded, _ := json.Marshal(audit.request)
+	if strings.Contains(string(encoded), `"prompt"`) || strings.Contains(string(encoded), `"[redacted]"`) {
+		t.Fatalf("sensitive content escaped into Audit: %s", encoded)
+	}
+
+	audit.err = errors.New("audit storage unavailable")
+	if leaked, err := host.ResolveTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorAuditUnavailable || len(leaked.Sections) != 0 {
+		t.Fatalf("audit failure leaked detail=%+v err=%v", leaked, err)
+	}
+}
+
+func TestRuntimeMonitoringTraceDetailFailsClosedForMissingOrBrokenOwner(t *testing.T) {
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-1", SubjectID: "user-1", RequestID: "0123456789abcdef0123456789abcdef"}
+	request := monitoringcontract.TraceDetailRequest{ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: "runtime", OwnerExecutionID: "run-1", SpanKind: "http", OperationKey: "runtime.http"}
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", &traceDetailAuditStub{})
+	if _, err := host.ResolveTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorUnavailable {
+		t.Fatalf("owner without resolver err=%v", err)
+	}
+	request.Owner = "missing"
+	if _, err := host.ResolveTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
+		t.Fatalf("missing owner err=%v", err)
 	}
 }
 

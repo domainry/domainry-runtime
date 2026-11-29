@@ -2,8 +2,14 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"time"
 
+	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
 	"github.com/domainry/domainry-monitoring-sdk/modulehost"
@@ -14,6 +20,7 @@ const runtimeMonitoringOwner = "runtime"
 type monitoringModuleHost struct {
 	identity  monitoringcontract.Identity
 	providers []modulehost.Provider
+	audit     auditcontract.Appender
 }
 
 // monitoringProviderBinding avoids a Descriptor method collision between a
@@ -38,13 +45,14 @@ func monitoringProvidersFrom(bindings ...any) []modulehost.Provider {
 	return providers
 }
 
-func newMonitoringModuleHost(sources *runtimeMonitoringSources, projectKey, schemaVersion string, providers ...modulehost.Provider) monitoringModuleHost {
+func newMonitoringModuleHost(sources *runtimeMonitoringSources, projectKey, schemaVersion string, audit auditcontract.Appender, providers ...modulehost.Provider) monitoringModuleHost {
 	registered := make([]modulehost.Provider, 0, len(providers)+1)
 	registered = append(registered, newRuntimeMonitoringProvider(sources))
 	registered = append(registered, providers...)
 	return monitoringModuleHost{
 		identity:  monitoringcontract.Identity{ServiceName: "domainry-runtime", TemplateID: projectKey, TemplateVersion: schemaVersion},
 		providers: registered,
+		audit:     audit,
 	}
 }
 
@@ -54,7 +62,98 @@ func (host monitoringModuleHost) Providers() []modulehost.Provider {
 	return append([]modulehost.Provider(nil), host.providers...)
 }
 
+// ResolveTraceDetail preserves the source-ownership boundary: Runtime routes a
+// bounded selector to the matching Owner, validates the Owner-redacted
+// response, then durably records the view before returning any content.
+func (host monitoringModuleHost) ResolveTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	if err := request.Validate(); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorDenied, err)
+	}
+	var owner modulehost.Provider
+	for _, provider := range host.providers {
+		if provider != nil && provider.Descriptor().Owner == request.Owner {
+			owner = provider
+			break
+		}
+	}
+	if owner == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
+	}
+	resolver, ok := owner.(modulehost.TraceDetailResolver)
+	if !ok || resolver == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	}
+	detail, err := safelyResolveTraceDetail(ctx, resolver, request, principal)
+	if err != nil {
+		var typed *monitoringcontract.TraceDetailError
+		if errors.As(err, &typed) {
+			return monitoringcontract.TraceDetail{}, err
+		}
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, err)
+	}
+	if err := detail.ValidateFor(request); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, err)
+	}
+	if host.audit == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorAuditUnavailable, nil)
+	}
+	auditContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := host.audit.Append(auditContext, traceDetailAuditRequest(request, principal)); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorAuditUnavailable, err)
+	}
+	return detail, nil
+}
+
+func safelyResolveTraceDetail(ctx context.Context, resolver modulehost.TraceDetailResolver, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (detail monitoringcontract.TraceDetail, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			detail = monitoringcontract.TraceDetail{}
+			err = fmt.Errorf("Monitoring Owner trace detail resolver panicked")
+		}
+	}()
+	return resolver.ResolveTraceDetail(ctx, request, principal)
+}
+
+func traceDetailAuditRequest(request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) auditcontract.AppendRequest {
+	attempt, step := any(nil), any(nil)
+	if request.Attempt != nil {
+		attempt = *request.Attempt
+	}
+	if request.Step != nil {
+		step = *request.Step
+	}
+	metadata := map[string]any{
+		"owner": request.Owner, "span_kind": request.SpanKind, "operation_key": request.OperationKey,
+		"content_reference_present": request.ContentReference != "", "attempt": attempt, "step": step,
+	}
+	return auditcontract.AppendRequest{
+		IdempotencyKey: traceDetailAuditIdempotencyKey(request, principal), OperationID: principal.RequestID,
+		CausationID: principal.RequestID, OwnerRunID: request.OwnerExecutionID,
+		Family: auditcontract.EventFamilyRuntimeOperations, Event: "monitoring.trace_detail.viewed",
+		ObjectKey: "monitoring.trace_detail", RecordID: request.OwnerExecutionID,
+		Actor: auditcontract.Actor{
+			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
+			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
+		},
+		Summary: "Viewed Owner-redacted sensitive trace detail", Metadata: metadata,
+	}
+}
+
+func traceDetailAuditIdempotencyKey(request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) string {
+	payload, _ := json.Marshal(struct {
+		Request   monitoringcontract.TraceDetailRequest   `json:"request"`
+		Principal monitoringcontract.TraceDetailPrincipal `json:"principal"`
+	}{Request: request, Principal: principal})
+	digest := sha256.Sum256(payload)
+	return "monitoring-trace-detail:" + hex.EncodeToString(digest[:])
+}
+
 var _ modulehost.Host = monitoringModuleHost{}
+var _ modulehost.TraceDetailHost = monitoringModuleHost{}
 var _ modulehost.Provider = runtimeMonitoringProvider{}
 
 func openMonitoringBinding(ctx context.Context, factory monitoringsdk.Factory, application monitoringsdk.ApplicationRef, host monitoringModuleHost) (monitoringsdk.Binding, error) {

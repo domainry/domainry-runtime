@@ -86,6 +86,10 @@ func (generatedMonitoringBinding) Snapshot(context.Context) (monitoringcontract.
 	return monitoringcontract.ObservationEnvelope{}, nil
 }
 
+func (generatedMonitoringBinding) ResolveTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	return monitoringcontract.TraceDetail{}, nil
+}
+
 func (generatedMonitoringBinding) Close(context.Context) error { return nil }
 
 func newIntegrationFactory() *integrationmodule.Factory {
@@ -177,6 +181,10 @@ func (generatedMonitoringBinding) Descriptor() monitoringsdk.Descriptor {
 
 func (generatedMonitoringBinding) Snapshot(context.Context) (monitoringcontract.ObservationEnvelope, error) {
 	return monitoringcontract.ObservationEnvelope{}, nil
+}
+
+func (generatedMonitoringBinding) ResolveTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	return monitoringcontract.TraceDetail{}, nil
 }
 
 func (generatedMonitoringBinding) Close(context.Context) error { return nil }
