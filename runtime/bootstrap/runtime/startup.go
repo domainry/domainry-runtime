@@ -478,7 +478,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		integrationTriggers.Bind(newRuntimeIntegrationTriggerSink(records, identityPrincipals))
 	}
 	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, cfg)
-	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding, integrationOwner.Binding)
+	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding)
 	monitoringHost := newMonitoringModuleHost(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, monitoringProviders...)
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
