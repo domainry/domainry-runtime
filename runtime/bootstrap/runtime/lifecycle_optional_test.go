@@ -10,6 +10,7 @@ import (
 	workerplatform "github.com/domainry/domainry-foundation/worker"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
 	metadatamodule "github.com/domainry/domainry-metadata/module"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
@@ -38,6 +39,15 @@ func TestMinimalCRUDCompositionDoesNotInstallUnselectedCapabilityTables(t *testi
 	t.Cleanup(func() { _ = metadata.Close(t.Context()) })
 	if err := store.BindMetadata(metadata); err != nil {
 		t.Fatal(err)
+	}
+	monitoringBinding, ok := metadata.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || monitoringBinding.MonitoringProvider() == nil {
+		t.Fatal("Metadata binding omitted its Monitoring provider")
+	}
+	if _, ok := monitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Metadata Monitoring provider omitted its source-owned Trace detail resolver")
 	}
 	audit, err := auditmodule.NewFactory(auditmodule.Options{}).OpenModule(t.Context(), auditsdk.ApplicationRef{InstallationID: "minimal"}, runtimeauditmodule.NewHost(store, nil, nil))
 	if err != nil {
@@ -76,7 +86,7 @@ func TestMinimalCRUDCompositionDoesNotInstallUnselectedCapabilityTables(t *testi
 	}
 	core := map[string]bool{
 		"_audit_events": false, "_operations": false, "_artifacts": false, "_artifact_bindings": false,
-		"_definitions": false, "_definition_versions": false, "_metadata_localized_texts": false,
+		"_definitions": false, "_definition_versions": false, "_metadata_localized_texts": false, "_metadata_trace_executions": false,
 	}
 	for rows.Next() {
 		var table string
