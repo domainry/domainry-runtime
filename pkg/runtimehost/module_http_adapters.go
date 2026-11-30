@@ -8,6 +8,7 @@ import (
 
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	"github.com/domainry/domainry-foundation/modulehttp"
+	"github.com/domainry/domainry-foundation/telemetry"
 	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
 )
 
@@ -103,7 +104,7 @@ func mountModuleHTTPAdapters(group runtimehttp.ListenerRouteGroup, adapters []mo
 				}
 			}
 			seen[pattern] = identity
-			mux.Handle(pattern, handler)
+			mux.Handle(pattern, telemetry.HTTPRoute(pattern, handler))
 		}
 	}
 	mux.Handle("/", fallback)

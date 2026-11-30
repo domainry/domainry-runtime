@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	actioncontract "github.com/domainry/domainry-foundation/action"
+	"github.com/domainry/domainry-foundation/telemetry"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	identityhttpapi "github.com/domainry/domainry-identity-sdk/httpapi"
 	runtimetestkit "github.com/domainry/domainry-runtime/runtime/bootstrap/testkit"
@@ -85,6 +86,27 @@ func TestProjectHostMountsModuleIdentityHTTPOutsideRuntime(t *testing.T) {
 	assertOwner(public, http.MethodGet, "/identity/users", "identity", http.StatusNoContent)
 	assertOwner(admin, http.MethodGet, "/identity/users", "identity", http.StatusNoContent)
 	assertOwner(admin, http.MethodGet, "/records", "runtime", http.StatusAccepted)
+}
+
+func TestModuleIdentityHTTPPublishesSourceOwnedRouteToHostObservability(t *testing.T) {
+	adapter := integrationHTTPAdapter{name: "identity", handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), routes: []identityhttpapi.Route{
+		{Action: runtimeHostTestAction("auth.login", "POST /auth/login", []actioncontract.Exposure{actioncontract.ExposurePublic}, actioncontract.AuthorizationAnonymous)},
+	}}
+	handler, err := mountIdentityHTTPAdapters(runtimehttp.ListenerRouteGroupPublic, []identityhttpapi.Adapter{adapter}, http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	observedRoute := ""
+	observed := telemetry.HTTPServerMiddleware(telemetry.HTTPServerConfig{Observe: func(observation telemetry.HTTPServerObservation) {
+		observedRoute = observation.Route
+	}}, handler)
+	response := httptest.NewRecorder()
+	observed.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/auth/login", nil))
+	if response.Code != http.StatusNoContent || observedRoute != "/auth/login" {
+		t.Fatalf("status=%d route=%q", response.Code, observedRoute)
+	}
 }
 
 func TestProjectIdentityTopologyRejectsMissingModuleHTTPAndSaaSSurfaces(t *testing.T) {
