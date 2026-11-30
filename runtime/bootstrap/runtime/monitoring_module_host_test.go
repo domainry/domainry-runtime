@@ -318,6 +318,12 @@ func TestRuntimeMonitoringControlUsesOperationsIdempotencyAndAudit(t *testing.T)
 	if len(audit.requests) != 4 || audit.requests[0].Event != "monitoring.control.requested" || audit.requests[1].Event != "monitoring.control.executed" || audit.requests[1].OperationID != first.OperationID {
 		t.Fatalf("audit requests=%+v", audit.requests)
 	}
+	if audit.requests[0].Metadata["replayed_operation"] != false || audit.requests[1].Metadata["replayed_operation"] != false || audit.requests[3].Metadata["replayed_operation"] != true {
+		t.Fatalf("audit replay evidence=%+v", audit.requests)
+	}
+	if audit.requests[0].Summary != "Requested source-owned Monitoring recovery control" || audit.requests[1].Summary != "Executed source-owned Monitoring recovery control" {
+		t.Fatalf("audit summaries=%+v", audit.requests)
+	}
 
 	audit.err = errors.New("audit unavailable")
 	if _, err := host.ExecuteControl(ctx, request, principal, "control-2"); monitoringcontract.ControlErrorCodeOf(err) != monitoringcontract.ControlErrorAuditUnavailable || executor.mutations != 1 {

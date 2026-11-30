@@ -219,7 +219,7 @@ func (host monitoringModuleHost) ExecuteControl(ctx context.Context, request mon
 		(principal.AuthorizationRevision != "" && strings.TrimSpace(identityPrincipal.AuthorizationRevision) != principal.AuthorizationRevision) {
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorDenied, nil)
 	}
-	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.requested", request, principal, idempotencyKey, "")); err != nil {
+	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.requested", request, principal, idempotencyKey, "", false)); err != nil {
 		return monitoringcontract.ControlReceipt{}, err
 	}
 	runtimePrincipal := principalmodel.NewPrincipalFromIdentity(identityPrincipal, principal.RequestID)
@@ -253,7 +253,7 @@ func (host monitoringModuleHost) ExecuteControl(ctx context.Context, request mon
 	if err := receipt.ValidateFor(request); err != nil {
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
 	}
-	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.executed", request, principal, idempotencyKey, receipt.OperationID)); err != nil {
+	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.executed", request, principal, idempotencyKey, receipt.OperationID, receipt.Replayed)); err != nil {
 		return monitoringcontract.ControlReceipt{}, err
 	}
 	return receipt, nil
@@ -294,14 +294,18 @@ func (host monitoringModuleHost) appendControlAudit(ctx context.Context, request
 	return nil
 }
 
-func controlAuditRequest(event string, request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey, operationID string) auditcontract.AppendRequest {
+func controlAuditRequest(event string, request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey, operationID string, replayed bool) auditcontract.AppendRequest {
 	revision := any(nil)
 	if request.ExpectedRevision != nil {
 		revision = *request.ExpectedRevision
 	}
 	metadata := map[string]any{
 		"owner": request.Owner, "control": request.Control, "resource_type": request.ResourceType,
-		"expected_revision": revision, "replayed_operation": operationID != "",
+		"expected_revision": revision, "replayed_operation": replayed,
+	}
+	summary := "Requested source-owned Monitoring recovery control"
+	if event == "monitoring.control.executed" {
+		summary = "Executed source-owned Monitoring recovery control"
 	}
 	return auditcontract.AppendRequest{
 		IdempotencyKey: controlAuditIdempotencyKey(event, request, principal, idempotencyKey, operationID), OperationID: operationID,
@@ -311,7 +315,7 @@ func controlAuditRequest(event string, request monitoringcontract.ControlRequest
 			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
 			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
 		},
-		Summary: "Executed source-owned Monitoring recovery control", Metadata: metadata,
+		Summary: summary, Metadata: metadata,
 	}
 }
 
