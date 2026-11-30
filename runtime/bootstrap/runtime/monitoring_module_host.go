@@ -11,18 +11,25 @@ import (
 	"time"
 
 	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
+	"github.com/domainry/domainry-foundation/apperror"
+	identitysdk "github.com/domainry/domainry-identity-sdk"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
 	"github.com/domainry/domainry-monitoring-sdk/modulehost"
+	operationsapplication "github.com/domainry/domainry-runtime/runtime/application/operations"
+	operationsprojection "github.com/domainry/domainry-runtime/runtime/domain/operations/projection"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
 const runtimeMonitoringOwner = "runtime"
 
 type monitoringModuleHost struct {
-	identity        monitoringcontract.Identity
-	providers       []modulehost.Provider
-	detailResolvers map[string]modulehost.TraceDetailResolver
-	audit           auditcontract.Appender
+	identity         monitoringcontract.Identity
+	providers        []modulehost.Provider
+	detailResolvers  map[string]modulehost.TraceDetailResolver
+	controlExecutors map[string]modulehost.ControlExecutor
+	operations       *operationsapplication.OperationsApplicationService
+	audit            auditcontract.Appender
 }
 
 // monitoringProviderBinding avoids a Descriptor method collision between a
@@ -31,6 +38,10 @@ type monitoringModuleHost struct {
 // only owns registration and never reaches into module implementation state.
 type monitoringProviderBinding interface {
 	MonitoringProvider() modulehost.Provider
+}
+
+type monitoringControlExecutorBinding interface {
+	MonitoringControlExecutor() modulehost.ControlExecutor
 }
 
 func monitoringProvidersFrom(bindings ...any) []modulehost.Provider {
@@ -47,10 +58,46 @@ func monitoringProvidersFrom(bindings ...any) []modulehost.Provider {
 	return providers
 }
 
+func monitoringControlExecutorsFrom(bindings ...any) (map[string]modulehost.ControlExecutor, error) {
+	executors := make(map[string]modulehost.ControlExecutor)
+	for _, binding := range bindings {
+		providerBinding, hasProvider := binding.(monitoringProviderBinding)
+		executorBinding, hasExecutor := binding.(monitoringControlExecutorBinding)
+		if !hasExecutor {
+			continue
+		}
+		if !hasProvider {
+			return nil, fmt.Errorf("Monitoring control executor has no source-owned provider")
+		}
+		provider, executor := providerBinding.MonitoringProvider(), executorBinding.MonitoringControlExecutor()
+		if provider == nil || executor == nil {
+			return nil, fmt.Errorf("Monitoring control executor bridge is incomplete")
+		}
+		owner := strings.TrimSpace(provider.Descriptor().Owner)
+		if owner == "" || provider.Descriptor().Validate() != nil {
+			return nil, fmt.Errorf("Monitoring control executor Owner is invalid")
+		}
+		if _, duplicated := executors[owner]; duplicated {
+			return nil, fmt.Errorf("Monitoring control executor Owner %q is duplicated", owner)
+		}
+		executors[owner] = executor
+	}
+	return executors, nil
+}
+
 func newMonitoringModuleHost(sources *runtimeMonitoringSources, projectKey, schemaVersion string, audit auditcontract.Appender, providers ...modulehost.Provider) monitoringModuleHost {
 	host, err := newMonitoringModuleHostWithResolvers(sources, projectKey, schemaVersion, audit, nil, providers...)
 	if err != nil {
 		panic(err)
+	}
+	return host
+}
+
+func (host monitoringModuleHost) withControlExecution(operations *operationsapplication.OperationsApplicationService, executors map[string]modulehost.ControlExecutor) monitoringModuleHost {
+	host.operations = operations
+	host.controlExecutors = make(map[string]modulehost.ControlExecutor, len(executors))
+	for owner, executor := range executors {
+		host.controlExecutors[owner] = executor
 	}
 	return host
 }
@@ -136,6 +183,171 @@ func (host monitoringModuleHost) ResolveTraceDetail(ctx context.Context, request
 	return detail, nil
 }
 
+// ExecuteControl preserves all three recovery boundaries: the Monitoring HTTP
+// adapter has already enforced both exact permissions with DataScopeAll;
+// Runtime rechecks the source declaration and the current authenticated
+// Principal, persists a semantic idempotency receipt, and writes requested and
+// terminal Audit events around the source-owned application callback.
+func (host monitoringModuleHost) ExecuteControl(ctx context.Context, request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey string) (monitoringcontract.ControlReceipt, error) {
+	if err := request.Validate(); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorDenied, err)
+	}
+	if err := monitoringcontract.ValidateControlIdempotencyKey(idempotencyKey); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorInvalid, err)
+	}
+	if host.operations == nil || host.audit == nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorAuditUnavailable, nil)
+	}
+	executor := host.controlExecutors[request.Owner]
+	provider := host.provider(request.Owner)
+	if provider == nil || executor == nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorNotFound, nil)
+	}
+	control, err := currentControl(ctx, provider, request.Control)
+	if err != nil {
+		return monitoringcontract.ControlReceipt{}, err
+	}
+	definition, found := operationsprojection.OperationsDefinition(request.Control)
+	if !found || definition.Owner != request.Owner || definition.ResourceType != request.ResourceType || definition.ActionKey != control.Permission {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, errors.New("Monitoring control declaration does not match Runtime Operations"))
+	}
+	identityPrincipal, ok := identitysdk.PrincipalFromContext(ctx)
+	if !ok || !identityPrincipal.Known || strings.TrimSpace(identityPrincipal.WorkspaceID) != principal.WorkspaceID || strings.TrimSpace(identityPrincipal.UserID) != principal.SubjectID ||
+		(principal.AuthorizationRevision != "" && strings.TrimSpace(identityPrincipal.AuthorizationRevision) != principal.AuthorizationRevision) {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorDenied, nil)
+	}
+	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.requested", request, principal, idempotencyKey, "")); err != nil {
+		return monitoringcontract.ControlReceipt{}, err
+	}
+	runtimePrincipal := principalmodel.NewPrincipalFromIdentity(identityPrincipal, principal.RequestID)
+	ownerExecute := func(ownerContext context.Context) (any, error) {
+		return executor.ExecuteControl(ownerContext, request, principal, idempotencyKey)
+	}
+	result, err := host.operations.ExecuteOwnerOperation(ctx, operationsapplication.OperationsOwnerExecutionRequest{
+		Kind: request.Control, ResourceType: request.ResourceType, ResourceID: request.ResourceID,
+		Reason: request.Reason, Reference: request.Reference, Key: idempotencyKey,
+		Payload: map[string]any{"expected_revision": request.ExpectedRevision},
+		ReplayReadiness: func(replayContext context.Context, _ any) error {
+			// The Owner receives the same key. Its own application idempotency
+			// returns the existing result while rechecking current authorization
+			// and resource readiness; no mutation is repeated.
+			_, replayErr := executor.ExecuteControl(replayContext, request, principal, idempotencyKey)
+			return replayErr
+		},
+	}, runtimePrincipal, ownerExecute)
+	if err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringControlError(err)
+	}
+	var receipt monitoringcontract.ControlReceipt
+	if err := json.Unmarshal(result.Receipt.Result, &receipt); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
+	}
+	receipt.OperationID = result.Receipt.Command.OperationID
+	receipt.Replayed = result.Replayed
+	if result.Receipt.Command.FinishedAt != nil {
+		receipt.ExecutedAt = result.Receipt.Command.FinishedAt.UTC()
+	}
+	if err := receipt.ValidateFor(request); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
+	}
+	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.executed", request, principal, idempotencyKey, receipt.OperationID)); err != nil {
+		return monitoringcontract.ControlReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func (host monitoringModuleHost) provider(owner string) modulehost.Provider {
+	for _, provider := range host.providers {
+		if provider != nil && provider.Descriptor().Owner == owner {
+			return provider
+		}
+	}
+	return nil
+}
+
+func currentControl(ctx context.Context, provider modulehost.Provider, key string) (monitoringcontract.ControlDescriptor, error) {
+	observation, err := provider.Observe(ctx)
+	if err != nil {
+		return monitoringcontract.ControlDescriptor{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
+	}
+	observation = observation.Normalize()
+	if observation.Descriptor.Owner != provider.Descriptor().Owner || observation.Descriptor.SchemaHash != provider.Descriptor().SchemaHash || observation.Validate() != nil {
+		return monitoringcontract.ControlDescriptor{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, errors.New("Monitoring Owner observation is invalid"))
+	}
+	for _, control := range observation.Controls {
+		if control.Key == key {
+			return control, nil
+		}
+	}
+	return monitoringcontract.ControlDescriptor{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorNotFound, nil)
+}
+
+func (host monitoringModuleHost) appendControlAudit(ctx context.Context, request auditcontract.AppendRequest) error {
+	auditContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := host.audit.Append(auditContext, request); err != nil {
+		return monitoringcontract.NewControlError(monitoringcontract.ControlErrorAuditUnavailable, err)
+	}
+	return nil
+}
+
+func controlAuditRequest(event string, request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey, operationID string) auditcontract.AppendRequest {
+	revision := any(nil)
+	if request.ExpectedRevision != nil {
+		revision = *request.ExpectedRevision
+	}
+	metadata := map[string]any{
+		"owner": request.Owner, "control": request.Control, "resource_type": request.ResourceType,
+		"expected_revision": revision, "replayed_operation": operationID != "",
+	}
+	return auditcontract.AppendRequest{
+		IdempotencyKey: controlAuditIdempotencyKey(event, request, principal, idempotencyKey, operationID), OperationID: operationID,
+		CausationID: principal.RequestID, Family: auditcontract.EventFamilyRuntimeOperations, Event: event,
+		ObjectKey: request.Control, RecordID: request.ResourceID,
+		Actor: auditcontract.Actor{
+			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
+			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
+		},
+		Summary: "Executed source-owned Monitoring recovery control", Metadata: metadata,
+	}
+}
+
+func controlAuditIdempotencyKey(event string, request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey, operationID string) string {
+	payload, _ := json.Marshal(struct {
+		Event          string                              `json:"event"`
+		Request        monitoringcontract.ControlRequest   `json:"request"`
+		Principal      monitoringcontract.ControlPrincipal `json:"principal"`
+		IdempotencyKey string                              `json:"idempotency_key"`
+		OperationID    string                              `json:"operation_id"`
+	}{Event: event, Request: request, Principal: principal, IdempotencyKey: idempotencyKey, OperationID: operationID})
+	digest := sha256.Sum256(payload)
+	return "monitoring-control:" + hex.EncodeToString(digest[:])
+}
+
+func monitoringControlError(err error) error {
+	if typed := monitoringcontract.ControlErrorCodeOf(err); typed != monitoringcontract.ControlErrorUnavailable {
+		return err
+	}
+	switch apperror.KindOf(err) {
+	case apperror.KindBadRequest:
+		return monitoringcontract.NewControlError(monitoringcontract.ControlErrorInvalid, err)
+	case apperror.KindForbidden:
+		return monitoringcontract.NewControlError(monitoringcontract.ControlErrorDenied, err)
+	case apperror.KindNotFound:
+		return monitoringcontract.NewControlError(monitoringcontract.ControlErrorNotFound, err)
+	case apperror.KindConflict:
+		if apperror.CodeOf(err) == "backend.operations.in_progress" {
+			return monitoringcontract.NewControlError(monitoringcontract.ControlErrorInProgress, err)
+		}
+		return monitoringcontract.NewControlError(monitoringcontract.ControlErrorConflict, err)
+	default:
+		return monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
+	}
+}
+
 func safelyResolveTraceDetail(ctx context.Context, resolver modulehost.TraceDetailResolver, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (detail monitoringcontract.TraceDetail, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -182,6 +394,7 @@ func traceDetailAuditIdempotencyKey(request monitoringcontract.TraceDetailReques
 
 var _ modulehost.Host = monitoringModuleHost{}
 var _ modulehost.TraceDetailHost = monitoringModuleHost{}
+var _ modulehost.ControlHost = monitoringModuleHost{}
 var _ modulehost.Provider = runtimeMonitoringProvider{}
 
 func openMonitoringBinding(ctx context.Context, factory monitoringsdk.Factory, application monitoringsdk.ApplicationRef, host monitoringModuleHost) (monitoringsdk.Binding, error) {

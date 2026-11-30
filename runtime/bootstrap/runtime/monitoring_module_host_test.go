@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,13 +14,16 @@ import (
 	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
 	capacityplatform "github.com/domainry/domainry-foundation/capacity"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
+	identitysdk "github.com/domainry/domainry-identity-sdk"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
 	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	"github.com/domainry/domainry-runtime/pkg/runtimefile"
 	businesseventapplication "github.com/domainry/domainry-runtime/runtime/application/businessevent"
+	operationsapplication "github.com/domainry/domainry-runtime/runtime/application/operations"
 	deploymentmodel "github.com/domainry/domainry-runtime/runtime/domain/deployment/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
+	operationspersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/operations"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/redisdiagnostics"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
@@ -78,6 +82,19 @@ type runtimeStorageCapacityStub struct {
 
 type monitoringProviderBindingStub struct {
 	provider monitoringmodulehost.Provider
+}
+
+type monitoringControlBindingStub struct {
+	provider monitoringmodulehost.Provider
+	executor monitoringmodulehost.ControlExecutor
+}
+
+func (stub monitoringControlBindingStub) MonitoringProvider() monitoringmodulehost.Provider {
+	return stub.provider
+}
+
+func (stub monitoringControlBindingStub) MonitoringControlExecutor() monitoringmodulehost.ControlExecutor {
+	return stub.executor
 }
 
 func (stub monitoringProviderBindingStub) MonitoringProvider() monitoringmodulehost.Provider {
@@ -206,6 +223,119 @@ func TestRuntimeMonitoringHostRegistersModuleProviderBridge(t *testing.T) {
 	}
 	if _, ok := host.Providers()[0].(monitoringmodulehost.TraceDetailResolver); !ok {
 		t.Fatal("Runtime Monitoring provider omitted its source-owned Trace detail resolver")
+	}
+}
+
+type controlProviderStub struct {
+	descriptor monitoringcontract.OwnerDescriptor
+}
+
+func (provider controlProviderStub) Descriptor() monitoringcontract.OwnerDescriptor {
+	return provider.descriptor
+}
+
+func (provider controlProviderStub) Observe(context.Context) (monitoringcontract.OwnerObservation, error) {
+	return monitoringcontract.OwnerObservation{
+		Descriptor: provider.descriptor, ObservedAt: time.Now().UTC(), Status: monitoringcontract.OwnerStatusDegraded,
+		Capacities: []monitoringcontract.CapacityObservation{}, Queues: []monitoringcontract.QueueObservation{}, Dependencies: []monitoringcontract.DependencyObservation{}, SLOInputs: []monitoringcontract.SLOInput{},
+		Controls: []monitoringcontract.ControlDescriptor{{Key: "report.retry", Label: "Retry failed Report snapshot", Effect: "write", Risk: "medium", Permission: "report.snapshots.refresh"}},
+	}, nil
+}
+
+type controlExecutorStub struct {
+	calls     int
+	mutations int
+	keys      map[string]bool
+}
+
+func (executor *controlExecutorStub) ExecuteControl(_ context.Context, request monitoringcontract.ControlRequest, _ monitoringcontract.ControlPrincipal, key string) (monitoringcontract.ControlReceipt, error) {
+	executor.calls++
+	replayed := executor.keys[key]
+	if !replayed {
+		executor.keys[key] = true
+		executor.mutations++
+	}
+	return monitoringcontract.ControlReceipt{
+		ContractVersion: monitoringcontract.ControlContractVersion, Owner: request.Owner, Control: request.Control,
+		ResourceType: request.ResourceType, ResourceID: request.ResourceID, OperationID: "owner-operation-1",
+		Outcome: "succeeded", ResourceState: "succeeded", Replayed: replayed, ExecutedAt: time.Now().UTC(),
+	}, nil
+}
+
+type controlAuditStub struct {
+	requests []auditcontract.AppendRequest
+	err      error
+}
+
+func (audit *controlAuditStub) Append(_ context.Context, request auditcontract.AppendRequest) (auditcontract.Event, error) {
+	if audit.err != nil {
+		return auditcontract.Event{}, audit.err
+	}
+	event, err := auditcontract.BuildEvent(request, time.Now().UTC())
+	if err != nil {
+		return auditcontract.Event{}, err
+	}
+	audit.requests = append(audit.requests, request)
+	return event, nil
+}
+
+func TestRuntimeMonitoringControlUsesOperationsIdempotencyAndAudit(t *testing.T) {
+	store, err := prepareRuntimeStore(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "runtime.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	operationsStore := operationspersistence.NewOperationsStore(store)
+	operations := operationsapplication.NewOperationsApplicationService(operationsStore, nil, nil, func() string { return "monitoring-operation-1" })
+	descriptor := monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: "report", Module: "report", Service: "domainry-report", Topology: "module", FreshnessSeconds: 30, ControlKeys: []string{"report.retry"}})
+	provider := controlProviderStub{descriptor: descriptor}
+	executor := &controlExecutorStub{keys: map[string]bool{}}
+	audit := &controlAuditStub{}
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", audit, provider).withControlExecution(operations, map[string]monitoringmodulehost.ControlExecutor{"report": executor})
+
+	now := time.Now().UTC()
+	bundle := identitysdk.AccessBundle{
+		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "revision-1", ExpiresAt: now.Add(time.Hour),
+		Subject:        identitysdk.Subject{WorkspaceID: "workspace", SubjectID: "operator"},
+		FunctionGrants: []identitysdk.FunctionGrant{{Resource: "report.snapshots", Action: "refresh", Effect: identitysdk.EffectAllow}},
+		DataPolicies:   []identitysdk.DataPolicy{{Key: "report-snapshots-refresh", Resource: "report.snapshots", Action: "refresh", Effect: identitysdk.EffectAllow, DataScopes: []identitysdk.DataScope{identitysdk.DataScopeAll}}},
+	}
+	identityPrincipal := identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", AccessBundle: &bundle}
+	ctx := identitysdk.WithRequestIdentity(t.Context(), identitysdk.RequestIdentity{AccessToken: "browser-token", Principal: identityPrincipal})
+	request := monitoringcontract.ControlRequest{ContractVersion: monitoringcontract.ControlContractVersion, Owner: "report", Control: "report.retry", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot", Reference: "INC-42"}
+	principal := monitoringcontract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "request-1"}
+	first, err := host.ExecuteControl(ctx, request, principal, "control-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := host.ExecuteControl(ctx, request, principal, "control-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.OperationID == "" || first.Replayed || replay.OperationID != first.OperationID || !replay.Replayed || executor.mutations != 1 || executor.calls != 2 {
+		t.Fatalf("first=%+v replay=%+v executor=%+v", first, replay, executor)
+	}
+	if len(audit.requests) != 4 || audit.requests[0].Event != "monitoring.control.requested" || audit.requests[1].Event != "monitoring.control.executed" || audit.requests[1].OperationID != first.OperationID {
+		t.Fatalf("audit requests=%+v", audit.requests)
+	}
+
+	audit.err = errors.New("audit unavailable")
+	if _, err := host.ExecuteControl(ctx, request, principal, "control-2"); monitoringcontract.ControlErrorCodeOf(err) != monitoringcontract.ControlErrorAuditUnavailable || executor.mutations != 1 {
+		t.Fatalf("audit failure err=%v mutations=%d", err, executor.mutations)
+	}
+}
+
+func TestRuntimeMonitoringControlRegistryRequiresSourceProvider(t *testing.T) {
+	provider := controlProviderStub{descriptor: monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: "report", Module: "report", Service: "domainry-report", Topology: "module", FreshnessSeconds: 30})}
+	executor := &controlExecutorStub{keys: map[string]bool{}}
+	executors, err := monitoringControlExecutorsFrom(struct{}{}, monitoringControlBindingStub{provider: provider, executor: executor})
+	if err != nil || executors["report"] != executor {
+		t.Fatalf("executors=%v err=%v", executors, err)
+	}
+	if _, err := monitoringControlExecutorsFrom(struct {
+		monitoringControlExecutorBinding
+	}{monitoringControlExecutorBinding: monitoringControlBindingStub{executor: executor}}); err == nil {
+		t.Fatal("control executor without provider accepted")
 	}
 }
 

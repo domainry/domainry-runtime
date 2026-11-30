@@ -32,6 +32,7 @@ import (
 	auditapplication "github.com/domainry/domainry-runtime/runtime/application/auditbinding"
 	deploymentapplication "github.com/domainry/domainry-runtime/runtime/application/deployment"
 	notificationfacade "github.com/domainry/domainry-runtime/runtime/application/notificationfacade"
+	operationsapplication "github.com/domainry/domainry-runtime/runtime/application/operations"
 	publicationhandoff "github.com/domainry/domainry-runtime/runtime/application/publicationhandoff"
 	composition "github.com/domainry/domainry-runtime/runtime/bootstrap/composition"
 	transportbootstrap "github.com/domainry/domainry-runtime/runtime/bootstrap/transport"
@@ -44,6 +45,7 @@ import (
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	deploymentpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/deployment"
 	notificationpublication "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/notificationpublication"
+	operationspersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/operations"
 	publicationhandoffpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicationhandoff"
 	recordpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
 	workflowpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workflow"
@@ -500,9 +502,15 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	// of that immutable registry; remote SaaS bindings intentionally expose no
 	// local provider and are skipped by monitoringProvidersFrom.
 	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, publicationhandoffpersistence.NewPublicationStore(store), cfg)
-	monitoringProviders := monitoringProvidersFrom(identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, schedulerBinding, notificationBinding, serviceAssembly.dataExchangeBinding, reportBinding, auditBinding, serviceAssembly.lifecycleBinding, metadataBinding)
+	monitoringOwnerBindings := []any{identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, schedulerBinding, notificationBinding, serviceAssembly.dataExchangeBinding, reportBinding, auditBinding, serviceAssembly.lifecycleBinding, metadataBinding}
+	monitoringProviders := monitoringProvidersFrom(monitoringOwnerBindings...)
+	monitoringControlExecutors, err := monitoringControlExecutorsFrom(monitoringOwnerBindings...)
+	mustCompleteRuntimeStartup(err)
 	monitoringHost, err := newMonitoringModuleHostWithResolvers(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, auditBinding.Appender(), startupOptions.MonitoringTraceDetailResolvers, monitoringProviders...)
 	mustCompleteRuntimeStartup(err)
+	monitoringOperationsStore := operationspersistence.NewOperationsStore(store)
+	monitoringOperations := operationsapplication.NewOperationsApplicationService(monitoringOperationsStore, records.Applications().RuntimeStatus, nil, nil)
+	monitoringHost = monitoringHost.withControlExecution(monitoringOperations, monitoringControlExecutors)
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
 		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}

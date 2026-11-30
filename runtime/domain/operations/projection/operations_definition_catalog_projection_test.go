@@ -9,7 +9,7 @@ import (
 
 func TestOperationsDefinitionCatalogDeclaresCompleteOperationContract(t *testing.T) {
 	definitions := OperationsDefinitions()
-	if len(definitions) != 30 {
+	if len(definitions) != 31 {
 		t.Fatalf("operation definitions=%d", len(definitions))
 	}
 	seen := map[string]bool{}
@@ -38,7 +38,7 @@ func TestOperationsDefinitionCatalogDeclaresCompleteOperationContract(t *testing
 		}
 		retentionClasses[definition.Retention.Class]++
 	}
-	if retentionClasses[operationsmodel.OperationsRetentionTechnical] != 3 || retentionClasses[operationsmodel.OperationsRetentionLegalAudit] != 27 {
+	if retentionClasses[operationsmodel.OperationsRetentionTechnical] != 3 || retentionClasses[operationsmodel.OperationsRetentionLegalAudit] != 28 {
 		t.Fatalf("retention classes=%#v", retentionClasses)
 	}
 	for _, kind := range []string{"dead_letter.inspect", "bulk_operation.dry_run", "diagnostics.snapshot"} {
@@ -47,7 +47,7 @@ func TestOperationsDefinitionCatalogDeclaresCompleteOperationContract(t *testing
 			t.Errorf("technical kind %s retention=%#v", kind, definition.Retention)
 		}
 	}
-	for _, required := range []string{"workflow.execution.retry", "automation.rule.enable", "runtime.publication.retry", "backup.create", "backup.restore", "retention.cleanup", "database.retirement.execute", "runtime.maintenance.enable", "worker.owner.pause", "runtime.instance.drain", "worker.lease.force_release", "dead_letter.retry", "bulk_operation.dry_run", "diagnostics.snapshot", "break_glass.enable"} {
+	for _, required := range []string{"workflow.execution.retry", "automation.rule.enable", "runtime.publication.retry", "report.retry", "backup.create", "backup.restore", "retention.cleanup", "database.retirement.execute", "runtime.maintenance.enable", "worker.owner.pause", "runtime.instance.drain", "worker.lease.force_release", "dead_letter.retry", "bulk_operation.dry_run", "diagnostics.snapshot", "break_glass.enable"} {
 		if !seen[required] {
 			t.Errorf("missing operation definition %s", required)
 		}

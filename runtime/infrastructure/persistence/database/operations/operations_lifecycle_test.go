@@ -24,7 +24,7 @@ func TestOperationsLifecycleSpecsAreClosedByRegisteredKindRetentionAndScope(t *t
 			}
 		}
 	}
-	if len(seen) != 30 {
+	if len(seen) != 31 {
 		t.Fatalf("registered lifecycle kinds=%d", len(seen))
 	}
 	specs := operationsLifecycleSpecs()
