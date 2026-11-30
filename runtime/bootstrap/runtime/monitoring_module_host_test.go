@@ -372,6 +372,23 @@ func TestRuntimeMonitoringControlRegistryRequiresSourceProvider(t *testing.T) {
 	}
 }
 
+func TestControlVerificationAuditIsStableAcrossEquivalentPollRequests(t *testing.T) {
+	request := monitoringcontract.ControlRequest{ContractVersion: monitoringcontract.ControlContractVersion, Owner: "report", Control: "report.retry", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot"}
+	principal := monitoringcontract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "request-1"}
+	revision := int64(2)
+	receipt := monitoringcontract.ControlReceipt{
+		ContractVersion: monitoringcontract.ControlContractVersion, Owner: request.Owner, Control: request.Control,
+		ResourceType: request.ResourceType, ResourceID: request.ResourceID, OperationID: "operation-1", Outcome: "succeeded", ResourceState: "succeeded", ExecutedAt: time.Now().UTC(),
+		Verification: &monitoringcontract.ControlVerification{Status: monitoringcontract.ControlVerificationVerified, ResourceState: "succeeded", Revision: &revision, QueueKey: "report.snapshot_recovery", QueueState: monitoringcontract.ControlQueueConverged, ObservedAt: time.Now().UTC()},
+	}
+	first := controlVerificationAuditRequest(request, principal, "control-1", receipt)
+	principal.RequestID = "request-2"
+	second := controlVerificationAuditRequest(request, principal, "control-1", receipt)
+	if first.IdempotencyKey != second.IdempotencyKey || first.CausationID != receipt.OperationID || second.CausationID != receipt.OperationID || first.Actor.RequestID != receipt.OperationID || second.Actor.RequestID != receipt.OperationID {
+		t.Fatalf("first=%+v second=%+v", first, second)
+	}
+}
+
 type traceDetailProviderStub struct {
 	descriptor monitoringcontract.OwnerDescriptor
 	detail     monitoringcontract.TraceDetail

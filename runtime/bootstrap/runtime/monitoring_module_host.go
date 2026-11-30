@@ -371,12 +371,12 @@ func controlVerificationAuditRequest(request monitoringcontract.ControlRequest, 
 	}
 	return auditcontract.AppendRequest{
 		IdempotencyKey: controlVerificationAuditIdempotencyKey(request, principal, idempotencyKey, receipt),
-		OperationID:    receipt.OperationID, CausationID: principal.RequestID,
+		OperationID:    receipt.OperationID, CausationID: receipt.OperationID,
 		Family: auditcontract.EventFamilyRuntimeOperations, Event: "monitoring.control.verification_observed",
 		ObjectKey: request.Control, RecordID: request.ResourceID,
 		Actor: auditcontract.Actor{
 			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
-			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
+			Kind: "human", RequestID: receipt.OperationID, AuthorizationRevision: principal.AuthorizationRevision,
 		},
 		Summary: "Observed source-owned Monitoring recovery verification", Metadata: metadata,
 	}
