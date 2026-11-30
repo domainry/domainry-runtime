@@ -94,8 +94,8 @@ github.com/domainry/domainry-agent v0.1.115 h1:UPdU66jyBbiDKb9Su1+HMWh7tQx3lsC61
 github.com/domainry/domainry-agent v0.1.115/go.mod h1:TDcDzPllDsgu3wJwDBusj7zzRSan7xZStqFG9/Sl8ZQ=
 github.com/domainry/domainry-agent-sdk v0.1.66-0.20261129204437-06e29aec0694 h1:32z9mRqKFF6QTl31XXhPGjOHmh3lwBzZKQ6h95uHq+Y=
 github.com/domainry/domainry-agent-sdk v0.1.66-0.20261129204437-06e29aec0694/go.mod h1:R+CON4e9ct2W+GjWD0+qI7HdPe87Wz6UTX82BJQiozc=
-github.com/domainry/domainry-audit v0.1.48 h1:tFn07rPGdY9NkN7L3BRNGskUSWQAFnX5biqXEoF+dDU=
-github.com/domainry/domainry-audit v0.1.48/go.mod h1:Kl349qW/XdIGsWu9au/UcofKnXTF+WnyBM+ry/tUAxc=
+github.com/domainry/domainry-audit v0.1.49 h1:4agN78WhmTvNrD4dSJ+S5X6wNBboOMa5+Fk9vwpGRD8=
+github.com/domainry/domainry-audit v0.1.49/go.mod h1:iqSoegR7kfApLjj3rPSaS6JiO8u5ULtWh5ZO3e5UygQ=
 github.com/domainry/domainry-audit-sdk v0.1.23 h1:9lXFm2AMSTCWSIdrKqNDVMi/KHZQAstzkOvtwdZaG9o=
 github.com/domainry/domainry-audit-sdk v0.1.23/go.mod h1:Peotv7Py4g5xv+cmot5zqEzCJpKZW81S4kkc21V0pVw=
 github.com/domainry/domainry-connector-sdk v0.1.26 h1:plwdOAOolNlfEIjBB0ZbX32a38zT1j+96Ftxze30H1U=

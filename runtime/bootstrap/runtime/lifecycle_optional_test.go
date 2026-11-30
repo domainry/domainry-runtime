@@ -57,6 +57,15 @@ func TestMinimalCRUDCompositionDoesNotInstallUnselectedCapabilityTables(t *testi
 	if err := store.BindAudit(audit); err != nil {
 		t.Fatal(err)
 	}
+	auditMonitoringBinding, ok := audit.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || auditMonitoringBinding.MonitoringProvider() == nil {
+		t.Fatal("Audit binding omitted its Monitoring provider")
+	}
+	if _, ok := auditMonitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Audit Monitoring provider omitted its source-owned Trace detail resolver")
+	}
 
 	assembly, err := assembleRuntimeServices(
 		t.Context(), cfg,
