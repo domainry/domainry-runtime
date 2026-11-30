@@ -6,6 +6,7 @@ package publicationmodel
 type Message struct {
 	ID                 int64          `json:"id"`
 	MessageID          string         `json:"message_id"`
+	TraceExecutionID   string         `json:"-"`
 	WorkspaceID        string         `json:"workspace_id,omitempty"`
 	OperationID        string         `json:"operation_id,omitempty"`
 	ConnectorKey       string         `json:"connector_key"`

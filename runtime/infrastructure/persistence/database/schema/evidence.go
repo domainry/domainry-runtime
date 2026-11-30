@@ -127,6 +127,7 @@ func EnsureEvidenceSchemaFor(ctx context.Context, s Store, capabilities Evidence
 		"_publication_outbox": {
 			physicalAutoIncrementID(s.Driver()),
 			"message_id " + text + " NOT NULL",
+			"trace_execution_id " + text + " NOT NULL DEFAULT ''",
 			"publication_type " + idempotencyScopeText + " NOT NULL DEFAULT 'integration.connector'",
 			"workspace_id " + idempotencyScopeText + " NOT NULL",
 			"operation_id " + text + " NOT NULL DEFAULT ''",

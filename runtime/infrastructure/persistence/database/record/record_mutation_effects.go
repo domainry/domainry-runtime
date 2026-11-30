@@ -23,6 +23,7 @@ import (
 	runtimeauditmodule "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/auditmodule"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/timevalue"
+	"github.com/domainry/domainry-runtime/runtime/monitoringmodel"
 
 	notificationpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/notification"
 	publicationhandoff "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicationhandoff"
@@ -99,13 +100,17 @@ func (r RecordStore) insertPublicationHandoffTx(ctx context.Context, tx Transact
 	if strings.TrimSpace(message.Status) == "" {
 		message.Status = "queued"
 	}
+	traceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID(message.WorkspaceID, message.MessageID)
+	if err != nil {
+		return fmt.Errorf("derive mutation outbox trace identity: %w", err)
+	}
 	message.CreatedAt = now
 	message.UpdatedAt = now
 	payload, err := database.MarshalTimeJSON(database.NonNilMap(message.Payload))
 	if err != nil {
 		return fmt.Errorf("encode mutation outbox payload: %w", err)
 	}
-	queryValue, args, buildErr := query.NewWorkspaceInsertBuilder(s.SQLRenderer, "_publication_outbox", message.WorkspaceID).Columns("message_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at").Values(message.MessageID, "integration.connector", "{}", message.OperationID, message.ConnectorKey, message.ConnectionKey, message.Operation, message.Status, string(payload), message.EventID, message.RequestRef, message.DedupKey, message.RequestFingerprint, message.ResponseRef, message.Error, "", message.AttemptCount, timevalue.Millis(message.NextAttemptAt), timevalue.Millis(message.LastAttemptAt), message.LeaseOwner, timevalue.Millis(message.LeaseExpiresAt), message.FencingToken, message.CreatedBy, timevalue.Millis(message.CreatedAt), timevalue.Millis(message.UpdatedAt)).Build()
+	queryValue, args, buildErr := query.NewWorkspaceInsertBuilder(s.SQLRenderer, "_publication_outbox", message.WorkspaceID).Columns("message_id", "trace_execution_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at").Values(message.MessageID, traceExecutionID, "integration.connector", "{}", message.OperationID, message.ConnectorKey, message.ConnectionKey, message.Operation, message.Status, string(payload), message.EventID, message.RequestRef, message.DedupKey, message.RequestFingerprint, message.ResponseRef, message.Error, "", message.AttemptCount, timevalue.Millis(message.NextAttemptAt), timevalue.Millis(message.LastAttemptAt), message.LeaseOwner, timevalue.Millis(message.LeaseExpiresAt), message.FencingToken, message.CreatedBy, timevalue.Millis(message.CreatedAt), timevalue.Millis(message.UpdatedAt)).Build()
 	if buildErr != nil {
 		return buildErr
 	}

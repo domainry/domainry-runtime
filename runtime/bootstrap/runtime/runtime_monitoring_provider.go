@@ -57,6 +57,10 @@ type runtimeHTTPMonitoringSource interface {
 
 type runtimeRedisSnapshotSource func(context.Context, string) redisdiagnostics.ComponentSnapshot
 
+type runtimeTraceDetailSource interface {
+	RuntimeTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error)
+}
+
 // runtimeMonitoringSources is the process composition-owned join point for
 // Runtime facts. Every fact still comes from the component that enforces it;
 // Monitor never parses Prometheus output or reads private database tables.
@@ -68,14 +72,15 @@ type runtimeMonitoringSources struct {
 	rateLimitRedisConfigured bool
 	principalRedisConfigured bool
 	redisSnapshot            runtimeRedisSnapshotSource
+	traceDetail              runtimeTraceDetailSource
 
 	mu   sync.RWMutex
 	http runtimeHTTPMonitoringSource
 }
 
-func newRuntimeMonitoringSources(status runtimeMonitoringStatus, database runtimeDatabaseMonitoringSource, worker runtimeWorkerMonitoringSource, objectStorage runtimefile.BlobStore, cfg config.Config) *runtimeMonitoringSources {
+func newRuntimeMonitoringSources(status runtimeMonitoringStatus, database runtimeDatabaseMonitoringSource, worker runtimeWorkerMonitoringSource, objectStorage runtimefile.BlobStore, traceDetail runtimeTraceDetailSource, cfg config.Config) *runtimeMonitoringSources {
 	return &runtimeMonitoringSources{
-		status: status, database: database, worker: worker, objectStorage: objectStorage,
+		status: status, database: database, worker: worker, objectStorage: objectStorage, traceDetail: traceDetail,
 		rateLimitRedisConfigured: strings.EqualFold(strings.TrimSpace(cfg.RateLimitBackend), "redis"),
 		principalRedisConfigured: strings.EqualFold(strings.TrimSpace(cfg.PrincipalCacheBackend), "redis"),
 		redisSnapshot:            redisdiagnostics.Snapshot,
@@ -133,6 +138,26 @@ func newRuntimeMonitoringProvider(sources *runtimeMonitoringSources) runtimeMoni
 
 func (provider runtimeMonitoringProvider) Descriptor() monitoringcontract.OwnerDescriptor {
 	return provider.descriptor
+}
+
+func (provider runtimeMonitoringProvider) ResolveTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	if err := request.Validate(); err != nil || request.Owner != runtimeMonitoringOwner {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorDenied, err)
+	}
+	if provider.sources == nil || provider.sources.traceDetail == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	}
+	detail, err := provider.sources.traceDetail.RuntimeTraceDetail(ctx, request, principal)
+	if err != nil {
+		return monitoringcontract.TraceDetail{}, err
+	}
+	if err := detail.ValidateFor(request); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, err)
+	}
+	return detail, nil
 }
 
 func (provider runtimeMonitoringProvider) Observe(ctx context.Context) (monitoringcontract.OwnerObservation, error) {
@@ -436,6 +461,7 @@ func runtimeObservationStatus(capacities []monitoringcontract.CapacityObservatio
 }
 
 var _ modulehost.Provider = runtimeMonitoringProvider{}
+var _ modulehost.TraceDetailResolver = runtimeMonitoringProvider{}
 var _ runtimeWorkerMonitoringSource = (*workerplatform.Controller)(nil)
 var _ runtimeDatabaseMonitoringSource = (*persistence.RuntimeStore)(nil)
 

@@ -25,6 +25,7 @@ import (
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 	auditpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/auditmodule"
 	recordpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
+	"github.com/domainry/domainry-runtime/runtime/monitoringmodel"
 	"github.com/domainry/domainry-runtime/testsupport/notificationsdkfixture"
 )
 
@@ -288,12 +289,16 @@ func TestBusinessActionExecutionStoreCommitsFactsAndReceiptInOneTransaction(t *t
 			t.Fatalf("table=%s count=%d err=%v", table, count, err)
 		}
 	}
-	var connectorKey, connectionKey, operationKey, contractSHA256 string
-	if err := store.DB().QueryRow("SELECT connector_key, connection_key, operation, request_fingerprint FROM "+store.Identifier("_publication_outbox")+" WHERE message_id = "+store.Placeholder(1), "durable_intent:execution-1:0").Scan(&connectorKey, &connectionKey, &operationKey, &contractSHA256); err != nil {
+	var connectorKey, connectionKey, operationKey, contractSHA256, traceExecutionID string
+	if err := store.DB().QueryRow("SELECT connector_key, connection_key, operation, request_fingerprint, trace_execution_id FROM "+store.Identifier("_publication_outbox")+" WHERE message_id = "+store.Placeholder(1), "durable_intent:execution-1:0").Scan(&connectorKey, &connectionKey, &operationKey, &contractSHA256, &traceExecutionID); err != nil {
 		t.Fatal(err)
 	}
-	if connectorKey != "webhook" || connectionKey != "primary" || operationKey != "notify" || contractSHA256 != strings.Repeat("a", 64) {
-		t.Fatalf("persisted Action intent identity=%q/%q/%q hash=%q", connectorKey, connectionKey, operationKey, contractSHA256)
+	wantTraceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID("workspace-a", "durable_intent:execution-1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if connectorKey != "webhook" || connectionKey != "primary" || operationKey != "notify" || contractSHA256 != strings.Repeat("a", 64) || traceExecutionID != wantTraceExecutionID {
+		t.Fatalf("persisted Action intent identity=%q/%q/%q hash=%q trace=%q", connectorKey, connectionKey, operationKey, contractSHA256, traceExecutionID)
 	}
 	replay, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: claim.Execution, RequestFingerprint: "fingerprint", LeaseOwner: "runtime-b", LeaseTTL: time.Minute, Now: now.Add(time.Second)})
 	if err != nil || replay.Decision != idempotency.DecisionReplay || replay.Execution.Result["record_id"] != "record-1" {

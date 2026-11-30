@@ -41,7 +41,7 @@ func TestPublicationOutboxFreshSchemaRetainsHandoffContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, required := range []string{
-		"publication_type", "workspace_id", "connector_key", "connection_key", "operation",
+		"trace_execution_id", "publication_type", "workspace_id", "connector_key", "connection_key", "operation",
 		"payload_json", "request_ref", "dedup_key", "request_fingerprint", "status",
 		"attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token",
 	} {
@@ -51,6 +51,7 @@ func TestPublicationOutboxFreshSchemaRetainsHandoffContract(t *testing.T) {
 	}
 	assertPublicationIndexColumns(t, runtimeStore, "uniq_runtime_publication_dedup", []string{"workspace_id", "publication_type", "connector_key", "connection_key", "operation", "dedup_key"})
 	assertPublicationIndexColumns(t, runtimeStore, "idx_runtime_publication_due", []string{"publication_type", "status", "next_attempt_at", "lease_expires_at", "created_at"})
+	assertPublicationIndexColumns(t, runtimeStore, "idx_runtime_publication_trace_execution", []string{"workspace_id", "trace_execution_id"})
 }
 
 func assertPublicationIndexColumns(t *testing.T, runtimeStore *database.RuntimeStore, index string, want []string) {

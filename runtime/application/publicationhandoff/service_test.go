@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	runtimeext "github.com/domainry/domainry-runtime/pkg/runtimeext"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
+	"github.com/domainry/domainry-runtime/runtime/monitoringmodel"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -108,13 +110,17 @@ func TestWorkerContinuesProducerTraceAndStripsTelemetryPayload(t *testing.T) {
 	producerSpanContext := producerSpan.SpanContext()
 	payload := telemetry.EnsureAsyncPayload(producerContext, map[string]any{"subject": "hello"})
 	producerSpan.End()
+	traceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID("workspace-primary", "message-linked")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{
-		MessageID: "message-linked", DedupKey: "dedup-linked", WorkspaceID: "workspace-primary", ConnectorKey: "email", Operation: "send", Payload: payload, Status: "queued",
+		MessageID: "message-linked", TraceExecutionID: traceExecutionID, DedupKey: "dedup-linked", WorkspaceID: "workspace-primary", ConnectorKey: "email", Operation: "send", Payload: payload, Status: "queued",
 	}}}
 	delivery := &deliveryProbe{}
 	service := NewPublicationHandoffApplicationService(Dependencies{Repository: &repository.publicationRepositoryProbe, WorkerRepository: repository, Delivery: delivery})
-	if _, err := service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-linked"}); err != nil {
+	if _, err = service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-linked"}); err != nil {
 		t.Fatal(err)
 	}
 	if !delivery.spanContext.IsValid() || delivery.spanContext.TraceID() != producerSpanContext.TraceID() || delivery.ownerExecutionID != "workflow-1" {
@@ -131,6 +137,20 @@ func TestWorkerContinuesProducerTraceAndStripsTelemetryPayload(t *testing.T) {
 	}
 	if workerSpan == nil || workerSpan.Parent().SpanID() != producerSpanContext.SpanID() || workerSpan.SpanContext().TraceID() != producerSpanContext.TraceID() || len(workerSpan.Links()) != 0 {
 		t.Fatalf("worker span=%#v producer=%v", workerSpan, producerSpanContext)
+	}
+	attributes := map[string]any{}
+	for _, value := range workerSpan.Attributes() {
+		attributes[string(value.Key)] = value.Value.AsInterface()
+	}
+	if attributes["domainry.owner"] != "runtime" || attributes["domainry.operation.key"] != monitoringmodel.RuntimePublicationExecuteOperation || attributes["domainry.execution_id"] != traceExecutionID || attributes["domainry.content.reference"] != monitoringmodel.RuntimePublicationContentReference(traceExecutionID) || attributes["domainry.attempt"] != int64(1) || attributes["domainry.outcome"] != "accepted" {
+		t.Fatalf("worker attributes=%v", attributes)
+	}
+	for _, forbidden := range []string{"workspace-primary", "message-linked", "dedup-linked", "email", "send", "hello"} {
+		for key, value := range attributes {
+			if strings.Contains(key, forbidden) || strings.Contains(fmt.Sprint(value), forbidden) {
+				t.Fatalf("private value %q escaped into span: %v", forbidden, attributes)
+			}
+		}
 	}
 }
 func (*deliveryProbe) Query(context.Context, string) (integrationsdk.DeliveryReceipt, error) {

@@ -19,6 +19,7 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/timevalue"
+	"github.com/domainry/domainry-runtime/runtime/monitoringmodel"
 )
 
 type PublicationStore struct {
@@ -112,6 +113,10 @@ func (s PublicationStore) InsertOutbox(ctx context.Context, workspaceID string, 
 			return publicationmodel.Message{}, fmt.Errorf("generate Runtime publication identity: %w", err)
 		}
 	}
+	value.TraceExecutionID, err = monitoringmodel.RuntimePublicationExecutionID(value.WorkspaceID, value.MessageID)
+	if err != nil {
+		return publicationmodel.Message{}, fmt.Errorf("derive Runtime publication trace identity: %w", err)
+	}
 	if strings.TrimSpace(value.Status) == "" {
 		value.Status = "queued"
 	}
@@ -125,8 +130,8 @@ func (s PublicationStore) InsertOutbox(ctx context.Context, workspaceID string, 
 	if err != nil {
 		return publicationmodel.Message{}, fmt.Errorf("encode Runtime publication payload: %w", err)
 	}
-	columns := []string{"message_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at"}
-	values := []any{value.MessageID, "integration.connector", "{}", value.OperationID, value.ConnectorKey, value.ConnectionKey, value.Operation, value.Status, string(payload), value.EventID, value.RequestRef, value.DedupKey, value.RequestFingerprint, value.ResponseRef, value.Error, "", value.AttemptCount, timevalue.Millis(value.NextAttemptAt), timevalue.Millis(value.LastAttemptAt), value.LeaseOwner, timevalue.Millis(value.LeaseExpiresAt), value.FencingToken, value.CreatedBy, timevalue.Millis(value.CreatedAt), timevalue.Millis(value.UpdatedAt)}
+	columns := []string{"message_id", "trace_execution_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at"}
+	values := []any{value.MessageID, value.TraceExecutionID, "integration.connector", "{}", value.OperationID, value.ConnectorKey, value.ConnectionKey, value.Operation, value.Status, string(payload), value.EventID, value.RequestRef, value.DedupKey, value.RequestFingerprint, value.ResponseRef, value.Error, "", value.AttemptCount, timevalue.Millis(value.NextAttemptAt), timevalue.Millis(value.LastAttemptAt), value.LeaseOwner, timevalue.Millis(value.LeaseExpiresAt), value.FencingToken, value.CreatedBy, timevalue.Millis(value.CreatedAt), timevalue.Millis(value.UpdatedAt)}
 	if err := s.store.GuardSubjectEvidenceWrite(ctx, s.db, workspaceID, "_publication_outbox", columns, values); err != nil {
 		return publicationmodel.Message{}, err
 	}
@@ -243,7 +248,7 @@ var _ publicationrepository.Repository = PublicationStore{}
 var _ publicationrepository.Reader = PublicationStore{}
 
 var publicationColumns = []string{
-	"id", "message_id", "workspace_id", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at",
+	"id", "message_id", "trace_execution_id", "workspace_id", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at",
 }
 
 type publicationScanner interface{ Scan(...any) error }
@@ -253,7 +258,7 @@ func scanPublication(row publicationScanner) (publicationmodel.Message, error) {
 	var payloadJSON string
 	var connectionKey, eventID, requestRef, responseRef, errorText sql.NullString
 	var nextAttemptAt, lastAttemptAt, leaseExpiresAt, createdAt, updatedAt int64
-	if err := row.Scan(&message.ID, &message.MessageID, &message.WorkspaceID, &message.OperationID, &message.ConnectorKey, &connectionKey, &message.Operation, &message.Status, &payloadJSON, &eventID, &requestRef, &message.DedupKey, &message.RequestFingerprint, &responseRef, &errorText, &message.AttemptCount, &nextAttemptAt, &lastAttemptAt, &message.LeaseOwner, &leaseExpiresAt, &message.FencingToken, &message.CreatedBy, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&message.ID, &message.MessageID, &message.TraceExecutionID, &message.WorkspaceID, &message.OperationID, &message.ConnectorKey, &connectionKey, &message.Operation, &message.Status, &payloadJSON, &eventID, &requestRef, &message.DedupKey, &message.RequestFingerprint, &responseRef, &errorText, &message.AttemptCount, &nextAttemptAt, &lastAttemptAt, &message.LeaseOwner, &leaseExpiresAt, &message.FencingToken, &message.CreatedBy, &createdAt, &updatedAt); err != nil {
 		return publicationmodel.Message{}, err
 	}
 	message.NextAttemptAt, message.LastAttemptAt, message.LeaseExpiresAt = timevalue.String(nextAttemptAt), timevalue.String(lastAttemptAt), timevalue.String(leaseExpiresAt)

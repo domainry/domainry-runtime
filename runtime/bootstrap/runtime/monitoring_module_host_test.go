@@ -97,6 +97,7 @@ func healthyRuntimeMonitoringSources() *runtimeMonitoringSources {
 		runtimeDatabaseMonitoringStub{snapshot: persistence.DatabaseMonitoringSnapshot{Ready: true, InUse: 4, MaxOpenConnections: 10}, available: true},
 		runtimeWorkerMonitoringStub{snapshot: workerplatform.ControllerSnapshot{State: workerplatform.ShutdownRunning, InFlight: 2, Limit: 8}},
 		runtimeStorageCapacityStub{snapshot: runtimefile.StorageCapacitySnapshot{UsedBytes: 25, ReservedBytes: 5, AvailableBytes: 70, TotalBytes: 100}},
+		nil,
 		config.Config{},
 	)
 	sources.bindHTTP(runtimeHTTPMonitoringStub{snapshot: runtimehttp.RuntimeCapacitySnapshot{
@@ -142,6 +143,7 @@ func TestRuntimeMonitoringProviderSurfacesFailuresWithoutLeakingErrors(t *testin
 		runtimeDatabaseMonitoringStub{snapshot: persistence.DatabaseMonitoringSnapshot{Ready: false, MaxOpenConnections: 10}, available: true},
 		runtimeWorkerMonitoringStub{snapshot: workerplatform.ControllerSnapshot{State: workerplatform.ShutdownPaused, Limit: 8}},
 		runtimeStorageCapacityStub{err: secretErr},
+		nil,
 		config.Config{RateLimitBackend: "redis", PrincipalCacheBackend: "redis"},
 	)
 	sources.redisSnapshot = func(context.Context, string) redisdiagnostics.ComponentSnapshot {
@@ -198,6 +200,9 @@ func TestRuntimeMonitoringHostRegistersModuleProviderBridge(t *testing.T) {
 	if len(host.Providers()) != 2 {
 		t.Fatalf("host providers=%d", len(host.Providers()))
 	}
+	if _, ok := host.Providers()[0].(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Runtime Monitoring provider omitted its source-owned Trace detail resolver")
+	}
 }
 
 type traceDetailProviderStub struct {
@@ -205,6 +210,44 @@ type traceDetailProviderStub struct {
 	detail     monitoringcontract.TraceDetail
 	err        error
 	principal  monitoringcontract.TraceDetailPrincipal
+}
+
+type runtimeTraceDetailSourceStub struct {
+	detail monitoringcontract.TraceDetail
+	err    error
+}
+
+func (source runtimeTraceDetailSourceStub) RuntimeTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	return source.detail, source.err
+}
+
+func TestRuntimeMonitoringProviderRoutesValidatedRuntimeTraceDetail(t *testing.T) {
+	executionID := "rtpub_" + strings.Repeat("a", 32)
+	attempt := 1
+	request := monitoringcontract.TraceDetailRequest{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: runtimeMonitoringOwner,
+		OwnerExecutionID: executionID, ContentReference: "runtime_publication:" + strings.Repeat("b", 64),
+		SpanKind: "runtime", OperationKey: "runtime.publication.execute", Attempt: &attempt,
+	}
+	payload := json.RawMessage(`{"status":"accepted"}`)
+	digest := sha256.Sum256(payload)
+	detail := monitoringcontract.TraceDetail{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: request.Owner,
+		OwnerExecutionID: request.OwnerExecutionID, ContentReference: request.ContentReference, SpanKind: request.SpanKind,
+		Title: "Runtime publication handoff", Redacted: true, RetrievedAt: time.Now().UTC(),
+		Sections: []monitoringcontract.TraceDetailSection{{
+			Key: "state", Label: "State", MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload,
+			PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(payload)),
+		}},
+	}
+	sources := healthyRuntimeMonitoringSources()
+	sources.traceDetail = runtimeTraceDetailSourceStub{detail: detail}
+	provider := newRuntimeMonitoringProvider(sources)
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("3", 32)}
+	resolved, err := provider.ResolveTraceDetail(t.Context(), request, principal)
+	if err != nil || resolved.ValidateFor(request) != nil {
+		t.Fatalf("detail=%+v err=%v", resolved, err)
+	}
 }
 
 func (provider *traceDetailProviderStub) Descriptor() monitoringcontract.OwnerDescriptor {

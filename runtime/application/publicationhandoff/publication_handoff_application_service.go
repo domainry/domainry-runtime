@@ -22,7 +22,7 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	publicationrepository "github.com/domainry/domainry-runtime/runtime/domain/publication/repository"
-	"go.opentelemetry.io/otel/trace"
+	"github.com/domainry/domainry-runtime/runtime/monitoringmodel"
 	"go.uber.org/zap"
 )
 
@@ -221,7 +221,7 @@ func (s *PublicationHandoffApplicationService) recoverLocators(ctx context.Conte
 	return result, nil
 }
 
-func (s *PublicationHandoffApplicationService) process(ctx context.Context, locator Locator) (publicationmodel.Message, error) {
+func (s *PublicationHandoffApplicationService) process(ctx context.Context, locator Locator) (result publicationmodel.Message, resultErr error) {
 	reader, ok := s.repository.(publicationrepository.Reader)
 	if !ok {
 		return publicationmodel.Message{}, errors.New("Runtime publication reader unavailable")
@@ -246,8 +246,9 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 	workerplatform.ObserveOutcome(queueKind, "claimed")
 	applicationPayload, asyncLink := telemetry.ConsumeAsyncPayload(claimed.Payload)
 	claimed.Payload = applicationPayload
-	ctx, executionSpan := telemetry.StartAsyncSpan(ctx, "domainry.runtime.worker", "runtime.publication.execute", asyncLink, trace.WithSpanKind(trace.SpanKindConsumer))
-	defer executionSpan.End()
+	ctx, executionSpan := monitoringmodel.StartRuntimePublicationSpan(ctx, asyncLink, claimed.TraceExecutionID, claimed.FencingToken)
+	outcome := "error"
+	defer func() { monitoringmodel.FinishRuntimePublicationSpan(executionSpan, outcome, resultErr) }()
 	if requestcontext.OwnerExecutionID(ctx) == "" {
 		ctx = requestcontext.WithOwnerExecutionID(ctx, claimed.MessageID)
 	}
@@ -290,6 +291,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 					}
 					if err == nil {
 						workerplatform.ObserveOutcome(queueKind, "completed")
+						outcome = "accepted"
 					} else {
 						workerplatform.ObserveOutcome(queueKind, "failed")
 					}
@@ -306,6 +308,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 		defer cancel()
 		queued, updateErr := s.workerRepo.UpdateOutboxStatus(cleanupCtx, claimed.WorkspaceID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "queued", "", "", s.worker.Clock.Now().Format(time.RFC3339))
 		workerplatform.ObserveOutcome(queueKind, "cancelled")
+		outcome = "cancelled"
 		return queued, updateErr
 	}
 	if claimed.AttemptCount >= maxHandoffAttempts {
@@ -313,6 +316,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 		if updateErr == nil {
 			workerplatform.ObserveOutcome(queueKind, "dead_letter")
 			logPublicationTransition(ctx, err, claimed, "dead_letter", false)
+			outcome = "dead_letter"
 		} else {
 			workerplatform.ObserveOutcome(queueKind, "failed")
 			return dead, errors.Join(err, updateErr)
@@ -328,6 +332,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 	}
 	workerplatform.ObserveOutcome(queueKind, "retry")
 	logPublicationTransition(ctx, err, claimed, "retry", true)
+	outcome = "retry"
 	return retry, err
 }
 
