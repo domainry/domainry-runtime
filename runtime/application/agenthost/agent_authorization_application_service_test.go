@@ -572,6 +572,21 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	if err != nil || len(authorized.Candidates) < 4 {
 		t.Fatalf("candidates=%#v err=%v", authorized.Candidates, err)
 	}
+	var proposal agentsdk.RouteCandidate
+	for _, candidate := range authorized.Candidates {
+		if candidate.RouteType == agentsdk.AgentRouteProposal {
+			proposal = candidate
+		}
+	}
+	properties, _ := proposal.InputSchema["properties"].(map[string]any)
+	amount, _ := properties["amount"].(map[string]any)
+	if proposal.TargetKey != "customer.update" || proposal.ObjectKey != "customer" || strings.Join(proposal.ReadableFields, ",") != "name" || amount["type"] != "integer" {
+		t.Fatalf("proposal schema hints=%#v", proposal)
+	}
+	crossObject := interactiveProposalRouteCandidate(visible, "invoice", "customer.update")
+	if crossObject.TargetKey != "customer.update" || crossObject.ObjectKey != "" || len(crossObject.ReadableFields) != 0 || crossObject.InputSchema != nil {
+		t.Fatalf("cross-object candidate disclosed schema hints: %#v", crossObject)
+	}
 	if _, found := findInteractiveAgent([]agentsdk.AgentSchema{{Key: "other"}}, "missing"); found {
 		t.Fatal("unexpected agent")
 	}
@@ -645,12 +660,17 @@ func agentAuthorizationFixture() (*AgentAuthorizationApplicationService, princip
 	entrypoint := agentsdk.AgentEntrypointAssignment{ContractVersion: agentsdk.AgentEntrypointContractVersion, Key: "assistant.global", AgentKey: "customer_agent", RequiredPermissions: []string{"customer.read"}, RoutePatterns: []string{"workspace.*"}, AllowedTaskKeys: []string{"customer.review"}, AllowedWorkflowKeys: []string{"customer.flow"}, Enabled: true, ContextContract: agentsdk.GlobalAgentContextContract{ContractVersion: agentsdk.GlobalAgentContextContractVersion, MaxSelectedRecord: 20, MaxContextBytes: 65536}, RoutingContract: agentsdk.AgentRoutingContract{ContractVersion: agentsdk.AgentRoutingContractVersion, AllowedRouteTypes: []string{agentsdk.AgentRouteTask, agentsdk.AgentRouteWorkflow}}}
 	full := appschemamodel.ApplicationSchemaSnapshot{
 		SchemaHash: "schema-full", Objects: []definitionmodel.ObjectSchema{{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name"}, {Key: "secret"}}}, {Key: "invoice"}},
-		Actions:   []definitionmodel.ActionSchema{{Key: "customer.update", ObjectKey: "customer"}, {Key: "invoice.pay", ObjectKey: "invoice"}},
+		Actions:   []definitionmodel.ActionSchema{{Key: "customer.update", ObjectKey: "customer", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "amount", Type: "integer", Required: true}}}, {Key: "invoice.pay", ObjectKey: "invoice"}},
 		Workflows: []definitionmodel.WorkflowSchema{{Key: "customer.flow", Enabled: true}},
 		Skills:    []agentsdk.SkillSchema{{Key: "customer_reader", Version: "1.0.0", Name: "Reader", AllowedObjects: []string{"customer"}, AllowedTools: []string{"query_records"}}}, Agents: []agentsdk.AgentSchema{{Key: "customer_agent", Version: "1.0.0", Name: "Agent", SkillKeys: []string{"customer_reader"}, Tools: []string{"invoke_action"}}},
 		AgentTasks: []agentsdk.AgentTaskDefinition{task}, AgentEntrypoints: []agentsdk.AgentEntrypointAssignment{entrypoint}, AgentServicePrincipals: []agentsdk.AgentServicePrincipalBinding{{ContractVersion: agentsdk.AgentServicePrincipalContractVersion, Key: "customer_service", UserID: "agent_customer", RoleKey: "agent_service", Enabled: true, RotationVersion: 3}},
 	}
-	filtered := appschemamodel.ApplicationSchemaSnapshot{SchemaHash: "schema-operator", Objects: []definitionmodel.ObjectSchema{{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name"}}}}, Actions: []definitionmodel.ActionSchema{{Key: "customer.update", ObjectKey: "customer"}}, Workflows: full.Workflows, Skills: full.Skills, Agents: full.Agents, AgentTasks: full.AgentTasks, AgentEntrypoints: full.AgentEntrypoints}
+	filtered := appschemamodel.ApplicationSchemaSnapshot{
+		SchemaHash: "schema-operator",
+		Objects:    []definitionmodel.ObjectSchema{{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name"}}}},
+		Actions:    []definitionmodel.ActionSchema{{Key: "customer.update", ObjectKey: "customer", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "amount", Type: "integer", Required: true}}}},
+		Workflows:  full.Workflows, Skills: full.Skills, Agents: full.Agents, AgentTasks: full.AgentTasks, AgentEntrypoints: full.AgentEntrypoints,
+	}
 	schema := &agentSchemaProviderStub{full: full, filtered: map[string]appschemamodel.ApplicationSchemaSnapshot{"operator:operator": filtered, "agent_customer:agent_service": filtered}}
 	service := NewAgentAuthorizationApplicationService(AgentAuthorizationDependencies{Principals: directory, Schema: schema, Records: agentRecordVisibilityStub{denied: map[string]bool{}}})
 	return service, initiator, schema, directory

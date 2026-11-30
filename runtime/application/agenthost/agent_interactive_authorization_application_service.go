@@ -8,6 +8,7 @@ import (
 	agentsdk "github.com/domainry/domainry-agent-sdk"
 	"github.com/domainry/domainry-foundation/apperror"
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
+	invocationcontract "github.com/domainry/domainry-runtime/runtime/domain/invocation/contract"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
@@ -77,7 +78,7 @@ func (s *AgentAuthorizationApplicationService) AuthorizeInteractive(ctx context.
 	if allowedRouteTypes[agentsdk.AgentRouteProposal] {
 		for _, operation := range resolved.AvailableOperations {
 			if strings.HasPrefix(operation, "action:") {
-				candidates = append(candidates, agentsdk.RouteCandidate{RouteType: agentsdk.AgentRouteProposal, TargetKey: strings.TrimPrefix(operation, "action:")})
+				candidates = append(candidates, interactiveProposalRouteCandidate(visible, resolved.ObjectKey, strings.TrimPrefix(operation, "action:")))
 			}
 		}
 	}
@@ -106,6 +107,38 @@ func findInteractiveAgent(agents []agentsdk.AgentSchema, key string) (agentsdk.A
 		}
 	}
 	return agentsdk.AgentSchema{}, false
+}
+
+// Proposal candidates carry only schema already visible to the current
+// principal and only when the available Action belongs to the exact current
+// object. These hints avoid asking the model to rediscover facts Runtime just
+// authorized. They remain planning data: route validation, proposal creation,
+// Action authorization and payload validation still run independently.
+func interactiveProposalRouteCandidate(snapshot appschemamodel.ApplicationSchemaSnapshot, objectKey, actionKey string) agentsdk.RouteCandidate {
+	objectKey, actionKey = strings.TrimSpace(objectKey), strings.TrimSpace(actionKey)
+	candidate := agentsdk.RouteCandidate{RouteType: agentsdk.AgentRouteProposal, TargetKey: actionKey}
+	for _, action := range snapshot.Actions {
+		if strings.TrimSpace(action.Key) != actionKey || strings.TrimSpace(action.ObjectKey) != objectKey || objectKey == "" {
+			continue
+		}
+		candidate.ObjectKey = objectKey
+		if action.PayloadFields != nil {
+			candidate.InputSchema = invocationcontract.PayloadJSONSchema(businessActionPayloadFields(action), action.Defaults)
+		}
+		for _, object := range snapshot.Objects {
+			if strings.TrimSpace(object.Key) != objectKey {
+				continue
+			}
+			fields := make([]string, 0, len(object.Fields))
+			for _, field := range object.Fields {
+				fields = append(fields, field.Key)
+			}
+			candidate.ReadableFields = agentUniqueStrings(fields)
+			break
+		}
+		break
+	}
+	return candidate
 }
 
 func agentToolsForInteractiveAgent(snapshot appschemamodel.ApplicationSchemaSnapshot, agent agentsdk.AgentSchema) []string {
