@@ -504,13 +504,13 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, publicationhandoffpersistence.NewPublicationStore(store), cfg)
 	monitoringOwnerBindings := []any{identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, schedulerBinding, notificationBinding, serviceAssembly.dataExchangeBinding, reportBinding, auditBinding, serviceAssembly.lifecycleBinding, metadataBinding}
 	monitoringProviders := monitoringProvidersFrom(monitoringOwnerBindings...)
-	monitoringControlExecutors, err := monitoringControlExecutorsFrom(monitoringOwnerBindings...)
+	monitoringControlExecutors, monitoringControlVerifiers, err := monitoringControlExecutorsFrom(monitoringOwnerBindings...)
 	mustCompleteRuntimeStartup(err)
 	monitoringHost, err := newMonitoringModuleHostWithResolvers(monitoringSources, projectModel.ProjectKey, projectModel.ContentHash, auditBinding.Appender(), startupOptions.MonitoringTraceDetailResolvers, monitoringProviders...)
 	mustCompleteRuntimeStartup(err)
 	monitoringOperationsStore := operationspersistence.NewOperationsStore(store)
 	monitoringOperations := operationsapplication.NewOperationsApplicationService(monitoringOperationsStore, records.Applications().RuntimeStatus, nil, nil)
-	monitoringHost = monitoringHost.withControlExecution(monitoringOperations, monitoringControlExecutors)
+	monitoringHost = monitoringHost.withControlExecution(monitoringOperations, monitoringControlExecutors, monitoringControlVerifiers)
 	var monitoringBinding monitoringsdk.Binding
 	if monitoringFactory != nil {
 		application := monitoringsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}

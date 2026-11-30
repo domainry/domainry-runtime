@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.28.1
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
-	github.com/domainry/domainry-agent v0.1.121
+	github.com/domainry/domainry-agent v0.1.122
 	github.com/domainry/domainry-agent-sdk v0.1.68
 	github.com/domainry/domainry-audit v0.1.50
 	github.com/domainry/domainry-audit-sdk v0.1.23
@@ -30,10 +30,10 @@ require (
 	github.com/domainry/domainry-lifecycle-sdk v0.1.34
 	github.com/domainry/domainry-metadata v0.1.44
 	github.com/domainry/domainry-metadata-sdk v0.1.21
-	github.com/domainry/domainry-monitoring-sdk v0.2.7
+	github.com/domainry/domainry-monitoring-sdk v0.2.8
 	github.com/domainry/domainry-notification v0.1.48
 	github.com/domainry/domainry-notification-sdk v0.1.27
-	github.com/domainry/domainry-report v0.1.50
+	github.com/domainry/domainry-report v0.1.51
 	github.com/domainry/domainry-report-sdk v0.1.31
 	github.com/domainry/domainry-scheduler v0.1.56
 	github.com/domainry/domainry-scheduler-sdk v0.1.29

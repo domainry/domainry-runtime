@@ -28,6 +28,7 @@ type monitoringModuleHost struct {
 	providers        []modulehost.Provider
 	detailResolvers  map[string]modulehost.TraceDetailResolver
 	controlExecutors map[string]modulehost.ControlExecutor
+	controlVerifiers map[string]modulehost.ControlVerifier
 	operations       *operationsapplication.OperationsApplicationService
 	audit            auditcontract.Appender
 }
@@ -58,8 +59,9 @@ func monitoringProvidersFrom(bindings ...any) []modulehost.Provider {
 	return providers
 }
 
-func monitoringControlExecutorsFrom(bindings ...any) (map[string]modulehost.ControlExecutor, error) {
+func monitoringControlExecutorsFrom(bindings ...any) (map[string]modulehost.ControlExecutor, map[string]modulehost.ControlVerifier, error) {
 	executors := make(map[string]modulehost.ControlExecutor)
+	verifiers := make(map[string]modulehost.ControlVerifier)
 	for _, binding := range bindings {
 		providerBinding, hasProvider := binding.(monitoringProviderBinding)
 		executorBinding, hasExecutor := binding.(monitoringControlExecutorBinding)
@@ -67,22 +69,27 @@ func monitoringControlExecutorsFrom(bindings ...any) (map[string]modulehost.Cont
 			continue
 		}
 		if !hasProvider {
-			return nil, fmt.Errorf("Monitoring control executor has no source-owned provider")
+			return nil, nil, fmt.Errorf("Monitoring control executor has no source-owned provider")
 		}
 		provider, executor := providerBinding.MonitoringProvider(), executorBinding.MonitoringControlExecutor()
 		if provider == nil || executor == nil {
-			return nil, fmt.Errorf("Monitoring control executor bridge is incomplete")
+			return nil, nil, fmt.Errorf("Monitoring control executor bridge is incomplete")
+		}
+		verifier, hasVerifier := provider.(modulehost.ControlVerifier)
+		if !hasVerifier || verifier == nil {
+			return nil, nil, fmt.Errorf("Monitoring control executor has no source-owned verifier")
 		}
 		owner := strings.TrimSpace(provider.Descriptor().Owner)
 		if owner == "" || provider.Descriptor().Validate() != nil {
-			return nil, fmt.Errorf("Monitoring control executor Owner is invalid")
+			return nil, nil, fmt.Errorf("Monitoring control executor Owner is invalid")
 		}
 		if _, duplicated := executors[owner]; duplicated {
-			return nil, fmt.Errorf("Monitoring control executor Owner %q is duplicated", owner)
+			return nil, nil, fmt.Errorf("Monitoring control executor Owner %q is duplicated", owner)
 		}
 		executors[owner] = executor
+		verifiers[owner] = verifier
 	}
-	return executors, nil
+	return executors, verifiers, nil
 }
 
 func newMonitoringModuleHost(sources *runtimeMonitoringSources, projectKey, schemaVersion string, audit auditcontract.Appender, providers ...modulehost.Provider) monitoringModuleHost {
@@ -93,11 +100,15 @@ func newMonitoringModuleHost(sources *runtimeMonitoringSources, projectKey, sche
 	return host
 }
 
-func (host monitoringModuleHost) withControlExecution(operations *operationsapplication.OperationsApplicationService, executors map[string]modulehost.ControlExecutor) monitoringModuleHost {
+func (host monitoringModuleHost) withControlExecution(operations *operationsapplication.OperationsApplicationService, executors map[string]modulehost.ControlExecutor, verifiers map[string]modulehost.ControlVerifier) monitoringModuleHost {
 	host.operations = operations
 	host.controlExecutors = make(map[string]modulehost.ControlExecutor, len(executors))
+	host.controlVerifiers = make(map[string]modulehost.ControlVerifier, len(verifiers))
 	for owner, executor := range executors {
 		host.controlExecutors[owner] = executor
+	}
+	for owner, verifier := range verifiers {
+		host.controlVerifiers[owner] = verifier
 	}
 	return host
 }
@@ -202,8 +213,9 @@ func (host monitoringModuleHost) ExecuteControl(ctx context.Context, request mon
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorAuditUnavailable, nil)
 	}
 	executor := host.controlExecutors[request.Owner]
+	verifier := host.controlVerifiers[request.Owner]
 	provider := host.provider(request.Owner)
-	if provider == nil || executor == nil {
+	if provider == nil || executor == nil || verifier == nil {
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorNotFound, nil)
 	}
 	control, err := currentControl(ctx, provider, request.Control)
@@ -250,10 +262,25 @@ func (host monitoringModuleHost) ExecuteControl(ctx context.Context, request mon
 	if result.Receipt.Command.FinishedAt != nil {
 		receipt.ExecutedAt = result.Receipt.Command.FinishedAt.UTC()
 	}
-	if err := receipt.ValidateFor(request); err != nil {
+	receipt.Verification = nil
+	if err := receipt.ValidateExecutionFor(request); err != nil {
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
 	}
 	if err := host.appendControlAudit(ctx, controlAuditRequest("monitoring.control.executed", request, principal, idempotencyKey, receipt.OperationID, receipt.Replayed)); err != nil {
+		return monitoringcontract.ControlReceipt{}, err
+	}
+	verification, err := safelyVerifyControl(ctx, verifier, request, principal, idempotencyKey, receipt)
+	if err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringControlError(err)
+	}
+	if err := verification.Validate(); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
+	}
+	receipt.Verification = &verification
+	if err := receipt.ValidateFor(request); err != nil {
+		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, err)
+	}
+	if err := host.appendControlAudit(ctx, controlVerificationAuditRequest(request, principal, idempotencyKey, receipt)); err != nil {
 		return monitoringcontract.ControlReceipt{}, err
 	}
 	return receipt, nil
@@ -331,6 +358,52 @@ func controlAuditIdempotencyKey(event string, request monitoringcontract.Control
 	return "monitoring-control:" + hex.EncodeToString(digest[:])
 }
 
+func controlVerificationAuditRequest(request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey string, receipt monitoringcontract.ControlReceipt) auditcontract.AppendRequest {
+	verification := receipt.Verification
+	revision := any(nil)
+	if verification != nil && verification.Revision != nil {
+		revision = *verification.Revision
+	}
+	metadata := map[string]any{
+		"owner": request.Owner, "control": request.Control, "resource_type": request.ResourceType,
+		"verification_status": verification.Status, "resource_state": verification.ResourceState,
+		"revision": revision, "queue_key": verification.QueueKey, "queue_state": verification.QueueState,
+	}
+	return auditcontract.AppendRequest{
+		IdempotencyKey: controlVerificationAuditIdempotencyKey(request, principal, idempotencyKey, receipt),
+		OperationID:    receipt.OperationID, CausationID: principal.RequestID,
+		Family: auditcontract.EventFamilyRuntimeOperations, Event: "monitoring.control.verification_observed",
+		ObjectKey: request.Control, RecordID: request.ResourceID,
+		Actor: auditcontract.Actor{
+			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
+			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
+		},
+		Summary: "Observed source-owned Monitoring recovery verification", Metadata: metadata,
+	}
+}
+
+func controlVerificationAuditIdempotencyKey(request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey string, receipt monitoringcontract.ControlReceipt) string {
+	type evidence struct {
+		Status, ResourceState, QueueKey, QueueState string
+		Revision                                    *int64
+	}
+	verification := receipt.Verification
+	value := evidence{}
+	if verification != nil {
+		value = evidence{Status: verification.Status, ResourceState: verification.ResourceState, QueueKey: verification.QueueKey, QueueState: verification.QueueState, Revision: verification.Revision}
+	}
+	payload, _ := json.Marshal(struct {
+		Request        monitoringcontract.ControlRequest `json:"request"`
+		WorkspaceID    string                            `json:"workspace_id"`
+		SubjectID      string                            `json:"subject_id"`
+		IdempotencyKey string                            `json:"idempotency_key"`
+		OperationID    string                            `json:"operation_id"`
+		Evidence       evidence                          `json:"evidence"`
+	}{Request: request, WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, IdempotencyKey: idempotencyKey, OperationID: receipt.OperationID, Evidence: value})
+	digest := sha256.Sum256(payload)
+	return "monitoring-control-verification:" + hex.EncodeToString(digest[:])
+}
+
 func monitoringControlError(err error) error {
 	if typed := monitoringcontract.ControlErrorCodeOf(err); typed != monitoringcontract.ControlErrorUnavailable {
 		return err
@@ -360,6 +433,16 @@ func safelyResolveTraceDetail(ctx context.Context, resolver modulehost.TraceDeta
 		}
 	}()
 	return resolver.ResolveTraceDetail(ctx, request, principal)
+}
+
+func safelyVerifyControl(ctx context.Context, verifier modulehost.ControlVerifier, request monitoringcontract.ControlRequest, principal monitoringcontract.ControlPrincipal, idempotencyKey string, receipt monitoringcontract.ControlReceipt) (verification monitoringcontract.ControlVerification, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			verification = monitoringcontract.ControlVerification{}
+			err = fmt.Errorf("Monitoring Owner control verifier panicked")
+		}
+	}()
+	return verifier.VerifyControl(ctx, request, principal, idempotencyKey, receipt)
 }
 
 func traceDetailAuditRequest(request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) auditcontract.AppendRequest {

@@ -227,7 +227,27 @@ func TestRuntimeMonitoringHostRegistersModuleProviderBridge(t *testing.T) {
 }
 
 type controlProviderStub struct {
-	descriptor monitoringcontract.OwnerDescriptor
+	descriptor    monitoringcontract.OwnerDescriptor
+	verifications []monitoringcontract.ControlVerification
+	verifyCalls   *int
+}
+
+func (provider controlProviderStub) VerifyControl(_ context.Context, request monitoringcontract.ControlRequest, _ monitoringcontract.ControlPrincipal, _ string, receipt monitoringcontract.ControlReceipt) (monitoringcontract.ControlVerification, error) {
+	if err := receipt.ValidateExecutionFor(request); err != nil {
+		return monitoringcontract.ControlVerification{}, err
+	}
+	index := 0
+	if provider.verifyCalls != nil {
+		index = *provider.verifyCalls
+		(*provider.verifyCalls)++
+	}
+	if len(provider.verifications) != 0 {
+		if index >= len(provider.verifications) {
+			index = len(provider.verifications) - 1
+		}
+		return provider.verifications[index], nil
+	}
+	return monitoringcontract.ControlVerification{Status: monitoringcontract.ControlVerificationVerified, ResourceState: receipt.ResourceState, QueueKey: "report.snapshot_recovery", QueueState: monitoringcontract.ControlQueueConverged, ObservedAt: time.Now().UTC()}, nil
 }
 
 func (provider controlProviderStub) Descriptor() monitoringcontract.OwnerDescriptor {
@@ -288,10 +308,14 @@ func TestRuntimeMonitoringControlUsesOperationsIdempotencyAndAudit(t *testing.T)
 	operationsStore := operationspersistence.NewOperationsStore(store)
 	operations := operationsapplication.NewOperationsApplicationService(operationsStore, nil, nil, func() string { return "monitoring-operation-1" })
 	descriptor := monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: "report", Module: "report", Service: "domainry-report", Topology: "module", FreshnessSeconds: 30, ControlKeys: []string{"report.retry"}})
-	provider := controlProviderStub{descriptor: descriptor}
+	verificationCalls := 0
+	provider := controlProviderStub{descriptor: descriptor, verifyCalls: &verificationCalls, verifications: []monitoringcontract.ControlVerification{
+		{Status: monitoringcontract.ControlVerificationPending, ResourceState: "refreshing", QueueKey: "report.snapshot_recovery", QueueState: monitoringcontract.ControlQueuePending, ObservedAt: time.Now().UTC()},
+		{Status: monitoringcontract.ControlVerificationVerified, ResourceState: "succeeded", QueueKey: "report.snapshot_recovery", QueueState: monitoringcontract.ControlQueueConverged, ObservedAt: time.Now().UTC()},
+	}}
 	executor := &controlExecutorStub{keys: map[string]bool{}}
 	audit := &controlAuditStub{}
-	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", audit, provider).withControlExecution(operations, map[string]monitoringmodulehost.ControlExecutor{"report": executor})
+	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", audit, provider).withControlExecution(operations, map[string]monitoringmodulehost.ControlExecutor{"report": executor}, map[string]monitoringmodulehost.ControlVerifier{"report": provider})
 
 	now := time.Now().UTC()
 	bundle := identitysdk.AccessBundle{
@@ -312,13 +336,13 @@ func TestRuntimeMonitoringControlUsesOperationsIdempotencyAndAudit(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.OperationID == "" || first.Replayed || replay.OperationID != first.OperationID || !replay.Replayed || executor.mutations != 1 || executor.calls != 2 {
+	if first.OperationID == "" || first.Replayed || first.Verification == nil || first.Verification.Status != monitoringcontract.ControlVerificationPending || replay.OperationID != first.OperationID || !replay.Replayed || replay.Verification == nil || replay.Verification.Status != monitoringcontract.ControlVerificationVerified || executor.mutations != 1 || executor.calls != 2 || verificationCalls != 2 {
 		t.Fatalf("first=%+v replay=%+v executor=%+v", first, replay, executor)
 	}
-	if len(audit.requests) != 4 || audit.requests[0].Event != "monitoring.control.requested" || audit.requests[1].Event != "monitoring.control.executed" || audit.requests[1].OperationID != first.OperationID {
+	if len(audit.requests) != 6 || audit.requests[0].Event != "monitoring.control.requested" || audit.requests[1].Event != "monitoring.control.executed" || audit.requests[1].OperationID != first.OperationID || audit.requests[2].Event != "monitoring.control.verification_observed" || audit.requests[5].Event != "monitoring.control.verification_observed" {
 		t.Fatalf("audit requests=%+v", audit.requests)
 	}
-	if audit.requests[0].Metadata["replayed_operation"] != false || audit.requests[1].Metadata["replayed_operation"] != false || audit.requests[3].Metadata["replayed_operation"] != true {
+	if audit.requests[0].Metadata["replayed_operation"] != false || audit.requests[1].Metadata["replayed_operation"] != false || audit.requests[4].Metadata["replayed_operation"] != true || audit.requests[2].Metadata["verification_status"] != monitoringcontract.ControlVerificationPending || audit.requests[5].Metadata["verification_status"] != monitoringcontract.ControlVerificationVerified {
 		t.Fatalf("audit replay evidence=%+v", audit.requests)
 	}
 	if audit.requests[0].Summary != "Requested source-owned Monitoring recovery control" || audit.requests[1].Summary != "Executed source-owned Monitoring recovery control" {
@@ -334,14 +358,17 @@ func TestRuntimeMonitoringControlUsesOperationsIdempotencyAndAudit(t *testing.T)
 func TestRuntimeMonitoringControlRegistryRequiresSourceProvider(t *testing.T) {
 	provider := controlProviderStub{descriptor: monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: "report", Module: "report", Service: "domainry-report", Topology: "module", FreshnessSeconds: 30})}
 	executor := &controlExecutorStub{keys: map[string]bool{}}
-	executors, err := monitoringControlExecutorsFrom(struct{}{}, monitoringControlBindingStub{provider: provider, executor: executor})
-	if err != nil || executors["report"] != executor {
-		t.Fatalf("executors=%v err=%v", executors, err)
+	executors, verifiers, err := monitoringControlExecutorsFrom(struct{}{}, monitoringControlBindingStub{provider: provider, executor: executor})
+	if err != nil || executors["report"] != executor || verifiers["report"] == nil {
+		t.Fatalf("executors=%v verifiers=%v err=%v", executors, verifiers, err)
 	}
-	if _, err := monitoringControlExecutorsFrom(struct {
+	if _, _, err := monitoringControlExecutorsFrom(struct {
 		monitoringControlExecutorBinding
 	}{monitoringControlExecutorBinding: monitoringControlBindingStub{executor: executor}}); err == nil {
 		t.Fatal("control executor without provider accepted")
+	}
+	if _, _, err := monitoringControlExecutorsFrom(monitoringControlBindingStub{provider: newRuntimeMonitoringProvider(healthyRuntimeMonitoringSources()), executor: executor}); err == nil {
+		t.Fatal("control executor without source-owned verifier accepted")
 	}
 }
 
