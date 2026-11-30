@@ -21,6 +21,7 @@ var operationsDefinitionCatalog = []operationsmodel.OperationsDefinition{
 	operationsDefinition("automation.rule.enable", "automation", "automation_rule", false, operationscontract.ActionEnableAutomationRule, "rule definition is valid"),
 	operationsDefinition("automation.rule.disable", "automation", "automation_rule", false, operationscontract.ActionDisableAutomationRule, "rule exists"),
 	operationsDefinition("runtime.publication.retry", "runtime", "runtime_publication_outbox", false, operationscontract.ActionRetryRuntimePublication, "Runtime publication handoff is failed and the owner result is not uncertain"),
+	operationsDefinition("agent.retry", "agent", "agent_task", false, "agent.tasks.retry", "task run is retryable and the caller retains unrestricted Agent task recovery permission"),
 	operationsDefinition("report.retry", "report", "report", false, "report.snapshots.refresh", "report exists, materialization is enabled, and the caller retains all required report data permissions"),
 	operationsSystemDefinition("backup.create", "persistence", "database", true, operationscontract.ActionCreateBackup, "target is immutable, encryption key is ready, and capacity budget permits"),
 	operationsSystemDefinition("backup.restore", "persistence", "database", true, operationscontract.ActionRestoreBackup, "maintenance, drain, verified backup, change plan, and restore target are present"),
