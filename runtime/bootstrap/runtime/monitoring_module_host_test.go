@@ -327,6 +327,45 @@ func TestRuntimeMonitoringTraceDetailFailsClosedForMissingOrBrokenOwner(t *testi
 	}
 }
 
+func TestRuntimeMonitoringTraceDetailDelegatesStandaloneOwnerAndAuditsBeforeDisclosure(t *testing.T) {
+	payload := json.RawMessage(`{"status":"completed"}`)
+	digest := sha256.Sum256(payload)
+	attempt := 1
+	request := monitoringcontract.TraceDetailRequest{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: "evaluation",
+		OwnerExecutionID: "evaluationattempt_" + strings.Repeat("a", 64), ContentReference: "evaluation_attempt:" + strings.Repeat("b", 64),
+		SpanKind: "evaluation", OperationKey: "evaluation.attempt", Attempt: &attempt,
+	}
+	resolver := &traceDetailProviderStub{detail: monitoringcontract.TraceDetail{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: request.Owner, OwnerExecutionID: request.OwnerExecutionID,
+		ContentReference: request.ContentReference, SpanKind: request.SpanKind, Title: "Evaluation attempt", Redacted: true, RetrievedAt: time.Now().UTC(),
+		Sections: []monitoringcontract.TraceDetailSection{{Key: "outcome", Label: "Outcome", MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload, PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(payload))}},
+	}}
+	audit := &traceDetailAuditStub{}
+	host, err := newMonitoringModuleHostWithResolvers(healthyRuntimeMonitoringSources(), "project", "schema", audit, map[string]monitoringmodulehost.TraceDetailResolver{"evaluation": resolver})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	detail, err := host.ResolveTraceDetail(t.Context(), request, principal)
+	if err != nil || detail.ValidateFor(request) != nil || resolver.principal != principal {
+		t.Fatalf("detail=%+v principal=%+v err=%v", detail, resolver.principal, err)
+	}
+	if audit.request.Event != "monitoring.trace_detail.viewed" || audit.request.OwnerRunID != request.OwnerExecutionID {
+		t.Fatalf("audit=%+v", audit.request)
+	}
+	if len(host.Providers()) != 1 {
+		t.Fatalf("standalone detail resolver leaked into snapshot registry: %d providers", len(host.Providers()))
+	}
+}
+
+func TestRuntimeMonitoringTraceDetailRejectsExternalResolverThatShadowsLocalOwner(t *testing.T) {
+	resolver := &traceDetailProviderStub{}
+	if _, err := newMonitoringModuleHostWithResolvers(healthyRuntimeMonitoringSources(), "project", "schema", nil, map[string]monitoringmodulehost.TraceDetailResolver{"runtime": resolver}); err == nil {
+		t.Fatal("external resolver shadowed local Runtime Owner")
+	}
+}
+
 func assertRuntimeCapacity(t *testing.T, observation monitoringcontract.OwnerObservation, key string, current, limit, headroom float64) {
 	t.Helper()
 	for _, capacity := range observation.Capacities {

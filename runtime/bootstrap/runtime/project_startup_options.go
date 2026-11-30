@@ -5,6 +5,7 @@ import (
 	knowledgecontract "github.com/domainry/domainry-knowledge-sdk/contract"
 	knowledgefiles "github.com/domainry/domainry-knowledge-sdk/files"
 	knowledgemodulehost "github.com/domainry/domainry-knowledge-sdk/modulehost"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	reportmodulehost "github.com/domainry/domainry-report-sdk/modulehost"
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
 	"github.com/domainry/domainry-runtime/pkg/runtimefile"
@@ -15,18 +16,19 @@ import (
 // ProjectStartupOptions carries trusted process-local inputs. None of these
 // values are the decoded project model or persisted model metadata.
 type ProjectStartupOptions struct {
-	ProjectModel              projectmodel.RuntimeModel
-	ConversationCodeRuntime   agentsdk.ConversationCodeRuntime
-	ConversationCodingRuntime agentsdk.ConversationCodingRuntime
-	ConversationToolsFactory  toolsdk.ConversationToolFactory
-	DevelopmentData           DevelopmentDataOptions
-	AnalysisTableSource       reportmodulehost.AnalysisTableSource
-	KnowledgeFactory          knowledgemodulehost.Factory
-	KnowledgeOptions          knowledgecontract.Options
-	KnowledgeFiles            knowledgefiles.Service
-	BlobStore                 runtimefile.BlobStore
-	FileScanner               runtimefile.FileScanner
-	ProjectHTTP               runtimeengine.HTTPFactory
+	ProjectModel                   projectmodel.RuntimeModel
+	ConversationCodeRuntime        agentsdk.ConversationCodeRuntime
+	ConversationCodingRuntime      agentsdk.ConversationCodingRuntime
+	ConversationToolsFactory       toolsdk.ConversationToolFactory
+	DevelopmentData                DevelopmentDataOptions
+	AnalysisTableSource            reportmodulehost.AnalysisTableSource
+	KnowledgeFactory               knowledgemodulehost.Factory
+	KnowledgeOptions               knowledgecontract.Options
+	KnowledgeFiles                 knowledgefiles.Service
+	BlobStore                      runtimefile.BlobStore
+	FileScanner                    runtimefile.FileScanner
+	ProjectHTTP                    runtimeengine.HTTPFactory
+	MonitoringTraceDetailResolvers map[string]monitoringmodulehost.TraceDetailResolver
 }
 
 type DevelopmentDataOptions struct {

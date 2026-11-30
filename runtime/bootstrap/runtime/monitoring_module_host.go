@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
@@ -18,9 +19,10 @@ import (
 const runtimeMonitoringOwner = "runtime"
 
 type monitoringModuleHost struct {
-	identity  monitoringcontract.Identity
-	providers []modulehost.Provider
-	audit     auditcontract.Appender
+	identity        monitoringcontract.Identity
+	providers       []modulehost.Provider
+	detailResolvers map[string]modulehost.TraceDetailResolver
+	audit           auditcontract.Appender
 }
 
 // monitoringProviderBinding avoids a Descriptor method collision between a
@@ -46,14 +48,35 @@ func monitoringProvidersFrom(bindings ...any) []modulehost.Provider {
 }
 
 func newMonitoringModuleHost(sources *runtimeMonitoringSources, projectKey, schemaVersion string, audit auditcontract.Appender, providers ...modulehost.Provider) monitoringModuleHost {
+	host, err := newMonitoringModuleHostWithResolvers(sources, projectKey, schemaVersion, audit, nil, providers...)
+	if err != nil {
+		panic(err)
+	}
+	return host
+}
+
+func newMonitoringModuleHostWithResolvers(sources *runtimeMonitoringSources, projectKey, schemaVersion string, audit auditcontract.Appender, resolvers map[string]modulehost.TraceDetailResolver, providers ...modulehost.Provider) (monitoringModuleHost, error) {
 	registered := make([]modulehost.Provider, 0, len(providers)+1)
 	registered = append(registered, newRuntimeMonitoringProvider(sources))
 	registered = append(registered, providers...)
+	ownerResolvers := make(map[string]modulehost.TraceDetailResolver, len(resolvers))
+	for owner, resolver := range resolvers {
+		owner = strings.TrimSpace(owner)
+		descriptor := monitoringcontract.SealOwnerDescriptor(monitoringcontract.OwnerDescriptor{Owner: owner, Module: owner, Service: "domainry-runtime", Topology: "module", FreshnessSeconds: 60})
+		if resolver == nil || descriptor.Validate() != nil {
+			return monitoringModuleHost{}, fmt.Errorf("Monitoring external trace detail resolver %q is invalid", owner)
+		}
+		for _, provider := range registered {
+			if provider != nil && provider.Descriptor().Owner == owner {
+				return monitoringModuleHost{}, fmt.Errorf("Monitoring external trace detail resolver %q shadows a local Owner", owner)
+			}
+		}
+		ownerResolvers[owner] = resolver
+	}
 	return monitoringModuleHost{
 		identity:  monitoringcontract.Identity{ServiceName: "domainry-runtime", TemplateID: projectKey, TemplateVersion: schemaVersion},
-		providers: registered,
-		audit:     audit,
-	}
+		providers: registered, detailResolvers: ownerResolvers, audit: audit,
+	}, nil
 }
 
 func (host monitoringModuleHost) Identity() monitoringcontract.Identity { return host.identity }
@@ -79,12 +102,17 @@ func (host monitoringModuleHost) ResolveTraceDetail(ctx context.Context, request
 			break
 		}
 	}
-	if owner == nil {
-		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
-	}
-	resolver, ok := owner.(modulehost.TraceDetailResolver)
-	if !ok || resolver == nil {
-		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	var resolver modulehost.TraceDetailResolver
+	if owner != nil {
+		resolver, _ = owner.(modulehost.TraceDetailResolver)
+		if resolver == nil {
+			return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+		}
+	} else {
+		resolver = host.detailResolvers[request.Owner]
+		if resolver == nil {
+			return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
+		}
 	}
 	detail, err := safelyResolveTraceDetail(ctx, resolver, request, principal)
 	if err != nil {

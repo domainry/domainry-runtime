@@ -30,7 +30,7 @@ require (
 	github.com/domainry/domainry-lifecycle-sdk v0.1.34
 	github.com/domainry/domainry-metadata v0.1.44
 	github.com/domainry/domainry-metadata-sdk v0.1.21
-	github.com/domainry/domainry-monitoring-sdk v0.2.5
+	github.com/domainry/domainry-monitoring-sdk v0.2.6
 	github.com/domainry/domainry-notification v0.1.47
 	github.com/domainry/domainry-notification-sdk v0.1.27
 	github.com/domainry/domainry-report v0.1.49

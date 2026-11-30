@@ -545,18 +545,19 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 				}
 			}
 			runtime := dependencies.newRuntime(lifecycleCtx, runtimeConfig, projectExtensions, connectorProviders, releaseIdentity, artifactEvidence, identityBinding, foundationModules, notificationFactory, monitoringFactory, schedulerFactory, dataExchangeFactory, agentFactory, integrationFactory, reportFactory, projectDatabase, bootstrap.ProjectStartupOptions{
-				ConversationCodeRuntime:   codeRuntime,
-				ConversationCodingRuntime: codingRuntime,
-				ConversationToolsFactory:  options.ConversationToolsFactory,
-				DevelopmentData:           developmentData,
-				ProjectModel:              runtimeModel,
-				AnalysisTableSource:       analysisTableSource,
-				KnowledgeFactory:          options.KnowledgeFactory,
-				KnowledgeOptions:          knowledgeOptions,
-				KnowledgeFiles:            options.KnowledgeFiles,
-				BlobStore:                 options.BlobStore,
-				FileScanner:               options.FileScanner,
-				ProjectHTTP:               options.ProjectHTTP,
+				ConversationCodeRuntime:        codeRuntime,
+				ConversationCodingRuntime:      codingRuntime,
+				ConversationToolsFactory:       options.ConversationToolsFactory,
+				DevelopmentData:                developmentData,
+				ProjectModel:                   runtimeModel,
+				AnalysisTableSource:            analysisTableSource,
+				KnowledgeFactory:               options.KnowledgeFactory,
+				KnowledgeOptions:               knowledgeOptions,
+				KnowledgeFiles:                 options.KnowledgeFiles,
+				BlobStore:                      options.BlobStore,
+				FileScanner:                    options.FileScanner,
+				ProjectHTTP:                    options.ProjectHTTP,
+				MonitoringTraceDetailResolvers: options.MonitoringTraceDetailResolvers,
 			})
 			if runtime == nil {
 				return nil, errors.New("Runtime bootstrap returned no process")

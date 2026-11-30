@@ -18,6 +18,7 @@ import (
 	lifecyclesdk "github.com/domainry/domainry-lifecycle-sdk"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	reportmodulehost "github.com/domainry/domainry-report-sdk/modulehost"
@@ -92,6 +93,11 @@ type Options struct {
 	// MonitoringFactory optionally selects the Monitoring Module or SaaS
 	// Binding. Nil leaves the module uninstalled.
 	MonitoringFactory monitoringsdk.Factory
+	// MonitoringTraceDetailResolvers delegates only sensitive detail resolution
+	// to standalone source Owners. Runtime still owns user authorization, exact
+	// Owner routing, response validation and fail-closed Audit before disclosure.
+	// These resolvers are intentionally absent from the local snapshot registry.
+	MonitoringTraceDetailResolvers map[string]monitoringmodulehost.TraceDetailResolver
 	// SchedulerFactory optionally selects the in-process clock Module or SaaS
 	// Binding. Nil leaves Scheduler storage, HTTP and workers uninstalled.
 	SchedulerFactory schedulersdk.Factory
