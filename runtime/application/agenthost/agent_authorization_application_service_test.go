@@ -2,7 +2,9 @@ package agenthost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -586,6 +588,17 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	crossObject := interactiveProposalRouteCandidate(visible, "invoice", "customer.update")
 	if crossObject.TargetKey != "customer.update" || crossObject.ObjectKey != "" || len(crossObject.ReadableFields) != 0 || crossObject.InputSchema != nil {
 		t.Fatalf("cross-object candidate disclosed schema hints: %#v", crossObject)
+	}
+	large := visible
+	large.Objects = append([]definitionmodel.ObjectSchema(nil), visible.Objects...)
+	large.Objects[0].Fields = append([]definitionmodel.FieldSchema(nil), visible.Objects[0].Fields...)
+	for index := 0; index < 200; index++ {
+		large.Objects[0].Fields = append(large.Objects[0].Fields, definitionmodel.FieldSchema{Key: "field_" + strconv.Itoa(index) + "_" + strings.Repeat("x", 96)})
+	}
+	bounded := interactiveProposalRouteCandidate(large, "customer", "customer.update")
+	boundedRaw, err := json.Marshal(bounded)
+	if err != nil || len(boundedRaw) > agentsdk.AgentRouteCandidateMaxBytes || bounded.InputSchema == nil || len(bounded.ReadableFields) != 0 {
+		t.Fatalf("oversized route candidate was not reduced to a complete bounded subset: bytes=%d candidate=%#v err=%v", len(boundedRaw), bounded, err)
 	}
 	if _, found := findInteractiveAgent([]agentsdk.AgentSchema{{Key: "other"}}, "missing"); found {
 		t.Fatal("unexpected agent")

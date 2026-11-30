@@ -2,6 +2,7 @@ package agenthost
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -138,7 +139,28 @@ func interactiveProposalRouteCandidate(snapshot appschemamodel.ApplicationSchema
 		}
 		break
 	}
-	return candidate
+	return boundedInteractiveProposalRouteCandidate(candidate)
+}
+
+// Keep the full principal-visible hint set when it fits the shared context
+// contract. If it does not, preserve complete subsets rather than truncating a
+// field list and making an incomplete list look authoritative. Missing subsets
+// remain discoverable through business_catalog.
+func boundedInteractiveProposalRouteCandidate(candidate agentsdk.RouteCandidate) agentsdk.RouteCandidate {
+	if raw, err := json.Marshal(candidate); err == nil && len(raw) <= agentsdk.AgentRouteCandidateMaxBytes {
+		return candidate
+	}
+	schemaOnly := candidate
+	schemaOnly.ReadableFields = nil
+	if raw, err := json.Marshal(schemaOnly); err == nil && len(raw) <= agentsdk.AgentRouteCandidateMaxBytes {
+		return schemaOnly
+	}
+	fieldsOnly := candidate
+	fieldsOnly.InputSchema = nil
+	if raw, err := json.Marshal(fieldsOnly); err == nil && len(raw) <= agentsdk.AgentRouteCandidateMaxBytes {
+		return fieldsOnly
+	}
+	return agentsdk.RouteCandidate{RouteType: candidate.RouteType, TargetKey: candidate.TargetKey, Version: candidate.Version, ObjectKey: candidate.ObjectKey}
 }
 
 func agentToolsForInteractiveAgent(snapshot appschemamodel.ApplicationSchemaSnapshot, agent agentsdk.AgentSchema) []string {
