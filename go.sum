@@ -94,6 +94,8 @@ github.com/domainry/domainry-agent v0.1.121 h1:FudygZJhgcVyOhkmDwlQnHiebQ+Lw2u6x
 github.com/domainry/domainry-agent v0.1.121/go.mod h1:uohG8Swz/dFILnVkC/A1fXLMRZWN6Ug9/1DppIGPoE0=
 github.com/domainry/domainry-agent v0.1.122 h1:wb6KjsunYGzsOx7ieQIYTf8U78wR1Jrkz7m+l8zf2bE=
 github.com/domainry/domainry-agent v0.1.122/go.mod h1:owxJ0bvIT+YX6OcP54ioF0+BK1YKYPD6PlrpjQl/JfU=
+github.com/domainry/domainry-agent v0.1.127 h1:ee8oJwNmPcsDw3pzMu4wWz/ddZwCEYdZiGtdEeZugE4=
+github.com/domainry/domainry-agent v0.1.127/go.mod h1:fV9ElND5ta65Vrcn/RdRotIVY/ymb+GZFEAkOwQBE3A=
 github.com/domainry/domainry-agent-sdk v0.1.68 h1:UuE4h9MnmEfcMSC3gbAtUN7+8JD3z7GmmXZMyFiYmBQ=
 github.com/domainry/domainry-agent-sdk v0.1.68/go.mod h1:R+CON4e9ct2W+GjWD0+qI7HdPe87Wz6UTX82BJQiozc=
 github.com/domainry/domainry-audit v0.1.50 h1:YKOVGoHHLXLPjk3euFApme/vehXgyDvmkA9751AUszA=
@@ -110,10 +112,14 @@ github.com/domainry/domainry-data-exchange-sdk v0.3.23 h1:rYls9H7VgcXJNM1exuO+RA
 github.com/domainry/domainry-data-exchange-sdk v0.3.23/go.mod h1:4T9VXJP6q6xZjKAQU/hclnC/DkjwKyApyD/SJ6JxqxY=
 github.com/domainry/domainry-foundation v0.2.37 h1:5T+xZ0vxAUri3XxJGOdaAMaaaCqVD0rewY6gE2ixpD0=
 github.com/domainry/domainry-foundation v0.2.37/go.mod h1:gWwPHYvr28OkDqiLnQVCn18YyYd7zZUSVv0d/Q2VjG4=
+github.com/domainry/domainry-foundation v0.2.38 h1:o2ITHEviGN6AlCl/QjKqAiiI8LpnaiplGzIJq77kC6I=
+github.com/domainry/domainry-foundation v0.2.38/go.mod h1:gWwPHYvr28OkDqiLnQVCn18YyYd7zZUSVv0d/Q2VjG4=
 github.com/domainry/domainry-identity v0.2.102 h1:UYkkGslYW5qVyJJRw92OPrFI0kGm49lEpS0mWzX1V5Q=
 github.com/domainry/domainry-identity v0.2.102/go.mod h1:ZJjs95MeShwAZ/ZyF0PJhQpZV10EdlQT5aXYxDs67SI=
 github.com/domainry/domainry-identity-sdk v0.1.48 h1:jVos9TuTXGXeiTP7CMCKlzSxfLjkHcc4wIYI5AfU0UY=
 github.com/domainry/domainry-identity-sdk v0.1.48/go.mod h1:kijyPlL9snBfA42p63Ye1IbYL8H6r9UepJhFEFinuTQ=
+github.com/domainry/domainry-identity-sdk v0.1.49 h1:Z3cNN8YTLI3WATSumLttwd4SGpM2Y8cH50mOAN38cyY=
+github.com/domainry/domainry-identity-sdk v0.1.49/go.mod h1:RDFRo8PP3GJMxdhtotgfr6UyR6q1czWUOJJh491UNtM=
 github.com/domainry/domainry-integration v0.1.72 h1:dV3dDYXGAG4o7clbfoQ6zw46G79Jk/c1WklGMjYL5nA=
 github.com/domainry/domainry-integration v0.1.72/go.mod h1:iOBS/J+oy+Aoqh7/fkRFH123TBPPhvk/7tU7tSnFxAo=
 github.com/domainry/domainry-integration-sdk v0.1.31 h1:Fk7xq/qbC4vzvkhOo91BoA6ojySq7xTliRkpAsKiHXQ=
