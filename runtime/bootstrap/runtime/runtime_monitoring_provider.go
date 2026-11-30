@@ -219,6 +219,8 @@ func (provider runtimeMonitoringProvider) databaseCapacity(observedAt time.Time)
 		return unknownCapacity(runtimeDatabaseCapacityKey, "connections", "connections", "runtime.db_pool", "runtime_database_limit_unknown")
 	}
 	observation := boundedCapacity(runtimeDatabaseCapacityKey, "connections", "runtime_database", "connections", "runtime.db_pool", observedAt, float64(snapshot.InUse), float64(snapshot.MaxOpenConnections), 0, .70, .85)
+	observation.WaitCountTotal = monitoringcontract.Number(float64(snapshot.WaitCount))
+	observation.WaitDurationTotal = monitoringcontract.Number(snapshot.WaitDuration.Seconds())
 	if snapshot.PoolDegraded && observation.State != monitoringcontract.CapacityStateExhausted {
 		observation.State = monitoringcontract.CapacityStateCritical
 	}

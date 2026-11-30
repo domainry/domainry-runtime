@@ -94,7 +94,7 @@ func healthyRuntimeMonitoringSources() *runtimeMonitoringSources {
 			migration:   deploymentmodel.MigrationStatus{Current: true},
 			idempotency: deploymentmodel.IdempotencyOperationalStatus{BacklogTotal: 4, Cleanup: deploymentmodel.IdempotencyCleanupStatus{State: "running"}},
 		},
-		runtimeDatabaseMonitoringStub{snapshot: persistence.DatabaseMonitoringSnapshot{Ready: true, InUse: 4, MaxOpenConnections: 10}, available: true},
+		runtimeDatabaseMonitoringStub{snapshot: persistence.DatabaseMonitoringSnapshot{Ready: true, InUse: 4, MaxOpenConnections: 10, WaitCount: 3, WaitDuration: 250 * time.Millisecond}, available: true},
 		runtimeWorkerMonitoringStub{snapshot: workerplatform.ControllerSnapshot{State: workerplatform.ShutdownRunning, InFlight: 2, Limit: 8}},
 		runtimeStorageCapacityStub{snapshot: runtimefile.StorageCapacitySnapshot{UsedBytes: 25, ReservedBytes: 5, AvailableBytes: 70, TotalBytes: 100}},
 		nil,
@@ -123,6 +123,10 @@ func TestRuntimeMonitoringProviderPublishesTypedOwnerFacts(t *testing.T) {
 	}
 	assertRuntimeCapacity(t, observation, runtimeHTTPInFlightCapacityKey, 3, 10, 7)
 	assertRuntimeCapacity(t, observation, runtimeDatabaseCapacityKey, 4, 10, 6)
+	database := runtimeCapacity(t, observation, runtimeDatabaseCapacityKey)
+	if number(database.WaitCountTotal) != 3 || number(database.WaitDurationTotal) != .25 {
+		t.Fatalf("database wait evidence=%+v", database)
+	}
 	assertRuntimeCapacity(t, observation, runtimeWorkerCapacityKey, 2, 8, 6)
 	assertRuntimeCapacity(t, observation, runtimeObjectStorageCapacityKey, 25, 100, 70)
 	if observation.Queues[0].State != monitoringcontract.QueueStateConverging || number(observation.Queues[0].Depth) != 4 {
@@ -335,6 +339,17 @@ func assertRuntimeCapacity(t *testing.T, observation monitoringcontract.OwnerObs
 		return
 	}
 	t.Fatalf("capacity %s is missing", key)
+}
+
+func runtimeCapacity(t *testing.T, observation monitoringcontract.OwnerObservation, key string) monitoringcontract.CapacityObservation {
+	t.Helper()
+	for _, capacity := range observation.Capacities {
+		if capacity.Key == key {
+			return capacity
+		}
+	}
+	t.Fatalf("capacity %s is missing", key)
+	return monitoringcontract.CapacityObservation{}
 }
 
 func runtimeDependency(t *testing.T, observation monitoringcontract.OwnerObservation, key string) monitoringcontract.DependencyObservation {
