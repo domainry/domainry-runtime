@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	lifecyclesdk "github.com/domainry/domainry-lifecycle-sdk"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	"github.com/domainry/domainry-runtime/testsupport/lifecyclesdkfixture"
@@ -42,11 +43,26 @@ func TestLifecycleModuleAloneAppliesOwnedMigrationToHostLedger(t *testing.T) {
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_subject_steps'`).Scan(&before); err != nil || before != 0 {
 		t.Fatalf("Runtime pre-created shared subject step table=%d err=%v", before, err)
 	}
-	openLifecycleMigrationBinding(t, store, "lifecycle-migration-test")
+	binding := openLifecycleMigrationBinding(t, store, "lifecycle-migration-test")
+	monitoringBinding, ok := binding.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || monitoringBinding.MonitoringProvider() == nil {
+		t.Fatal("Lifecycle binding omitted its Monitoring provider")
+	}
+	if _, ok := monitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Lifecycle Monitoring provider omitted its source-owned Trace detail resolver")
+	}
 	for _, table := range lifecycleOwnedTables {
 		var found int
 		if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&found); err != nil || found != 1 {
 			t.Fatalf("table %s count=%d err=%v", table, found, err)
+		}
+	}
+	for _, column := range []string{"runnable_at", "trace_context"} {
+		var found int
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM pragma_table_info('_lifecycle_cleanup_jobs') WHERE name=?`, column).Scan(&found); err != nil || found != 1 {
+			t.Fatalf("Lifecycle cleanup trace column %s count=%d err=%v", column, found, err)
 		}
 	}
 	for _, retired := range []string{"_lifecycle_account_erasure_approvals", "_lifecycle_external_erasure_requests", "_lifecycle_deletion_registry", "_lifecycle_policy_versions", "_lifecycle_subject_erasure_fences", "_lifecycle_subject_execution_steps", "_lifecycle_audit_evidence", "_lifecycle_archive_entries", "_lifecycle_file_artifacts"} {

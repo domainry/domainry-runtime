@@ -120,8 +120,8 @@ github.com/domainry/domainry-knowledge v0.1.120 h1:tKVsuPVaGb7SKSiPPBUpkVAtt3nFL
 github.com/domainry/domainry-knowledge v0.1.120/go.mod h1:lYvW0+bk94q1YUHkLl++Bugo7DS6mQk6a2XG5kaJ0J8=
 github.com/domainry/domainry-knowledge-sdk v0.1.47 h1:/3WSU+gqfBnAoRTdte0QrZ8v8QuOxOUPl0h3stN7suw=
 github.com/domainry/domainry-knowledge-sdk v0.1.47/go.mod h1:ksM6gjVWfmqnsvMlNt7qBrYgA18gj+idPEbUpzbelC0=
-github.com/domainry/domainry-lifecycle v0.1.47 h1:FRKN7zgT4mUo8KdVXSBPdTjrn4GEqAoOA/xjsDZC5cI=
-github.com/domainry/domainry-lifecycle v0.1.47/go.mod h1:LFYNT52B0h7gpnnrE9uII2X2sF0rc2+nNOFrfFrAOGo=
+github.com/domainry/domainry-lifecycle v0.1.48 h1:i0LImE8l06pwhPIekBfBTU5kZHdbTRDBxy/sBavZU7w=
+github.com/domainry/domainry-lifecycle v0.1.48/go.mod h1:5UoW8eGtbj/j/Ku77Fta5EblRjCHNY0SCWECkoziSgg=
 github.com/domainry/domainry-lifecycle-sdk v0.1.34 h1:p3N6ZXPyW9M9GtduafzHTCMzj6Rt+Ae10GJ1cOlzpjk=
 github.com/domainry/domainry-lifecycle-sdk v0.1.34/go.mod h1:kAmu2juIH+POeWceiOvrviIONu4FO3HhByaXAbkMaJo=
 github.com/domainry/domainry-metadata v0.1.43 h1:abiq7JxSE3ButPbblJ6NAfAZ97GUUR9Nbk60tkda1t0=
