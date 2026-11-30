@@ -17,6 +17,7 @@ import (
 	integrationmodule "github.com/domainry/domainry-integration/module"
 	lifecyclemodule "github.com/domainry/domainry-lifecycle/module"
 	metadatamodule "github.com/domainry/domainry-metadata/module"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
 	notificationmodule "github.com/domainry/domainry-notification/module"
 	ormmigration "github.com/domainry/domainry-orm/migration"
@@ -118,6 +119,15 @@ func TestIdentityModuleInstallsItsOwnCanonicalSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = binding.Close(t.Context()) })
+	monitoringBinding, ok := binding.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || monitoringBinding.MonitoringProvider() == nil {
+		t.Fatal("Identity binding omitted its Monitoring provider")
+	}
+	if _, ok := monitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Identity Monitoring provider omitted its source-owned Trace detail resolver")
+	}
 	assertSourceOwnedPhysicalSchema(t, store, "Identity", identitymodule.MigrationOwner, "_identity_%", identitymodule.SchemaOwnership())
 
 	var retired int
