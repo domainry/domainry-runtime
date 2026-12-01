@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-foundation/telemetry"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -18,7 +19,7 @@ type Profile struct{}
 
 func NewProfile() Profile { return Profile{} }
 
-func (Profile) EnsureProjectDatabase(ctx context.Context, cfg config.Config) error {
+func (Profile) EnsureProjectDatabase(ctx context.Context, cfg config.Config, providers ...databasecredential.PasswordProvider) error {
 	target, err := pgx.ParseConfig(strings.TrimSpace(cfg.DatabaseDSN))
 	if err != nil {
 		return fmt.Errorf("parse PostgreSQL project database DSN: %w", err)
@@ -29,7 +30,19 @@ func (Profile) EnsureProjectDatabase(ctx context.Context, cfg config.Config) err
 	}
 	maintenance := target.Copy()
 	maintenance.Database = "postgres"
-	database := sql.OpenDB(telemetry.WrapSQLConnector(stdlib.GetConnector(*maintenance), "runtime", nil))
+	connector := stdlib.GetConnector(*maintenance)
+	if len(providers) > 0 && providers[0] != nil {
+		provider := providers[0]
+		connector = stdlib.GetConnector(*maintenance, stdlib.OptionBeforeConnect(func(connectCtx context.Context, connection *pgx.ConnConfig) error {
+			password, err := provider.Password(connectCtx)
+			if err != nil {
+				return fmt.Errorf("resolve PostgreSQL project database credential: %w", err)
+			}
+			connection.Password = password
+			return nil
+		}))
+	}
+	database := sql.OpenDB(telemetry.WrapSQLConnector(connector, "runtime", nil))
 	defer database.Close()
 	var exists bool
 	if err := database.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", databaseName).Scan(&exists); err != nil {

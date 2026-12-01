@@ -31,7 +31,7 @@ func PrepareProjectDatabaseWithPasswordProvider(ctx context.Context, cfg config.
 	if provider == nil {
 		return prepareRuntimeStore(ctx, cfg, capabilities)
 	}
-	if err := persistence.EnsureProjectDatabase(ctx, cfg); err != nil {
+	if err := persistence.EnsureProjectDatabaseWithPasswordProvider(ctx, cfg, provider); err != nil {
 		return nil, err
 	}
 	store, err := persistence.OpenContextWithPasswordProvider(ctx, cfg, provider)

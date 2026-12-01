@@ -7,6 +7,7 @@ import (
 
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 	ormdriver "github.com/domainry/domainry-orm/driver"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
 
@@ -23,7 +24,7 @@ type Dialect interface {
 
 type EngineProfile interface {
 	ormdriver.Profile
-	EnsureProjectDatabase(context.Context, config.Config) error
+	EnsureProjectDatabase(context.Context, config.Config, ...databasecredential.PasswordProvider) error
 	MigrationDatabasePath(config.Config) string
 	ManagedDatabaseMarkerEnabled() bool
 	ColumnDefinition(string) string
@@ -90,7 +91,7 @@ type SchemaProfile interface {
 }
 
 type ProjectDatabaseProfile interface {
-	EnsureProjectDatabase(context.Context, config.Config) error
+	EnsureProjectDatabase(context.Context, config.Config, ...databasecredential.PasswordProvider) error
 }
 
 type SchemaQuery struct {

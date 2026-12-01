@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-foundation/telemetry"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	mysqldriver "github.com/go-sql-driver/mysql"
 )
@@ -14,7 +15,7 @@ type Profile struct{}
 
 func NewProfile() Profile { return Profile{} }
 
-func (Profile) EnsureProjectDatabase(ctx context.Context, cfg config.Config) error {
+func (Profile) EnsureProjectDatabase(ctx context.Context, cfg config.Config, _ ...databasecredential.PasswordProvider) error {
 	target, err := mysqldriver.ParseDSN(strings.TrimSpace(cfg.DatabaseDSN))
 	if err != nil {
 		return fmt.Errorf("parse MySQL project database DSN: %w", err)
