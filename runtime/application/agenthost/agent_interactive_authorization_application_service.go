@@ -61,7 +61,10 @@ func (s *AgentAuthorizationApplicationService) AuthorizeInteractive(ctx context.
 	if allowedRouteTypes[agentsdk.AgentRouteTask] {
 		for _, task := range visible.AgentTasks {
 			if task.Enabled && agentContains(resolved.AllowedTaskKeys, task.Key) {
-				candidates = append(candidates, agentsdk.RouteCandidate{RouteType: agentsdk.AgentRouteTask, TargetKey: task.Key, Version: task.Version})
+				candidates = append(candidates, boundedInteractiveInputRouteCandidate(agentsdk.RouteCandidate{
+					RouteType: agentsdk.AgentRouteTask, TargetKey: task.Key, Version: task.Version,
+					InputSchema: cloneAgentHostMap(task.InputSchema),
+				}))
 			}
 		}
 	}
@@ -72,7 +75,10 @@ func (s *AgentAuthorizationApplicationService) AuthorizeInteractive(ctx context.
 				if version == "" && workflow.PublishedVersion > 0 {
 					version = strconv.Itoa(workflow.PublishedVersion)
 				}
-				candidates = append(candidates, agentsdk.RouteCandidate{RouteType: agentsdk.AgentRouteWorkflow, TargetKey: workflow.Key, Version: version})
+				candidates = append(candidates, boundedInteractiveInputRouteCandidate(agentsdk.RouteCandidate{
+					RouteType: agentsdk.AgentRouteWorkflow, TargetKey: workflow.Key, Version: version,
+					InputSchema: invocationcontract.WorkflowPayloadJSONSchema(workflow),
+				}))
 			}
 		}
 	}
@@ -161,6 +167,19 @@ func boundedInteractiveProposalRouteCandidate(candidate agentsdk.RouteCandidate)
 		return fieldsOnly
 	}
 	return agentsdk.RouteCandidate{RouteType: candidate.RouteType, TargetKey: candidate.TargetKey, Version: candidate.Version, ObjectKey: candidate.ObjectKey}
+}
+
+// Task and workflow candidates publish only the principal-visible invocation
+// schema already owned by their registered definition. The route remains
+// planning data and is reauthorized and revalidated before dispatch. If the
+// complete schema cannot fit the shared candidate bound, omit it rather than
+// publishing a misleading partial contract.
+func boundedInteractiveInputRouteCandidate(candidate agentsdk.RouteCandidate) agentsdk.RouteCandidate {
+	if raw, err := json.Marshal(candidate); err == nil && len(raw) <= agentsdk.AgentRouteCandidateMaxBytes {
+		return candidate
+	}
+	candidate.InputSchema = nil
+	return candidate
 }
 
 func agentToolsForInteractiveAgent(snapshot appschemamodel.ApplicationSchemaSnapshot, agent agentsdk.AgentSchema) []string {

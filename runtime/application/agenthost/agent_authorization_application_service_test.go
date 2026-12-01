@@ -559,7 +559,7 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	}
 	local, localInitiator, localSchema, _ := agentAuthorizationFixture()
 	localSchema.full.AgentEntrypoints[0].RoutingContract.AllowedRouteTypes = []string{agentsdk.AgentRouteInteractiveQuery, agentsdk.AgentRouteTask, agentsdk.AgentRouteWorkflow, agentsdk.AgentRouteProposal}
-	localSchema.full.Workflows = append(localSchema.full.Workflows, definitionmodel.WorkflowSchema{Key: "disabled", Enabled: false}, definitionmodel.WorkflowSchema{Key: "published", Enabled: true, PublishedVersion: 2})
+	localSchema.full.Workflows = append(localSchema.full.Workflows, definitionmodel.WorkflowSchema{Key: "disabled", Enabled: false}, definitionmodel.WorkflowSchema{Key: "published", Enabled: true, PublishedVersion: 2, InputFields: []definitionmodel.WorkflowInputField{{Key: "reason", Type: "text", Required: true}}})
 	localSchema.full.AgentEntrypoints[0].AllowedWorkflowKeys = append(localSchema.full.AgentEntrypoints[0].AllowedWorkflowKeys, "published")
 	visible := localSchema.filtered["operator:operator"]
 	visible.AgentTasks = append(visible.AgentTasks, agentsdk.AgentTaskDefinition{Key: "disabled", Enabled: false}, agentsdk.AgentTaskDefinition{Key: "other", Enabled: true})
@@ -574,11 +574,24 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	if err != nil || len(authorized.Candidates) < 4 {
 		t.Fatalf("candidates=%#v err=%v", authorized.Candidates, err)
 	}
-	var proposal agentsdk.RouteCandidate
+	var proposal, taskCandidate, workflowCandidate agentsdk.RouteCandidate
 	for _, candidate := range authorized.Candidates {
 		if candidate.RouteType == agentsdk.AgentRouteProposal {
 			proposal = candidate
 		}
+		if candidate.RouteType == agentsdk.AgentRouteTask && candidate.TargetKey == "customer.review" {
+			taskCandidate = candidate
+		}
+		if candidate.RouteType == agentsdk.AgentRouteWorkflow && candidate.TargetKey == "published" {
+			workflowCandidate = candidate
+		}
+	}
+	taskProperties, _ := taskCandidate.InputSchema["properties"].(map[string]any)
+	taskReference, _ := taskProperties["reference"].(map[string]any)
+	workflowProperties, _ := workflowCandidate.InputSchema["properties"].(map[string]any)
+	workflowReason, _ := workflowProperties["reason"].(map[string]any)
+	if taskReference["type"] != "string" || workflowReason["type"] != "string" {
+		t.Fatalf("task/workflow input schema hints missing: task=%#v workflow=%#v", taskCandidate, workflowCandidate)
 	}
 	properties, _ := proposal.InputSchema["properties"].(map[string]any)
 	amount, _ := properties["amount"].(map[string]any)
@@ -669,7 +682,7 @@ func agentAuthorizationFixture() (*AgentAuthorizationApplicationService, princip
 	fresh.AuthorizationRevision = "operator-rev-2"
 	servicePrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "agent_customer", WorkspaceID: "workspace-1", AuthorizationRevision: "service-rev-2"}}, serviceRole)
 	directory := &agentPrincipalResolverStub{principals: map[string]principalmodel.Principal{"operator:operator": fresh, "agent_customer:agent_service": servicePrincipal}}
-	task := agentsdk.AgentTaskDefinition{ContractVersion: agentsdk.AgentTaskContractVersion, Key: "customer.review", Version: "1.0.0", AgentKey: "customer_agent", AllowedObjects: []string{"customer"}, AllowedActions: []string{"customer.update"}, AllowedOutcomes: []string{"success", "manual_review", "error"}, SideEffectMode: agentsdk.AgentTaskSideEffectActionAllowed, Enabled: true}
+	task := agentsdk.AgentTaskDefinition{ContractVersion: agentsdk.AgentTaskContractVersion, Key: "customer.review", Version: "1.0.0", AgentKey: "customer_agent", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"reference": map[string]any{"type": "string"}}, "required": []any{"reference"}, "additionalProperties": false}, AllowedObjects: []string{"customer"}, AllowedActions: []string{"customer.update"}, AllowedOutcomes: []string{"success", "manual_review", "error"}, SideEffectMode: agentsdk.AgentTaskSideEffectActionAllowed, Enabled: true}
 	entrypoint := agentsdk.AgentEntrypointAssignment{ContractVersion: agentsdk.AgentEntrypointContractVersion, Key: "assistant.global", AgentKey: "customer_agent", RequiredPermissions: []string{"customer.read"}, RoutePatterns: []string{"workspace.*"}, AllowedTaskKeys: []string{"customer.review"}, AllowedWorkflowKeys: []string{"customer.flow"}, Enabled: true, ContextContract: agentsdk.GlobalAgentContextContract{ContractVersion: agentsdk.GlobalAgentContextContractVersion, MaxSelectedRecord: 20, MaxContextBytes: 65536}, RoutingContract: agentsdk.AgentRoutingContract{ContractVersion: agentsdk.AgentRoutingContractVersion, AllowedRouteTypes: []string{agentsdk.AgentRouteTask, agentsdk.AgentRouteWorkflow}}}
 	full := appschemamodel.ApplicationSchemaSnapshot{
 		SchemaHash: "schema-full", Objects: []definitionmodel.ObjectSchema{{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name"}, {Key: "secret"}}}, {Key: "invoice"}},
