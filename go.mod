@@ -13,7 +13,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/domainry/domainry-agent v0.1.135
-	github.com/domainry/domainry-agent-sdk v0.1.71
+	github.com/domainry/domainry-agent-sdk v0.1.75
 	github.com/domainry/domainry-audit v0.1.50
 	github.com/domainry/domainry-audit-sdk v0.1.23
 	github.com/domainry/domainry-connector-sdk v0.1.26
@@ -113,7 +113,7 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/domainry/domainry-orm v0.1.35
-	github.com/domainry/domainry-tools v0.1.36
+	github.com/domainry/domainry-tools v0.1.37
 	github.com/domainry/domainry-tools-sdk v0.1.30
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect

@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	agent "github.com/domainry/domainry-agent-sdk"
@@ -119,17 +120,25 @@ func TestRuntimePublishesBusinessSourceCapabilityOnlyWhenAssembled(t *testing.T)
 	factory := toolmodule.NewConversationToolFactory()
 	without := (runtimeAgentApplicationHost{conversationToolsFactory: factory}).ConversationToolDefinitions()
 	with := (runtimeAgentApplicationHost{conversationToolsFactory: factory, conversations: &agentapplication.ConversationBusinessHost{}}).ConversationToolDefinitions()
+	expectedVersions := map[string]string{"business_catalog": "1", "query_records": "2", "get_record": "1", "query_related_records": "2"}
 	for _, key := range []string{"business_catalog", "query_records", "get_record", "query_related_records"} {
-		contains := func(definitions []agent.ConversationToolDefinition) bool {
+		find := func(definitions []agent.ConversationToolDefinition) (agent.ConversationToolDefinition, bool) {
 			for _, definition := range definitions {
 				if definition.Key == key {
-					return true
+					return definition, true
 				}
 			}
-			return false
+			return agent.ConversationToolDefinition{}, false
 		}
-		if contains(without) || !contains(with) {
+		if _, found := find(without); found {
 			t.Fatalf("business tool publication mismatch for %s", key)
+		}
+		definition, found := find(with)
+		if !found || definition.Version != expectedVersions[key] {
+			t.Fatalf("business tool %s publication=%+v", key, definition)
+		}
+		if (key == "query_records" || key == "query_related_records") && (strings.Contains(string(definition.InputSchema), `"value":{}`) || strings.Contains(string(definition.InputSchema), `"type":"any"`)) {
+			t.Fatalf("business tool %s published an open filter schema: %s", key, definition.InputSchema)
 		}
 	}
 }
