@@ -525,7 +525,8 @@ func (h runtimeAgentInteractiveHost) AuthorizeInteractive(ctx context.Context, r
 	}
 	return agentmodulehost.InteractiveAuthorization{
 		Principal: runtimeAgentHostPrincipal(result.Principal), Context: result.Context, Agent: result.Agent,
-		Candidates: append([]agentsdk.RouteCandidate(nil), result.Candidates...), AllowedTools: append([]string(nil), result.AllowedTools...),
+		Candidates: append([]agentsdk.RouteCandidate(nil), result.Candidates...), ReadableFields: append([]string(nil), result.ReadableFields...),
+		AllowedTools: append([]string(nil), result.AllowedTools...),
 	}, nil
 }
 

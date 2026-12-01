@@ -18,6 +18,7 @@ type AgentInteractiveAuthorization struct {
 	Principal                    principalmodel.Principal
 	Agent                        agentsdk.AgentSchema
 	Candidates                   []agentsdk.RouteCandidate
+	ReadableFields               []string
 	AllowedTools, AllowedActions []string
 	VisibleFields                map[string][]string
 }
@@ -103,8 +104,25 @@ func (s *AgentAuthorizationApplicationService) AuthorizeInteractive(ctx context.
 		for _, field := range object.Fields {
 			visibleFields[object.Key] = append(visibleFields[object.Key], field.Key)
 		}
+		visibleFields[object.Key] = agentUniqueStrings(visibleFields[object.Key])
 	}
-	return AgentInteractiveAuthorization{Context: resolved, Principal: livePrincipal, Agent: agent, Candidates: candidates, AllowedTools: agentToolsForInteractiveAgent(visible, agent), AllowedActions: allowedActions, VisibleFields: visibleFields}, nil
+	return AgentInteractiveAuthorization{
+		Context: resolved, Principal: livePrincipal, Agent: agent, Candidates: candidates,
+		ReadableFields: boundedInteractiveReadableFields(visibleFields[resolved.ObjectKey]),
+		AllowedTools:   agentToolsForInteractiveAgent(visible, agent), AllowedActions: allowedActions, VisibleFields: visibleFields,
+	}, nil
+}
+
+// Publish only a complete field set. An omitted oversized set remains
+// discoverable through business_catalog; truncation would make missing fields
+// look unauthorized and could produce an incorrect denial.
+func boundedInteractiveReadableFields(fields []string) []string {
+	fields = agentUniqueStrings(fields)
+	raw, err := json.Marshal(fields)
+	if err != nil || len(raw) > agentsdk.AgentRouteCandidateMaxBytes {
+		return nil
+	}
+	return fields
 }
 
 func findInteractiveAgent(agents []agentsdk.AgentSchema, key string) (agentsdk.AgentSchema, bool) {

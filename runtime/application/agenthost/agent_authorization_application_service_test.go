@@ -571,7 +571,7 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	storedWithOps.AvailableOperations = []string{"other", "action:customer.update"}
 	storedWithOps.ContextRevision = ""
 	authorized, err := local.AuthorizeInteractive(t.Context(), storedWithOps, localInitiator)
-	if err != nil || len(authorized.Candidates) < 4 {
+	if err != nil || len(authorized.Candidates) < 4 || strings.Join(authorized.ReadableFields, ",") != "name" {
 		t.Fatalf("candidates=%#v err=%v", authorized.Candidates, err)
 	}
 	var proposal, taskCandidate, workflowCandidate agentsdk.RouteCandidate
@@ -612,6 +612,16 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	boundedRaw, err := json.Marshal(bounded)
 	if err != nil || len(boundedRaw) > agentsdk.AgentRouteCandidateMaxBytes || bounded.InputSchema == nil || len(bounded.ReadableFields) != 0 {
 		t.Fatalf("oversized route candidate was not reduced to a complete bounded subset: bytes=%d candidate=%#v err=%v", len(boundedRaw), bounded, err)
+	}
+	largeFields := append([]string(nil), proposal.ReadableFields...)
+	for index := 0; index < 200; index++ {
+		largeFields = append(largeFields, "field_"+strconv.Itoa(index)+"_"+strings.Repeat("x", 96))
+	}
+	if got := boundedInteractiveReadableFields(largeFields); len(got) != 0 {
+		t.Fatalf("oversized readable field set was truncated instead of omitted: %d", len(got))
+	}
+	if got := boundedInteractiveReadableFields([]string{"status", "reference", "status"}); strings.Join(got, ",") != "reference,status" {
+		t.Fatalf("bounded readable fields are not stable: %v", got)
 	}
 	if _, found := findInteractiveAgent([]agentsdk.AgentSchema{{Key: "other"}}, "missing"); found {
 		t.Fatal("unexpected agent")
