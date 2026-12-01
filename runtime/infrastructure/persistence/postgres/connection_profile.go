@@ -1,8 +1,10 @@
 package postgres
 
 import (
+	"context"
 	"crypto/x509"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/telemetry"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -46,13 +49,18 @@ type ConnectionProfile struct {
 	MigrationConfigured bool
 	MigrationMode       string
 
-	connConfig      *pgx.ConnConfig
-	migrationConfig *pgx.ConnConfig
+	connConfig       *pgx.ConnConfig
+	migrationConfig  *pgx.ConnConfig
+	passwordProvider databasecredential.PasswordProvider
 }
 
 // NewConnectionProfile parses and validates config without opening a network
 // connection. It intentionally never returns the DSN or database password.
-func NewConnectionProfile(cfg config.Config) (ConnectionProfile, error) {
+func NewConnectionProfile(cfg config.Config, providers ...databasecredential.PasswordProvider) (ConnectionProfile, error) {
+	var passwordProvider databasecredential.PasswordProvider
+	if len(providers) > 0 {
+		passwordProvider = providers[0]
+	}
 	migrationMode := cfg.EffectiveDatabaseMigrationMode()
 	if migrationMode != "apply" && migrationMode != "verify" {
 		return ConnectionProfile{}, fmt.Errorf("DATABASE_MIGRATION_MODE must be apply or verify")
@@ -158,6 +166,7 @@ func NewConnectionProfile(cfg config.Config) (ConnectionProfile, error) {
 		MigrationMode:       migrationMode,
 		connConfig:          connConfig,
 		migrationConfig:     migrationConfig,
+		passwordProvider:    passwordProvider,
 	}, nil
 }
 
@@ -171,7 +180,7 @@ func (p ConnectionProfile) Open(metrics ...*telemetry.SQLMetrics) (*sql.DB, erro
 	if len(metrics) > 0 {
 		observer = metrics[0]
 	}
-	db := sql.OpenDB(telemetry.WrapSQLConnector(stdlib.GetConnector(*p.connConfig.Copy()), "runtime", observer, nil))
+	db := sql.OpenDB(telemetry.WrapSQLConnector(p.connector(*p.connConfig.Copy()), "runtime", observer, nil))
 	db.SetMaxOpenConns(p.MaxOpenConns)
 	db.SetMaxIdleConns(p.MaxIdleConns)
 	db.SetConnMaxLifetime(p.ConnMaxLifetime)
@@ -190,12 +199,26 @@ func (p ConnectionProfile) OpenMigration(metrics ...*telemetry.SQLMetrics) (*sql
 	if len(metrics) > 0 {
 		observer = metrics[0]
 	}
-	db := sql.OpenDB(telemetry.WrapSQLConnector(stdlib.GetConnector(*p.migrationConfig.Copy()), "migration", observer))
+	db := sql.OpenDB(telemetry.WrapSQLConnector(p.connector(*p.migrationConfig.Copy()), "migration", observer))
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(p.ConnMaxLifetime)
 	db.SetConnMaxIdleTime(p.ConnMaxIdleTime)
 	return db, nil
+}
+
+func (p ConnectionProfile) connector(cfg pgx.ConnConfig) driver.Connector {
+	if p.passwordProvider == nil {
+		return stdlib.GetConnector(cfg)
+	}
+	return stdlib.GetConnector(cfg, stdlib.OptionBeforeConnect(func(ctx context.Context, connection *pgx.ConnConfig) error {
+		password, err := p.passwordProvider.Password(ctx)
+		if err != nil {
+			return fmt.Errorf("resolve PostgreSQL connection credential: %w", err)
+		}
+		connection.Password = password
+		return nil
+	}))
 }
 
 func configureRootCertificate(connConfig *pgx.ConnConfig, path string) error {

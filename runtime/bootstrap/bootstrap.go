@@ -14,6 +14,7 @@ import (
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	reportsdk "github.com/domainry/domainry-report-sdk"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	deploymentapplication "github.com/domainry/domainry-runtime/runtime/application/deployment"
 	composition "github.com/domainry/domainry-runtime/runtime/bootstrap/composition"
@@ -55,6 +56,10 @@ func ProjectSchemaCapabilities(model projectmodel.RuntimeModel, extensions *runt
 
 func PrepareProjectDatabase(ctx context.Context, cfg config.Config, capabilities RuntimeSchemaCapabilities) (*ProjectDatabase, error) {
 	return runtimebootstrap.PrepareProjectDatabase(ctx, cfg, capabilities)
+}
+
+func PrepareProjectDatabaseWithPasswordProvider(ctx context.Context, cfg config.Config, capabilities RuntimeSchemaCapabilities, provider databasecredential.PasswordProvider) (*ProjectDatabase, error) {
+	return runtimebootstrap.PrepareProjectDatabaseWithPasswordProvider(ctx, cfg, capabilities, provider)
 }
 
 func NewVerifiedProjectWithAllTopologyFactoriesAndDatabaseOptions(ctx context.Context, cfg config.Config, handlers *runtimeext.ProjectExtensionRegistry, connectors *connector.Registry, releaseIdentity runtimehttp.RuntimeReleaseIdentity, evidence RuntimeReleaseArtifactEvidence, identity identitysdk.Binding, foundationModules FoundationModuleFactories, notification notificationsdk.Factory, monitoring monitoringsdk.Factory, scheduler schedulersdk.Factory, dataExchange dataexchangesdk.Factory, integration integrationsdk.Factory, report reportsdk.Factory, database *ProjectDatabase, options ProjectStartupOptions, agent ...agentsdk.Factory) *Runtime {

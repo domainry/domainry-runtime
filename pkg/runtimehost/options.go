@@ -23,6 +23,7 @@ import (
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	reportmodulehost "github.com/domainry/domainry-report-sdk/modulehost"
 	"github.com/domainry/domainry-runtime/pkg/codingruntime"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
 	"github.com/domainry/domainry-runtime/pkg/runtimefile"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
@@ -34,6 +35,10 @@ import (
 // internal services or infrastructure objects.
 type Options struct {
 	Identity BuildIdentity
+	// DatabasePasswordProvider is deployment-owned and is evaluated before
+	// every new physical PostgreSQL connection. Nil keeps the password from
+	// DATABASE_DSN. Runtime does not select or import a hosting provider.
+	DatabasePasswordProvider databasecredential.PasswordProvider
 	// ModelFile is the only handwritten Domainry model input. Runtime decodes
 	// it strictly and fails startup when it is absent or invalid.
 	ModelFile string

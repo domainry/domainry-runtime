@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
@@ -22,6 +23,22 @@ func prepareRuntimeStore(ctx context.Context, cfg config.Config, selected ...per
 // schema preparation before in-process modules borrow that pool.
 func PrepareProjectDatabase(ctx context.Context, cfg config.Config, capabilities persistence.RuntimeSchemaCapabilities) (*persistence.RuntimeStore, error) {
 	return prepareRuntimeStore(ctx, cfg, capabilities)
+}
+
+// PrepareProjectDatabaseWithPasswordProvider opens PostgreSQL connections with
+// a deployment-owned credential provider while keeping Runtime provider-neutral.
+func PrepareProjectDatabaseWithPasswordProvider(ctx context.Context, cfg config.Config, capabilities persistence.RuntimeSchemaCapabilities, provider databasecredential.PasswordProvider) (*persistence.RuntimeStore, error) {
+	if provider == nil {
+		return prepareRuntimeStore(ctx, cfg, capabilities)
+	}
+	if err := persistence.EnsureProjectDatabase(ctx, cfg); err != nil {
+		return nil, err
+	}
+	store, err := persistence.OpenContextWithPasswordProvider(ctx, cfg, provider)
+	if err != nil {
+		return nil, err
+	}
+	return completeRuntimeStoreSchemaPreparation(ctx, store, capabilities)
 }
 
 func completeRuntimeStoreSchemaPreparation(ctx context.Context, store *persistence.RuntimeStore, selected ...persistence.RuntimeSchemaCapabilities) (*persistence.RuntimeStore, error) {

@@ -20,6 +20,7 @@ import (
 	sharedworkerscope "github.com/domainry/domainry-foundation/workerscope"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/base"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/postgres"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
@@ -294,6 +295,20 @@ func (s *RuntimeStore) WorkerQueueScopePage(ctx context.Context, queryer WorkerS
 
 func OpenContext(ctx context.Context, cfg config.Config) (*RuntimeStore, error) {
 	return openContextWithDependencies(ctx, cfg, defaultRuntimeOpenDependencies())
+}
+
+// OpenContextWithPasswordProvider evaluates provider before each new physical
+// PostgreSQL connection. The provider is ignored by no other database backend.
+func OpenContextWithPasswordProvider(ctx context.Context, cfg config.Config, provider databasecredential.PasswordProvider) (*RuntimeStore, error) {
+	dependencies := defaultRuntimeOpenDependencies()
+	dependencies.postgresProfile = func(cfg config.Config) (runtimePostgresProfile, error) {
+		profile, err := postgres.NewConnectionProfile(cfg, provider)
+		if err != nil {
+			return nil, err
+		}
+		return runtimePostgresProfileAdapter{profile: profile}, nil
+	}
+	return openContextWithDependencies(ctx, cfg, dependencies)
 }
 
 func openContextWithDependencies(ctx context.Context, cfg config.Config, dependencies runtimeOpenDependencies) (*RuntimeStore, error) {

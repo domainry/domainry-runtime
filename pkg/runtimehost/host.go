@@ -29,6 +29,7 @@ import (
 	reportmodulehost "github.com/domainry/domainry-report-sdk/modulehost"
 	"github.com/domainry/domainry-runtime/pkg/coderuntime"
 	"github.com/domainry/domainry-runtime/pkg/codingruntime"
+	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	"github.com/domainry/domainry-runtime/runtime/bootstrap"
 	runtimebootstrap "github.com/domainry/domainry-runtime/runtime/bootstrap/runtime"
@@ -144,7 +145,7 @@ type serverRunDependencies struct {
 	executable           func() (string, error)
 	stat                 func(string) (os.FileInfo, error)
 	readFile             func(string) ([]byte, error)
-	prepareDatabase      func(context.Context, config.Config, bootstrap.RuntimeSchemaCapabilities) (*bootstrap.ProjectDatabase, error)
+	prepareDatabase      func(context.Context, config.Config, bootstrap.RuntimeSchemaCapabilities, databasecredential.PasswordProvider) (*bootstrap.ProjectDatabase, error)
 	newRuntime           func(context.Context, config.Config, *runtimeext.ProjectExtensionRegistry, *connector.Registry, runtimehttp.RuntimeReleaseIdentity, bootstrap.RuntimeReleaseArtifactEvidence, identitysdk.Binding, bootstrap.FoundationModuleFactories, notificationsdk.Factory, monitoringsdk.Factory, schedulersdk.Factory, dataexchangesdk.Factory, agentsdk.Factory, integrationsdk.Factory, reportsdk.Factory, *bootstrap.ProjectDatabase, bootstrap.ProjectStartupOptions) runtimeProcess
 	listen               func(string, string) (net.Listener, error)
 	serve                func(*http.Server, net.Listener) error
@@ -162,7 +163,7 @@ func defaultServerRunDependencies() serverRunDependencies {
 		executable:           os.Executable,
 		stat:                 os.Stat,
 		readFile:             os.ReadFile,
-		prepareDatabase:      bootstrap.PrepareProjectDatabase,
+		prepareDatabase:      bootstrap.PrepareProjectDatabaseWithPasswordProvider,
 		newRuntime: func(ctx context.Context, cfg config.Config, handlers *runtimeext.ProjectExtensionRegistry, connectors *connector.Registry, identity runtimehttp.RuntimeReleaseIdentity, evidence bootstrap.RuntimeReleaseArtifactEvidence, binding identitysdk.Binding, foundationModules bootstrap.FoundationModuleFactories, notificationFactory notificationsdk.Factory, monitoringFactory monitoringsdk.Factory, schedulerFactory schedulersdk.Factory, dataExchangeFactory dataexchangesdk.Factory, agentFactory agentsdk.Factory, integrationFactory integrationsdk.Factory, reportFactory reportsdk.Factory, database *bootstrap.ProjectDatabase, startupOptions bootstrap.ProjectStartupOptions) runtimeProcess {
 			return bootstrapRuntimeProcess{Runtime: bootstrap.NewVerifiedProjectWithAllTopologyFactoriesAndDatabaseOptions(ctx, cfg, handlers, connectors, identity, evidence, binding, foundationModules, notificationFactory, monitoringFactory, schedulerFactory, dataExchangeFactory, integrationFactory, reportFactory, database, startupOptions, agentFactory)}
 		},
@@ -424,7 +425,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 	}
 	projectDatabaseConfig := cfg
 	projectDatabaseConfig.DatabaseMigrationDSN = ""
-	projectDatabase, err := dependencies.prepareDatabase(context.WithoutCancel(lifecycleCtx), projectDatabaseConfig, runtimeSchemaCapabilities)
+	projectDatabase, err := dependencies.prepareDatabase(context.WithoutCancel(lifecycleCtx), projectDatabaseConfig, runtimeSchemaCapabilities, options.DatabasePasswordProvider)
 	if err != nil {
 		return fmt.Errorf("prepare project database: %w", err)
 	}
