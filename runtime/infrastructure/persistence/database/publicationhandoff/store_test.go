@@ -54,6 +54,34 @@ func TestPublicationOutboxFreshSchemaRetainsHandoffContract(t *testing.T) {
 	assertPublicationIndexColumns(t, runtimeStore, "idx_runtime_publication_trace_execution", []string{"workspace_id", "trace_execution_id"})
 }
 
+func TestPublicationOutboxSchemaAddsTraceExecutionColumnBeforeIndex(t *testing.T) {
+	runtimeStore, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "handoff-schema-upgrade.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtimeStore.Close()
+	if err := runtimeStore.EnsureRuntimeSchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtimeStore.DB().ExecContext(t.Context(), `DROP INDEX idx_runtime_publication_trace_execution`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtimeStore.DB().ExecContext(t.Context(), `ALTER TABLE _publication_outbox DROP COLUMN trace_execution_id`); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeStore.EnsureEvidenceSchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := runtimeStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM pragma_table_info('_publication_outbox') WHERE name = 'trace_execution_id'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("trace_execution_id columns=%d want 1", count)
+	}
+	assertPublicationIndexColumns(t, runtimeStore, "idx_runtime_publication_trace_execution", []string{"workspace_id", "trace_execution_id"})
+}
+
 func assertPublicationIndexColumns(t *testing.T, runtimeStore *database.RuntimeStore, index string, want []string) {
 	t.Helper()
 	rows, err := runtimeStore.DB().QueryContext(t.Context(), `PRAGMA index_info(`+runtimeStore.Identifier(index)+`)`)

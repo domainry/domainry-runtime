@@ -17,6 +17,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/secrets"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
+	ormschema "github.com/domainry/domainry-orm/schema"
 	runtimeschema "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/schema"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/driver"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
@@ -73,6 +74,33 @@ func (s *RuntimeStore) SecretKeyProvider() secrets.KeyProvider { return s.secret
 
 func (s *RuntimeStore) CreateIndexIfMissing(ctx context.Context, table, index string, unique bool, columns ...string) error {
 	return runtimeschema.CreateIndexIfMissing(ctx, s, table, index, unique, columns...)
+}
+
+func (s *RuntimeStore) EnsureRuntimeColumn(ctx context.Context, tableName, columnName string, definition ormschema.ColumnDefinition) error {
+	tableName, columnName = strings.TrimSpace(tableName), strings.TrimSpace(columnName)
+	if tableName == "" || columnName == "" {
+		return fmt.Errorf("runtime table and column names are required")
+	}
+	table, found, err := s.RuntimeProfile().InspectModuleSchemaTable(ctx, s.SchemaDB(), s.RuntimeRenderer(), s.DatabaseSchema(), tableName)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", tableName, err)
+	}
+	if !found {
+		return fmt.Errorf("inspect %s: table not found", tableName)
+	}
+	for _, column := range table.Columns {
+		if column.Name == columnName {
+			return nil
+		}
+	}
+	statement, arguments, err := ormschema.NewAddColumn(s.RuntimeRenderer(), tableName, definition).Build()
+	if err != nil {
+		return fmt.Errorf("build %s.%s: %w", tableName, columnName, err)
+	}
+	if _, err := s.SchemaDB().ExecContext(ctx, statement, arguments...); err != nil {
+		return fmt.Errorf("add %s.%s: %w", tableName, columnName, err)
+	}
+	return nil
 }
 
 func (s *RuntimeStore) ApplicationSchemaIDColumnType() string { return s.metadataIDColumnType() }

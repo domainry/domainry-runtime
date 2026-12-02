@@ -3,12 +3,19 @@ package schema
 import (
 	"context"
 	"fmt"
+
+	ormschema "github.com/domainry/domainry-orm/schema"
 )
 
 func ensureEvidenceTables(ctx context.Context, s Store, tables map[string][]string) error {
 	for _, table := range sortedRuntimeSchemaTables(tables) {
 		if _, err := s.SchemaDB().ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+s.TableIdentifier(table)+" ("+quotedColumnDefinitions(s, tables[table], runtimeEntityColumns(table)...)+")"); err != nil {
 			return fmt.Errorf("create %s: %w", table, err)
+		}
+	}
+	if _, selected := tables["_publication_outbox"]; selected {
+		if err := ensurePublicationTraceExecutionColumn(ctx, s); err != nil {
+			return err
 		}
 	}
 	indexes := []struct {
@@ -52,4 +59,19 @@ func ensureEvidenceTables(ctx context.Context, s Store, tables map[string][]stri
 		}
 	}
 	return nil
+}
+
+func ensurePublicationTraceExecutionColumn(ctx context.Context, s Store) error {
+	const tableName = "_publication_outbox"
+	definition := ormschema.Column("trace_execution_id", ormschema.Text()).NotNull().DefaultValue("")
+	if s.Driver() == "mysql" {
+		definition = ormschema.Column("trace_execution_id", ormschema.Varchar(191)).ASCIIKey().NotNull().DefaultValue("")
+	}
+	ensurer, ok := s.(interface {
+		EnsureRuntimeColumn(context.Context, string, string, ormschema.ColumnDefinition) error
+	})
+	if !ok {
+		return nil
+	}
+	return ensurer.EnsureRuntimeColumn(ctx, tableName, "trace_execution_id", definition)
 }
