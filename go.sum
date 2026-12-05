@@ -96,6 +96,8 @@ github.com/domainry/domainry-agent v0.1.160 h1:x8I93i8MsXIEVHt/aOqrz5OfKpZb42npy
 github.com/domainry/domainry-agent v0.1.160/go.mod h1:fXKtLFujyRUZGwUNBW0Bh202a+S5LG/eCmgyxrbpTJA=
 github.com/domainry/domainry-agent v0.1.161 h1:Jnqhb29eCtUjhA+OnBfM08Q7tMU/1XB+q+aXCiaqY20=
 github.com/domainry/domainry-agent v0.1.161/go.mod h1:6r90zZ7z2EV5EwKf3y88M8Q88lycGerh/altp15DGRw=
+github.com/domainry/domainry-agent v0.1.162 h1:bw769WTLu2lfnEerNHYGfgimes6h8XKyKqulNdTEvRw=
+github.com/domainry/domainry-agent v0.1.162/go.mod h1:6r90zZ7z2EV5EwKf3y88M8Q88lycGerh/altp15DGRw=
 github.com/domainry/domainry-agent-sdk v0.1.80 h1:0v05lkfARxI/wI7GwfQr7Qv1VSn6nTxSG/uYkhqOCeQ=
 github.com/domainry/domainry-agent-sdk v0.1.80/go.mod h1:u/LzTaGxilQ4PG9tpdhI76Tjvc8woLLyvCQWwGlzgM4=
 github.com/domainry/domainry-agent-sdk v0.1.87 h1:Fj2kzfWwfwDPYTBlalJEPi2LTMUFORYuMksk8QpqRe0=
