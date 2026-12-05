@@ -204,6 +204,8 @@ github.com/domainry/domainry-tools v0.1.37 h1:3893NjqxR1Nh7501SVUz0M+eYMgeaTjhYx
 github.com/domainry/domainry-tools v0.1.37/go.mod h1:B0gJILJ5eRKkoQP1WWGKe0UrgqPr5cLnlunnAq3fuEw=
 github.com/domainry/domainry-tools v0.1.38 h1:a+0cXSwMFejqtzZ/cKO3jxa3sX9pMfez2xnwjk1MGBo=
 github.com/domainry/domainry-tools v0.1.38/go.mod h1:d8uHVO+lFQjIqmtbSHcmcCHAqQICiG/zNBcOtyxc7n8=
+github.com/domainry/domainry-tools v0.1.39 h1:1Z5yzBAdXQkEGCCyMK/FAukptKM7AKYNCMC7/IiznyM=
+github.com/domainry/domainry-tools v0.1.39/go.mod h1:xi1hwHZWqXHwbnsJa6+gf/CJT/GH2p80sbcXRQm6PPU=
 github.com/domainry/domainry-tools-sdk v0.1.30 h1:IOXUIatSg50Q2cRhIOPPIo3ebhDv925ylCDD+N0zWcs=
 github.com/domainry/domainry-tools-sdk v0.1.30/go.mod h1:yC4OBIZCSZxUV93gAw+H5KAi2kZAUCSHNAjBS5menWs=
 github.com/domainry/domainry-tools-sdk v0.1.32 h1:GIpq8UGR/9lI6hCTKkZDuwMRh+HWKYQVN2lZiRlBx08=
