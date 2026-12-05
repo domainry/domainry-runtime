@@ -45,7 +45,7 @@ func (r *pipelineTransitionRepositoryProbe) ListRecords(_ context.Context, _ str
 
 func TestPipelineTransitionPlansItemAndHistoryThroughCanonicalMutationKernel(t *testing.T) {
 	service, object, record, commits := pipelineTransitionFixture(t, nil)
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}}
 	result, err := service.Persist(t.Context(), object, record, record.Data, definitionmodel.ActionSchema{Key: "pipeline_item.advance"}, nil, "stage-old", "stage-new", principal)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestPipelineTransitionPlansItemAndHistoryThroughCanonicalMutationKernel(t *
 
 func TestPipelineTransitionPlanDoesNotOwnCommit(t *testing.T) {
 	service, object, record, commits := pipelineTransitionFixture(t, nil)
-	result, plans, err := service.PlanPersist(t.Context(), object, record, record.Data, definitionmodel.ActionSchema{Key: "pipeline_item.advance"}, nil, "stage-old", "stage-new", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}})
+	result, plans, err := service.PlanPersist(t.Context(), object, record, record.Data, definitionmodel.ActionSchema{Key: "pipeline_item.advance"}, nil, "stage-old", "stage-new", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}})
 	if err != nil || result.RecordID != record.RecordID || len(plans) != 2 || len(*commits) != 0 {
 		t.Fatalf("result=%+v plans=%d committed=%d error=%v", result, len(plans), len(*commits), err)
 	}
@@ -72,7 +72,7 @@ func TestPipelineTransitionPlanDoesNotOwnCommit(t *testing.T) {
 func TestPipelineTransitionMapsCanonicalBatchConflictAndSkipsPostCommit(t *testing.T) {
 	conflict := mutation.MutationConflict("pipeline_item", "item-1", mutation.MutationConflictOptimistic, nil)
 	service, object, record, commits := pipelineTransitionFixture(t, conflict)
-	_, err := service.Persist(t.Context(), object, record, record.Data, definitionmodel.ActionSchema{Key: "pipeline_item.advance"}, nil, "stage-old", "stage-new", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}})
+	_, err := service.Persist(t.Context(), object, record, record.Data, definitionmodel.ActionSchema{Key: "pipeline_item.advance"}, nil, "stage-old", "stage-new", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}})
 	if apperror.CodeOf(err) != "backend.record.version_conflict" || len(*commits) != 0 {
 		t.Fatalf("err=%v commits=%d", err, len(*commits))
 	}
@@ -98,7 +98,7 @@ func pipelineTransitionFixture(t *testing.T, commitErr error) (*PipelineTransiti
 	}, Now: func() time.Time { return time.Date(2026, 7, 18, 12, 0, 0, 0, time.UTC) }})
 	commits := []transactionmodel.RecordMutationCommit{}
 	newPlan := func(principal principalmodel.Principal, commit transactionmodel.RecordMutationCommit, before map[string]any) (transactionmodel.MutationPlan, error) {
-		context, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, Source: transactionmodel.MutationSourceAction, ActionKey: "pipeline_item.advance", ApplicationSchemaRevision: "test"})
+		context, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: principal.TenantID, ActorID: principal.UserID, Source: transactionmodel.MutationSourceAction, ActionKey: "pipeline_item.advance", ApplicationSchemaRevision: "test"})
 		if err != nil {
 			return transactionmodel.MutationPlan{}, err
 		}

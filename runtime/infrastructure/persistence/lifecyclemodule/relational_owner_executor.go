@@ -111,18 +111,18 @@ func (e OwnerExecutor) database(ctx context.Context) modulehost.DBTX {
 
 func (e OwnerExecutor) Owner(context.Context) string { return e.owner }
 
-func (e OwnerExecutor) Preview(ctx context.Context, workspaceID string, policy lifecyclemodel.PolicyVersion, now time.Time) (lifecyclecontract.CleanupPreview, error) {
+func (e OwnerExecutor) Preview(ctx context.Context, tenantID string, policy lifecyclemodel.PolicyVersion, now time.Time) (lifecyclecontract.CleanupPreview, error) {
 	specs := e.policySpecs(policy.Policy.Key)
 	if len(specs) == 0 {
 		return lifecyclecontract.CleanupPreview{}, fmt.Errorf("no cleanup specification for policy %s", policy.Policy.Key)
 	}
 	preview := lifecyclecontract.CleanupPreview{}
 	for _, spec := range specs {
-		if spec.tenantColumn == "" && workspaceID != principalmodel.InstallationWorkspaceID {
+		if spec.tenantColumn == "" && tenantID != principalmodel.InstallationTenantID {
 			return lifecyclecontract.CleanupPreview{}, fmt.Errorf("policy %s is installation scoped", policy.Policy.Key)
 		}
 		cutoff := now.Add(-lifecycleSpecRetention(policy.Policy, spec))
-		count, oldest, err := e.previewSpec(ctx, workspaceID, spec, policy.Policy.Key, cutoff)
+		count, oldest, err := e.previewSpec(ctx, tenantID, spec, policy.Policy.Key, cutoff)
 		if err != nil {
 			return lifecyclecontract.CleanupPreview{}, err
 		}
@@ -144,7 +144,7 @@ func (e OwnerExecutor) ProcessBatch(ctx context.Context, job lifecyclemodel.Clea
 		return lifecyclemodel.CleanupBatchResult{}, fmt.Errorf("invalid lifecycle cleanup batch size")
 	}
 	for _, spec := range specs {
-		if spec.tenantColumn == "" && job.WorkspaceID != principalmodel.InstallationWorkspaceID {
+		if spec.tenantColumn == "" && job.TenantID != principalmodel.InstallationTenantID {
 			return lifecyclemodel.CleanupBatchResult{}, fmt.Errorf("policy %s is installation scoped", policy.Policy.Key)
 		}
 	}

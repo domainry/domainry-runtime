@@ -23,14 +23,14 @@ func newRecordQueryPolicyService(services *runtimeAssembly) *recordservice.Recor
 			}
 			return result
 		},
-		CandidateScopeMatches: func(ctx context.Context, workspaceID string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression) (bool, error) {
+		CandidateScopeMatches: func(ctx context.Context, tenantID string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression) (bool, error) {
 			evaluator, ok := services.recordRepo.(interface {
 				CandidateScopeMatches(context.Context, string, recordmodel.Record, recordmodel.RecordScopeExpression) (bool, error)
 			})
 			if !ok {
 				return false, fmt.Errorf("record candidate scope evaluator is unavailable")
 			}
-			return evaluator.CandidateScopeMatches(ctx, workspaceID, candidate, expression)
+			return evaluator.CandidateScopeMatches(ctx, tenantID, candidate, expression)
 		},
 	})
 }

@@ -28,6 +28,6 @@
     "capabilities": ["object_metadata", "business_action", "workflow", "portal_identity", "data_scope", "inbox", "outbox", "scheduler", "report"]
   },
   "synthetic_data_policy": "Use fictional partners, agreements, products, orders, tracking numbers, and ERP payloads; do not reproduce customer or reseller records.",
-  "acceptance_axes": ["permission", "idempotency", "transaction", "workspace", "async_execution", "external_side_effect", "failure_recovery", "audit"],
+  "acceptance_axes": ["permission", "idempotency", "transaction", "tenant", "async_execution", "external_side_effect", "failure_recovery", "audit"],
   "forbidden_production_tokens": ["swissbit", "partner_erp_shipment_case"]
 }

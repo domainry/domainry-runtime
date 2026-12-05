@@ -28,8 +28,8 @@ func UseHandlers(router *HTTPRouter, handlers HTTPRouterHandlers) *HTTPRouter {
 	if handlers.BusinessEvents != nil {
 		router.businessEventHTTP = handlers.BusinessEvents
 	}
-	if handlers.WorkspaceProvision != nil {
-		router.workspaceProvisionHTTP = handlers.WorkspaceProvision
+	if handlers.TenantProvision != nil {
+		router.tenantProvisionHTTP = handlers.TenantProvision
 	}
 	return router
 }

@@ -13,7 +13,7 @@ import (
 // Discover source event IDs through Audit's public read port. Runtime does not
 // query another owner's tables or guess subjects from arbitrary payload text.
 func subjectEvidenceEvents(repository auditrepository.AuditRepository) subjectevidence.EventResolver {
-	return func(ctx context.Context, workspace, subject string, resources []recordmodel.SubjectRecordReference) ([]string, error) {
+	return func(ctx context.Context, tenant, subject string, resources []recordmodel.SubjectRecordReference) ([]string, error) {
 		queries := []auditcontract.AuditEventQuery{{ActorID: subject, Limit: 500}}
 		for _, resource := range resources {
 			queries = append(queries, auditcontract.AuditEventQuery{ObjectKey: resource.ObjectKey, RecordID: resource.RecordID, Limit: 500})
@@ -22,7 +22,7 @@ func subjectEvidenceEvents(repository auditrepository.AuditRepository) subjectev
 		seen := map[string]bool{}
 		for _, query := range queries {
 			for {
-				events, err := repository.ListAuditEvents(ctx, workspace, query)
+				events, err := repository.ListAuditEvents(ctx, tenant, query)
 				if err != nil {
 					return nil, err
 				}

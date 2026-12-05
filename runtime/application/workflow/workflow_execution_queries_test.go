@@ -19,10 +19,10 @@ func TestWorkflowInspectExecutionContracts(t *testing.T) {
 	worker := &workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{"execution-1": {ExecutionID: "execution-1"}}}
 	service := newWorkflowExecutionService(worker)
 	principal := workflowExecutionPrincipal()
-	missingWorkspace := principal
-	missingWorkspace.WorkspaceID = ""
-	if _, err := service.InspectWorkflowExecution(t.Context(), "execution-1", missingWorkspace); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("workspace error=%v", err)
+	missingTenant := principal
+	missingTenant.TenantID = ""
+	if _, err := service.InspectWorkflowExecution(t.Context(), "execution-1", missingTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("tenant error=%v", err)
 	}
 	worker.getErr = errWorkflowExecutionStore
 	if _, err := service.InspectWorkflowExecution(t.Context(), "execution-1", principal); apperror.CodeOf(err) != "backend.internal" {
@@ -45,7 +45,7 @@ func TestWorkflowRunAndSimulationContracts(t *testing.T) {
 
 	unknown := principal
 	unknown.Known = false
-	if _, err := service.RunWorkflow(t.Context(), workflow.Key, nil, unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.RunWorkflow(t.Context(), workflow.Key, nil, unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown run=%v", err)
 	}
 	denied := principal
@@ -85,7 +85,7 @@ func TestWorkflowRunAndSimulationContracts(t *testing.T) {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
 
-	if _, err := service.SimulateWorkflow(t.Context(), workflow.Key, nil, unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.SimulateWorkflow(t.Context(), workflow.Key, nil, unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown simulation=%v", err)
 	}
 	if _, err := service.SimulateWorkflow(t.Context(), "missing", nil, principal); apperror.CodeOf(err) != "backend.workflow.not_found" {
@@ -116,7 +116,7 @@ func TestManualWorkflowCallerKeyIsRequiredAndClaimed(t *testing.T) {
 		claim: workflowmodel.WorkflowExecutionClaimResult{
 			Decision: idempotency.DecisionAcquired,
 			Receipt: workflowmodel.WorkflowExecutionReceipt{
-				OperationID: "receipt-1", WorkspaceID: "workspace-1", WorkflowKey: workflow.Key,
+				OperationID: "receipt-1", TenantID: "tenant-1", WorkflowKey: workflow.Key,
 				LeaseOwner: "owner-1", FencingToken: 1,
 			},
 		},
@@ -144,7 +144,7 @@ func TestManualWorkflowCallerKeyIsRequiredAndClaimed(t *testing.T) {
 		claim: workflowmodel.WorkflowExecutionClaimResult{
 			Decision: idempotency.DecisionAcquired,
 			Receipt: workflowmodel.WorkflowExecutionReceipt{
-				OperationID: "receipt-2", WorkspaceID: "workspace-1", WorkflowKey: workflow.Key,
+				OperationID: "receipt-2", TenantID: "tenant-1", WorkflowKey: workflow.Key,
 				LeaseOwner: "owner-2", FencingToken: 1,
 			},
 		},
@@ -229,7 +229,7 @@ func TestManualWorkflowRunAsKeepsServicePrincipalAndTrustedHumanInitiator(t *tes
 	worker := &workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}
 	processes := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}
 	servicePrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace-1", UserID: "workflow-service",
+		Known: true, TenantID: "tenant-1", UserID: "workflow-service",
 	}}, accessfixture.Bundle{Key: "service-role"})
 	resolver := &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(servicePrincipal)}
 	var invocation WorkflowBusinessActionInvocation

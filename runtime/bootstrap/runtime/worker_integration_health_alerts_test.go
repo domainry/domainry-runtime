@@ -34,7 +34,7 @@ func TestPublishIntegrationHealthAlertTransitionsPublishesOnlyStateChanges(t *te
 	}
 	reader := &integrationHealthAlertReaderStub{groups: map[string]notificationcontract.NotificationAlertGroup{}}
 	publisher := &integrationHealthAlertPublisherStub{}
-	published, err := publishIntegrationHealthAlertTransitions(t.Context(), "workspace-1", []string{"admin-1"}, []deploymentapplication.IntegrationHealthCondition{condition}, reader, publisher)
+	published, err := publishIntegrationHealthAlertTransitions(t.Context(), "tenant-1", []string{"admin-1"}, []deploymentapplication.IntegrationHealthCondition{condition}, reader, publisher)
 	if err != nil || published != 1 || len(publisher.intents) != 1 {
 		t.Fatalf("published=%d intents=%+v err=%v", published, publisher.intents, err)
 	}
@@ -48,12 +48,12 @@ func TestPublishIntegrationHealthAlertTransitionsPublishesOnlyStateChanges(t *te
 
 	reader.groups["admin-1\x00"+firing.GroupKey] = notificationcontract.NotificationAlertGroup{State: notificationcontract.NotificationAlertAcknowledged, LastEventID: firing.SourceEventID}
 	publisher.intents = nil
-	if published, err = publishIntegrationHealthAlertTransitions(t.Context(), "workspace-1", []string{"admin-1"}, []deploymentapplication.IntegrationHealthCondition{condition}, reader, publisher); err != nil || published != 0 {
+	if published, err = publishIntegrationHealthAlertTransitions(t.Context(), "tenant-1", []string{"admin-1"}, []deploymentapplication.IntegrationHealthCondition{condition}, reader, publisher); err != nil || published != 0 {
 		t.Fatalf("acknowledged alert republished: published=%d err=%v", published, err)
 	}
 
 	condition.Firing, condition.Current = false, 0
-	if published, err = publishIntegrationHealthAlertTransitions(t.Context(), "workspace-1", []string{"admin-1"}, []deploymentapplication.IntegrationHealthCondition{condition}, reader, publisher); err != nil || published != 1 {
+	if published, err = publishIntegrationHealthAlertTransitions(t.Context(), "tenant-1", []string{"admin-1"}, []deploymentapplication.IntegrationHealthCondition{condition}, reader, publisher); err != nil || published != 1 {
 		t.Fatalf("recovery published=%d err=%v", published, err)
 	}
 	recovered := publisher.intents[0]
@@ -64,8 +64,8 @@ func TestPublishIntegrationHealthAlertTransitionsPublishesOnlyStateChanges(t *te
 
 func TestIntegrationHealthTransitionIntentIsStableForRetry(t *testing.T) {
 	condition := deploymentapplication.IntegrationHealthCondition{Key: "ready_due", MetricName: "ready due tasks", Unit: "tasks", Current: 11, Limit: 10, Firing: true, ObservedAt: "2026-09-29T02:10:00Z"}
-	first := integrationHealthTransitionIntent("workspace-1", "admin-1", condition, integrationHealthAlertGroupPrefix+condition.Key, "none")
-	second := integrationHealthTransitionIntent("workspace-1", "admin-1", condition, integrationHealthAlertGroupPrefix+condition.Key, "none")
+	first := integrationHealthTransitionIntent("tenant-1", "admin-1", condition, integrationHealthAlertGroupPrefix+condition.Key, "none")
+	second := integrationHealthTransitionIntent("tenant-1", "admin-1", condition, integrationHealthAlertGroupPrefix+condition.Key, "none")
 	if first.SourceEventID != second.SourceEventID || first.DedupeKey != second.DedupeKey {
 		t.Fatalf("retry identity changed: first=%+v second=%+v", first, second)
 	}
@@ -96,15 +96,15 @@ func (s integrationHealthIdentityProjectionStub) ListUserRoleAssignments(context
 func TestInstallationAdministratorRecipientsUseOnlyActiveRoleAssignmentsAndUsers(t *testing.T) {
 	expired := "2026-09-29T02:00:00Z"
 	projection := integrationHealthIdentityProjectionStub{
-		roles: []identitysdk.Role{{RoleID: "role-admin", Key: "tenant_admin", Status: "active"}, {RoleID: "role-workspace", Key: "workspace_admin", Status: "active"}},
+		roles: []identitysdk.Role{{RoleID: "role-admin", Key: "tenant_admin", Status: "active"}, {RoleID: "role-tenant", Key: "tenant_admin", Status: "active"}},
 		users: []identitysdk.User{{UserID: "admin-b", Status: "active"}, {UserID: "admin-a", Status: "active"}, {UserID: "disabled", Status: "disabled"}, {UserID: "ordinary", Status: "active"}, {UserID: "expired", Status: "active"}},
 		assignments: []identitysdk.UserRoleAssignment{
 			{UserID: "admin-b", RoleID: "role-admin", Status: "active"}, {UserID: "admin-a", RoleID: "role-admin", Status: "active"},
-			{UserID: "disabled", RoleID: "role-admin", Status: "active"}, {UserID: "ordinary", RoleID: "role-workspace", Status: "active"},
+			{UserID: "disabled", RoleID: "role-admin", Status: "active"}, {UserID: "ordinary", RoleID: "role-tenant", Status: "active"},
 			{UserID: "expired", RoleID: "role-admin", Status: "active", ExpiresAt: &expired},
 		},
 	}
-	recipients, err := installationAdministratorRecipients(t.Context(), projection, "workspace-1", time.Date(2026, 9, 29, 2, 10, 0, 0, time.UTC))
+	recipients, err := installationAdministratorRecipients(t.Context(), projection, "tenant-1", time.Date(2026, 9, 29, 2, 10, 0, 0, time.UTC))
 	if err != nil || len(recipients) != 2 || recipients[0] != "admin-a" || recipients[1] != "admin-b" {
 		t.Fatalf("recipients=%v err=%v", recipients, err)
 	}

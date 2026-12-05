@@ -225,7 +225,7 @@ func (s *ActionExecutionRuntime) begin(ctx context.Context, objectKey, recordID,
 	claim, err := s.repository.TryBeginExecution(ctx, actionmodel.ActionExecutionClaimRequest{
 		PreventReclaim: len(preventReclaim) > 0 && preventReclaim[0],
 		Execution: actionmodel.ActionBusinessExecution{
-			WorkspaceID: actionWorkspaceID(principal), ObjectKey: strings.TrimSpace(objectKey), RecordID: strings.TrimSpace(recordID), ActionKey: strings.TrimSpace(actionKey),
+			TenantID: actionTenantID(principal), ObjectKey: strings.TrimSpace(objectKey), RecordID: strings.TrimSpace(recordID), ActionKey: strings.TrimSpace(actionKey),
 			IdempotencyKey: idempotencyKey, ActorID: principal.UserID, RoleKey: principal.RoleKey,
 		},
 		RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: actionExecutionLeaseTTL, Now: time.Now().UTC(),
@@ -341,8 +341,8 @@ func decodeExecutionResult(values map[string]any, target any) error {
 	return nil
 }
 
-func actionWorkspaceID(principal principalmodel.Principal) string {
-	return strings.TrimSpace(principal.WorkspaceID)
+func actionTenantID(principal principalmodel.Principal) string {
+	return strings.TrimSpace(principal.TenantID)
 }
 
 func executionServiceError(operation string, err error) error {

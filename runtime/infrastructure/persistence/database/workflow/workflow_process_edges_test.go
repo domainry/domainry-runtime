@@ -23,109 +23,109 @@ func TestWorkflowProcessStoreDecisionFiltersAndMissingRows(t *testing.T) {
 		ObjectKey: "expense_claim", RecordID: "claim-1", InitiatorID: "requester", InitiatorRoleKey: "employee",
 		Status: "waiting", CurrentNodeIDs: []string{"approve"}, Variables: map[string]any{}, Result: map[string]any{}, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z",
 	}
-	if err := repository.InsertProcess(t.Context(), " workspace-a ", process); err != nil {
+	if err := repository.InsertProcess(t.Context(), " tenant-a ", process); err != nil {
 		t.Fatal(err)
 	}
 	node := workflowmodel.WorkflowNodeInstance{NodeInstanceID: "node-edge", ProcessID: process.ProcessID, NodeID: "approve", NodeType: "approval", Iteration: 1, Status: "waiting", Input: map[string]any{}, Output: map[string]any{}, StartedAt: "2026-01-02T00:00:00Z"}
-	if err := repository.InsertNode(t.Context(), "workspace-a", node); err != nil {
+	if err := repository.InsertNode(t.Context(), "tenant-a", node); err != nil {
 		t.Fatal(err)
 	}
 	task := workflowmodel.WorkflowTask{TaskID: "task-edge", ProcessID: process.ProcessID, NodeInstanceID: node.NodeInstanceID, NodeID: node.NodeID, Title: "Approve", AssigneeUserID: "manager", AssigneeName: "Manager", AssigneeRoleKey: "manager", AssigneeResolverKey: "role", AssigneeEvidence: workflowmodel.AssigneeEvidence{Matches: []workflowmodel.AssigneeEvidenceMatch{{ResolverType: "role", ResolverKey: "role", RoleKey: "manager"}}}, ResolverSnapshot: []definitionmodel.WorkflowAssigneeResolver{}, CandidateSource: "role", NodeDefinitionVersion: 2, Sequence: 1, Status: "open", DueAt: "2026-01-03T00:00:00Z", CreatedAt: "2026-01-02T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z"}
-	if err := repository.InsertTask(t.Context(), "workspace-a", task); err != nil {
+	if err := repository.InsertTask(t.Context(), "tenant-a", task); err != nil {
 		t.Fatal(err)
 	}
 	event := workflowmodel.WorkflowProcessEvent{EventID: "event-edge", ProcessID: process.ProcessID, Event: "created", ActorID: "system", Metadata: map[string]any{}, CreatedAt: "2026-01-02T00:00:00Z"}
-	if err := repository.InsertEvent(t.Context(), "workspace-a", event); err != nil {
+	if err := repository.InsertEvent(t.Context(), "tenant-a", event); err != nil {
 		t.Fatal(err)
 	}
 
 	filter := workflowmodel.WorkflowProcessFilter{Status: " waiting ", WorkflowKey: " expense ", ObjectKey: " expense_claim ", RecordID: " claim-1 ", InitiatorID: " requester ", DefinitionVersion: 2, UpdatedFrom: " 2026-01-01T00:00:00Z ", UpdatedTo: " 2026-01-03T00:00:00Z ", Limit: 501}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", filter); err != nil || len(values) != 1 || values[0].WorkspaceID != "workspace-a" {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", filter); err != nil || len(values) != 1 || values[0].TenantID != "tenant-a" {
 		t.Fatalf("processes=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", workflowmodel.WorkflowProcessFilter{ApproverID: "manager"}); err != nil || len(values) != 1 {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", workflowmodel.WorkflowProcessFilter{ApproverID: "manager"}); err != nil || len(values) != 1 {
 		t.Fatalf("approver-filtered processes=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", workflowmodel.WorkflowProcessFilter{VisibleToUserID: "requester"}); err != nil || len(values) != 1 {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", workflowmodel.WorkflowProcessFilter{VisibleToUserID: "requester"}); err != nil || len(values) != 1 {
 		t.Fatalf("initiator-visible processes=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", workflowmodel.WorkflowProcessFilter{VisibleToUserID: "manager"}); err != nil || len(values) != 1 {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", workflowmodel.WorkflowProcessFilter{VisibleToUserID: "manager"}); err != nil || len(values) != 1 {
 		t.Fatalf("assignee-visible processes=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", workflowmodel.WorkflowProcessFilter{VisibleToUserID: "unrelated"}); err != nil || len(values) != 0 {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", workflowmodel.WorkflowProcessFilter{VisibleToUserID: "unrelated"}); err != nil || len(values) != 0 {
 		t.Fatalf("hidden processes=%#v error=%v", values, err)
 	}
 	for _, item := range []struct{ id, status string }{{"process-failed", "failed"}, {"process-configuration", "configuration_error"}} {
 		candidate := process
 		candidate.ProcessID, candidate.Status = item.id, item.status
 		candidate.CreatedAt, candidate.UpdatedAt = "2026-01-03T00:00:00Z", "2026-01-03T00:00:00Z"
-		if err := repository.InsertProcess(t.Context(), "workspace-a", candidate); err != nil {
+		if err := repository.InsertProcess(t.Context(), "tenant-a", candidate); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", workflowmodel.WorkflowProcessFilter{Statuses: []string{" failed ", "configuration_error"}, Limit: 10}); err != nil || len(values) != 2 {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", workflowmodel.WorkflowProcessFilter{Statuses: []string{" failed ", "configuration_error"}, Limit: 10}); err != nil || len(values) != 2 {
 		t.Fatalf("multi-status processes=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListProcesses(t.Context(), "workspace-a", workflowmodel.WorkflowProcessFilter{ProcessID: " process-configuration ", Limit: 10}); err != nil || len(values) != 1 || values[0].ProcessID != "process-configuration" {
+	if values, err := repository.ListProcesses(t.Context(), "tenant-a", workflowmodel.WorkflowProcessFilter{ProcessID: " process-configuration ", Limit: 10}); err != nil || len(values) != 1 || values[0].ProcessID != "process-configuration" {
 		t.Fatalf("resource process=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListTasks(t.Context(), "workspace-a", " ", " ", " ", 0); err != nil || len(values) != 1 || values[0].AssigneeResolverKey != "role" || len(values[0].AssigneeEvidence.Matches) != 1 || values[0].AssigneeEvidence.Matches[0].RoleKey != "manager" {
+	if values, err := repository.ListTasks(t.Context(), "tenant-a", " ", " ", " ", 0); err != nil || len(values) != 1 || values[0].AssigneeResolverKey != "role" || len(values[0].AssigneeEvidence.Matches) != 1 || values[0].AssigneeEvidence.Matches[0].RoleKey != "manager" {
 		t.Fatalf("tasks=%#v error=%v", values, err)
 	}
-	if values, err := repository.ListEvents(t.Context(), "workspace-a", process.ProcessID, 1001); err != nil || len(values) != 1 {
+	if values, err := repository.ListEvents(t.Context(), "tenant-a", process.ProcessID, 1001); err != nil || len(values) != 1 {
 		t.Fatalf("events=%#v error=%v", values, err)
 	}
 	secondTask := task
 	secondTask.TaskID, secondTask.Sequence = "task-edge-2", 2
-	if err := repository.InsertTask(t.Context(), "workspace-a", secondTask); err != nil {
+	if err := repository.InsertTask(t.Context(), "tenant-a", secondTask); err != nil {
 		t.Fatal(err)
 	}
 	updatedFirst := task
 	updatedFirst.AssigneeName, updatedFirst.UpdatedAt = "Updated Manager", "2026-01-02T00:30:00Z"
 	updatedSecond := secondTask
 	updatedSecond.Status, updatedSecond.UpdatedAt = "cancelled", "2026-01-02T00:30:00Z"
-	if err := repository.UpdateTasks(t.Context(), "workspace-a", []workflowmodel.WorkflowTask{updatedFirst, updatedSecond}); err != nil {
+	if err := repository.UpdateTasks(t.Context(), "tenant-a", []workflowmodel.WorkflowTask{updatedFirst, updatedSecond}); err != nil {
 		t.Fatal(err)
 	}
-	if loaded, found, err := repository.GetTask(t.Context(), "workspace-a", secondTask.TaskID); err != nil || !found || loaded.Status != "cancelled" {
+	if loaded, found, err := repository.GetTask(t.Context(), "tenant-a", secondTask.TaskID); err != nil || !found || loaded.Status != "cancelled" {
 		t.Fatalf("batch-updated task=%#v found=%v err=%v", loaded, found, err)
 	}
 
-	decided, found, err := repository.DecideTask(t.Context(), "workspace-a", task.TaskID, "manager", "approved", "looks good", "2026-01-02T01:00:00Z")
+	decided, found, err := repository.DecideTask(t.Context(), "tenant-a", task.TaskID, "manager", "approved", "looks good", "2026-01-02T01:00:00Z")
 	if err != nil || !found || decided.Status != "approved" || decided.Decision != "approved" || decided.CompletedBy != "manager" {
 		t.Fatalf("decided=%#v found=%v error=%v", decided, found, err)
 	}
-	if _, found, err := repository.DecideTask(t.Context(), "workspace-a", task.TaskID, "manager", "rejected", "late", "2026-01-02T02:00:00Z"); err != nil || found {
+	if _, found, err := repository.DecideTask(t.Context(), "tenant-a", task.TaskID, "manager", "rejected", "late", "2026-01-02T02:00:00Z"); err != nil || found {
 		t.Fatalf("second decision found=%v error=%v", found, err)
 	}
-	if _, found, err := repository.DecideTask(t.Context(), "workspace-a", "missing", "manager", "approved", "", "2026-01-02T02:00:00Z"); err != nil || found {
+	if _, found, err := repository.DecideTask(t.Context(), "tenant-a", "missing", "manager", "approved", "", "2026-01-02T02:00:00Z"); err != nil || found {
 		t.Fatalf("missing decision found=%v error=%v", found, err)
 	}
 
 	missingProcess := process
 	missingProcess.ProcessID = "missing-process"
-	if err := repository.UpdateProcess(t.Context(), "workspace-a", missingProcess); !errors.Is(err, sql.ErrNoRows) {
+	if err := repository.UpdateProcess(t.Context(), "tenant-a", missingProcess); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing process update = %v", err)
 	}
 	missingNode := node
 	missingNode.NodeInstanceID = "missing-node"
-	if err := repository.UpdateNode(t.Context(), "workspace-a", missingNode); !errors.Is(err, sql.ErrNoRows) {
+	if err := repository.UpdateNode(t.Context(), "tenant-a", missingNode); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing node update = %v", err)
 	}
 	missingTask := task
 	missingTask.TaskID = "missing-task"
-	if err := repository.UpdateTask(t.Context(), "workspace-a", missingTask); !errors.Is(err, sql.ErrNoRows) {
+	if err := repository.UpdateTask(t.Context(), "tenant-a", missingTask); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing task update = %v", err)
 	}
-	if _, found, err := repository.GetProcess(t.Context(), "workspace-a", "missing"); err != nil || found {
+	if _, found, err := repository.GetProcess(t.Context(), "tenant-a", "missing"); err != nil || found {
 		t.Fatalf("missing process found=%v error=%v", found, err)
 	}
-	if _, found, err := repository.GetTask(t.Context(), "workspace-a", "missing"); err != nil || found {
+	if _, found, err := repository.GetTask(t.Context(), "tenant-a", "missing"); err != nil || found {
 		t.Fatalf("missing task found=%v error=%v", found, err)
 	}
 }
 
-func TestWorkflowProcessStoreRejectsBlankWorkspaceAndPropagatesCancellation(t *testing.T) {
+func TestWorkflowProcessStoreRejectsBlankTenantAndPropagatesCancellation(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
@@ -164,7 +164,7 @@ func TestWorkflowProcessStoreRejectsBlankWorkspaceAndPropagatesCancellation(t *t
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
 			if err := check.call(); err == nil {
-				t.Fatal("blank workspace accepted")
+				t.Fatal("blank tenant accepted")
 			}
 		})
 	}
@@ -172,20 +172,20 @@ func TestWorkflowProcessStoreRejectsBlankWorkspaceAndPropagatesCancellation(t *t
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	for name, call := range map[string]func() error{
-		"update process": func() error { return repository.UpdateProcess(canceled, "workspace-a", process) },
+		"update process": func() error { return repository.UpdateProcess(canceled, "tenant-a", process) },
 		"list processes": func() error {
-			_, err := repository.ListProcesses(canceled, "workspace-a", workflowmodel.WorkflowProcessFilter{})
+			_, err := repository.ListProcesses(canceled, "tenant-a", workflowmodel.WorkflowProcessFilter{})
 			return err
 		},
-		"list nodes":  func() error { _, err := repository.ListNodes(canceled, "workspace-a", "id"); return err },
-		"update node": func() error { return repository.UpdateNode(canceled, "workspace-a", node) },
-		"list tasks":  func() error { _, err := repository.ListTasks(canceled, "workspace-a", "", "", "", 1); return err },
-		"update task": func() error { return repository.UpdateTask(canceled, "workspace-a", task) },
+		"list nodes":  func() error { _, err := repository.ListNodes(canceled, "tenant-a", "id"); return err },
+		"update node": func() error { return repository.UpdateNode(canceled, "tenant-a", node) },
+		"list tasks":  func() error { _, err := repository.ListTasks(canceled, "tenant-a", "", "", "", 1); return err },
+		"update task": func() error { return repository.UpdateTask(canceled, "tenant-a", task) },
 		"decide task": func() error {
-			_, _, err := repository.DecideTask(canceled, "workspace-a", "id", "user", "approved", "", "now")
+			_, _, err := repository.DecideTask(canceled, "tenant-a", "id", "user", "approved", "", "now")
 			return err
 		},
-		"list events": func() error { _, err := repository.ListEvents(canceled, "workspace-a", "id", 1); return err },
+		"list events": func() error { _, err := repository.ListEvents(canceled, "tenant-a", "id", 1); return err },
 	} {
 		t.Run("canceled "+name, func(t *testing.T) {
 			if err := call(); !errors.Is(err, context.Canceled) {

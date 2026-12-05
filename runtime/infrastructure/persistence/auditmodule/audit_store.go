@@ -33,12 +33,12 @@ func NewAuditStoreFromRuntimeStore(store *persistence.RuntimeStore) *AuditStore 
 	return NewAuditStore(store.Audit())
 }
 
-func (r *AuditStore) InsertAuditEvent(ctx context.Context, workspaceID string, event auditmodel.AuditEvent) error {
+func (r *AuditStore) InsertAuditEvent(ctx context.Context, tenantID string, event auditmodel.AuditEvent) error {
 	if r == nil || r.binding == nil {
 		return fmt.Errorf("audit.binding_unavailable")
 	}
-	if event.WorkspaceID != workspaceID {
-		return fmt.Errorf("audit event workspace %q does not match repository workspace %q", event.WorkspaceID, workspaceID)
+	if event.TenantID != tenantID {
+		return fmt.Errorf("audit event tenant %q does not match repository tenant %q", event.TenantID, tenantID)
 	}
 	if tx := persistence.ActionExecutionTransaction(ctx); tx != nil {
 		_, err := r.binding.PreparedAppender().AppendPreparedWithin(ctx, transactionAdapter{tx}, event)
@@ -48,11 +48,11 @@ func (r *AuditStore) InsertAuditEvent(ctx context.Context, workspaceID string, e
 	return err
 }
 
-func (r *AuditStore) ListAuditEvents(ctx context.Context, workspaceID string, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
+func (r *AuditStore) ListAuditEvents(ctx context.Context, tenantID string, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
 	if r == nil || r.binding == nil {
 		return nil, fmt.Errorf("audit.binding_unavailable")
 	}
-	return r.binding.Reader().List(ctx, workspaceID, query)
+	return r.binding.Reader().List(ctx, tenantID, query)
 }
 
 func (r *AuditStore) ListAuditEventsForSystem(ctx context.Context, scope principalmodel.SystemScope, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
@@ -65,11 +65,11 @@ func (r *AuditStore) ListAuditEventsForSystem(ctx context.Context, scope princip
 	return r.binding.Reader().ListSystem(ctx, query)
 }
 
-func (r *AuditStore) ListAuditOptions(ctx context.Context, workspaceID string, query auditmodel.AuditOptionQuery) ([]auditmodel.AuditOption, error) {
+func (r *AuditStore) ListAuditOptions(ctx context.Context, tenantID string, query auditmodel.AuditOptionQuery) ([]auditmodel.AuditOption, error) {
 	if r == nil || r.binding == nil {
 		return nil, fmt.Errorf("audit.binding_unavailable")
 	}
-	return r.binding.Reader().Options(ctx, workspaceID, query)
+	return r.binding.Reader().Options(ctx, tenantID, query)
 }
 
 type transactionAdapter struct {
@@ -109,54 +109,54 @@ func NewSubjectLifecycle(binding auditsdk.Binding) *SubjectLifecycle {
 	return &SubjectLifecycle{lifecycle: binding.SubjectLifecycle()}
 }
 func (*SubjectLifecycle) Owner(context.Context) string { return "audit" }
-func (s *SubjectLifecycle) PreviewSubject(ctx context.Context, workspaceID, identity string) (json.RawMessage, error) {
-	return s.lifecycle.PreviewSubject(ctx, workspaceID, identity)
+func (s *SubjectLifecycle) PreviewSubject(ctx context.Context, tenantID, identity string) (json.RawMessage, error) {
+	return s.lifecycle.PreviewSubject(ctx, tenantID, identity)
 }
-func (s *SubjectLifecycle) ExportSubject(ctx context.Context, workspaceID, identity string) (json.RawMessage, error) {
-	return s.lifecycle.ExportSubject(ctx, workspaceID, identity)
+func (s *SubjectLifecycle) ExportSubject(ctx context.Context, tenantID, identity string) (json.RawMessage, error) {
+	return s.lifecycle.ExportSubject(ctx, tenantID, identity)
 }
 
-func (s *SubjectLifecycle) ExportSubjectForRequest(ctx context.Context, _ string, workspaceID, identity string) (json.RawMessage, error) {
-	return s.ExportSubject(ctx, workspaceID, identity)
+func (s *SubjectLifecycle) ExportSubjectForRequest(ctx context.Context, _ string, tenantID, identity string) (json.RawMessage, error) {
+	return s.ExportSubject(ctx, tenantID, identity)
 }
-func (s *SubjectLifecycle) EraseSubject(ctx context.Context, workspaceID, identity string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+func (s *SubjectLifecycle) EraseSubject(ctx context.Context, tenantID, identity string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
 	if len(holds) > 0 {
 		return nil, fmt.Errorf("audit subject erasure blocked by legal hold")
 	}
-	return s.lifecycle.EraseSubject(ctx, workspaceID, identity)
+	return s.lifecycle.EraseSubject(ctx, tenantID, identity)
 }
 
-func (s *SubjectLifecycle) EraseSubjectForRequest(ctx context.Context, _ string, workspaceID, identity string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
-	return s.EraseSubject(ctx, workspaceID, identity, holds)
+func (s *SubjectLifecycle) EraseSubjectForRequest(ctx context.Context, _ string, tenantID, identity string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+	return s.EraseSubject(ctx, tenantID, identity, holds)
 }
 
 var _ lifecyclecontract.SubjectExecutionHandler = (*SubjectLifecycle)(nil)
 
 type subjectErasurePlan struct {
 	RequestID      string                        `json:"request_id"`
-	WorkspaceID    string                        `json:"workspace_id"`
+	TenantID       string                        `json:"tenant_id"`
 	SubjectID      string                        `json:"subject_id"`
 	PreparedCounts json.RawMessage               `json:"prepared_counts"`
 	Resources      []sdkcontract.SubjectResource `json:"resources"`
 }
 
-func (s *SubjectLifecycle) PrepareSubjectErasure(ctx context.Context, requestID, workspaceID, subjectID string) (json.RawMessage, error) {
-	counts, err := s.PreviewSubject(ctx, workspaceID, subjectID)
+func (s *SubjectLifecycle) PrepareSubjectErasure(ctx context.Context, requestID, tenantID, subjectID string) (json.RawMessage, error) {
+	counts, err := s.PreviewSubject(ctx, tenantID, subjectID)
 	if err != nil {
 		return nil, err
 	}
 	resources := []sdkcontract.SubjectResource{}
 	if s.resources != nil {
-		resources, err = s.resources(ctx, workspaceID, subjectID)
+		resources, err = s.resources(ctx, tenantID, subjectID)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return json.Marshal(subjectErasurePlan{RequestID: requestID, WorkspaceID: workspaceID, SubjectID: subjectID, PreparedCounts: counts, Resources: resources})
+	return json.Marshal(subjectErasurePlan{RequestID: requestID, TenantID: tenantID, SubjectID: subjectID, PreparedCounts: counts, Resources: resources})
 }
-func (s *SubjectLifecycle) ErasePreparedSubject(ctx context.Context, requestID, workspaceID, subjectID string, raw json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+func (s *SubjectLifecycle) ErasePreparedSubject(ctx context.Context, requestID, tenantID, subjectID string, raw json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
 	var plan subjectErasurePlan
-	if json.Unmarshal(raw, &plan) != nil || requestID == "" || plan.RequestID != requestID || plan.WorkspaceID != workspaceID || plan.SubjectID != subjectID {
+	if json.Unmarshal(raw, &plan) != nil || requestID == "" || plan.RequestID != requestID || plan.TenantID != tenantID || plan.SubjectID != subjectID {
 		return nil, fmt.Errorf("audit subject erasure plan scope mismatch")
 	}
 	if len(holds) > 0 {
@@ -166,7 +166,7 @@ func (s *SubjectLifecycle) ErasePreparedSubject(ctx context.Context, requestID, 
 	if !ok {
 		return nil, fmt.Errorf("audit subject resource erasure unavailable")
 	}
-	if _, err := source.EraseSubjectResources(ctx, workspaceID, subjectID, plan.Resources); err != nil {
+	if _, err := source.EraseSubjectResources(ctx, tenantID, subjectID, plan.Resources); err != nil {
 		return nil, err
 	}
 	return json.Marshal(struct {

@@ -54,7 +54,7 @@ func TestMemoryHTTPMetricsCollectorIsConcurrentAndBoundsSeries(t *testing.T) {
 
 func TestMetricsEndpointAppendsTechnicalMetricsAndOpenMetricsEOF(t *testing.T) {
 	events := businesseventapplication.NewBusinessEventApplicationService(nil, businesseventapplication.Limits{})
-	_, _ = events.Publish(t.Context(), "workspace-a", "customer", "mutation")
+	_, _ = events.Publish(t.Context(), "tenant-a", "customer", "mutation")
 	router := &HTTPRouter{httpMetrics: NewMemoryHTTPMetricsCollector(8), technicalMetrics: func(context.Context) string { return "# TYPE runtime_probe gauge\nruntime_probe 1\n" }, businessEvents: events}
 	response := httptest.NewRecorder()
 	router.metrics(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))

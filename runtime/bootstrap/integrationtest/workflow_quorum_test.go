@@ -21,7 +21,7 @@ func configureQuorum(required int) func(*definitionmodel.WorkflowSchema) {
 }
 
 func quorumPrincipal(userID string, permissions ...string) principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: userID, WorkspaceID: "workspace-primary"}}, accessfixture.Bundle{Key: "approver", Permissions: permissions})
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: userID, TenantID: "tenant-primary"}}, accessfixture.Bundle{Key: "approver", Permissions: permissions})
 }
 
 func TestWorkflowQuorumDecisions(t *testing.T) {
@@ -34,7 +34,7 @@ func TestWorkflowQuorumDecisions(t *testing.T) {
 				t.Fatal(err)
 			}
 			repository := workflowProcessStore(store)
-			tasks, err := repository.ListTasks(t.Context(), "workspace-primary", process.ProcessID, "", "", 10)
+			tasks, err := repository.ListTasks(t.Context(), "tenant-primary", process.ProcessID, "", "", 10)
 			if err != nil || len(tasks) != 3 {
 				t.Fatalf("tasks=%+v err=%v", tasks, err)
 			}
@@ -59,11 +59,11 @@ func TestWorkflowQuorumDecisions(t *testing.T) {
 					t.Fatalf("second vote/replay=%+v want=%s err=%v", after, want, err)
 				}
 			}
-			remaining, found, err := repository.GetTask(t.Context(), "workspace-primary", tasks[2].TaskID)
+			remaining, found, err := repository.GetTask(t.Context(), "tenant-primary", tasks[2].TaskID)
 			if err != nil || !found || remaining.Status != "cancelled" {
 				t.Fatalf("remaining=%+v found=%v err=%v", remaining, found, err)
 			}
-			events, err := repository.ListEvents(t.Context(), "workspace-primary", process.ProcessID, 100)
+			events, err := repository.ListEvents(t.Context(), "tenant-primary", process.ProcessID, 100)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,7 +87,7 @@ func TestWorkflowQuorumRejectsInsufficientResolvedAssignees(t *testing.T) {
 	if err != nil || process.Status != "configuration_error" || process.ErrorCode != "backend.workflow.approval_required_approvals_invalid" {
 		t.Fatalf("invalid quorum process=%+v err=%v", process, err)
 	}
-	tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "workspace-primary", "", "", "", 10)
+	tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "tenant-primary", "", "", "", 10)
 	if err != nil || len(tasks) != 0 {
 		t.Fatalf("invalid quorum created tasks=%+v err=%v", tasks, err)
 	}
@@ -101,7 +101,7 @@ func TestWorkflowQuorumConcurrentVotesAdvanceOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := workflowProcessStore(store)
-	tasks, err := repository.ListTasks(t.Context(), "workspace-primary", process.ProcessID, "", "", 10)
+	tasks, err := repository.ListTasks(t.Context(), "tenant-primary", process.ProcessID, "", "", 10)
 	if err != nil || len(tasks) != 3 {
 		t.Fatalf("tasks=%+v err=%v", tasks, err)
 	}
@@ -123,11 +123,11 @@ func TestWorkflowQuorumConcurrentVotesAdvanceOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	process, _, err = repository.GetProcess(t.Context(), "workspace-primary", process.ProcessID)
+	process, _, err = repository.GetProcess(t.Context(), "tenant-primary", process.ProcessID)
 	if err != nil || process.Status != "completed" {
 		t.Fatalf("process=%+v err=%v", process, err)
 	}
-	tasks, err = repository.ListTasks(t.Context(), "workspace-primary", process.ProcessID, "", "", 10)
+	tasks, err = repository.ListTasks(t.Context(), "tenant-primary", process.ProcessID, "", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}

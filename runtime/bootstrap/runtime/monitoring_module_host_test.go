@@ -320,14 +320,14 @@ func TestRuntimeMonitoringControlUsesOperationsIdempotencyAndAudit(t *testing.T)
 	now := time.Now().UTC()
 	bundle := identitysdk.AccessBundle{
 		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "revision-1", ExpiresAt: now.Add(time.Hour),
-		Subject:        identitysdk.Subject{WorkspaceID: "workspace", SubjectID: "operator"},
+		Subject:        identitysdk.Subject{TenantID: "tenant", SubjectID: "operator"},
 		FunctionGrants: []identitysdk.FunctionGrant{{Resource: "report.snapshots", Action: "refresh", Effect: identitysdk.EffectAllow}},
 		DataPolicies:   []identitysdk.DataPolicy{{Key: "report-snapshots-refresh", Resource: "report.snapshots", Action: "refresh", Effect: identitysdk.EffectAllow, DataScopes: []identitysdk.DataScope{identitysdk.DataScopeAll}}},
 	}
-	identityPrincipal := identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", AccessBundle: &bundle}
+	identityPrincipal := identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", AccessBundle: &bundle}
 	ctx := identitysdk.WithRequestIdentity(t.Context(), identitysdk.RequestIdentity{AccessToken: "browser-token", Principal: identityPrincipal})
 	request := monitoringcontract.ControlRequest{ContractVersion: monitoringcontract.ControlContractVersion, Owner: "report", Control: "report.retry", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot", Reference: "INC-42"}
-	principal := monitoringcontract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "request-1"}
+	principal := monitoringcontract.ControlPrincipal{TenantID: "tenant", SubjectID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "request-1"}
 	first, err := host.ExecuteControl(ctx, request, principal, "control-1")
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +374,7 @@ func TestRuntimeMonitoringControlRegistryRequiresSourceProvider(t *testing.T) {
 
 func TestControlVerificationAuditIsStableAcrossEquivalentPollRequests(t *testing.T) {
 	request := monitoringcontract.ControlRequest{ContractVersion: monitoringcontract.ControlContractVersion, Owner: "report", Control: "report.retry", ResourceType: "report", ResourceID: "sales", Reason: "Recover failed snapshot"}
-	principal := monitoringcontract.ControlPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "request-1"}
+	principal := monitoringcontract.ControlPrincipal{TenantID: "tenant", SubjectID: "operator", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "request-1"}
 	revision := int64(2)
 	receipt := monitoringcontract.ControlReceipt{
 		ContractVersion: monitoringcontract.ControlContractVersion, Owner: request.Owner, Control: request.Control,
@@ -427,7 +427,7 @@ func TestRuntimeMonitoringProviderRoutesValidatedRuntimeTraceDetail(t *testing.T
 	sources := healthyRuntimeMonitoringSources()
 	sources.traceDetail = runtimeTraceDetailSourceStub{detail: detail}
 	provider := newRuntimeMonitoringProvider(sources)
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("3", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("3", 32)}
 	resolved, err := provider.ResolveTraceDetail(t.Context(), request, principal)
 	if err != nil || resolved.ValidateFor(request) != nil {
 		t.Fatalf("detail=%+v err=%v", resolved, err)
@@ -470,7 +470,7 @@ func TestRuntimeMonitoringTraceDetailRequiresSuccessfulAuditBeforeDisclosure(t *
 			Sections: []monitoringcontract.TraceDetailSection{{Key: "input", Label: "Input", MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: content, PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(content))}},
 		},
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-1", SubjectID: "user-1", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "0123456789abcdef0123456789abcdef"}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant-1", SubjectID: "user-1", RoleKey: "operator", AuthorizationRevision: "revision-1", RequestID: "0123456789abcdef0123456789abcdef"}
 	audit := &traceDetailAuditStub{}
 	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", audit, provider)
 	detail, err := host.ResolveTraceDetail(t.Context(), request, principal)
@@ -480,7 +480,7 @@ func TestRuntimeMonitoringTraceDetailRequiresSuccessfulAuditBeforeDisclosure(t *
 	if provider.principal != principal {
 		t.Fatalf("Owner principal=%+v want=%+v", provider.principal, principal)
 	}
-	if audit.request.Family != auditcontract.EventFamilyRuntimeOperations || audit.request.Event != "monitoring.trace_detail.viewed" || audit.request.Actor.WorkspaceID != principal.WorkspaceID || audit.request.Actor.SubjectID != principal.SubjectID || audit.request.OwnerRunID != request.OwnerExecutionID || !strings.HasPrefix(audit.request.IdempotencyKey, "monitoring-trace-detail:") {
+	if audit.request.Family != auditcontract.EventFamilyRuntimeOperations || audit.request.Event != "monitoring.trace_detail.viewed" || audit.request.Actor.TenantID != principal.TenantID || audit.request.Actor.SubjectID != principal.SubjectID || audit.request.OwnerRunID != request.OwnerExecutionID || !strings.HasPrefix(audit.request.IdempotencyKey, "monitoring-trace-detail:") {
 		t.Fatalf("audit request=%+v", audit.request)
 	}
 	encoded, _ := json.Marshal(audit.request)
@@ -495,7 +495,7 @@ func TestRuntimeMonitoringTraceDetailRequiresSuccessfulAuditBeforeDisclosure(t *
 }
 
 func TestRuntimeMonitoringTraceDetailFailsClosedForMissingOrBrokenOwner(t *testing.T) {
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-1", SubjectID: "user-1", RequestID: "0123456789abcdef0123456789abcdef"}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant-1", SubjectID: "user-1", RequestID: "0123456789abcdef0123456789abcdef"}
 	request := monitoringcontract.TraceDetailRequest{ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: "runtime", OwnerExecutionID: "run-1", SpanKind: "http", OperationKey: "runtime.http"}
 	host := newMonitoringModuleHost(healthyRuntimeMonitoringSources(), "project", "schema", &traceDetailAuditStub{})
 	if _, err := host.ResolveTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorUnavailable {
@@ -526,7 +526,7 @@ func TestRuntimeMonitoringTraceDetailDelegatesStandaloneOwnerAndAuditsBeforeDisc
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
 	detail, err := host.ResolveTraceDetail(t.Context(), request, principal)
 	if err != nil || detail.ValidateFor(request) != nil || resolver.principal != principal {
 		t.Fatalf("detail=%+v principal=%+v err=%v", detail, resolver.principal, err)

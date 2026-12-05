@@ -55,7 +55,7 @@ func TestCompileCarriesExplicitSubjectErasureDefaultAndFieldOverride(t *testing.
 func TestCompileProducesIdentityOnlyRuntimeModel(t *testing.T) {
 	model, err := Decode([]byte(`{
   "schema_version":"1",
-  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}
@@ -67,7 +67,7 @@ func TestCompileProducesIdentityOnlyRuntimeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runtimeModel.Objects) != 0 || runtimeModel.ContentHash == "" || runtimeModel.InitialWorkspaceAdministratorRole != "administrator" {
+	if len(runtimeModel.Objects) != 0 || runtimeModel.ContentHash == "" || runtimeModel.InitialTenantAdministratorRole != "administrator" {
 		t.Fatalf("runtime model = %#v", runtimeModel)
 	}
 }

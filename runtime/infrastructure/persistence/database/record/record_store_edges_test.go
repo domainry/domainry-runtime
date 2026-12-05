@@ -147,36 +147,36 @@ func TestRecordStoreSQLFailureAndProjectionEdges(t *testing.T) {
 		},
 	} {
 		if err := call(); err == nil {
-			t.Fatalf("%s accepted empty workspace", name)
+			t.Fatalf("%s accepted empty tenant", name)
 		}
 	}
 
 	store := scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{err: errRecordSQL}}})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{Page: 0, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 0, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("count error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, {err: errRecordSQL}}})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("list error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, {columns: []string{"id"}, nextErr: errRecordSQL}}})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("list terminal error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{err: errRecordSQL}}})
-	if _, _, err := store.GetRecord(t.Context(), "workspace", object, value.RecordID); !errors.Is(err, errRecordSQL) {
+	if _, _, err := store.GetRecord(t.Context(), "tenant", object, value.RecordID); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("get error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"id"}, nextErr: errRecordSQL}}})
-	if _, _, err := store.GetRecord(t.Context(), "workspace", object, value.RecordID); !errors.Is(err, errRecordSQL) {
+	if _, _, err := store.GetRecord(t.Context(), "tenant", object, value.RecordID); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("get terminal error=%v", err)
 	}
 
 	for name, call := range map[string]func(RecordStore) error{
-		"insert": func(store RecordStore) error { return store.InsertRecord(t.Context(), "workspace", object, value) },
-		"update": func(store RecordStore) error { return store.UpdateRecord(t.Context(), "workspace", object, value) },
+		"insert": func(store RecordStore) error { return store.InsertRecord(t.Context(), "tenant", object, value) },
+		"update": func(store RecordStore) error { return store.UpdateRecord(t.Context(), "tenant", object, value) },
 		"delete": func(store RecordStore) error {
-			return store.DeleteRecord(t.Context(), "workspace", object, value.RecordID)
+			return store.DeleteRecord(t.Context(), "tenant", object, value.RecordID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -187,41 +187,41 @@ func TestRecordStoreSQLFailureAndProjectionEdges(t *testing.T) {
 		})
 	}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{rowsErr: errRecordSQL}}})
-	if _, err := store.UpdateRecordWhere(t.Context(), "workspace", object, value, map[string]any{"status": "open"}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.UpdateRecordWhere(t.Context(), "tenant", object, value, map[string]any{"status": "open"}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("conditional rows error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{err: errRecordSQL}}})
-	if _, err := store.UpdateRecordWhere(t.Context(), "workspace", object, value, nil); !errors.Is(err, errRecordSQL) {
+	if _, err := store.UpdateRecordWhere(t.Context(), "tenant", object, value, nil); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("conditional exec error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{rowsErr: errRecordSQL}}})
-	if err := store.DeleteRecord(t.Context(), "workspace", object, value.RecordID); !errors.Is(err, errRecordSQL) {
+	if err := store.DeleteRecord(t.Context(), "tenant", object, value.RecordID); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("delete rows error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{rows: 0}}})
-	if err := store.DeleteRecord(t.Context(), "workspace", object, value.RecordID); err == nil {
+	if err := store.DeleteRecord(t.Context(), "tenant", object, value.RecordID); err == nil {
 		t.Fatal("missing delete accepted")
 	}
 	emptyValue := value
 	emptyValue.Data = map[string]any{}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if err := store.UpdateRecord(t.Context(), "workspace", object, emptyValue); err != nil {
+	if err := store.UpdateRecord(t.Context(), "tenant", object, emptyValue); err != nil {
 		t.Fatalf("empty-data update=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if _, err := store.UpdateRecordWhere(t.Context(), "workspace", object, emptyValue, nil); err != nil {
+	if _, err := store.UpdateRecordWhere(t.Context(), "tenant", object, emptyValue, nil); err != nil {
 		t.Fatalf("empty-data conditional update=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{err: errRecordSQL}}})
-	if _, err := store.UniqueExists(t.Context(), "workspace", object.Key, "name", "current", "Acme"); !errors.Is(err, errRecordSQL) {
+	if _, err := store.UniqueExists(t.Context(), "tenant", object.Key, "name", "current", "Acme"); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("unique error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"id"}, rows: [][]driver.Value{{"other"}}}}})
-	if exists, err := store.UniqueExists(t.Context(), "workspace", object.Key, "name", "", "Acme"); err != nil || !exists {
+	if exists, err := store.UniqueExists(t.Context(), "tenant", object.Key, "name", "", "Acme"); err != nil || !exists {
 		t.Fatalf("unique exists=%v err=%v", exists, err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"id"}}}})
-	if exists, err := store.UniqueExists(t.Context(), "workspace", object.Key, "name", "", "Acme"); err != nil || exists {
+	if exists, err := store.UniqueExists(t.Context(), "tenant", object.Key, "name", "", "Acme"); err != nil || exists {
 		t.Fatalf("missing unique exists=%v err=%v", exists, err)
 	}
 
@@ -279,7 +279,7 @@ func TestRecordStoreBindsMySQLSystemTimestampsAsUnixMillis(t *testing.T) {
 	store.store.RuntimeEngine = testEngineProfile("mysql")
 	stamp := "2026-09-24T01:02:03.123456Z"
 	record := recordmodel.Record{RecordID: "record-1", CreatedAt: stamp, UpdatedAt: stamp, Data: map[string]any{"name": "Acme"}}
-	if err := store.InsertRecord(t.Context(), "workspace", recordObjectFixture(), record); err != nil {
+	if err := store.InsertRecord(t.Context(), "tenant", recordObjectFixture(), record); err != nil {
 		t.Fatal(err)
 	}
 	if len(state.execArguments) != 1 {
@@ -316,47 +316,47 @@ func TestRecordMutationSQLFailureAndSideEffectEdges(t *testing.T) {
 	emptyValue.Data = map[string]any{}
 	commit := transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: value}
 	store := scriptedRecordStore(t, &recordSQLState{})
-	if err := store.CommitRecordMutationBatch(t.Context(), "workspace", nil); err != nil {
+	if err := store.CommitRecordMutationBatch(t.Context(), "tenant", nil); err != nil {
 		t.Fatalf("empty batch=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{beginErr: errRecordSQL})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", commit); !errors.Is(err, errRecordSQL) {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", commit); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("begin error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{err: errRecordSQL}}})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", commit); !errors.Is(err, errRecordSQL) {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", commit); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("create error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{commitErr: errRecordSQL})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", commit); !errors.Is(err, errRecordSQL) {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", commit); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("commit error=%v", err)
 	}
 
 	for _, operation := range []string{"update", "delete"} {
 		commit := transactionmodel.RecordMutationCommit{Operation: operation, Object: object, Record: value, RecordID: value.RecordID}
 		store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{rowsErr: errRecordSQL}}})
-		if err := store.CommitRecordMutation(t.Context(), "workspace", commit); !errors.Is(err, errRecordSQL) {
+		if err := store.CommitRecordMutation(t.Context(), "tenant", commit); !errors.Is(err, errRecordSQL) {
 			t.Fatalf("%s rows error=%v", operation, err)
 		}
 	}
 	conditionCommit := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: value, Conditions: map[string]any{"": "ignored", "id": "ignored", "updated_at": "ignored", "status": "open"}}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", conditionCommit); err != nil {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", conditionCommit); err != nil {
 		t.Fatalf("filtered conditions update=%v", err)
 	}
 	emptyCreate := transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: emptyValue}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", emptyCreate); err != nil {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", emptyCreate); err != nil {
 		t.Fatalf("empty-data create=%v", err)
 	}
 	emptyUpdate := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: emptyValue}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", emptyUpdate); err != nil {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", emptyUpdate); err != nil {
 		t.Fatalf("empty-data mutation update=%v", err)
 	}
 	deleteFallback := transactionmodel.RecordMutationCommit{Operation: "delete", Object: object, Record: value}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{err: errRecordSQL}}})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", deleteFallback); !errors.Is(err, errRecordSQL) {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", deleteFallback); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("delete fallback error=%v", err)
 	}
 
@@ -366,9 +366,9 @@ func TestRecordMutationSQLFailureAndSideEffectEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.ApplyRecordMutationTx(t.Context(), tx, "", commit); err == nil {
-		t.Fatal("empty workspace transaction accepted")
+		t.Fatal("empty tenant transaction accepted")
 	}
-	if err := store.ApplyRecordMutationTx(t.Context(), tx, "workspace", transactionmodel.RecordMutationCommit{Operation: "unsupported"}); err == nil {
+	if err := store.ApplyRecordMutationTx(t.Context(), tx, "tenant", transactionmodel.RecordMutationCommit{Operation: "unsupported"}); err == nil {
 		t.Fatal("unsupported transaction mutation accepted")
 	}
 	if err := store.ApplyAuditTx(t.Context(), tx, auditmodel.AuditEvent{}); err == nil {
@@ -379,12 +379,12 @@ func TestRecordMutationSQLFailureAndSideEffectEdges(t *testing.T) {
 	for name, commit := range map[string]transactionmodel.RecordMutationCommit{
 		"audit":    {Operation: "create", Object: object, Record: value, Audit: &auditmodel.AuditEvent{AuditEventID: "audit", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_created", CreatedAt: "2026-07-19T00:00:00Z"}},
 		"audits":   {Operation: "create", Object: object, Record: value, Audits: []auditmodel.AuditEvent{{AuditEventID: "audit", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_created", CreatedAt: "2026-07-19T00:00:00Z"}}},
-		"outbox":   {Operation: "create", Object: object, Record: value, Outbox: []publicationmodel.Message{{MessageID: "outbox", WorkspaceID: "workspace", DedupKey: "key"}}},
+		"outbox":   {Operation: "create", Object: object, Record: value, Outbox: []publicationmodel.Message{{MessageID: "outbox", TenantID: "tenant", DedupKey: "key"}}},
 		"workflow": {Operation: "create", Object: object, Record: value, WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "workflow"}}},
 	} {
 		t.Run(name+"-insert", func(t *testing.T) {
 			store := scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{rows: 1}, {err: errRecordSQL}}})
-			if err := store.CommitRecordMutation(t.Context(), "workspace", commit); err == nil {
+			if err := store.CommitRecordMutation(t.Context(), "tenant", commit); err == nil {
 				t.Fatal("side effect insert failure swallowed")
 			}
 		})
@@ -407,9 +407,9 @@ func TestRecordMutationSQLFailureAndSideEffectEdges(t *testing.T) {
 	}
 	_ = tx.Rollback()
 	for name, event := range map[string]auditmodel.AuditEvent{
-		"before":   {AuditEventID: "audit", WorkspaceID: "workspace", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_updated", Before: map[string]any{"bad": bad}, CreatedAt: "2026-07-19T00:00:00Z"},
-		"after":    {AuditEventID: "audit", WorkspaceID: "workspace", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_updated", After: map[string]any{"bad": bad}, CreatedAt: "2026-07-19T00:00:00Z"},
-		"metadata": {AuditEventID: "audit", WorkspaceID: "workspace", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_updated", Metadata: map[string]any{"bad": bad}, CreatedAt: "2026-07-19T00:00:00Z"},
+		"before":   {AuditEventID: "audit", TenantID: "tenant", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_updated", Before: map[string]any{"bad": bad}, CreatedAt: "2026-07-19T00:00:00Z"},
+		"after":    {AuditEventID: "audit", TenantID: "tenant", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_updated", After: map[string]any{"bad": bad}, CreatedAt: "2026-07-19T00:00:00Z"},
+		"metadata": {AuditEventID: "audit", TenantID: "tenant", Family: auditmodel.EventFamilyBusinessRecord, Event: "record_updated", Metadata: map[string]any{"bad": bad}, CreatedAt: "2026-07-19T00:00:00Z"},
 	} {
 		store = scriptedRecordStore(t, &recordSQLState{})
 		tx, _ := store.database().BeginTx(t.Context(), nil)
@@ -420,7 +420,7 @@ func TestRecordMutationSQLFailureAndSideEffectEdges(t *testing.T) {
 	}
 	store = scriptedRecordStore(t, &recordSQLState{})
 	tx, _ = store.database().BeginTx(t.Context(), nil)
-	if err := store.insertPublicationHandoffTx(t.Context(), tx, publicationmodel.Message{WorkspaceID: "workspace", DedupKey: "key", Payload: map[string]any{"bad": bad}}); err == nil {
+	if err := store.insertPublicationHandoffTx(t.Context(), tx, publicationmodel.Message{TenantID: "tenant", DedupKey: "key", Payload: map[string]any{"bad": bad}}); err == nil {
 		t.Fatal("invalid outbox payload accepted")
 	}
 	_ = tx.Rollback()

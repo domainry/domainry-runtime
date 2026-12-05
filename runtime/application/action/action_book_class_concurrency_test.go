@@ -96,26 +96,26 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 	auditmodulefixture.Bind(t, t.Context(), store)
 	if _, err := store.DB().Exec(`CREATE TABLE concurrent_group_class (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		concurrent_group_class_id TEXT NOT NULL UNIQUE,
 		created_at BIGINT NOT NULL,
 		updated_at BIGINT NOT NULL,
 		remaining_capacity INTEGER NOT NULL,
 		remaining_waitlist_capacity INTEGER NOT NULL,
-		UNIQUE (workspace_id, concurrent_group_class_id)
+		UNIQUE (tenant_id, concurrent_group_class_id)
 	)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().Exec(`CREATE TABLE concurrent_class_booking (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		concurrent_class_booking_id TEXT NOT NULL UNIQUE,
 		created_at BIGINT NOT NULL,
 		updated_at BIGINT NOT NULL,
 		class_id TEXT NOT NULL,
 		member_id TEXT NOT NULL,
 		status TEXT NOT NULL,
-		UNIQUE (workspace_id, concurrent_class_booking_id)
+		UNIQUE (tenant_id, concurrent_class_booking_id)
 	)`); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 	}}
 	records := recordpersistence.NewRecordStore(store)
 	stamp := "2026-07-23T12:00:00Z"
-	if err := records.InsertRecord(t.Context(), "workspace-a", groupClass, recordmodel.Record{
+	if err := records.InsertRecord(t.Context(), "tenant-a", groupClass, recordmodel.Record{
 		RecordID: "class-1", CreatedAt: stamp, UpdatedAt: stamp,
 		Data: map[string]any{"remaining_capacity": int64(10), "remaining_waitlist_capacity": int64(20)},
 	}); err != nil {
@@ -177,7 +177,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 	var revision atomic.Int64
 	newPlan := func(principal principalmodel.Principal, operation string, object definitionmodel.ObjectSchema, record recordmodel.Record, predicates []transactionmodel.MutationPredicate, audit auditmodel.AuditEvent) (transactionmodel.MutationPlan, error) {
 		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-			WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, RoleKey: principal.RoleKey,
+			TenantID: principal.TenantID, ActorID: principal.UserID, RoleKey: principal.RoleKey,
 			Source: transactionmodel.MutationSourceAction, ActionKey: action.Key,
 			ApplicationSchemaRevision: "snapshot-1",
 		})
@@ -198,7 +198,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 				if objectKey != groupClass.Key || recordID != "class-1" {
 					return recordmodel.Record{}, fmt.Errorf("unexpected class lock %s/%s", objectKey, recordID)
 				}
-				page, err := records.ListRecords(ctx, principal.WorkspaceID, groupClass, recordmodel.RecordListQuery{
+				page, err := records.ListRecords(ctx, principal.TenantID, groupClass, recordmodel.RecordListQuery{
 					Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{recordID}},
 					LockIntent: recordmodel.RecordQueryLockForUpdate,
 				})
@@ -215,7 +215,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 					len(input.Predicates) != 1 || len(input.Arithmetic) != 1 {
 					return transactionmodel.MutationPlan{}, recordmodel.Record{}, fmt.Errorf("unexpected class mutation")
 				}
-				record, found, err := records.GetRecord(ctx, principal.WorkspaceID, groupClass, recordID)
+				record, found, err := records.GetRecord(ctx, principal.TenantID, groupClass, recordID)
 				if err != nil || !found {
 					return transactionmodel.MutationPlan{}, recordmodel.Record{}, fmt.Errorf("read locked class: found=%v: %w", found, err)
 				}
@@ -235,7 +235,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 					Format(time.RFC3339Nano)
 				auditEventID, _ := entityid.Derive("audevt", "runtime.action.book-class.class", principal.UserID)
 				audit := auditmodel.AuditEvent{
-					AuditEventID: auditEventID, WorkspaceID: principal.WorkspaceID,
+					AuditEventID: auditEventID, TenantID: principal.TenantID,
 					Family: auditmodel.EventFamilyBusinessRecord,
 					Event:  "record_updated", ObjectKey: groupClass.Key, RecordID: recordID,
 					ActorID: principal.UserID, CreatedAt: stamp,
@@ -252,7 +252,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 				}
 				auditEventID, _ := entityid.Derive("audevt", "runtime.action.book-class.booking", principal.UserID)
 				audit := auditmodel.AuditEvent{
-					AuditEventID: auditEventID, WorkspaceID: principal.WorkspaceID,
+					AuditEventID: auditEventID, TenantID: principal.TenantID,
 					Family: auditmodel.EventFamilyBusinessRecord,
 					Event:  "record_created", ObjectKey: classBooking.Key, RecordID: record.RecordID,
 					ActorID: principal.UserID, CreatedAt: stamp,
@@ -272,7 +272,7 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 		Audit: ActionAudit{BuildSuccess: func(_ context.Context, _ definitionmodel.ActionSchema, _ actionmodel.ActionInvocation, result actionmodel.ActionInvocationResult) auditmodel.AuditEvent {
 			auditEventID, _ := entityid.Derive("audevt", "runtime.action.book-class.action", result.InvocationID)
 			return auditmodel.AuditEvent{
-				AuditEventID: auditEventID, WorkspaceID: "workspace-a",
+				AuditEventID: auditEventID, TenantID: "tenant-a",
 				Family: auditmodel.EventFamilyBusinessEntity,
 				Event:  "gym.class_booked", ObjectKey: groupClass.Key, ActorID: result.InvocationID, CreatedAt: stamp,
 			}
@@ -343,12 +343,12 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 	if booked != 10 || waitlisted != 20 || rejected != 70 {
 		t.Fatalf("outcomes booked=%d waitlisted=%d rejected=%d", booked, waitlisted, rejected)
 	}
-	storedClass, found, err := records.GetRecord(t.Context(), "workspace-a", groupClass, "class-1")
+	storedClass, found, err := records.GetRecord(t.Context(), "tenant-a", groupClass, "class-1")
 	if err != nil || !found || storedClass.Data["remaining_capacity"] != int64(0) ||
 		storedClass.Data["remaining_waitlist_capacity"] != int64(0) {
 		t.Fatalf("stored class=%#v found=%v err=%v", storedClass, found, err)
 	}
-	page, err := records.ListRecords(t.Context(), "workspace-a", classBooking, recordmodel.RecordListQuery{Page: 1, PageSize: 100, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	page, err := records.ListRecords(t.Context(), "tenant-a", classBooking, recordmodel.RecordListQuery{Page: 1, PageSize: 100, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil || page.Total != 30 || len(page.Items) != 30 {
 		t.Fatalf("bookings total=%d items=%d err=%v", page.Total, len(page.Items), err)
 	}

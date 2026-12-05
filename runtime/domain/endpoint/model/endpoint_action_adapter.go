@@ -86,22 +86,22 @@ func runtimeEndpointPermissionText(sourceOwner, resourceKey, operationKey string
 	groupEnglish := map[string]string{
 		"appschema": "Application schema", "automation": "Automation", "businessevents": "Business events", "discovery": "Runtime discovery",
 		"dispatch": "Dispatch", "notifications": "Runtime notifications", "operations": "Runtime operations", "publicationhandoff": "Publication handoff",
-		"records": "Business records", "root": "Runtime status", "uploads": "File uploads", "workflows": "Workflows", "workspaceprovision": "Workspace administration",
+		"records": "Business records", "root": "Runtime status", "uploads": "File uploads", "workflows": "Workflows", "tenantprovision": "Tenant administration",
 	}[strings.TrimSpace(sourceOwner)]
 	groupChinese := map[string]string{
 		"appschema": "应用模型", "automation": "自动化", "businessevents": "业务事件", "discovery": "Runtime 发现",
 		"dispatch": "任务分发", "notifications": "Runtime 通知", "operations": "Runtime 运维", "publicationhandoff": "发布交接",
-		"records": "业务数据", "root": "Runtime 状态", "uploads": "文件上传", "workflows": "工作流", "workspaceprovision": "工作区管理",
+		"records": "业务数据", "root": "Runtime 状态", "uploads": "文件上传", "workflows": "工作流", "tenantprovision": "工作区管理",
 	}[strings.TrimSpace(sourceOwner)]
 	resourceEnglish := map[string]string{
 		"runtime.appschema": "Application schema diagnostics", "runtime.notifications": "Notification deliveries",
 		"runtime.operations": "Runtime operations", "runtime.records": "Business profiles",
-		"runtime.workspaceprovision": "Workspaces",
+		"runtime.tenantprovision": "Tenants",
 	}[resourceKey]
 	resourceChinese := map[string]string{
 		"runtime.appschema": "应用模型诊断", "runtime.notifications": "通知投递记录",
 		"runtime.operations": "Runtime 运维操作", "runtime.records": "业务档案",
-		"runtime.workspaceprovision": "工作区",
+		"runtime.tenantprovision": "工作区",
 	}[resourceKey]
 	if resourceEnglish == "" {
 		resourceEnglish = groupEnglish
@@ -121,8 +121,8 @@ func runtimeEndpointPermissionText(sourceOwner, resourceKey, operationKey string
 		"list_operations": "List operations", "operation_catalog": "View operation catalog", "operation_runbook": "View operation runbook",
 		"preview_database_retirement": "Preview database retirement", "receipts": "View operation receipts", "reset": "Reset operation",
 		"retry": "Retry operation", "deactivate_business_profile": "Deactivate business profile",
-		"reactivate_business_profile": "Reactivate business profile", "list_workspaces": "List workspaces",
-		"provision_workspace": "Provision workspace", "reactivate_workspace": "Reactivate workspace", "suspend_workspace": "Suspend workspace",
+		"reactivate_business_profile": "Reactivate business profile", "list_tenants": "List tenants",
+		"provision_tenant": "Provision tenant", "reactivate_tenant": "Reactivate tenant", "suspend_tenant": "Suspend tenant",
 	}[operationKey]
 	operationChinese := map[string]string{
 		"ops_metadata_diagnostics": "查看元数据诊断", "list_deliveries": "查看投递记录",
@@ -136,8 +136,8 @@ func runtimeEndpointPermissionText(sourceOwner, resourceKey, operationKey string
 		"list_operations": "查看运维任务", "operation_catalog": "查看操作目录", "operation_runbook": "查看操作手册",
 		"preview_database_retirement": "预览数据库退役", "receipts": "查看操作回执", "reset": "重置操作",
 		"retry": "重试操作", "deactivate_business_profile": "停用业务档案",
-		"reactivate_business_profile": "重新启用业务档案", "list_workspaces": "查看工作区",
-		"provision_workspace": "创建工作区", "reactivate_workspace": "重新启用工作区", "suspend_workspace": "暂停工作区",
+		"reactivate_business_profile": "重新启用业务档案", "list_tenants": "查看工作区",
+		"provision_tenant": "创建工作区", "reactivate_tenant": "重新启用工作区", "suspend_tenant": "暂停工作区",
 	}[operationKey]
 	if operationEnglish == "" {
 		operationEnglish = strings.ReplaceAll(operationKey, "_", " ")

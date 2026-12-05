@@ -3,8 +3,8 @@ package operationsmodel
 type OperationsExecutionScope string
 
 const (
-	OperationsExecutionWorkspace OperationsExecutionScope = "workspace"
-	OperationsExecutionSystem    OperationsExecutionScope = "system"
+	OperationsExecutionTenant OperationsExecutionScope = "tenant"
+	OperationsExecutionSystem OperationsExecutionScope = "system"
 )
 
 type OperationsRetentionClass string

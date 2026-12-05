@@ -36,12 +36,12 @@ func NewPipelineDomainService(dependencies PipelineDependencies) *PipelineDomain
 	return &PipelineDomainService{dependencies: dependencies}
 }
 
-func (s *PipelineDomainService) GetStage(ctx context.Context, workspaceID, stageID string) (recordmodel.Record, error) {
+func (s *PipelineDomainService) GetStage(ctx context.Context, tenantID, stageID string) (recordmodel.Record, error) {
 	stageObject, ok := s.object(ctx, "pipeline_stage")
 	if !ok {
 		return recordmodel.Record{}, pipelineError(apperror.KindBadRequest, "backend.pipeline.stage_object_missing", nil)
 	}
-	stage, found, err := s.dependencies.Repository.GetRecord(ctx, workspaceID, stageObject, strings.TrimSpace(stageID))
+	stage, found, err := s.dependencies.Repository.GetRecord(ctx, tenantID, stageObject, strings.TrimSpace(stageID))
 	if err != nil {
 		return recordmodel.Record{}, pipelineError(apperror.KindInternal, "backend.internal", err, "operation", "get pipeline stage")
 	}
@@ -62,7 +62,7 @@ func (s *PipelineDomainService) ValidateDefaults(ctx context.Context, object def
 	if strings.TrimSpace(recordID) == "" {
 		return pipelineError(apperror.KindBadRequest, "backend.pipeline.default_stage_requires_existing_pipeline", nil)
 	}
-	stage, err := s.GetStage(ctx, principal.WorkspaceID, defaultStageID)
+	stage, err := s.GetStage(ctx, principal.TenantID, defaultStageID)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (s *PipelineDomainService) ApplyItemDefaults(ctx context.Context, object de
 	pipelineID := strings.TrimSpace(fmt.Sprint(data["pipeline"]))
 	stageID := strings.TrimSpace(fmt.Sprint(data["current_stage"]))
 	if stageID != "" && stageID != "<nil>" {
-		stage, err := s.GetStage(ctx, principal.WorkspaceID, stageID)
+		stage, err := s.GetStage(ctx, principal.TenantID, stageID)
 		if err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ func (s *PipelineDomainService) ApplyItemDefaults(ctx context.Context, object de
 	if !ok {
 		return pipelineError(apperror.KindBadRequest, "backend.pipeline.object_missing", nil)
 	}
-	pipeline, found, err := s.dependencies.Repository.GetRecord(ctx, principal.WorkspaceID, pipelineObject, pipelineID)
+	pipeline, found, err := s.dependencies.Repository.GetRecord(ctx, principal.TenantID, pipelineObject, pipelineID)
 	if err != nil {
 		return pipelineError(apperror.KindInternal, "backend.internal", err, "operation", "get pipeline")
 	}
@@ -119,9 +119,9 @@ func (s *PipelineDomainService) ApplyItemDefaults(ctx context.Context, object de
 	defaultStageID := strings.TrimSpace(fmt.Sprint(pipeline.Data["default_stage"]))
 	var stage recordmodel.Record
 	if defaultStageID != "" && defaultStageID != "<nil>" {
-		stage, err = s.GetStage(ctx, principal.WorkspaceID, defaultStageID)
+		stage, err = s.GetStage(ctx, principal.TenantID, defaultStageID)
 	} else {
-		stage, err = s.FirstStage(ctx, principal.WorkspaceID, pipelineID)
+		stage, err = s.FirstStage(ctx, principal.TenantID, pipelineID)
 	}
 	if err != nil {
 		return err
@@ -159,8 +159,8 @@ func (s *PipelineDomainService) ApplyStageSLA(data map[string]any, stage recordm
 	return nil
 }
 
-func (s *PipelineDomainService) NextStage(ctx context.Context, workspaceID, pipelineID string, current recordmodel.Record) (recordmodel.Record, error) {
-	stages, err := s.stages(ctx, workspaceID, pipelineID)
+func (s *PipelineDomainService) NextStage(ctx context.Context, tenantID, pipelineID string, current recordmodel.Record) (recordmodel.Record, error) {
+	stages, err := s.stages(ctx, tenantID, pipelineID)
 	if err != nil {
 		return recordmodel.Record{}, err
 	}
@@ -182,8 +182,8 @@ func (s *PipelineDomainService) NextStage(ctx context.Context, workspaceID, pipe
 	return next, nil
 }
 
-func (s *PipelineDomainService) FirstStage(ctx context.Context, workspaceID, pipelineID string) (recordmodel.Record, error) {
-	stages, err := s.stages(ctx, workspaceID, pipelineID)
+func (s *PipelineDomainService) FirstStage(ctx context.Context, tenantID, pipelineID string) (recordmodel.Record, error) {
+	stages, err := s.stages(ctx, tenantID, pipelineID)
 	if err != nil {
 		return recordmodel.Record{}, err
 	}
@@ -234,12 +234,12 @@ func ValidateRequiredFields(stage recordmodel.Record, data map[string]any) error
 	return nil
 }
 
-func (s *PipelineDomainService) stages(ctx context.Context, workspaceID, pipelineID string) ([]recordmodel.Record, error) {
+func (s *PipelineDomainService) stages(ctx context.Context, tenantID, pipelineID string) ([]recordmodel.Record, error) {
 	stageObject, ok := s.object(ctx, "pipeline_stage")
 	if !ok {
 		return nil, pipelineError(apperror.KindBadRequest, "backend.pipeline.stage_object_missing", nil)
 	}
-	page, err := s.dependencies.Repository.ListRecords(ctx, workspaceID, stageObject, recordmodel.RecordListQuery{Page: 1, PageSize: 500, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"pipeline": pipelineID}})
+	page, err := s.dependencies.Repository.ListRecords(ctx, tenantID, stageObject, recordmodel.RecordListQuery{Page: 1, PageSize: 500, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"pipeline": pipelineID}})
 	if err != nil {
 		return nil, pipelineError(apperror.KindInternal, "backend.internal", err, "operation", "list pipeline stages")
 	}

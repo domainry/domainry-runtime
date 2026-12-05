@@ -77,7 +77,7 @@ func TestRestrictedCodingWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	scope := agentsdk.ConversationCodingScope{RuntimeID: "runtime", WorkspaceID: "workspace", UserID: "user", ConversationID: "conversation", RunID: "run"}
+	scope := agentsdk.ConversationCodingScope{RuntimeID: "runtime", TenantID: "tenant", UserID: "user", ConversationID: "conversation", RunID: "run"}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
@@ -180,7 +180,7 @@ func TestOuterSandboxMustBeExplicitAndRunsInsideWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	scope := agentsdk.ConversationCodingScope{RuntimeID: "runtime", WorkspaceID: "workspace", UserID: "user", ConversationID: "conversation", RunID: "run"}
+	scope := agentsdk.ConversationCodingScope{RuntimeID: "runtime", TenantID: "tenant", UserID: "user", ConversationID: "conversation", RunID: "run"}
 	started, err := runtime.ExecuteConversationCoding(t.Context(), codingRequest(scope, "coding_process_start", map[string]any{"argv": []string{"/bin/sh", "-c", "pwd; printf outer-ok"}}, "outer-start"))
 	if err != nil {
 		t.Fatal(err)

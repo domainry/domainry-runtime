@@ -438,7 +438,7 @@ func TestSQLUnitOfWorkRecordsDurationConflictsRollbacksAndRetries(t *testing.T) 
 }
 
 func testTransactionRetryScope() transactioncontract.TransactionIdempotencyScope {
-	return transactioncontract.TransactionIdempotencyScope{WorkspaceID: "workspace-a", UseCase: "transaction.probe", ResourceType: "probe", TargetID: "attempt", Key: "caller-key"}
+	return transactioncontract.TransactionIdempotencyScope{TenantID: "tenant-a", UseCase: "transaction.probe", ResourceType: "probe", TargetID: "attempt", Key: "caller-key"}
 }
 
 func testTransactionRetryPolicy(maxAttempts int) transactioncontract.TransactionRetryPolicy {

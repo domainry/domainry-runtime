@@ -43,7 +43,7 @@ func TestFreshBusinessTableUsesCanonicalColumnOrder(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "ordered_customer_id", "workspace_id", "parent_id", "owner_user_id", "owner_org_id", "name", "status", "deleted", "created_at", "updated_at", "create_by", "update_by", "body", "ext_info"}
+	want := []string{"id", "ordered_customer_id", "tenant_id", "parent_id", "owner_user_id", "owner_org_id", "name", "status", "deleted", "created_at", "updated_at", "create_by", "update_by", "body", "ext_info"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("fresh business columns=%v want=%v", names, want)
 	}

@@ -105,7 +105,7 @@ func (a *ReportRecordAdapter) AuthorizeReportObjectSQLField(_ context.Context, p
 	// cannot project role field permissions for them. ObjectForAction above
 	// still enforces object read, and the execution query applies RLS; only
 	// project-model business fields enter the field-level authorization path below.
-	if fieldKey != "id" && fieldKey != "record_id" && fieldKey != "created_at" && fieldKey != "updated_at" && fieldKey != "workspace_id" {
+	if fieldKey != "id" && fieldKey != "record_id" && fieldKey != "created_at" && fieldKey != "updated_at" && fieldKey != "tenant_id" {
 		found := false
 		for _, field := range object.Fields {
 			if field.Key == fieldKey && strings.TrimSpace(field.DisabledAt) == "" {
@@ -151,15 +151,15 @@ func (a *ReportRecordAdapter) UpdateReportRecord(ctx context.Context, objectKey,
 // state must still leave prepared. Only the compiler-validated status field is
 // patched, and the conditional update cannot overwrite a concurrent terminal
 // transition.
-func (a *ReportRecordAdapter) TransitionReportExportAuditStatus(ctx context.Context, workspaceID, objectKey, recordID, statusField, fromStatus, toStatus string) error {
-	_, err := a.TransitionReportExportAudit(ctx, workspaceID, objectKey, recordID, statusField, fromStatus, map[string]any{statusField: toStatus})
+func (a *ReportRecordAdapter) TransitionReportExportAuditStatus(ctx context.Context, tenantID, objectKey, recordID, statusField, fromStatus, toStatus string) error {
+	_, err := a.TransitionReportExportAudit(ctx, tenantID, objectKey, recordID, statusField, fromStatus, map[string]any{statusField: toStatus})
 	return err
 }
 
 // TransitionReportExportAudit applies a compiler-validated audit patch only
 // while the record still has the observed status. Returning false lets the
 // caller re-read and distinguish an idempotent terminal state from a conflict.
-func (a *ReportRecordAdapter) TransitionReportExportAudit(ctx context.Context, workspaceID, objectKey, recordID, statusField, fromStatus string, patch map[string]any) (bool, error) {
+func (a *ReportRecordAdapter) TransitionReportExportAudit(ctx context.Context, tenantID, objectKey, recordID, statusField, fromStatus string, patch map[string]any) (bool, error) {
 	if a == nil || a.repository == nil || a.schemaMap == nil {
 		return false, reportApplicationError(nil)
 	}
@@ -189,13 +189,13 @@ func (a *ReportRecordAdapter) TransitionReportExportAudit(ctx context.Context, w
 	if _, valid := fields[statusField]; !valid || !statusIsText || strings.TrimSpace(toStatus) == "" {
 		return false, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.report.export_control_invalid"}
 	}
-	return a.repository.UpdateRecordWhere(ctx, strings.TrimSpace(workspaceID), object, recordmodel.Record{
+	return a.repository.UpdateRecordWhere(ctx, strings.TrimSpace(tenantID), object, recordmodel.Record{
 		RecordID:  strings.TrimSpace(recordID),
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		Data:      normalizedPatch,
 	}, map[string]any{statusField: strings.TrimSpace(fromStatus)})
 }
 
-func (a *ReportRecordAdapter) ListReportRecords(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	return a.repository.ListRecords(ctx, workspaceID, object, query)
+func (a *ReportRecordAdapter) ListReportRecords(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+	return a.repository.ListRecords(ctx, tenantID, object, query)
 }

@@ -38,7 +38,7 @@ type OperationsOwnerExecutionResult struct {
 // only place that may perform the owner transition.
 func (s *OperationsApplicationService) ExecuteOwnerOperation(ctx context.Context, request OperationsOwnerExecutionRequest, principal principalmodel.Principal, execute func(context.Context) (any, error)) (OperationsOwnerExecutionResult, error) {
 	definition, found := s.definition(request.Kind)
-	if !found || definition.ExecutionScope != operationsmodel.OperationsExecutionWorkspace || definition.ResourceType != strings.TrimSpace(request.ResourceType) {
+	if !found || definition.ExecutionScope != operationsmodel.OperationsExecutionTenant || definition.ResourceType != strings.TrimSpace(request.ResourceType) {
 		return OperationsOwnerExecutionResult{}, apperror.New(apperror.KindBadRequest, "backend.operations.definition_mismatch", nil, nil)
 	}
 	if err := operationsAuthorize(principal, definition.ActionKey); err != nil {

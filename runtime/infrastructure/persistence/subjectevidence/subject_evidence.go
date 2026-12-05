@@ -49,12 +49,12 @@ type rowReference struct {
 	ID    string `json:"id"`
 }
 type plan struct {
-	RequestID   string                               `json:"request_id"`
-	WorkspaceID string                               `json:"workspace_id"`
-	SubjectID   string                               `json:"subject_id"`
-	Resources   []recordmodel.SubjectRecordReference `json:"resources"`
-	EventIDs    []string                             `json:"event_ids"`
-	Rows        []rowReference                       `json:"rows"`
+	RequestID string                               `json:"request_id"`
+	TenantID  string                               `json:"tenant_id"`
+	SubjectID string                               `json:"subject_id"`
+	Resources []recordmodel.SubjectRecordReference `json:"resources"`
+	EventIDs  []string                             `json:"event_ids"`
+	Rows      []rowReference                       `json:"rows"`
 }
 type spec struct {
 	table, idColumn, status string
@@ -78,8 +78,8 @@ var specs = []spec{
 	{table: sharedoperation.BreakGlassTableName, idColumn: "break_glass_grant_id"},
 }
 
-func scope(ctx context.Context, workspace, subject string) error {
-	if strings.TrimSpace(workspace) == "" || strings.TrimSpace(subject) == "" || requestcontext.WorkspaceID(ctx) != workspace || database.ActionExecutionTransaction(ctx) != nil {
+func scope(ctx context.Context, tenant, subject string) error {
+	if strings.TrimSpace(tenant) == "" || strings.TrimSpace(subject) == "" || requestcontext.TenantID(ctx) != tenant || database.ActionExecutionTransaction(ctx) != nil {
 		return fmt.Errorf("Runtime subject evidence scope invalid")
 	}
 	return nil
@@ -105,7 +105,7 @@ func in(column string, ids []string) query.Predicate {
 	}
 	return query.In(column, values...)
 }
-func (h *Handler) collect(ctx context.Context, tx *sql.Tx, workspace, subject string, resources []recordmodel.SubjectRecordReference, events []string, lock bool) ([]rowReference, error) {
+func (h *Handler) collect(ctx context.Context, tx *sql.Tx, tenant, subject string, resources []recordmodel.SubjectRecordReference, events []string, lock bool) ([]rowReference, error) {
 	items := []rowReference{}
 	processIDs, executionIDs, actionIDs := []string{}, []string{}, []string{}
 	for _, s := range specs {
@@ -118,7 +118,7 @@ func (h *Handler) collect(ctx context.Context, tx *sql.Tx, workspace, subject st
 			for _, resource := range resources {
 				subjectResources = append(subjectResources, sharedoperation.SubjectResource{Type: resource.ObjectKey, ID: resource.RecordID})
 			}
-			records, err := ledger.ListSubjectRecords(sharedoperation.WithExecutor(ctx, tx), workspace, subject, subjectResources, 10001, lock && h.store.RuntimeEngine.Capabilities().RowLock)
+			records, err := ledger.ListSubjectRecords(sharedoperation.WithExecutor(ctx, tx), tenant, subject, subjectResources, 10001, lock && h.store.RuntimeEngine.Capabilities().RowLock)
 			if err != nil {
 				return nil, err
 			}
@@ -134,7 +134,7 @@ func (h *Handler) collect(ctx context.Context, tx *sql.Tx, workspace, subject st
 			continue
 		}
 		if s.table == sharedoperation.BreakGlassTableName {
-			records, err := ledger.ListBreakGlassByActor(sharedoperation.WithExecutor(ctx, tx), workspace, subject, 10000, lock && h.store.RuntimeEngine.Capabilities().RowLock)
+			records, err := ledger.ListBreakGlassByActor(sharedoperation.WithExecutor(ctx, tx), tenant, subject, 10000, lock && h.store.RuntimeEngine.Capabilities().RowLock)
 			if err != nil {
 				return nil, err
 			}
@@ -179,7 +179,7 @@ func (h *Handler) collect(ctx context.Context, tx *sql.Tx, workspace, subject st
 		if s.table == "_artifact_bindings" {
 			orderColumn = s.idColumn
 		}
-		builder := query.NewWorkspaceSelectBuilder(h.store.SQLRenderer, s.table, workspace).Columns(columns...).Where(predicate).OrderBy(query.Ascending(orderColumn))
+		builder := query.NewTenantSelectBuilder(h.store.SQLRenderer, s.table, tenant).Columns(columns...).Where(predicate).OrderBy(query.Ascending(orderColumn))
 		if lock && h.store.RuntimeEngine.Capabilities().RowLock {
 			builder.ForUpdate()
 		}
@@ -221,7 +221,7 @@ func (h *Handler) collect(ctx context.Context, tx *sql.Tx, workspace, subject st
 		rows.Close()
 	}
 	// Notification SaaS intents carry explicit recipient and subject identity.
-	statement, args, err := query.NewWorkspaceSelectBuilder(h.store.SQLRenderer, "_publication_outbox", workspace).Columns("message_id", "status", "intent_json").Where(query.Equal("publication_type", "notification.saas")).OrderBy(query.Ascending("id")).Build()
+	statement, args, err := query.NewTenantSelectBuilder(h.store.SQLRenderer, "_publication_outbox", tenant).Columns("message_id", "status", "intent_json").Where(query.Equal("publication_type", "notification.saas")).OrderBy(query.Ascending("id")).Build()
 	if err != nil {
 		return nil, err
 	}
@@ -266,16 +266,16 @@ func (h *Handler) collect(ctx context.Context, tx *sql.Tx, workspace, subject st
 	return items, nil
 }
 
-func (h *Handler) inventory(ctx context.Context, workspace, subject string) (plan, error) {
-	if err := scope(ctx, workspace, subject); err != nil {
+func (h *Handler) inventory(ctx context.Context, tenant, subject string) (plan, error) {
+	if err := scope(ctx, tenant, subject); err != nil {
 		return plan{}, err
 	}
-	resources, err := h.resolve(ctx, workspace, subject)
+	resources, err := h.resolve(ctx, tenant, subject)
 	if err != nil {
 		return plan{}, err
 	}
 	resources = append(resources, recordmodel.SubjectRecordReference{ObjectKey: "identity_user", RecordID: subject})
-	events, err := h.eventIDs(ctx, workspace, subject, resources)
+	events, err := h.eventIDs(ctx, tenant, subject, resources)
 	if err != nil {
 		return plan{}, err
 	}
@@ -284,21 +284,21 @@ func (h *Handler) inventory(ctx context.Context, workspace, subject string) (pla
 		return plan{}, err
 	}
 	defer tx.Rollback()
-	rows, err := h.collect(ctx, tx, workspace, subject, resources, events, false)
+	rows, err := h.collect(ctx, tx, tenant, subject, resources, events, false)
 	if err != nil {
 		return plan{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return plan{}, err
 	}
-	return plan{WorkspaceID: workspace, SubjectID: subject, Resources: resources, EventIDs: events, Rows: rows}, nil
+	return plan{TenantID: tenant, SubjectID: subject, Resources: resources, EventIDs: events, Rows: rows}, nil
 }
 
-func (h *Handler) eventIDs(ctx context.Context, workspace, subject string, resources []recordmodel.SubjectRecordReference) ([]string, error) {
+func (h *Handler) eventIDs(ctx context.Context, tenant, subject string, resources []recordmodel.SubjectRecordReference) ([]string, error) {
 	if h.events == nil {
 		return []string{}, nil
 	}
-	ids, err := h.events(ctx, workspace, subject, resources)
+	ids, err := h.events(ctx, tenant, subject, resources)
 	if err != nil {
 		return nil, err
 	}
@@ -308,15 +308,15 @@ func (h *Handler) eventIDs(ctx context.Context, workspace, subject string, resou
 	sort.Strings(ids)
 	return slices.Compact(ids), nil
 }
-func (h *Handler) PreviewSubject(ctx context.Context, workspace, subject string) (json.RawMessage, error) {
-	p, err := h.inventory(ctx, workspace, subject)
+func (h *Handler) PreviewSubject(ctx context.Context, tenant, subject string) (json.RawMessage, error) {
+	p, err := h.inventory(ctx, tenant, subject)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(p.Rows)
 }
-func (h *Handler) ExportSubjectForRequest(ctx context.Context, _ string, workspace, subject string) (json.RawMessage, error) {
-	p, err := h.inventory(ctx, workspace, subject)
+func (h *Handler) ExportSubjectForRequest(ctx context.Context, _ string, tenant, subject string) (json.RawMessage, error) {
+	p, err := h.inventory(ctx, tenant, subject)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func (h *Handler) ExportSubjectForRequest(ctx context.Context, _ string, workspa
 	for _, ref := range p.Rows {
 		ledger := sharedoperation.NewSQLStore(h.store.DB(), h.store.SQLRenderer)
 		if ref.Table == sharedoperation.TableName {
-			record, found, err := ledger.GetRecord(ctx, sharedoperation.RecordFilter{WorkspaceID: workspace, OperationID: ref.ID})
+			record, found, err := ledger.GetRecord(ctx, sharedoperation.RecordFilter{TenantID: tenant, OperationID: ref.ID})
 			if err != nil {
 				return nil, err
 			}
@@ -343,7 +343,7 @@ func (h *Handler) ExportSubjectForRequest(ctx context.Context, _ string, workspa
 			}
 			continue
 		}
-		statement, args, err := query.NewWorkspaceSelectBuilder(h.store.SQLRenderer, ref.Table, workspace).Projections(query.Project(query.AllColumns())).Where(query.Equal(subjectEvidenceIDColumn(ref.Table), ref.ID)).Build()
+		statement, args, err := query.NewTenantSelectBuilder(h.store.SQLRenderer, ref.Table, tenant).Projections(query.Project(query.AllColumns())).Where(query.Equal(subjectEvidenceIDColumn(ref.Table), ref.ID)).Build()
 		if err != nil {
 			return nil, err
 		}
@@ -386,7 +386,7 @@ func (h *Handler) ExportSubjectForRequest(ctx context.Context, _ string, workspa
 
 func operationRecordExport(record sharedoperation.Record) map[string]any {
 	return map[string]any{
-		"id": record.ID, "operation_id": record.OperationID, "workspace_id": record.WorkspaceID, "system_purpose": record.SystemPurpose, "owner": record.Owner,
+		"id": record.ID, "operation_id": record.OperationID, "tenant_id": record.TenantID, "system_purpose": record.SystemPurpose, "owner": record.Owner,
 		"kind": record.Kind, "action_key": record.ActionKey, "parent_operation_id": record.ParentOperationID, "resource_type": record.ResourceType,
 		"resource_id": record.ResourceID, "idempotency_key": record.IdempotencyKey, "request_fingerprint": record.RequestFingerprint,
 		"requested_by": record.RequestedBy, "reason": record.Reason, "reference": record.Reference, "status": record.Status,
@@ -401,7 +401,7 @@ func operationRecordExport(record sharedoperation.Record) map[string]any {
 
 func breakGlassExport(record sharedoperation.BreakGlassGrant) map[string]any {
 	return map[string]any{
-		"id": record.ID, "break_glass_grant_id": record.BreakGlassGrantID, "workspace_id": record.WorkspaceID, "state": record.State, "actor_id": record.ActorID,
+		"id": record.ID, "break_glass_grant_id": record.BreakGlassGrantID, "tenant_id": record.TenantID, "state": record.State, "actor_id": record.ActorID,
 		"approver_ids_json": string(record.ApproverIDsJSON), "reason": record.Reason, "incident_ref": record.IncidentRef,
 		"alert_target": record.AlertTarget, "audit_event_id": record.AuditEventID, "expires_at": record.ExpiresAt,
 		"revision": record.Revision, "created_at": record.CreatedAt, "updated_at": record.UpdatedAt,
@@ -420,7 +420,7 @@ const (
 )
 
 type persistedSubjectStep struct {
-	WorkspaceID string          `json:"workspace_id"`
+	TenantID    string          `json:"tenant_id"`
 	RequestID   string          `json:"request_id"`
 	Owner       string          `json:"owner"`
 	Operation   string          `json:"operation"`
@@ -430,8 +430,8 @@ type persistedSubjectStep struct {
 
 func (h *Handler) sharedStep(ctx context.Context, tx interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, workspace, request, operation string) (json.RawMessage, bool, error) {
-	statement, args, err := query.NewWorkspaceSelectBuilder(h.store.SQLRenderer, sharedSubjectExecutionStepsTable, workspace).
+}, tenant, request, operation string) (json.RawMessage, bool, error) {
+	statement, args, err := query.NewTenantSelectBuilder(h.store.SQLRenderer, sharedSubjectExecutionStepsTable, tenant).
 		Columns("payload_json").Where(query.And(
 		query.Equal("request_id", request),
 		query.Equal("owner", runtimeEvidenceOwner),
@@ -447,7 +447,7 @@ func (h *Handler) sharedStep(ctx context.Context, tx interface {
 		return nil, false, err
 	}
 	var step persistedSubjectStep
-	if json.Unmarshal([]byte(raw), &step) != nil || step.WorkspaceID != workspace || step.RequestID != request || step.Owner != runtimeEvidenceOwner || step.Operation != operation || !json.Valid(step.Payload) {
+	if json.Unmarshal([]byte(raw), &step) != nil || step.TenantID != tenant || step.RequestID != request || step.Owner != runtimeEvidenceOwner || step.Operation != operation || !json.Valid(step.Payload) {
 		return nil, false, fmt.Errorf("Runtime shared subject execution step invalid")
 	}
 	return append(json.RawMessage(nil), step.Payload...), true, nil
@@ -456,11 +456,11 @@ func (h *Handler) sharedStep(ctx context.Context, tx interface {
 func (h *Handler) saveSharedStep(ctx context.Context, tx interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, workspace, request, operation string, payload json.RawMessage) error {
+}, tenant, request, operation string, payload json.RawMessage) error {
 	if !json.Valid(payload) {
 		return fmt.Errorf("Runtime shared subject execution payload invalid")
 	}
-	if previous, found, err := h.sharedStep(ctx, tx, workspace, request, operation); err != nil {
+	if previous, found, err := h.sharedStep(ctx, tx, tenant, request, operation); err != nil {
 		return err
 	} else if found {
 		if !bytes.Equal(previous, payload) {
@@ -470,7 +470,7 @@ func (h *Handler) saveSharedStep(ctx context.Context, tx interface {
 	}
 	completedAt := time.Now().UTC()
 	step := persistedSubjectStep{
-		WorkspaceID: workspace,
+		TenantID:    tenant,
 		RequestID:   request,
 		Owner:       runtimeEvidenceOwner,
 		Operation:   operation,
@@ -481,7 +481,7 @@ func (h *Handler) saveSharedStep(ctx context.Context, tx interface {
 	if err != nil {
 		return err
 	}
-	statement, args, err := query.NewWorkspaceInsertBuilder(h.store.SQLRenderer, sharedSubjectExecutionStepsTable, workspace).
+	statement, args, err := query.NewTenantInsertBuilder(h.store.SQLRenderer, sharedSubjectExecutionStepsTable, tenant).
 		Columns("request_id", "owner", "operation", "payload_json", "completed_at").
 		Values(request, runtimeEvidenceOwner, operation, string(raw), completedAt.UnixMilli()).Build()
 	if err != nil {
@@ -493,11 +493,11 @@ func (h *Handler) saveSharedStep(ctx context.Context, tx interface {
 
 func (h *Handler) requireSharedFence(ctx context.Context, tx interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, workspace, request, subject string) error {
-	seed := query.NewWorkspaceSelectBuilder(h.store.SQLRenderer, sharedSubjectExecutionStepsTable, workspace).
+}, tenant, request, subject string) error {
+	seed := query.NewTenantSelectBuilder(h.store.SQLRenderer, sharedSubjectExecutionStepsTable, tenant).
 		Projections(query.ProjectAs(query.CountAll(), "step_count")).Where(query.AlwaysFalse())
 	statement, args, err := query.NewSelectFromSubquery(h.store.SQLRenderer, seed, "subject_fence_seed").
-		Columns("step_count").Where(h.store.SubjectErasureFenceMatches(workspace, request, subject)).Build()
+		Columns("step_count").Where(h.store.SubjectErasureFenceMatches(tenant, request, subject)).Build()
 	if err != nil {
 		return err
 	}
@@ -510,28 +510,28 @@ func (h *Handler) requireSharedFence(ctx context.Context, tx interface {
 	return nil
 }
 
-func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace, subject string) (json.RawMessage, error) {
-	if err := scope(ctx, workspace, subject); err != nil {
+func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, tenant, subject string) (json.RawMessage, error) {
+	if err := scope(ctx, tenant, subject); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(request) == "" {
 		return nil, fmt.Errorf("Runtime erasure request required")
 	}
-	if saved, found, err := h.sharedStep(ctx, h.store.DB(), workspace, request, subjectErasePlanOperation); err != nil {
+	if saved, found, err := h.sharedStep(ctx, h.store.DB(), tenant, request, subjectErasePlanOperation); err != nil {
 		return nil, err
 	} else if found {
 		var previous plan
-		if json.Unmarshal(saved, &previous) != nil || previous.RequestID != request || previous.WorkspaceID != workspace || previous.SubjectID != subject {
+		if json.Unmarshal(saved, &previous) != nil || previous.RequestID != request || previous.TenantID != tenant || previous.SubjectID != subject {
 			return nil, fmt.Errorf("Runtime shared subject plan scope mismatch")
 		}
 		return saved, nil
 	}
-	resources, err := h.resolve(ctx, workspace, subject)
+	resources, err := h.resolve(ctx, tenant, subject)
 	if err != nil {
 		return nil, err
 	}
 	resources = append(resources, recordmodel.SubjectRecordReference{ObjectKey: "identity_user", RecordID: subject})
-	events, err := h.eventIDs(ctx, workspace, subject, resources)
+	events, err := h.eventIDs(ctx, tenant, subject, resources)
 	if err != nil {
 		return nil, err
 	}
@@ -540,23 +540,23 @@ func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace,
 		return nil, err
 	}
 	defer tx.Rollback()
-	if saved, found, err := h.sharedStep(ctx, tx, workspace, request, subjectErasePlanOperation); err != nil {
+	if saved, found, err := h.sharedStep(ctx, tx, tenant, request, subjectErasePlanOperation); err != nil {
 		return nil, err
 	} else if found {
 		var previous plan
-		if json.Unmarshal(saved, &previous) != nil || previous.RequestID != request || previous.WorkspaceID != workspace || previous.SubjectID != subject {
+		if json.Unmarshal(saved, &previous) != nil || previous.RequestID != request || previous.TenantID != tenant || previous.SubjectID != subject {
 			return nil, fmt.Errorf("Runtime shared subject plan scope mismatch")
 		}
 		return saved, nil
 	}
-	if err = h.requireSharedFence(ctx, tx, workspace, request, subject); err != nil {
+	if err = h.requireSharedFence(ctx, tx, tenant, request, subject); err != nil {
 		return nil, err
 	}
-	items, err := h.collect(ctx, tx, workspace, subject, resources, events, true)
+	items, err := h.collect(ctx, tx, tenant, subject, resources, events, true)
 	if err != nil {
 		return nil, err
 	}
-	p := plan{RequestID: request, WorkspaceID: workspace, SubjectID: subject, Resources: resources, EventIDs: events, Rows: items}
+	p := plan{RequestID: request, TenantID: tenant, SubjectID: subject, Resources: resources, EventIDs: events, Rows: items}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
@@ -565,7 +565,7 @@ func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace,
 		if ref.Table != "_workflow_process_instances" {
 			continue
 		}
-		statement, args, err := query.NewWorkspaceUpdateBuilder(h.store.SQLRenderer, ref.Table, workspace).
+		statement, args, err := query.NewTenantUpdateBuilder(h.store.SQLRenderer, ref.Table, tenant).
 			Set("status", "cancelled").Set("error_code", "runtime.subject_erased").Where(query.Equal(subjectEvidenceIDColumn(ref.Table), ref.ID)).Build()
 		if err != nil {
 			return nil, err
@@ -582,7 +582,7 @@ func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace,
 			}
 			if ref.Table == sharedoperation.TableName {
 				changed, err := sharedoperation.NewSQLStore(h.store.DB(), h.store.SQLRenderer).
-					FenceRecordsForErasure(sharedoperation.WithExecutor(ctx, tx), workspace, []string{ref.ID})
+					FenceRecordsForErasure(sharedoperation.WithExecutor(ctx, tx), tenant, []string{ref.ID})
 				if err != nil {
 					return nil, err
 				}
@@ -591,7 +591,7 @@ func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace,
 				}
 				continue
 			}
-			builder := query.NewWorkspaceUpdateBuilder(h.store.SQLRenderer, ref.Table, workspace).Set("status", "failed").Set("lease_owner", "").Set("lease_expires_at", int64(0)).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1)))
+			builder := query.NewTenantUpdateBuilder(h.store.SQLRenderer, ref.Table, tenant).Set("status", "failed").Set("lease_owner", "").Set("lease_expires_at", int64(0)).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1)))
 			if ref.Table == "_workflow_executions" {
 				builder.Set("status", "cancelled").Set("next_run_at", int64(0))
 			}
@@ -607,7 +607,7 @@ func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace,
 			}
 		}
 	}
-	if err = h.saveSharedStep(ctx, tx, workspace, request, subjectErasePlanOperation, raw); err != nil {
+	if err = h.saveSharedStep(ctx, tx, tenant, request, subjectErasePlanOperation, raw); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -615,15 +615,15 @@ func (h *Handler) PrepareSubjectErasure(ctx context.Context, request, workspace,
 	}
 	return raw, nil
 }
-func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, subject string, raw json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
-	if err := scope(ctx, workspace, subject); err != nil {
+func (h *Handler) ErasePreparedSubject(ctx context.Context, request, tenant, subject string, raw json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+	if err := scope(ctx, tenant, subject); err != nil {
 		return nil, err
 	}
 	if len(holds) > 0 {
 		return nil, fmt.Errorf("Runtime evidence erasure blocked by legal hold")
 	}
 	var p plan
-	if json.Unmarshal(raw, &p) != nil || request == "" || p.RequestID != request || p.WorkspaceID != workspace || p.SubjectID != subject {
+	if json.Unmarshal(raw, &p) != nil || request == "" || p.RequestID != request || p.TenantID != tenant || p.SubjectID != subject {
 		return nil, fmt.Errorf("Runtime evidence erasure plan scope mismatch")
 	}
 	tx, err := h.store.DB().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
@@ -631,14 +631,14 @@ func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, 
 		return nil, err
 	}
 	defer tx.Rollback()
-	saved, found, err := h.sharedStep(ctx, tx, workspace, request, subjectErasePlanOperation)
+	saved, found, err := h.sharedStep(ctx, tx, tenant, request, subjectErasePlanOperation)
 	if err != nil {
 		return nil, err
 	}
 	if !found || !bytes.Equal(saved, raw) {
 		return nil, fmt.Errorf("Runtime evidence plan differs from shared Lifecycle step")
 	}
-	if result, completed, err := h.sharedStep(ctx, tx, workspace, request, subjectEraseOperation); err != nil {
+	if result, completed, err := h.sharedStep(ctx, tx, tenant, request, subjectEraseOperation); err != nil {
 		return nil, err
 	} else if completed {
 		return result, nil
@@ -657,7 +657,7 @@ func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, 
 		ledger := sharedoperation.NewSQLStore(h.store.DB(), h.store.SQLRenderer)
 		if ref.Table == sharedoperation.TableName {
 			digest := sha256.Sum256([]byte(ref.Table + ":" + ref.ID))
-			changed, err := ledger.EraseRecords(sharedoperation.WithExecutor(ctx, tx), workspace, []sharedoperation.RecordErasure{{
+			changed, err := ledger.EraseRecords(sharedoperation.WithExecutor(ctx, tx), tenant, []sharedoperation.RecordErasure{{
 				OperationID: ref.ID, IdempotencyKey: "erased:" + hex.EncodeToString(digest[:]),
 			}})
 			if err != nil {
@@ -669,7 +669,7 @@ func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, 
 			continue
 		}
 		if ref.Table == sharedoperation.BreakGlassTableName {
-			changed, err := ledger.EraseBreakGlass(sharedoperation.WithExecutor(ctx, tx), workspace, ref.ID)
+			changed, err := ledger.EraseBreakGlass(sharedoperation.WithExecutor(ctx, tx), tenant, ref.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -683,7 +683,7 @@ func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, 
 			if ref.Table == "_artifact_bindings" {
 				predicate = query.And(predicate, query.Equal("owner", foundationartifact.OwnerUploads), query.Equal("kind", foundationartifact.BindingSubject), query.Equal("resource_type", "identity_user"), query.Equal("resource_id", p.SubjectID))
 			}
-			statement, args, err := query.NewWorkspaceDeleteBuilder(h.store.SQLRenderer, ref.Table, workspace).Where(predicate).Build()
+			statement, args, err := query.NewTenantDeleteBuilder(h.store.SQLRenderer, ref.Table, tenant).Where(predicate).Build()
 			if err != nil {
 				return nil, err
 			}
@@ -692,7 +692,7 @@ func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, 
 			}
 			continue
 		}
-		builder := query.NewWorkspaceUpdateBuilder(h.store.SQLRenderer, ref.Table, workspace)
+		builder := query.NewTenantUpdateBuilder(h.store.SQLRenderer, ref.Table, tenant)
 		keys := make([]string, 0, len(found.set))
 		for key := range found.set {
 			keys = append(keys, key)
@@ -718,7 +718,7 @@ func (h *Handler) ErasePreparedSubject(ctx context.Context, request, workspace, 
 	if err != nil {
 		return nil, err
 	}
-	if err = h.saveSharedStep(ctx, tx, workspace, request, subjectEraseOperation, out); err != nil {
+	if err = h.saveSharedStep(ctx, tx, tenant, request, subjectEraseOperation, out); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {

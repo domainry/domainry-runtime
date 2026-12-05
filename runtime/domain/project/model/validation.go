@@ -116,9 +116,9 @@ func Validate(model Model, knownPermissions map[string]bool) error {
 		}
 		validateRoleObjectPolicies(model, role, path, add)
 	}
-	adminRole := strings.TrimSpace(model.Project.InitialWorkspaceAdministratorRole)
+	adminRole := strings.TrimSpace(model.Project.InitialTenantAdministratorRole)
 	if adminRole == "" || model.Roles[adminRole].Key == "" {
-		add("project_model.initial_admin_role_invalid", "/project/initial_workspace_administrator_role", "initial administrator role must reference a declared role")
+		add("project_model.initial_admin_role_invalid", "/project/initial_tenant_administrator_role", "initial administrator role must reference a declared role")
 	}
 	validateIdentityProfiles(model, add)
 	if len(issues) == 0 {

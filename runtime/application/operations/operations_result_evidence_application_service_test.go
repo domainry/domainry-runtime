@@ -31,7 +31,7 @@ func (p *operationsResultArtifactProbe) PutOperationsResult(_ context.Context, v
 	return reference, nil
 }
 
-func (p *operationsResultArtifactProbe) GetOperationsResult(_ context.Context, workspaceID, operationID, artifactID string) ([]byte, operationsrepository.OperationsResultArtifactReference, error) {
+func (p *operationsResultArtifactProbe) GetOperationsResult(_ context.Context, tenantID, operationID, artifactID string) ([]byte, operationsrepository.OperationsResultArtifactReference, error) {
 	value := p.values[artifactID]
 	digest := sha256.Sum256(value.Content)
 	return append([]byte(nil), value.Content...), operationsrepository.OperationsResultArtifactReference{ArtifactID: artifactID, ContentSHA256: hex.EncodeToString(digest[:]), SizeBytes: int64(len(value.Content))}, nil
@@ -44,7 +44,7 @@ func TestOperationsLargeResultUsesArtifactAndReplaysIntegrityCheckedContent(t *t
 	if err := service.RegisterResultArtifacts(artifacts); err != nil {
 		t.Fatal(err)
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
 	request := OperationsOwnerExecutionRequest{
 		Kind: "automation.rule.enable", ResourceType: "automation_rule", ResourceID: "rule-1", Reason: "enable", Key: "large",
 		ReplayReadiness: func(context.Context, any) error { return nil },
@@ -90,7 +90,7 @@ func TestOperationsLargeResultUsesArtifactAndReplaysIntegrityCheckedContent(t *t
 func TestOperationsSmallResultIsRedactedBeforeReceiptPersistence(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, func() string { return "redacted-result" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
 	request := OperationsOwnerExecutionRequest{
 		Kind: "automation.rule.enable", ResourceType: "automation_rule", ResourceID: "rule-1", Reason: "enable", Key: "redacted",
 		ReplayReadiness: func(context.Context, any) error { return nil },

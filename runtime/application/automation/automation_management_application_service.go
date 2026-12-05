@@ -53,11 +53,11 @@ func (s *AutomationManagementApplicationService) ExecutionCatalog(ctx context.Co
 	if err := automationAuthorizeEndpoint(principal, "GET /automation/execution-catalog"); err != nil {
 		return capability.CapabilityAutomationCatalog{}, err
 	}
-	workspaceID := automationWorkspaceID(principal)
+	tenantID := automationTenantID(principal)
 	connections := []integrationsdk.Connection{}
 	if s.dependencies.ListConnections != nil {
 		var err error
-		connections, err = s.dependencies.ListConnections(ctx, workspaceID)
+		connections, err = s.dependencies.ListConnections(ctx, tenantID)
 		if err != nil {
 			return capability.CapabilityAutomationCatalog{}, err
 		}
@@ -110,11 +110,11 @@ func (s *AutomationManagementApplicationService) ExecutionHistory(ctx context.Co
 	if err := automationAuthorizeEndpoint(principal, "GET /automation/executions"); err != nil {
 		return automationprojection.AutomationExecutionHistory{}, err
 	}
-	workspaceID := automationWorkspaceID(principal)
+	tenantID := automationTenantID(principal)
 	items := []automationmodel.AutomationRuleExecution{}
 	if s.dependencies.Executions != nil {
 		var err error
-		items, err = s.dependencies.Executions.ListExecutions(ctx, workspaceID, filter)
+		items, err = s.dependencies.Executions.ListExecutions(ctx, tenantID, filter)
 		if err != nil {
 			return automationprojection.AutomationExecutionHistory{}, managementError(apperror.KindInternal, "backend.automation.history_failed", fmt.Errorf("list automation executions: %w", err))
 		}
@@ -122,7 +122,7 @@ func (s *AutomationManagementApplicationService) ExecutionHistory(ctx context.Co
 	invocations := []integrationsdk.Invocation{}
 	if s.dependencies.ListInvocations != nil {
 		var err error
-		invocations, err = s.dependencies.ListInvocations(ctx, workspaceID, filter)
+		invocations, err = s.dependencies.ListInvocations(ctx, tenantID, filter)
 		if err != nil {
 			return automationprojection.AutomationExecutionHistory{}, managementError(apperror.KindInternal, "backend.automation.history_failed", fmt.Errorf("list automation connector invocations: %w", err))
 		}
@@ -130,7 +130,7 @@ func (s *AutomationManagementApplicationService) ExecutionHistory(ctx context.Co
 	outbox := []publicationmodel.Message{}
 	if s.dependencies.ListOutbox != nil {
 		var err error
-		outbox, err = s.dependencies.ListOutbox(ctx, workspaceID)
+		outbox, err = s.dependencies.ListOutbox(ctx, tenantID)
 		if err != nil {
 			return automationprojection.AutomationExecutionHistory{}, managementError(apperror.KindInternal, "backend.automation.history_failed", fmt.Errorf("list automation outbox metrics: %w", err))
 		}
@@ -171,20 +171,20 @@ func (s *AutomationManagementApplicationService) SimulateRule(ctx context.Contex
 	}, err
 }
 
-func automationWorkspaceID(principal principalmodel.Principal) string {
-	return strings.TrimSpace(principal.WorkspaceID)
+func automationTenantID(principal principalmodel.Principal) string {
+	return strings.TrimSpace(principal.TenantID)
 }
 
 func automationAuthorizeQuery(principal principalmodel.Principal) error {
-	if _, err := principalmodel.NewWorkspaceQueryScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return managementError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := principalmodel.NewTenantQueryScope(principal.TenantID); !principal.Known || err != nil {
+		return managementError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }
 
 func automationAuthorizeCommand(principal principalmodel.Principal) error {
-	if _, err := principalmodel.NewWorkspaceCommandScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return managementError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := principalmodel.NewTenantCommandScope(principal.TenantID); !principal.Known || err != nil {
+		return managementError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }

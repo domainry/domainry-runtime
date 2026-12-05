@@ -85,7 +85,7 @@ func inspectMySQLTable(ctx context.Context, db *sql.DB, schema, name string) (Ta
 			column.PrimaryKey = len(table.PrimaryKey) + 1
 			table.PrimaryKey = append(table.PrimaryKey, column.Name)
 		}
-		table.WorkspaceScoped = table.WorkspaceScoped || column.Name == "workspace_id"
+		table.TenantScoped = table.TenantScoped || column.Name == "tenant_id"
 		if strings.Contains(strings.ToLower(column.Type), "blob") || strings.Contains(strings.ToLower(column.Type), "binary") {
 			table.LargeObjectColumns = append(table.LargeObjectColumns, column.Name)
 		}
@@ -107,8 +107,8 @@ func inspectMySQLTable(ctx context.Context, db *sql.DB, schema, name string) (Ta
 		return TableInventory{}, err
 	}
 	table.Constraints = constraints
-	if table.WorkspaceScoped {
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+relation+" WHERE "+mysqlQuote("workspace_id")+" IS NULL OR TRIM(CAST("+mysqlQuote("workspace_id")+" AS CHAR)) = ''").Scan(&table.InvalidWorkspaceRows); err != nil {
+	if table.TenantScoped {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+relation+" WHERE "+mysqlQuote("tenant_id")+" IS NULL OR TRIM(CAST("+mysqlQuote("tenant_id")+" AS CHAR)) = ''").Scan(&table.InvalidTenantRows); err != nil {
 			return TableInventory{}, err
 		}
 	}

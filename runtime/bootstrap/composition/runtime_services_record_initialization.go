@@ -57,7 +57,7 @@ func initializeRecordApplications(s *runtimeAssembly) {
 			return append([]profilebindingmodel.Binding(nil), s.identityProfileExtensions...)
 		},
 	})
-	crossWorkspaceAudit := reportadapter.NewReportCrossWorkspaceAuditAdapter(s.auditApplicationService)
+	crossTenantAudit := reportadapter.NewReportCrossTenantAuditAdapter(s.auditApplicationService)
 	s.reportModuleQueryHost = reportadapter.NewReportModuleQueryHost(reportadapter.ReportModuleQueryHostDependencies{
 		Access: reportRecords, ObjectSQL: s.reportObjectSQL, SnapshotSources: s.reportSnapshotSources,
 		AnalysisObjectKeys: func() []string {
@@ -83,7 +83,7 @@ func initializeRecordApplications(s *runtimeAssembly) {
 			}
 			return resolved, nil
 		},
-		Audit: crossWorkspaceAudit.AppendCrossWorkspaceExecution,
+		Audit: crossTenantAudit.AppendCrossTenantExecution,
 	})
 	s.reportModuleSnapshotHost = reportModuleSnapshotHost{compile: s.reportNotificationCompiler, committer: s.reportSnapshotNotificationCommitter}
 	s.reportExportsService = reportexportapplication.NewReportExportApplicationService(reportexportapplication.ReportExportApplicationDependencies{

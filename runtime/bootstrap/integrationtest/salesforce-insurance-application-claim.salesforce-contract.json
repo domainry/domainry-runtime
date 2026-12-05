@@ -31,6 +31,6 @@
     "capabilities": ["object_metadata", "business_action", "workflow", "portal_identity", "encryption", "field_permission", "upload", "inbox", "outbox", "retention", "legal_hold", "audit"]
   },
   "synthetic_data_policy": "Use fictional applicants, claimants, quotes, applications, signatures, policies, receipt metadata, and provider responses; never copy real PII, claims, or receipt images.",
-  "acceptance_axes": ["permission", "idempotency", "transaction", "workspace", "async_execution", "external_side_effect", "failure_recovery", "audit"],
+  "acceptance_axes": ["permission", "idempotency", "transaction", "tenant", "async_execution", "external_side_effect", "failure_recovery", "audit"],
   "forbidden_production_tokens": ["john_hancock", "john hancock", "insurance_application_claim_case"]
 }

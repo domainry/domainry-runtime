@@ -114,28 +114,28 @@ func NewAutomationApplicationService(dependencies AutomationApplicationDependenc
 	}
 	service.management = NewAutomationManagementApplicationService(AutomationManagementDependencies{
 		Rules: service.rules, Definitions: dependencies.Definitions, Executions: service.executionRepo,
-		ListInvocations: func(ctx context.Context, workspaceID string, filter automationmodel.AutomationExecutionFilter) ([]integrationsdk.Invocation, error) {
+		ListInvocations: func(ctx context.Context, tenantID string, filter automationmodel.AutomationExecutionFilter) ([]integrationsdk.Invocation, error) {
 			// Provider invocation evidence is owned by Integration and is not
 			// mirrored into Runtime automation state.
 			if dependencies.IntegrationOperations == nil {
 				return []integrationsdk.Invocation{}, nil
 			}
 			return dependencies.IntegrationOperations.ListInvocations(ctx, integrationsdk.InvocationQuery{
-				WorkspaceID: workspaceID, ConnectorKey: filter.ConnectorKey,
+				TenantID: tenantID, ConnectorKey: filter.ConnectorKey,
 				Status: filter.Status, Limit: filter.Limit,
 			})
 		},
-		ListOutbox: func(ctx context.Context, workspaceID string) ([]publicationmodel.Message, error) {
+		ListOutbox: func(ctx context.Context, tenantID string) ([]publicationmodel.Message, error) {
 			if service.deliveryRepo == nil {
 				return []publicationmodel.Message{}, nil
 			}
-			return service.deliveryRepo.ListOutbox(ctx, workspaceID, "__automation__", "", 500)
+			return service.deliveryRepo.ListOutbox(ctx, tenantID, "__automation__", "", 500)
 		},
-		ListConnections: func(ctx context.Context, workspaceID string) ([]integrationsdk.Connection, error) {
+		ListConnections: func(ctx context.Context, tenantID string) ([]integrationsdk.Connection, error) {
 			if dependencies.IntegrationManagement == nil {
 				return []integrationsdk.Connection{}, nil
 			}
-			return dependencies.IntegrationManagement.ListConnections(ctx, workspaceID)
+			return dependencies.IntegrationManagement.ListConnections(ctx, tenantID)
 		},
 		Connectors: func(ctx context.Context, principal principalmodel.Principal) []connectormodel.ConnectorSchema {
 			return service.schema(ctx, principal).Integrations.Connectors
@@ -157,7 +157,7 @@ func (s *AutomationApplicationService) RunBefore(ctx context.Context, objectKey,
 	if err := automationAuthorizeCommand(principal); err != nil {
 		return nil, err
 	}
-	rules, err := s.management.EffectiveRules(ctx, automationWorkspaceID(principal))
+	rules, err := s.management.EffectiveRules(ctx, automationTenantID(principal))
 	if err != nil {
 		return nil, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
@@ -173,22 +173,22 @@ func (s *AutomationApplicationService) RunBefore(ctx context.Context, objectKey,
 			trace.ExecutionID = runID
 			trace.DurationMS = time.Since(started).Milliseconds()
 			if s.executionRepo != nil {
-				_, _ = s.executionRepo.InsertExecution(execCtx, automationWorkspaceID(principal), automationmodel.AutomationRuleExecution{
-					RunID:       trace.ExecutionID,
-					WorkspaceID: automationWorkspaceID(principal),
-					RuleKey:     rule.Key,
-					ObjectKey:   rule.ObjectKey,
-					RecordID:    recordID,
-					Phase:       "before",
-					Operation:   rule.Trigger.Operation,
-					Status:      trace.Status,
-					ActorID:     principal.UserID,
-					RoleKey:     principal.RoleKey,
-					RequestID:   principal.RequestID,
-					DurationMS:  trace.DurationMS,
-					ErrorCode:   trace.ErrorCode,
-					Candidate:   recordvalidation.RecordCloneData(candidate),
-					Trace:       automationbusiness.TraceMap(trace),
+				_, _ = s.executionRepo.InsertExecution(execCtx, automationTenantID(principal), automationmodel.AutomationRuleExecution{
+					RunID:      trace.ExecutionID,
+					TenantID:   automationTenantID(principal),
+					RuleKey:    rule.Key,
+					ObjectKey:  rule.ObjectKey,
+					RecordID:   recordID,
+					Phase:      "before",
+					Operation:  rule.Trigger.Operation,
+					Status:     trace.Status,
+					ActorID:    principal.UserID,
+					RoleKey:    principal.RoleKey,
+					RequestID:  principal.RequestID,
+					DurationMS: trace.DurationMS,
+					ErrorCode:  trace.ErrorCode,
+					Candidate:  recordvalidation.RecordCloneData(candidate),
+					Trace:      automationbusiness.TraceMap(trace),
 				})
 			}
 			return trace, executeErr
@@ -205,7 +205,7 @@ func (s *AutomationApplicationService) FindBeforeCreateReplay(ctx context.Contex
 	if err := automationAuthorizeQuery(principal); err != nil {
 		return recordmodel.Record{}, false, err
 	}
-	rules, err := s.management.EffectiveRules(ctx, automationWorkspaceID(principal))
+	rules, err := s.management.EffectiveRules(ctx, automationTenantID(principal))
 	if err != nil {
 		return recordmodel.Record{}, false, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
@@ -216,15 +216,15 @@ func (s *AutomationApplicationService) AfterOutbox(ctx context.Context, objectKe
 	if automationAuthorizeCommand(principal) != nil {
 		return nil, nil
 	}
-	rules, err := s.management.EffectiveRules(ctx, automationWorkspaceID(principal))
+	rules, err := s.management.EffectiveRules(ctx, automationTenantID(principal))
 	if err != nil {
 		return nil, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
-	return AutomationAfterOutbox(rules, objectKey, operation, before, record, principal, automationWorkspaceID(principal)), nil
+	return AutomationAfterOutbox(rules, objectKey, operation, before, record, principal, automationTenantID(principal)), nil
 }
 
 // RunWebhookAutomation executes one Integration-verified event against the
-// current Workspace publication of a finite rule. Integration owns webhook
+// current Tenant publication of a finite rule. Integration owns webhook
 // verification, raw payload durability and mapping; Automation receives only
 // mapped input plus immutable source identities.
 func (s *AutomationApplicationService) RunWebhookAutomation(ctx context.Context, request automationmodel.AutomationWebhookTriggerRequest, principal principalmodel.Principal) (automationprojection.AutomationRuleTrace, error) {
@@ -241,7 +241,7 @@ func (s *AutomationApplicationService) RunWebhookAutomation(ctx context.Context,
 	if request.RuleKey == "" || request.EventID == "" || request.MappingKey == "" || request.MappingRevision == "" || request.Provider == "" || request.EventType == "" || request.ExternalID == "" {
 		return automationprojection.AutomationRuleTrace{}, automationError(apperror.KindBadRequest, "backend.automation.webhook_trigger_invalid", nil)
 	}
-	rule, found, err := s.management.EffectiveRule(ctx, automationWorkspaceID(principal), request.RuleKey)
+	rule, found, err := s.management.EffectiveRule(ctx, automationTenantID(principal), request.RuleKey)
 	if err != nil {
 		return automationprojection.AutomationRuleTrace{}, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
@@ -274,7 +274,7 @@ func (s *AutomationApplicationService) executeRuleWithPersistence(execCtx contex
 	actionContext := automationmodel.AutomationRenderContext{}
 	return NewAutomationRuleApplicationServiceWithWorker(s.executionRepo, s.workerRepo, s.audit, s.worker).Execute(execCtx, RuleExecutionRequest{
 		Rule: rule, Phase: phase, EventID: eventID, Input: input, Before: before, Candidate: candidate, Record: record,
-		Principal: principal, WorkspaceID: automationWorkspaceID(principal),
+		Principal: principal, TenantID: automationTenantID(principal),
 		Initialize: func() {
 			actionContext = automationmodel.AutomationRenderContext{
 				Payload: candidate,
@@ -332,7 +332,7 @@ func (s *AutomationApplicationService) SimulateAutomationRule(ctx context.Contex
 	if err := automationAuthorizeEndpoint(principal, "POST /automation/rules/{ruleKey}/simulate"); err != nil {
 		return automationprojection.AutomationSimulationResult{}, err
 	}
-	rule, found, resolveErr := s.management.EffectiveRule(ctx, automationWorkspaceID(principal), strings.TrimSpace(ruleKey))
+	rule, found, resolveErr := s.management.EffectiveRule(ctx, automationTenantID(principal), strings.TrimSpace(ruleKey))
 	if resolveErr != nil {
 		return automationprojection.AutomationSimulationResult{}, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", resolveErr)
 	}

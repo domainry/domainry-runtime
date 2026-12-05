@@ -35,7 +35,7 @@ type RetirementEvidenceReport struct {
 	Verification         VerificationReport        `json:"verification"`
 	OrphanRows           int64                     `json:"orphan_rows"`
 	DuplicateRows        int64                     `json:"duplicate_rows"`
-	InvalidWorkspaceRows int64                     `json:"invalid_workspace_rows"`
+	InvalidTenantRows    int64                     `json:"invalid_tenant_rows"`
 	InvalidReferenceRows int64                     `json:"invalid_reference_rows"`
 	Ready                bool                      `json:"ready"`
 	Blockers             []string                  `json:"blockers,omitempty"`
@@ -96,7 +96,7 @@ func BuildRetirementEvidence(verification VerificationReport, input RetirementEv
 	}
 	for _, table := range verification.Tables {
 		report.DuplicateRows += table.SourceDuplicateRows + table.TargetDuplicateRows
-		report.InvalidWorkspaceRows += table.SourceInvalidWorkspaces + table.TargetInvalidWorkspaces
+		report.InvalidTenantRows += table.SourceInvalidTenants + table.TargetInvalidTenants
 		report.InvalidReferenceRows += table.SourceInvalidReferences + table.TargetInvalidReferences
 	}
 	report.OrphanRows = report.InvalidReferenceRows

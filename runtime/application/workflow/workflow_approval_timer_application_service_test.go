@@ -109,7 +109,7 @@ func TestWorkflowApprovalDeadlineTimerExecutesOnceAndSkipsCompletedTask(t *testi
 		EscalationResolvers: []definitionmodel.WorkflowAssigneeResolver{{Type: "users", UserIDs: []string{"manager"}}},
 	}
 	node := definitionmodel.WorkflowGraphNode{ID: "approval", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &contract}}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", ObjectKey: "request", RecordID: "record", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: []definitionmodel.WorkflowGraphNode{node}}}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", ObjectKey: "request", RecordID: "record", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: []definitionmodel.WorkflowGraphNode{node}}}}
 	task := workflowmodel.WorkflowTask{TaskID: "task", ProcessID: process.ProcessID, NodeID: node.ID, Status: "open", AssigneeUserID: "approver"}
 	store := &workflowProcessStoreEdgeStub{
 		workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{process.ProcessID: process}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}},
@@ -124,38 +124,38 @@ func TestWorkflowApprovalDeadlineTimerExecutesOnceAndSkipsCompletedTask(t *testi
 			return WorkflowBusinessActionInvocationResult{InvocationID: "reminder"}, nil
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "runtime-scheduler", WorkspaceID: "workspace"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
-	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "workspace", task.TaskID, "reminder", principal); err != nil || invocations != 1 {
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "runtime-scheduler", TenantID: "tenant"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
+	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "tenant", task.TaskID, "reminder", principal); err != nil || invocations != 1 {
 		t.Fatalf("reminder invocations=%d err=%v", invocations, err)
 	}
 	store.events = []workflowmodel.WorkflowProcessEvent{{TaskID: task.TaskID, Event: "task_reminder_queued"}}
-	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "workspace", task.TaskID, "reminder", principal); err != nil || invocations != 1 {
+	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "tenant", task.TaskID, "reminder", principal); err != nil || invocations != 1 {
 		t.Fatalf("duplicate reminder invocations=%d err=%v", invocations, err)
 	}
 	store.events = nil
-	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "workspace", task.TaskID, "escalation", principal); err != nil || len(store.updatedTasks) != 1 || store.updatedTasks[0].AssigneeUserID != "manager" {
+	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "tenant", task.TaskID, "escalation", principal); err != nil || len(store.updatedTasks) != 1 || store.updatedTasks[0].AssigneeUserID != "manager" {
 		t.Fatalf("escalation tasks=%+v err=%v", store.updatedTasks, err)
 	}
 	store.getTaskValue.Status = "approved"
-	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "workspace", task.TaskID, "escalation", principal); err != nil || len(store.updatedTasks) != 1 {
+	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "tenant", task.TaskID, "escalation", principal); err != nil || len(store.updatedTasks) != 1 {
 		t.Fatalf("completed task should skip tasks=%+v err=%v", store.updatedTasks, err)
 	}
-	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "workspace", task.TaskID, "unknown", principal); err != nil {
+	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "tenant", task.TaskID, "unknown", principal); err != nil {
 		t.Fatalf("completed task must remain a no-op before phase validation: %v", err)
 	}
 	store.getTaskValue.Status = "open"
-	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "workspace", task.TaskID, "unknown", principal); apperror.CodeOf(err) != "backend.workflow.approval_deadline_phase_invalid" {
+	if err := service.ProcessApprovalDeadlineTimer(t.Context(), "tenant", task.TaskID, "unknown", principal); apperror.CodeOf(err) != "backend.workflow.approval_deadline_phase_invalid" {
 		t.Fatalf("invalid phase=%v", err)
 	}
 }
 
 func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 	ctx := t.Context()
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "runtime-scheduler", WorkspaceID: "workspace"}}
-	if err := NewWorkflowApplicationService(WorkflowDependencies{}).ProcessApprovalDeadlineTimer(ctx, "workspace", "task", "reminder", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "runtime-scheduler", TenantID: "tenant"}}
+	if err := NewWorkflowApplicationService(WorkflowDependencies{}).ProcessApprovalDeadlineTimer(ctx, "tenant", "task", "reminder", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization error=%v", err)
 	}
-	if err := NewWorkflowApplicationService(WorkflowDependencies{}).ProcessApprovalDeadlineTimer(ctx, "workspace", "task", "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
+	if err := NewWorkflowApplicationService(WorkflowDependencies{}).ProcessApprovalDeadlineTimer(ctx, "tenant", "task", "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("nil repositories error=%v", err)
 	}
 
@@ -165,7 +165,7 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 	}
 	node := definitionmodel.WorkflowGraphNode{ID: "approval", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &contract}}
 	process := workflowmodel.WorkflowProcessInstance{
-		ProcessID: "process", WorkspaceID: "workspace", ObjectKey: "request", RecordID: "record",
+		ProcessID: "process", TenantID: "tenant", ObjectKey: "request", RecordID: "record",
 		DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: []definitionmodel.WorkflowGraphNode{node}}},
 	}
 	task := workflowmodel.WorkflowTask{TaskID: "task", ProcessID: process.ProcessID, NodeID: node.ID, Status: "open", AssigneeUserID: "approver"}
@@ -177,7 +177,7 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 		getTaskValue: task,
 		getTaskFound: true,
 	}
-	if err := NewWorkflowApplicationService(WorkflowDependencies{Processes: store}).ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
+	if err := NewWorkflowApplicationService(WorkflowDependencies{Processes: store}).ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("nil worker repository error=%v", err)
 	}
 	worker := &workflowDeadlineWorkerEdgeStub{}
@@ -192,23 +192,23 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 
 	fault := errors.New("fault")
 	store.getTaskErr = fault
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("get task error=%v", err)
 	}
 	store.getTaskErr = nil
 	store.getTaskFound = false
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); err != nil {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); err != nil {
 		t.Fatalf("missing task error=%v", err)
 	}
 	store.getTaskFound = true
 
 	store.getProcessErr = fault
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("get process error=%v", err)
 	}
 	store.getProcessErr = nil
 	delete(store.processes, process.ProcessID)
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); err != nil {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); err != nil {
 		t.Fatalf("missing process error=%v", err)
 	}
 	store.processes[process.ProcessID] = process
@@ -216,13 +216,13 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 	missingNode := process
 	missingNode.DefinitionSnapshot.Graph = &definitionmodel.WorkflowGraphSchema{Version: 2}
 	store.processes[process.ProcessID] = missingNode
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); err != nil {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); err != nil {
 		t.Fatalf("missing node error=%v", err)
 	}
 	store.processes[process.ProcessID] = process
 
 	store.listEventsErr = fault
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("list events error=%v", err)
 	}
 	store.listEventsErr = nil
@@ -234,7 +234,7 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 		ID: node.ID, Type: node.Type, Contract: &definitionmodel.WorkflowNodeContract{Approval: &emptyReminderContract},
 	}}}
 	store.processes[process.ProcessID] = emptyReminder
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "reminder", principal); err != nil {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "reminder", principal); err != nil {
 		t.Fatalf("empty reminder error=%v", err)
 	}
 
@@ -245,12 +245,12 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 		ID: node.ID, Type: node.Type, Contract: &definitionmodel.WorkflowNodeContract{Approval: &noEscalationContract},
 	}}}
 	store.processes[process.ProcessID] = noEscalation
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "escalation", principal); err != nil {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "escalation", principal); err != nil {
 		t.Fatalf("disabled escalation error=%v", err)
 	}
 	store.processes[process.ProcessID] = process
 	store.events = []workflowmodel.WorkflowProcessEvent{{TaskID: task.TaskID, Event: "task_escalated"}}
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "escalation", principal); err != nil {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "escalation", principal); err != nil {
 		t.Fatalf("duplicate escalation error=%v", err)
 	}
 	store.events = nil
@@ -262,12 +262,12 @@ func TestWorkflowApprovalDeadlineTimerRemainingOutcomes(t *testing.T) {
 		ID: node.ID, Type: node.Type, Contract: &definitionmodel.WorkflowNodeContract{Approval: &invalidContract},
 	}}}
 	store.processes[process.ProcessID] = invalidEscalation
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "escalation", principal); apperror.CodeOf(err) != "backend.workflow.approval_resolver_invalid" {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "escalation", principal); apperror.CodeOf(err) != "backend.workflow.approval_resolver_invalid" {
 		t.Fatalf("escalation error=%v", err)
 	}
 	store.processes[process.ProcessID] = process
 	store.updateTaskErr = fault
-	if err := newService().ProcessApprovalDeadlineTimer(ctx, "workspace", task.TaskID, "escalation", principal); apperror.CodeOf(err) != "backend.internal" {
+	if err := newService().ProcessApprovalDeadlineTimer(ctx, "tenant", task.TaskID, "escalation", principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("update task error=%v", err)
 	}
 }

@@ -8,23 +8,23 @@ import (
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 )
 
-func automationWorkspaceID(value string) (string, error) {
-	workspace, err := principalmodel.NewWorkspaceID(value)
+func automationTenantID(value string) (string, error) {
+	tenant, err := principalmodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }
 
-func automationExecutionWorkspaceID(workspaceID, embeddedWorkspaceID string) (string, error) {
-	workspaceID, err := automationWorkspaceID(workspaceID)
+func automationExecutionTenantID(tenantID, embeddedTenantID string) (string, error) {
+	tenantID, err := automationTenantID(tenantID)
 	if err != nil {
 		return "", err
 	}
-	if embeddedWorkspaceID = strings.TrimSpace(embeddedWorkspaceID); embeddedWorkspaceID != "" && embeddedWorkspaceID != workspaceID {
-		return "", fmt.Errorf("automation execution workspace does not match repository workspace")
+	if embeddedTenantID = strings.TrimSpace(embeddedTenantID); embeddedTenantID != "" && embeddedTenantID != tenantID {
+		return "", fmt.Errorf("automation execution tenant does not match repository tenant")
 	}
-	return workspaceID, nil
+	return tenantID, nil
 }
 
 func stringsJoinIdentifiers(store *database.RuntimeStore, columns ...string) string {

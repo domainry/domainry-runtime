@@ -25,10 +25,10 @@ func TestRuntimeOperationalQueriesUseWorkflowAndHierarchyIndexes(t *testing.T) {
 		args  []any
 		index string
 	}{
-		{name: "approval inbox", query: `SELECT id FROM _workflow_tasks WHERE workspace_id = ? AND assignee_user_id = ? AND status = ? ORDER BY created_at DESC LIMIT 100`, args: []any{"workspace-primary", "manager", "open"}, index: "idx_workflow_task_assignee"},
-		{name: "process by domain record", query: `SELECT id FROM _workflow_process_instances WHERE workspace_id = ? AND object_key = ? AND record_id = ? ORDER BY created_at DESC LIMIT 100`, args: []any{"workspace-primary", "leave_request", "leave-1"}, index: "idx_workflow_process_business_record"},
-		{name: "process nodes", query: `SELECT id FROM _workflow_node_instances WHERE workspace_id = ? AND process_id = ? ORDER BY node_id`, args: []any{"workspace-primary", "process-1"}, index: "idx_workflow_node_process"},
-		{name: "process timeline", query: `SELECT id FROM _workflow_process_events WHERE workspace_id = ? AND process_id = ? ORDER BY created_at`, args: []any{"workspace-primary", "process-1"}, index: "idx_workflow_event_process"},
+		{name: "approval inbox", query: `SELECT id FROM _workflow_tasks WHERE tenant_id = ? AND assignee_user_id = ? AND status = ? ORDER BY created_at DESC LIMIT 100`, args: []any{"tenant-primary", "manager", "open"}, index: "idx_workflow_task_assignee"},
+		{name: "process by domain record", query: `SELECT id FROM _workflow_process_instances WHERE tenant_id = ? AND object_key = ? AND record_id = ? ORDER BY created_at DESC LIMIT 100`, args: []any{"tenant-primary", "leave_request", "leave-1"}, index: "idx_workflow_process_business_record"},
+		{name: "process nodes", query: `SELECT id FROM _workflow_node_instances WHERE tenant_id = ? AND process_id = ? ORDER BY node_id`, args: []any{"tenant-primary", "process-1"}, index: "idx_workflow_node_process"},
+		{name: "process timeline", query: `SELECT id FROM _workflow_process_events WHERE tenant_id = ? AND process_id = ? ORDER BY created_at`, args: []any{"tenant-primary", "process-1"}, index: "idx_workflow_event_process"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -40,19 +40,19 @@ func TestRuntimeOperationalQueriesUseWorkflowAndHierarchyIndexes(t *testing.T) {
 	}
 }
 
-func TestTenantQueryBuilderRejectsMissingWorkspaceAndOwnsWorkspaceFilter(t *testing.T) {
+func TestTenantQueryBuilderRejectsMissingTenantAndOwnsTenantFilter(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if _, _, err := store.TenantListWhereClause("", recordmodel.RecordListQuery{}); err == nil {
-		t.Fatal("tenant query builder must reject a missing workspace")
+		t.Fatal("tenant query builder must reject a missing tenant")
 	}
-	for _, injectedWorkspace := range []string{"workspace-b", "*"} {
-		whereSQL, args, err := store.TenantListWhereClause("workspace-a", recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"workspace_id": injectedWorkspace, "status": "open"}})
+	for _, injectedTenant := range []string{"tenant-b", "*"} {
+		whereSQL, args, err := store.TenantListWhereClause("tenant-a", recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"tenant_id": injectedTenant, "status": "open"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Count(whereSQL, "workspace_id") != 1 || len(args) != 2 || args[0] != "workspace-a" || args[1] != "open" {
-			t.Fatalf("tenant builder allowed workspace override %q: sql=%s args=%#v", injectedWorkspace, whereSQL, args)
+		if strings.Count(whereSQL, "tenant_id") != 1 || len(args) != 2 || args[0] != "tenant-a" || args[1] != "open" {
+			t.Fatalf("tenant builder allowed tenant override %q: sql=%s args=%#v", injectedTenant, whereSQL, args)
 		}
 	}
 }

@@ -27,7 +27,7 @@ func (s *WorkflowApplicationService) beginWorkflowExecution(ctx context.Context,
 		owner = workflowProcessID(ctx, "workflow-claim")
 	}
 	claim, err := s.workerRepo.TryBeginExecution(ctx, workflowmodel.WorkflowExecutionClaimRequest{
-		Receipt:            workflowmodel.WorkflowExecutionReceipt{WorkspaceID: workflowWorkspaceID(principal.WorkspaceID), WorkflowKey: workflow.Key, IdempotencyKey: key},
+		Receipt:            workflowmodel.WorkflowExecutionReceipt{TenantID: workflowTenantID(principal.TenantID), WorkflowKey: workflow.Key, IdempotencyKey: key},
 		RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: 5 * time.Minute, Now: time.Now().UTC(),
 		PreventReclaim: len(preventReclaim) > 0 && preventReclaim[0],
 	})
@@ -42,14 +42,14 @@ func (s *WorkflowApplicationService) beginWorkflowExecution(ctx context.Context,
 		if strings.TrimSpace(claim.Receipt.ExecutionID) == "" {
 			return claim, workflowmodel.WorkflowExecution{}, false, conflict(idempotency.ErrorCodeReceiptUnavailable)
 		}
-		execution, found, getErr := s.workerRepo.GetExecution(ctx, claim.Receipt.WorkspaceID, claim.Receipt.ExecutionID)
+		execution, found, getErr := s.workerRepo.GetExecution(ctx, claim.Receipt.TenantID, claim.Receipt.ExecutionID)
 		if getErr != nil {
 			return claim, workflowmodel.WorkflowExecution{}, false, internalError("read workflow execution replay", getErr)
 		}
 		if !found {
 			return claim, workflowmodel.WorkflowExecution{}, false, conflict(idempotency.ErrorCodeReceiptUnavailable)
 		}
-		if len(preventReclaim) > 0 && preventReclaim[0] && (execution.ActorID != principal.UserID || execution.WorkspaceID != principal.WorkspaceID || execution.WorkflowKey != workflow.Key || execution.IdempotencyKey != key) {
+		if len(preventReclaim) > 0 && preventReclaim[0] && (execution.ActorID != principal.UserID || execution.TenantID != principal.TenantID || execution.WorkflowKey != workflow.Key || execution.IdempotencyKey != key) {
 			return claim, workflowmodel.WorkflowExecution{}, false, conflict(idempotency.ErrorCodeReceiptUnavailable)
 		}
 		return claim, execution, true, nil
@@ -76,7 +76,7 @@ func (s *WorkflowApplicationService) completeWorkflowExecutionReceipt(ctx contex
 		return nil
 	}
 	if err := s.workerRepo.CompleteExecutionReceipt(ctx, workflowmodel.WorkflowExecutionReceiptCompletion{
-		WorkspaceID: claim.Receipt.WorkspaceID, OperationID: claim.Receipt.OperationID, ExecutionID: execution.ExecutionID, LeaseOwner: claim.Receipt.LeaseOwner,
+		TenantID: claim.Receipt.TenantID, OperationID: claim.Receipt.OperationID, ExecutionID: execution.ExecutionID, LeaseOwner: claim.Receipt.LeaseOwner,
 		FencingToken: claim.Receipt.FencingToken, Now: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(90 * 24 * time.Hour),
 	}); err != nil {
 		return err
@@ -90,7 +90,7 @@ func (s *WorkflowApplicationService) auditWorkflowIdempotency(ctx context.Contex
 		return
 	}
 	facts := idempotency.AuditFacts{
-		WorkspaceID: claim.Receipt.WorkspaceID, Scope: "workflow.execute", Key: claim.Receipt.IdempotencyKey,
+		TenantID: claim.Receipt.TenantID, Scope: "workflow.execute", Key: claim.Receipt.IdempotencyKey,
 		RequestFingerprint: claim.Receipt.RequestFingerprint, Status: status, FencingToken: claim.Receipt.FencingToken,
 	}
 	logging.LogIdempotency(ctx, facts, principal.RequestID)
@@ -101,7 +101,7 @@ func (s *WorkflowApplicationService) auditWorkflowIdempotency(ctx context.Contex
 	s.auditMetadata(ctx, "workflow_execution.idempotency_"+status, "workflow", workflowKey, principal, "Observed idempotent workflow execution", nil, nil, metadata)
 }
 
-func workflowWorkspaceID(value string) string {
+func workflowTenantID(value string) string {
 	return strings.TrimSpace(value)
 }
 
@@ -121,10 +121,10 @@ func workflowProcessHasCommand(process workflowmodel.WorkflowProcessInstance, sc
 	return strings.TrimSpace(workflowStringValue(process.Result[workflowCommandResultField(scope)])) == strings.TrimSpace(key)
 }
 
-func workflowDecisionReplay(ctx context.Context, workspaceID string, processes interface {
+func workflowDecisionReplay(ctx context.Context, tenantID string, processes interface {
 	GetProcess(context.Context, string, string) (workflowmodel.WorkflowProcessInstance, bool, error)
 }, task workflowmodel.WorkflowTask, req workflowmodel.WorkflowTaskDecisionRequest) (workflowmodel.WorkflowProcessInstance, bool) {
-	process, found, err := processes.GetProcess(ctx, workspaceID, task.ProcessID)
+	process, found, err := processes.GetProcess(ctx, tenantID, task.ProcessID)
 	if err != nil || !found {
 		return workflowmodel.WorkflowProcessInstance{}, false
 	}

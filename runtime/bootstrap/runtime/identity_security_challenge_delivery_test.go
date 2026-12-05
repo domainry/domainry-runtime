@@ -22,7 +22,7 @@ func (probe *securityChallengeOperationsProbe) Call(_ context.Context, request i
 func TestIdentitySecurityChallengeDeliveryUsesSensitiveIntegrationOperation(t *testing.T) {
 	probe := &securityChallengeOperationsProbe{}
 	receipt, err := (runtimeIdentitySecurityChallengeDelivery{operations: probe}).DeliverSecurityChallenge(t.Context(), identitymodulehost.SecurityChallengeDeliveryRequest{
-		ChallengeID: "challenge-1", WorkspaceID: "workspace-a", ConnectionKey: "twilio-primary", Channel: "sms",
+		ChallengeID: "challenge-1", TenantID: "tenant-a", ConnectionKey: "twilio-primary", Channel: "sms",
 		Destination: "+8613800000000", MaskedDestination: "+8*********0000", Message: "code 123456",
 	})
 	if err != nil {

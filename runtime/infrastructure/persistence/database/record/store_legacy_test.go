@@ -48,7 +48,7 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 	insertGeneratedScopedRecord(t, store, object, "r10", "Null North", "active", "")
 	orgScope := recordmodel.RecordScopeExpression{Operator: "in", FieldKey: "owner_org_id", Values: []string{"sales", "enterprise"}}
 
-	page, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	page, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page:              2,
 		PageSize:          1,
 		AfterID:           "1",
@@ -72,7 +72,7 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 	insertGeneratedScopedRecord(t, store, object, "r8", "Special Child North", "active", "special-child")
 	insertGeneratedScopedRecord(t, store, object, "r9", "Special Leak North", "active", "sales-aa")
 	specialScope := recordmodel.RecordScopeExpression{Operator: "in", FieldKey: "owner_org_id", Values: []string{"sales_%", "special-child"}}
-	specialPage, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	specialPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page:              1,
 		PageSize:          10,
 		Search:            "Special",
@@ -88,7 +88,7 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 		t.Fatalf("expected escaped LIKE query to include only exact and child special-character paths, got %#v", specialPage)
 	}
 
-	batchPage, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	batchPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{"r1", "r3"}}, Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}},
 	})
 	if err != nil {
@@ -97,24 +97,24 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 	if batchPage.Total != 2 || len(batchPage.Items) != 2 || batchPage.Items[0].RecordID != "r1" || batchPage.Items[1].RecordID != "r3" {
 		t.Fatalf("expected generic id__in batch filter, got %#v", batchPage)
 	}
-	firstWithoutTotal, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	firstWithoutTotal, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}, SkipTotal: true,
 	})
 	if err != nil || firstWithoutTotal.Total != 0 || !firstWithoutTotal.HasNext || len(firstWithoutTotal.Items) != 2 {
 		t.Fatalf("expected count-free first page with lookahead, got %#v err=%v", firstWithoutTotal, err)
 	}
-	cursorPage, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	cursorPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page: 99, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}, SkipTotal: true, AfterID: strconv.FormatInt(firstWithoutTotal.Items[len(firstWithoutTotal.Items)-1].ID, 10),
 	})
 	if err != nil || len(cursorPage.Items) != 2 || cursorPage.Items[0].RecordID <= firstWithoutTotal.Items[1].RecordID {
 		t.Fatalf("expected keyset page strictly after cursor, got %#v err=%v", cursorPage, err)
 	}
-	if _, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	if _, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "asc"}}, SkipTotal: true, AfterID: "r1",
 	}); err == nil {
 		t.Fatal("expected non-id keyset sort to be rejected")
 	}
-	lastWithoutTotal, err := recordStore(store).ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{
+	lastWithoutTotal, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
 		Page: 5, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}, SkipTotal: true, AfterID: "8",
 	})
 	if err != nil || lastWithoutTotal.Total != 0 || lastWithoutTotal.HasNext || len(lastWithoutTotal.Items) != 2 {
@@ -153,7 +153,7 @@ func TestUpdateRecordWherePreventsStaleRecordTimerLeaseClaim(t *testing.T) {
 			"attempt":          1,
 		},
 	}
-	if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", object, record); err != nil {
+	if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", object, record); err != nil {
 		t.Fatalf("insert record timer claim: %v", err)
 	}
 
@@ -162,7 +162,7 @@ func TestUpdateRecordWherePreventsStaleRecordTimerLeaseClaim(t *testing.T) {
 	claimed.Data["status"] = "leased"
 	claimed.Data["lease_owner"] = "worker:a"
 	claimed.Data["lease_expires_at"] = "2026-01-01T00:05:01Z"
-	ok, err := recordStore(store).UpdateRecordWhere(t.Context(), "workspace-primary", object, claimed, map[string]any{"status": "retrying", "lease_expires_at": ""})
+	ok, err := recordStore(store).UpdateRecordWhere(t.Context(), "tenant-primary", object, claimed, map[string]any{"status": "retrying", "lease_expires_at": ""})
 	if err != nil {
 		t.Fatalf("first conditional update: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestUpdateRecordWherePreventsStaleRecordTimerLeaseClaim(t *testing.T) {
 	stale.Data["status"] = "leased"
 	stale.Data["lease_owner"] = "worker:b"
 	stale.Data["lease_expires_at"] = "2026-01-01T00:05:02Z"
-	ok, err = recordStore(store).UpdateRecordWhere(t.Context(), "workspace-primary", object, stale, map[string]any{"status": "retrying", "lease_expires_at": ""})
+	ok, err = recordStore(store).UpdateRecordWhere(t.Context(), "tenant-primary", object, stale, map[string]any{"status": "retrying", "lease_expires_at": ""})
 	if err != nil {
 		t.Fatalf("second conditional update: %v", err)
 	}
@@ -293,7 +293,7 @@ func openStoreForGeneratedListTest(t *testing.T) *RuntimeStore {
 
 func insertGeneratedScopedRecord(t *testing.T, store *RuntimeStore, object definitionmodel.ObjectSchema, id, name, status, orgID string) {
 	t.Helper()
-	if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", object, recordmodel.Record{
+	if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", object, recordmodel.Record{
 		RecordID:   id,
 		CreatedAt:  "2026-01-01T00:00:00Z",
 		UpdatedAt:  "2026-01-01T00:00:00Z",

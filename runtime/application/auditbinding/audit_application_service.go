@@ -37,9 +37,9 @@ func runtimePolicy() auditapplication.Policy[principalmodel.Principal, principal
 			} else if !principal.Known || principal.SystemScope.Valid() {
 				kind = "system"
 			}
-			return auditcontract.Actor{WorkspaceID: principal.WorkspaceID, SubjectID: principal.UserID, RoleKey: principal.RoleKey, Kind: kind, RequestID: principal.RequestID, CausationID: principal.CausationID, AuthorizationRevision: principal.EffectiveAuthorizationRevision()}
+			return auditcontract.Actor{TenantID: principal.TenantID, SubjectID: principal.UserID, RoleKey: principal.RoleKey, Kind: kind, RequestID: principal.RequestID, CausationID: principal.CausationID, AuthorizationRevision: principal.EffectiveAuthorizationRevision()}
 		},
-		WorkspaceID: func(principal principalmodel.Principal) string { return principal.WorkspaceID },
+		TenantID: func(principal principalmodel.Principal) string { return principal.TenantID },
 		ValidateCommand: func(principal principalmodel.Principal) error {
 			_, err := principalmodel.CommandScopeForPrincipal(principal)
 			return err
@@ -104,6 +104,6 @@ func auditEventMetadata(principal principalmodel.Principal, metadata map[string]
 func AuditRedactSensitiveMap(value map[string]any) map[string]any {
 	return auditapplication.RedactSensitiveMap(value)
 }
-func AuditPrincipalWorkspaceID(principal principalmodel.Principal) string {
-	return principal.WorkspaceID
+func AuditPrincipalTenantID(principal principalmodel.Principal) string {
+	return principal.TenantID
 }

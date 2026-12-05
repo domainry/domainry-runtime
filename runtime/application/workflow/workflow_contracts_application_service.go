@@ -41,14 +41,14 @@ func workflowActionName(action definitionmodel.ActionSchema) string {
 
 func workflowAuthorizeQuery(principal principalmodel.Principal) error {
 	if _, err := principalmodel.QueryScopeForPrincipal(principal); err != nil {
-		return workflowError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return workflowError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }
 
 func workflowAuthorizeCommand(principal principalmodel.Principal) error {
 	if _, err := principalmodel.CommandScopeForPrincipal(principal); err != nil {
-		return workflowError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return workflowError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }

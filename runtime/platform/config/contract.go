@@ -136,7 +136,7 @@ func processEnvironmentOnlyConfig(name string) bool {
 	case "LOG_LEVEL", "LOG_ENCODING", "LOG_CONSOLE", "LOG_DIRECTORY", "LOG_MAX_FILE_SIZE_MB", "LOG_RETENTION_DAYS", "LOG_MAX_TOTAL_SIZE_MB",
 		"LOG_DIAGNOSTIC_ENABLED", "LOG_DIAGNOSTIC_FEATURES", "LOG_HTTP_CONTENT", "LOG_SQL_STATEMENT", "LOG_CONTENT_MAX_BYTES", "LOG_DIAGNOSTIC_POLICY_FILE",
 		"DOMAINRY_INSTANCE_ID",
-		"WORKSPACE_PROVISION_FAILURE_POINT", "INITIAL_ACCEPTANCE_FIXTURES", "RUNTIME_ACCEPTANCE_FIXTURES_ENABLED",
+		"TENANT_PROVISION_FAILURE_POINT", "INITIAL_ACCEPTANCE_FIXTURES", "RUNTIME_ACCEPTANCE_FIXTURES_ENABLED",
 		"INSTALLATION_ADMINISTRATOR_BOOTSTRAP_ENABLED", "INSTALLATION_ADMINISTRATOR_REQUEST_ID", "INSTALLATION_ADMINISTRATOR_LOGIN_ID",
 		"INSTALLATION_ADMINISTRATOR_NAME", "INSTALLATION_ADMINISTRATOR_CREDENTIAL_FILE":
 		return true
@@ -267,7 +267,7 @@ func (c Config) Validate() error {
 		}
 	}
 	if strings.TrimSpace(os.Getenv("NOTIFICATION_TENANT_ID")) != "" {
-		return errors.New("NOTIFICATION_TENANT_ID is retired; Notification scope is derived from NOTIFICATION_WORKSPACE_ID")
+		return errors.New("NOTIFICATION_TENANT_ID is retired; Notification scope is derived from NOTIFICATION_TENANT_ID")
 	}
 	if err := c.ValidateSecurity(); err != nil {
 		return err
@@ -334,8 +334,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("NOTIFICATION_APPLICATION_KEY is required")
 	}
 	for name, value := range map[string]string{
-		"IDENTITY_WORKSPACE_ID":     c.IdentityWorkspaceID,
-		"NOTIFICATION_WORKSPACE_ID": c.NotificationWorkspaceID,
+		"IDENTITY_TENANT_ID":     c.IdentityTenantID,
+		"NOTIFICATION_TENANT_ID": c.NotificationTenantID,
 	} {
 		if strings.EqualFold(strings.TrimSpace(value), "default") {
 			return fmt.Errorf("%s cannot use the reserved default tenant", name)
@@ -400,8 +400,8 @@ func (c Config) Validate() error {
 	if c.CapacityGlobalInFlight < 1 || c.CapacityGlobalInFlight > 100_000 {
 		return fmt.Errorf("CAPACITY_GLOBAL_IN_FLIGHT must be between 1 and 100000")
 	}
-	if c.CapacityWorkspaceInFlight < 1 || c.CapacityWorkspaceInFlight > c.CapacityGlobalInFlight {
-		return fmt.Errorf("CAPACITY_WORKSPACE_IN_FLIGHT must be positive and not exceed global capacity")
+	if c.CapacityTenantInFlight < 1 || c.CapacityTenantInFlight > c.CapacityGlobalInFlight {
+		return fmt.Errorf("CAPACITY_TENANT_IN_FLIGHT must be positive and not exceed global capacity")
 	}
 	if c.CapacityUseCaseInFlight < 1 || c.CapacityUseCaseInFlight > c.CapacityGlobalInFlight {
 		return fmt.Errorf("CAPACITY_USE_CASE_IN_FLIGHT must be positive and not exceed global capacity")
@@ -409,19 +409,19 @@ func (c Config) Validate() error {
 	if c.CapacityRetryInFlight < 1 || c.CapacityRetryInFlight >= c.CapacityGlobalInFlight {
 		return fmt.Errorf("CAPACITY_RETRY_IN_FLIGHT must reserve capacity for normal requests")
 	}
-	if c.CapacityGlobalRatePerMinute < 1 || c.CapacityGlobalRatePerMinute > 10_000_000 || c.CapacityWorkspaceRatePerMinute < 1 || c.CapacityWorkspaceRatePerMinute > c.CapacityGlobalRatePerMinute || c.CapacityUseCaseRatePerMinute < 1 || c.CapacityUseCaseRatePerMinute > c.CapacityGlobalRatePerMinute {
-		return fmt.Errorf("capacity rate budgets must be positive and workspace/use-case must not exceed global")
+	if c.CapacityGlobalRatePerMinute < 1 || c.CapacityGlobalRatePerMinute > 10_000_000 || c.CapacityTenantRatePerMinute < 1 || c.CapacityTenantRatePerMinute > c.CapacityGlobalRatePerMinute || c.CapacityUseCaseRatePerMinute < 1 || c.CapacityUseCaseRatePerMinute > c.CapacityGlobalRatePerMinute {
+		return fmt.Errorf("capacity rate budgets must be positive and tenant/use-case must not exceed global")
 	}
-	if c.CapacityMaxWorkspaceStates < 1 || c.CapacityMaxUseCaseStates < 1 || c.CapacityWorkspaceStateTTL <= 0 || c.CapacityRequestTimeout <= 0 || c.CapacityRetryAfter <= 0 {
+	if c.CapacityMaxTenantStates < 1 || c.CapacityMaxUseCaseStates < 1 || c.CapacityTenantStateTTL <= 0 || c.CapacityRequestTimeout <= 0 || c.CapacityRetryAfter <= 0 {
 		return fmt.Errorf("capacity state, TTL, timeout, and retry-after must be positive")
 	}
 	if c.CapacityDegradedRatio <= 0 || c.CapacityDegradedRatio >= 1 || c.CapacityRecoveryRatio <= 0 || c.CapacityRecoveryRatio >= c.CapacityDegradedRatio {
 		return fmt.Errorf("capacity hysteresis ratios are invalid")
 	}
-	if c.CapacityConnectorGlobalInFlight < 1 || c.CapacityConnectorWorkspaceInFlight < 1 || c.CapacityConnectorWorkspaceInFlight > c.CapacityConnectorGlobalInFlight || c.CapacityConnectorProviderInFlight < 1 || c.CapacityConnectorProviderInFlight > c.CapacityConnectorGlobalInFlight {
+	if c.CapacityConnectorGlobalInFlight < 1 || c.CapacityConnectorTenantInFlight < 1 || c.CapacityConnectorTenantInFlight > c.CapacityConnectorGlobalInFlight || c.CapacityConnectorProviderInFlight < 1 || c.CapacityConnectorProviderInFlight > c.CapacityConnectorGlobalInFlight {
 		return fmt.Errorf("connector in-flight capacity hierarchy is invalid")
 	}
-	if c.CapacityConnectorGlobalRatePerMinute < 1 || c.CapacityConnectorWorkspaceRatePerMinute < 1 || c.CapacityConnectorWorkspaceRatePerMinute > c.CapacityConnectorGlobalRatePerMinute || c.CapacityConnectorProviderRatePerMinute < 1 || c.CapacityConnectorProviderRatePerMinute > c.CapacityConnectorGlobalRatePerMinute {
+	if c.CapacityConnectorGlobalRatePerMinute < 1 || c.CapacityConnectorTenantRatePerMinute < 1 || c.CapacityConnectorTenantRatePerMinute > c.CapacityConnectorGlobalRatePerMinute || c.CapacityConnectorProviderRatePerMinute < 1 || c.CapacityConnectorProviderRatePerMinute > c.CapacityConnectorGlobalRatePerMinute {
 		return fmt.Errorf("connector rate capacity hierarchy is invalid")
 	}
 	if c.CapacityQueueDepthThreshold < 1 || c.CapacityQueueDepthThreshold > 1_000_000 || c.CapacityQueueOldestAgeThreshold <= 0 {
@@ -430,7 +430,7 @@ func (c Config) Validate() error {
 	if c.BusinessEventReplayLimit < 1 || c.BusinessEventReplayLimit > 100_000 || c.BusinessEventSubscriberBuffer < 1 || c.BusinessEventSubscriberBuffer > 10_000 {
 		return fmt.Errorf("business event replay and subscriber buffer limits are invalid")
 	}
-	if c.BusinessEventGlobalConnections < 1 || c.BusinessEventGlobalConnections > 100_000 || c.BusinessEventWorkspaceConnections < 1 || c.BusinessEventWorkspaceConnections > c.BusinessEventGlobalConnections || c.BusinessEventPrincipalConnections < 1 || c.BusinessEventPrincipalConnections > c.BusinessEventWorkspaceConnections {
+	if c.BusinessEventGlobalConnections < 1 || c.BusinessEventGlobalConnections > 100_000 || c.BusinessEventTenantConnections < 1 || c.BusinessEventTenantConnections > c.BusinessEventGlobalConnections || c.BusinessEventPrincipalConnections < 1 || c.BusinessEventPrincipalConnections > c.BusinessEventTenantConnections {
 		return fmt.Errorf("business event connection limits are invalid")
 	}
 	if c.BusinessEventHeartbeatInterval < time.Second || c.BusinessEventHeartbeatInterval > time.Minute || c.BusinessEventRetryInterval < 250*time.Millisecond || c.BusinessEventRetryInterval > time.Minute {

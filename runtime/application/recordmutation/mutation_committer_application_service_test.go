@@ -16,11 +16,11 @@ import (
 )
 
 type mutationPlanStoreProbe struct {
-	workspace string
-	commits   []transactionmodel.RecordMutationCommit
-	single    int
-	batch     int
-	err       error
+	tenant  string
+	commits []transactionmodel.RecordMutationCommit
+	single  int
+	batch   int
+	err     error
 }
 
 type mutationCommitterScriptedContext struct {
@@ -38,15 +38,15 @@ func (c *mutationCommitterScriptedContext) Err() error {
 }
 func (*mutationCommitterScriptedContext) Value(any) any { return nil }
 
-func (p *mutationPlanStoreProbe) CommitRecordMutation(_ context.Context, workspace string, commit transactionmodel.RecordMutationCommit) error {
-	p.workspace, p.commits, p.single = workspace, []transactionmodel.RecordMutationCommit{commit}, p.single+1
+func (p *mutationPlanStoreProbe) CommitRecordMutation(_ context.Context, tenant string, commit transactionmodel.RecordMutationCommit) error {
+	p.tenant, p.commits, p.single = tenant, []transactionmodel.RecordMutationCommit{commit}, p.single+1
 	return p.err
 }
 
 func TestMutationKernelPlansAndCommitsThroughCanonicalBoundaries(t *testing.T) {
 	store := &mutationPlanStoreProbe{}
 	kernel := NewMutationKernelApplicationService(store, func(context.Context, principalmodel.Principal) (string, error) { return "revision-1", nil })
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a", UserID: "user"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a", UserID: "user"}}
 	commit := transactionmodel.RecordMutationCommit{Operation: "create", Object: definitionmodel.ObjectSchema{Key: "order"}, Record: recordmodel.Record{RecordID: "order-1"}}
 	plan, err := kernel.Plan(t.Context(), principal, commit, nil)
 	if err != nil {
@@ -72,20 +72,20 @@ func TestMutationKernelPlansAndCommitsThroughCanonicalBoundaries(t *testing.T) {
 	}
 }
 
-func (p *mutationPlanStoreProbe) CommitRecordMutationBatch(_ context.Context, workspace string, commits []transactionmodel.RecordMutationCommit) error {
-	p.workspace, p.commits, p.batch = workspace, commits, p.batch+1
+func (p *mutationPlanStoreProbe) CommitRecordMutationBatch(_ context.Context, tenant string, commits []transactionmodel.RecordMutationCommit) error {
+	p.tenant, p.commits, p.batch = tenant, commits, p.batch+1
 	return p.err
 }
 
 func TestMutationCommitterUsesSingleAndBatchStoreBoundaries(t *testing.T) {
 	store := &mutationPlanStoreProbe{}
 	service := NewMutationCommitterApplicationService(store)
-	first := mutationCommitterTestPlan(t, "workspace-a", "order-1")
-	second := mutationCommitterTestPlan(t, "workspace-a", "order-2")
+	first := mutationCommitterTestPlan(t, "tenant-a", "order-1")
+	second := mutationCommitterTestPlan(t, "tenant-a", "order-2")
 	if err := service.CommitMutationPlan(context.Background(), first); err != nil {
 		t.Fatal(err)
 	}
-	if store.single != 1 || store.workspace != "workspace-a" || store.commits[0].Record.RecordID != "order-1" {
+	if store.single != 1 || store.tenant != "tenant-a" || store.commits[0].Record.RecordID != "order-1" {
 		t.Fatalf("single probe=%+v", store)
 	}
 	if err := service.CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{first, second}, nil); err != nil {
@@ -98,7 +98,7 @@ func TestMutationCommitterUsesSingleAndBatchStoreBoundaries(t *testing.T) {
 
 func TestMutationCommitterReceiptOwnsAtomicBatchCommit(t *testing.T) {
 	service := NewMutationCommitterApplicationService(nil)
-	plans := []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "workspace-a", "order-1")}
+	plans := []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "tenant-a", "order-1")}
 	called := false
 	err := service.CommitMutationBatch(context.Background(), plans, func(_ context.Context, commits []transactionmodel.RecordMutationCommit) error {
 		called = len(commits) == 1 && commits[0].Record.RecordID == "order-1"
@@ -111,7 +111,7 @@ func TestMutationCommitterReceiptOwnsAtomicBatchCommit(t *testing.T) {
 
 func TestMutationCommitterReceiptOwnsAtomicSingleCommit(t *testing.T) {
 	var service *MutationCommitterApplicationService
-	plan := mutationCommitterTestPlan(t, "workspace-a", "order-1")
+	plan := mutationCommitterTestPlan(t, "tenant-a", "order-1")
 	called := false
 	err := service.CommitMutationPlanWithReceipt(t.Context(), plan, func(_ context.Context, commit transactionmodel.RecordMutationCommit) error {
 		called = commit.Record.RecordID == "order-1"
@@ -130,25 +130,25 @@ func TestMutationCommitterRejectsInvalidInvocationAndCancellation(t *testing.T) 
 		field string
 	}{
 		{name: "empty batch", call: func() error { return service.CommitMutationBatch(context.Background(), nil, nil) }, field: "plans"},
-		{name: "missing workspace", call: func() error {
+		{name: "missing tenant", call: func() error {
 			return service.CommitMutationPlan(context.Background(), transactionmodel.MutationPlan{})
-		}, field: "workspace_id"},
-		{name: "mixed workspace", call: func() error {
-			return service.CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "workspace-a", "order-1"), mutationCommitterTestPlan(t, "workspace-b", "order-2")}, nil)
-		}, field: "workspace_mismatch"},
+		}, field: "tenant_id"},
+		{name: "mixed tenant", call: func() error {
+			return service.CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "tenant-a", "order-1"), mutationCommitterTestPlan(t, "tenant-b", "order-2")}, nil)
+		}, field: "tenant_mismatch"},
 		{name: "missing store", call: func() error {
-			return NewMutationCommitterApplicationService(nil).CommitMutationPlan(context.Background(), mutationCommitterTestPlan(t, "workspace-a", "order-1"))
+			return NewMutationCommitterApplicationService(nil).CommitMutationPlan(context.Background(), mutationCommitterTestPlan(t, "tenant-a", "order-1"))
 		}, field: "store_unavailable"},
 		{name: "nil service single", call: func() error {
 			var nilService *MutationCommitterApplicationService
-			return nilService.CommitMutationPlan(context.Background(), mutationCommitterTestPlan(t, "workspace-a", "order-1"))
+			return nilService.CommitMutationPlan(context.Background(), mutationCommitterTestPlan(t, "tenant-a", "order-1"))
 		}, field: "store_unavailable"},
 		{name: "missing batch store", call: func() error {
-			return NewMutationCommitterApplicationService(nil).CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "workspace-a", "order-1")}, nil)
+			return NewMutationCommitterApplicationService(nil).CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "tenant-a", "order-1")}, nil)
 		}, field: "store_unavailable"},
 		{name: "nil service batch", call: func() error {
 			var nilService *MutationCommitterApplicationService
-			return nilService.CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "workspace-a", "order-1")}, nil)
+			return nilService.CommitMutationBatch(context.Background(), []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "tenant-a", "order-1")}, nil)
 		}, field: "store_unavailable"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -161,17 +161,17 @@ func TestMutationCommitterRejectsInvalidInvocationAndCancellation(t *testing.T) 
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := service.CommitMutationPlan(cancelled, mutationCommitterTestPlan(t, "workspace-a", "order-1")); !errors.Is(err, context.Canceled) {
+	if err := service.CommitMutationPlan(cancelled, mutationCommitterTestPlan(t, "tenant-a", "order-1")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error=%#v", err)
 	}
-	if err := service.CommitMutationBatch(cancelled, []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "workspace-a", "order-1")}, nil); !errors.Is(err, context.Canceled) {
+	if err := service.CommitMutationBatch(cancelled, []transactionmodel.MutationPlan{mutationCommitterTestPlan(t, "tenant-a", "order-1")}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("batch error=%#v", err)
 	}
 }
 
 func TestMutationCommitterRetriesOnlyBoundedTransientFailures(t *testing.T) {
 	service := NewMutationCommitterApplicationService(nil)
-	plan := mutationCommitterTestPlan(t, "workspace-a", "order-1")
+	plan := mutationCommitterTestPlan(t, "tenant-a", "order-1")
 	attempts := 0
 	err := service.CommitMutationBatch(t.Context(), []transactionmodel.MutationPlan{plan}, func(context.Context, []transactionmodel.RecordMutationCommit) error {
 		attempts++
@@ -207,7 +207,7 @@ func TestMutationCommitterRetriesOnlyBoundedTransientFailures(t *testing.T) {
 
 func TestMutationCommitterCancellationDuringAndBetweenRetries(t *testing.T) {
 	service := NewMutationCommitterApplicationService(nil)
-	plan := mutationCommitterTestPlan(t, "workspace-a", "order-1")
+	plan := mutationCommitterTestPlan(t, "tenant-a", "order-1")
 
 	cancelled, cancel := context.WithCancel(t.Context())
 	attempts := 0
@@ -231,9 +231,9 @@ func TestMutationCommitterCancellationDuringAndBetweenRetries(t *testing.T) {
 	}
 }
 
-func mutationCommitterTestPlan(t *testing.T, workspace, recordID string) transactionmodel.MutationPlan {
+func mutationCommitterTestPlan(t *testing.T, tenant, recordID string) transactionmodel.MutationPlan {
 	t.Helper()
-	mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{WorkspaceID: workspace, Source: transactionmodel.MutationSourceHTTP, ApplicationSchemaRevision: "revision-1"})
+	mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: tenant, Source: transactionmodel.MutationSourceHTTP, ApplicationSchemaRevision: "revision-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

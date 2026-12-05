@@ -34,10 +34,10 @@ func TestAuditCursorSchemaAndPaginationOnRealMySQL(t *testing.T) {
 	}
 
 	wantIndexes := map[string][]string{
-		"idx_audit_event_actor_cursor": {"workspace_id", "actor_id", "created_at", "id"},
+		"idx_audit_event_actor_cursor": {"tenant_id", "actor_id", "created_at", "id"},
 		// InnoDB appends the remaining primary-key column (id) to this wide
 		// secondary index, so the physical definition omits only that duplicate.
-		"idx_audit_event_record_cursor": {"workspace_id", "object_key", "record_id", "created_at"},
+		"idx_audit_event_record_cursor": {"tenant_id", "object_key", "record_id", "created_at"},
 	}
 	rows, err := store.DB().QueryContext(t.Context(), `SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '_audit_events' AND INDEX_NAME IN ('idx_audit_event_actor_cursor', 'idx_audit_event_record_cursor') ORDER BY INDEX_NAME, SEQ_IN_INDEX`)
 	if err != nil {
@@ -116,24 +116,24 @@ func TestAuditCursorSchemaAndPaginationOnRealMySQL(t *testing.T) {
 	auditB := auditCursorTestID(t, "b")
 	auditC := auditCursorTestID(t, "c")
 	for _, event := range []auditmodel.AuditEvent{
-		{AuditEventID: auditA, WorkspaceID: "workspace-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一", ActorID: "用户甲", CreatedAt: stamp},
-		{AuditEventID: auditB, WorkspaceID: "workspace-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一", ActorID: "用户甲", CreatedAt: stamp},
-		{AuditEventID: auditC, WorkspaceID: "workspace-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一", ActorID: "用户甲", CreatedAt: stamp},
-		{AuditEventID: auditCursorTestID(t, "prefix"), WorkspaceID: "workspace-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一附", ActorID: "用户甲附", CreatedAt: stamp},
+		{AuditEventID: auditA, TenantID: "tenant-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一", ActorID: "用户甲", CreatedAt: stamp},
+		{AuditEventID: auditB, TenantID: "tenant-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一", ActorID: "用户甲", CreatedAt: stamp},
+		{AuditEventID: auditC, TenantID: "tenant-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一", ActorID: "用户甲", CreatedAt: stamp},
+		{AuditEventID: auditCursorTestID(t, "prefix"), TenantID: "tenant-a", Event: "record.updated", ObjectKey: "订单", RecordID: "记录一附", ActorID: "用户甲附", CreatedAt: stamp},
 	} {
-		if err := repository.InsertAuditEvent(t.Context(), "workspace-a", event); err != nil {
+		if err := repository.InsertAuditEvent(t.Context(), "tenant-a", event); err != nil {
 			t.Fatal(err)
 		}
 	}
-	first, err := repository.ListAuditEvents(t.Context(), "workspace-a", auditmodel.AuditEventQuery{ObjectKey: "订单", RecordID: "记录一", Limit: 2})
+	first, err := repository.ListAuditEvents(t.Context(), "tenant-a", auditmodel.AuditEventQuery{ObjectKey: "订单", RecordID: "记录一", Limit: 2})
 	if err != nil || len(first) != 2 || first[0].AuditEventID != auditC || first[1].AuditEventID != auditB {
 		t.Fatalf("first exact record page=%+v err=%v", first, err)
 	}
-	second, err := repository.ListAuditEvents(t.Context(), "workspace-a", auditmodel.AuditEventQuery{ObjectKey: "订单", RecordID: "记录一", Cursor: auditmodel.EncodeAuditEventCursor(first[1]), Limit: 2})
+	second, err := repository.ListAuditEvents(t.Context(), "tenant-a", auditmodel.AuditEventQuery{ObjectKey: "订单", RecordID: "记录一", Cursor: auditmodel.EncodeAuditEventCursor(first[1]), Limit: 2})
 	if err != nil || len(second) != 1 || second[0].AuditEventID != auditA {
 		t.Fatalf("second exact record page=%+v err=%v", second, err)
 	}
-	actors, err := repository.ListAuditEvents(t.Context(), "workspace-a", auditmodel.AuditEventQuery{ActorID: "用户甲", Limit: 10})
+	actors, err := repository.ListAuditEvents(t.Context(), "tenant-a", auditmodel.AuditEventQuery{ActorID: "用户甲", Limit: 10})
 	if err != nil || len(actors) != 3 {
 		t.Fatalf("exact actor events=%+v err=%v", actors, err)
 	}
@@ -185,18 +185,18 @@ func assertAuditBusinessClassAndRequestIDFilters(t *testing.T, store *persistenc
 	requestID := `req-%_\literal~`
 	matchID := auditCursorTestID(t, "business-match")
 	for _, event := range []auditmodel.AuditEvent{
-		{AuditEventID: matchID, WorkspaceID: "workspace-a", Event: "ticket.assign", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": requestID}, CreatedAt: "2026-08-22T12:00:04Z"},
-		{AuditEventID: auditCursorTestID(t, "business-wildcard-decoy"), WorkspaceID: "workspace-a", Event: "ticket.assign", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": `req-ABX\literal~`}, CreatedAt: "2026-08-22T12:00:03Z"},
-		{AuditEventID: auditCursorTestID(t, "business-backslash-decoy"), WorkspaceID: "workspace-a", Event: "ticket.assign", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": `req-%_\\literal~`}, CreatedAt: "2026-08-22T12:00:02Z"},
-		{AuditEventID: auditCursorTestID(t, "governance"), WorkspaceID: "workspace-a", Event: "identity_role_updated", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": requestID}, CreatedAt: "2026-08-22T12:00:01Z"},
-		{AuditEventID: auditCursorTestID(t, "operations"), WorkspaceID: "workspace-a", Event: "scheduler_run_completed", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": requestID}, CreatedAt: "2026-08-22T12:00:00Z"},
+		{AuditEventID: matchID, TenantID: "tenant-a", Event: "ticket.assign", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": requestID}, CreatedAt: "2026-08-22T12:00:04Z"},
+		{AuditEventID: auditCursorTestID(t, "business-wildcard-decoy"), TenantID: "tenant-a", Event: "ticket.assign", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": `req-ABX\literal~`}, CreatedAt: "2026-08-22T12:00:03Z"},
+		{AuditEventID: auditCursorTestID(t, "business-backslash-decoy"), TenantID: "tenant-a", Event: "ticket.assign", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": `req-%_\\literal~`}, CreatedAt: "2026-08-22T12:00:02Z"},
+		{AuditEventID: auditCursorTestID(t, "governance"), TenantID: "tenant-a", Event: "identity_role_updated", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": requestID}, CreatedAt: "2026-08-22T12:00:01Z"},
+		{AuditEventID: auditCursorTestID(t, "operations"), TenantID: "tenant-a", Event: "scheduler_run_completed", ObjectKey: "ticket", RecordID: "ticket-1", ActorID: "manager", Metadata: map[string]any{"request_id": requestID}, CreatedAt: "2026-08-22T12:00:00Z"},
 	} {
-		if err := repository.InsertAuditEvent(t.Context(), "workspace-a", event); err != nil {
+		if err := repository.InsertAuditEvent(t.Context(), "tenant-a", event); err != nil {
 			t.Fatalf("insert %s: %v", event.AuditEventID, err)
 		}
 	}
 
-	events, err := repository.ListAuditEvents(t.Context(), "workspace-a", auditmodel.AuditEventQuery{
+	events, err := repository.ListAuditEvents(t.Context(), "tenant-a", auditmodel.AuditEventQuery{
 		ObjectKey: "ticket", RecordID: "ticket-1", RequestID: requestID,
 		Class: auditmodel.AuditEventClassBusiness, Limit: 100,
 	})

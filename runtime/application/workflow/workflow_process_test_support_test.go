@@ -40,7 +40,7 @@ func (r *workflowRegistryStub) Delete(key string) {
 func (r *workflowRegistryStub) Count() int { return len(r.items) }
 
 func workflowAdminPrincipal() principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "admin", WorkspaceID: "workspace-1"}}, accessfixture.Bundle{Permissions: []string{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "admin", TenantID: "tenant-1"}}, accessfixture.Bundle{Permissions: []string{
 		"runtime.workflows.approve_workflow_task",
 		"runtime.workflows.reject_workflow_task",
 		"runtime.workflows.return_workflow_task",

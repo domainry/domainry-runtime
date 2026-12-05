@@ -21,12 +21,12 @@ func provenance(p plan) SubjectProvenance {
 	}
 	return out
 }
-func (h *Handler) SubjectProvenance(ctx context.Context, workspace, subject string) (SubjectProvenance, error) {
-	p, err := h.inventory(ctx, workspace, subject)
+func (h *Handler) SubjectProvenance(ctx context.Context, tenant, subject string) (SubjectProvenance, error) {
+	p, err := h.inventory(ctx, tenant, subject)
 	return provenance(p), err
 }
-func (h *Handler) PreparedSubjectProvenance(ctx context.Context, request, workspace, subject string) (SubjectProvenance, error) {
-	raw, err := h.PrepareSubjectErasure(ctx, request, workspace, subject)
+func (h *Handler) PreparedSubjectProvenance(ctx context.Context, request, tenant, subject string) (SubjectProvenance, error) {
+	raw, err := h.PrepareSubjectErasure(ctx, request, tenant, subject)
 	if err != nil {
 		return SubjectProvenance{}, err
 	}

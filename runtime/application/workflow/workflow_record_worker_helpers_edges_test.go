@@ -32,7 +32,7 @@ func (s workflowScheduledReaderEdgeStub) ListWorkflowRecords(_ context.Context, 
 func TestWorkflowRecordWorkerCASLookupAndNodeIDHelpers(t *testing.T) {
 	worker := &workflowCommittedIntentWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, updateWhereResult: true}
 	service := &WorkflowApplicationService{workerRepo: worker}
-	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", WorkspaceID: "workspace", LeaseOwner: "owner", LeaseExpiresAt: "expires", FencingToken: 2}
+	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", TenantID: "tenant", LeaseOwner: "owner", LeaseExpiresAt: "expires", FencingToken: 2}
 	if err := service.commitClaimedWorkflowExecution(t.Context(), execution); err != nil || len(worker.whereUpdates) != 1 || worker.whereUpdates[0].LeaseOwner != "" {
 		t.Fatalf("updates=%v err=%v", worker.whereUpdates, err)
 	}
@@ -147,7 +147,7 @@ func TestProcessScheduledWorkflowExecutionsFilteringPagingConditionsLimitsAndFai
 	duplicate := scheduled
 	duplicate.Key, duplicate.IdempotencyKeys, duplicate.TriggerContract.ObjectKeys = "duplicate", []string{"record_id"}, nil
 	registry.items = map[string]definitionmodel.WorkflowSchema{duplicate.Key: duplicate}
-	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", WorkspaceID: principal.WorkspaceID, ExecutionID: "duplicate-execution"}}
+	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", TenantID: principal.TenantID, ExecutionID: "duplicate-execution"}}
 	worker.executions["duplicate-execution"] = workflowmodel.WorkflowExecution{ExecutionID: "duplicate-execution", Status: "duplicate"}
 	processed, err = service.processScheduledWorkflowExecutions(t.Context(), 1, principal, now)
 	if err != nil || len(processed) != 0 {
@@ -182,7 +182,7 @@ func TestScheduledWorkflowWindowMakesRetryReplayAndBusinessExecutionExactlyOnce(
 		workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}},
 		updateWhereResult:           true,
 		claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{
-			OperationID: "receipt-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
+			OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
 		}},
 	}
 	service := workflowRecordExecutionService(worker, workflow)
@@ -197,7 +197,7 @@ func TestScheduledWorkflowWindowMakesRetryReplayAndBusinessExecutionExactlyOnce(
 	}
 	firstExecution := first[0]
 	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{
-		OperationID: "receipt-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, ExecutionID: firstExecution.ExecutionID,
+		OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, ExecutionID: firstExecution.ExecutionID,
 	}}
 	replay, err := service.processScheduledWorkflowExecutionsForTargetWindow(t.Context(), "scheduled:activate", 1, principal, now, window)
 	if err != nil || len(replay) != 0 || len(worker.inserted) != 1 {
@@ -208,7 +208,7 @@ func TestScheduledWorkflowWindowMakesRetryReplayAndBusinessExecutionExactlyOnce(
 	}
 
 	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{
-		OperationID: "receipt-2", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
+		OperationID: "receipt-2", TenantID: principal.TenantID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
 	}}
 	next, err := service.processScheduledWorkflowExecutionsForTargetWindow(t.Context(), "scheduled:activate", 1, principal, now, window.Add(time.Minute))
 	if err != nil || len(next) != 1 || len(worker.inserted) != 2 {
@@ -277,7 +277,7 @@ func TestProcessScheduledWorkflowExecutionsRunsGlobalActionWorkflowOnceAndReject
 		workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{
 			"global-replay": {ExecutionID: "global-replay", Status: "duplicate"},
 		}},
-		claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "global-receipt", WorkspaceID: principal.WorkspaceID, ExecutionID: "global-replay"}},
+		claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "global-receipt", TenantID: principal.TenantID, ExecutionID: "global-replay"}},
 	}
 	replayService := workflowRecordExecutionService(replayWorker, idempotent)
 	if replayed, err := replayService.processScheduledWorkflowExecutionsForTarget(t.Context(), idempotent.Key, 10, principal, now); err != nil || len(replayed) != 0 {

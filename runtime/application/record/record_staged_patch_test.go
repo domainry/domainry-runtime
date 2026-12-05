@@ -17,7 +17,7 @@ import (
 func TestConditionalUpdateOfStagedParentRetainsAuthorizationAndVersion(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "parent", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	parent := recordmodel.Record{RecordID: "parent-1", UpdatedAt: "2026-09-11T00:00:00Z", Data: map[string]any{"name": "before"}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	for _, tc := range []struct {
 		name, expected, code  string
 		staged, access, write bool
@@ -78,7 +78,7 @@ func TestPaymentTextPatchPreservesEmptyNullAndOmittedValues(t *testing.T) {
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	plan, row, err := service.PlanConditionalUpdateMutation(t.Context(), object.Key, before.RecordID, transactionmodel.ConditionalUpdateInput{Patch: map[string]any{"bank_name": "", "account_number": "", "branch_name": nil}}, principal)
 	if err != nil {
 		t.Fatal(err)

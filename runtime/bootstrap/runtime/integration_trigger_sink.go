@@ -153,7 +153,7 @@ func (s runtimeIntegrationTriggerSink) Trigger(ctx context.Context, request inte
 		serviceContext := agentsdk.WithAuthorizedServiceAction(ctx, agentsdk.ActionAgentBusinessEventConversationTaskAccept, agentsdk.AgentRuntimeServiceAudience)
 		receipt, acceptErr := s.agents.AcceptBusinessEventConversationTask(serviceContext, agentsdk.BusinessEventConversationTaskRequest{
 			ContractVersion: agentsdk.BusinessEventConversationTaskContractVersion,
-			Authority:       agentsdk.ConversationAuthority{Known: true, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, RoleKey: principal.RoleKey},
+			Authority:       agentsdk.ConversationAuthority{Known: true, TenantID: principal.TenantID, UserID: principal.UserID, RoleKey: principal.RoleKey},
 			ConversationID:  request.Target.ConversationID, AgentID: request.Target.AgentID, Mode: request.Target.AgentTaskMode, RelatedTaskID: request.Target.RelatedTaskID,
 			IdempotencyKey: request.IdempotencyKey,
 			Source:         agentsdk.ConversationBusinessEventSource{EventID: request.EventID, Provider: request.Source.Provider, EventType: request.Source.EventType, ExternalID: request.Source.ExternalID, ReceivedAt: receivedAt},
@@ -178,16 +178,16 @@ func (s runtimeIntegrationTriggerSink) automationOwnerPrincipal(ctx context.Cont
 	if ownerUserID == "" || s.principals == nil {
 		return principalmodel.Principal{}, fmt.Errorf("Runtime Integration Automation trigger requires a resolvable connection owner")
 	}
-	resolution, err := s.principals.Resolve(requestcontext.WithWorkspaceID(ctx, request.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(ownerUserID)})
+	resolution, err := s.principals.Resolve(requestcontext.WithTenantID(ctx, request.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(ownerUserID)})
 	if err != nil {
 		return principalmodel.Principal{}, fmt.Errorf("resolve Integration connection owner %q: %w", ownerUserID, err)
 	}
-	if workspaceID := strings.TrimSpace(resolution.Principal.WorkspaceID); workspaceID != "" && workspaceID != strings.TrimSpace(request.WorkspaceID) {
-		return principalmodel.Principal{}, fmt.Errorf("Integration connection owner workspace %q does not match trigger workspace %q", workspaceID, request.WorkspaceID)
+	if tenantID := strings.TrimSpace(resolution.Principal.TenantID); tenantID != "" && tenantID != strings.TrimSpace(request.TenantID) {
+		return principalmodel.Principal{}, fmt.Errorf("Integration connection owner tenant %q does not match trigger tenant %q", tenantID, request.TenantID)
 	}
 	resolution.Principal.AccessBundle = &resolution.AccessBundle
 	principal := principalmodel.NewPrincipalFromIdentity(resolution.Principal, "")
-	principal.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+	principal.TenantID = strings.TrimSpace(request.TenantID)
 	principal.CausationID = request.EventID
 	return principal, nil
 }
@@ -201,14 +201,14 @@ func (s runtimeIntegrationTriggerSink) principal(ctx context.Context, request in
 				"integration:worker",
 				principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "execute verified Integration event mapping"),
 			)
-			principal.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+			principal.TenantID = strings.TrimSpace(request.TenantID)
 			principal.CausationID = request.EventID
 			return principal, nil
 		}
 		if s.principals == nil {
 			return principalmodel.Principal{}, fmt.Errorf("Identity principal resolver is unavailable for Integration connection owner %q", ownerUserID)
 		}
-		resolution, err := s.principals.Resolve(requestcontext.WithWorkspaceID(ctx, request.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(ownerUserID)})
+		resolution, err := s.principals.Resolve(requestcontext.WithTenantID(ctx, request.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(ownerUserID)})
 		if err != nil {
 			return principalmodel.Principal{}, fmt.Errorf("resolve Integration connection owner %q: %w", ownerUserID, err)
 		}
@@ -216,8 +216,8 @@ func (s runtimeIntegrationTriggerSink) principal(ctx context.Context, request in
 		if !resolved.Known || strings.TrimSpace(resolved.UserID) != ownerUserID {
 			return principalmodel.Principal{}, fmt.Errorf("Integration connection owner %q did not resolve to the same current user", ownerUserID)
 		}
-		if workspaceID := strings.TrimSpace(resolved.WorkspaceID); workspaceID != "" && workspaceID != strings.TrimSpace(request.WorkspaceID) {
-			return principalmodel.Principal{}, fmt.Errorf("Integration connection owner workspace %q does not match trigger workspace %q", workspaceID, request.WorkspaceID)
+		if tenantID := strings.TrimSpace(resolved.TenantID); tenantID != "" && tenantID != strings.TrimSpace(request.TenantID) {
+			return principalmodel.Principal{}, fmt.Errorf("Integration connection owner tenant %q does not match trigger tenant %q", tenantID, request.TenantID)
 		}
 		// Connection-owner triggers keep Runtime system authorization. Only the
 		// current, non-secret Identity facts are projected so source-owned handlers
@@ -228,33 +228,33 @@ func (s runtimeIntegrationTriggerSink) principal(ctx context.Context, request in
 			principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "execute verified Integration event mapping"),
 		)
 		principal.Principal = resolved
-		principal.Principal.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+		principal.Principal.TenantID = strings.TrimSpace(request.TenantID)
 		principal.Principal.UserID = ownerUserID
 		principal.Principal.Known = true
-		principal.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+		principal.TenantID = strings.TrimSpace(request.TenantID)
 		principal.CausationID = request.EventID
 		return principal, nil
 	}
 	if s.principals == nil {
 		return principalmodel.Principal{}, fmt.Errorf("Identity principal resolver is unavailable for Integration actor %q", actorID)
 	}
-	resolution, err := s.principals.Resolve(requestcontext.WithWorkspaceID(ctx, request.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(actorID), RoleKey: strings.TrimSpace(request.Principal.RoleKey)})
+	resolution, err := s.principals.Resolve(requestcontext.WithTenantID(ctx, request.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(actorID), RoleKey: strings.TrimSpace(request.Principal.RoleKey)})
 	if err != nil {
 		return principalmodel.Principal{}, fmt.Errorf("resolve Integration actor %q: %w", actorID, err)
 	}
-	if workspaceID := strings.TrimSpace(resolution.Principal.WorkspaceID); workspaceID != "" && workspaceID != strings.TrimSpace(request.WorkspaceID) {
-		return principalmodel.Principal{}, fmt.Errorf("Integration actor workspace %q does not match trigger workspace %q", workspaceID, request.WorkspaceID)
+	if tenantID := strings.TrimSpace(resolution.Principal.TenantID); tenantID != "" && tenantID != strings.TrimSpace(request.TenantID) {
+		return principalmodel.Principal{}, fmt.Errorf("Integration actor tenant %q does not match trigger tenant %q", tenantID, request.TenantID)
 	}
 	resolution.Principal.AccessBundle = &resolution.AccessBundle
 	principal := principalmodel.NewPrincipalFromIdentity(resolution.Principal, "")
-	principal.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+	principal.TenantID = strings.TrimSpace(request.TenantID)
 	principal.CausationID = request.EventID
 	return principal, nil
 }
 
 func validateRuntimeIntegrationTrigger(request integrationsdk.TriggerRequest) error {
 	for name, value := range map[string]string{
-		"event_id": request.EventID, "workspace_id": request.WorkspaceID, "mapping_key": request.MappingKey,
+		"event_id": request.EventID, "tenant_id": request.TenantID, "mapping_key": request.MappingKey,
 		"idempotency_key": request.IdempotencyKey, "target_type": request.Target.Type,
 	} {
 		if strings.TrimSpace(value) == "" {

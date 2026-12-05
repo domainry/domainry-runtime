@@ -43,7 +43,7 @@ If occurrences must honor working dates, reference a published Business Calendar
 
 ## Permissions and scope
 
-Automation runs as an explicit bounded service authority. Scheduler `business_action` runs as its published managed service-role workload. Neither may silently elevate to administrator or bypass the Workspace boundary.
+Automation runs as an explicit bounded service authority. Scheduler `business_action` runs as its published managed service-role workload. Neither may silently elevate to administrator or bypass the Tenant boundary.
 
 ## Boundaries
 

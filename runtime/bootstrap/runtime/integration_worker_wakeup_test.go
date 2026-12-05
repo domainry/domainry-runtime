@@ -46,7 +46,7 @@ func wakeupTestRequest(t *testing.T, key string) *http.Request {
 	t.Helper()
 	for _, route := range integrationsdk.IntegrationHTTPAdapterContract().Routes {
 		if route.Action.Key == key {
-			path := strings.NewReplacer("{workspaceID}", "workspace-a", "{connectorKey}", "connector-a", "{connectionKey}", "connection-a").Replace(route.Action.HTTP.RouteTemplate)
+			path := strings.NewReplacer("{tenantID}", "tenant-a", "{connectorKey}", "connector-a", "{connectionKey}", "connection-a").Replace(route.Action.HTTP.RouteTemplate)
 			return httptest.NewRequest(route.Action.HTTP.Method, path, strings.NewReader(`{}`))
 		}
 	}
@@ -64,8 +64,8 @@ func TestIntegrationIngressWakeupPreservesOwnerContractAndResponse(t *testing.T)
 					if len(provider) != 0 || len(event) != 0 {
 						t.Error("woke before owner handler/transaction completed")
 					}
-					if key == integrationsdk.ActionIntegrationRoutedWebhooksIngest && r.PathValue("workspaceID") != "workspace-a" {
-						t.Errorf("owner path values lost: %s", r.PathValue("workspaceID"))
+					if key == integrationsdk.ActionIntegrationRoutedWebhooksIngest && r.PathValue("tenantID") != "tenant-a" {
+						t.Errorf("owner path values lost: %s", r.PathValue("tenantID"))
 					}
 					w.Header().Set("X-Owner", "preserved")
 					w.WriteHeader(status)

@@ -28,7 +28,7 @@ func (s *workflowListWorkerEdgeStub) ListExecutions(_ context.Context, _ string,
 
 func TestWorkflowProjectionActionsUsesCurrentSchemaSnapshot(t *testing.T) {
 	service := &WorkflowApplicationService{}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}}
 	if service.workflowProjectionActions(t.Context(), principal) != nil {
 		t.Fatal("nil schema projected actions")
 	}
@@ -39,7 +39,7 @@ func TestWorkflowProjectionActionsUsesCurrentSchemaSnapshot(t *testing.T) {
 }
 
 func TestWorkflowExecutionQueryFilterVisibilityLimitAndFailureMatrix(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant"}}
 	worker := &workflowListWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, list: []workflowmodel.WorkflowExecution{
 		{ExecutionID: "denied", ObjectKey: "order", RecordID: "denied"},
 		{ExecutionID: "allowed", ObjectKey: "order", RecordID: "allowed"},
@@ -58,12 +58,12 @@ func TestWorkflowExecutionQueryFilterVisibilityLimitAndFailureMatrix(t *testing.
 			return record.RecordID == "allowed"
 		}),
 	}
-	if _, err := service.WorkflowExecutions(t.Context(), principalmodel.Principal{}, "", "", 1); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("workspace error=%v", err)
+	if _, err := service.WorkflowExecutions(t.Context(), principalmodel.Principal{}, "", "", 1); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("tenant error=%v", err)
 	}
 	unknown := principal
 	unknown.Known = false
-	if _, err := service.WorkflowExecutions(t.Context(), unknown, "", "", 1); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.WorkflowExecutions(t.Context(), unknown, "", "", 1); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown error=%v", err)
 	}
 	if _, err := service.WorkflowExecutions(t.Context(), principal, " error ", "", 1); err == nil || err.Error() != "object" {

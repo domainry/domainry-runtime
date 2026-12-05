@@ -13,7 +13,7 @@ import (
 func TestValidateCompositionResolvesScheduledWorkflowTargetPrefix(t *testing.T) {
 	model, err := projectmodel.Decode([]byte(`{
   "schema_version":"1",
-  "project":{"key":"payments","name":"Payments","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"payments","name":"Payments","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}

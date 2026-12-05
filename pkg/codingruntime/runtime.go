@@ -184,7 +184,7 @@ func New(options Options) (*Runtime, error) {
 }
 
 func scopeKey(s agentsdk.ConversationCodingScope) (string, error) {
-	parts := []string{s.RuntimeID, s.WorkspaceID, s.UserID, s.ConversationID, s.RunID}
+	parts := []string{s.RuntimeID, s.TenantID, s.UserID, s.ConversationID, s.RunID}
 	for _, p := range parts {
 		if strings.TrimSpace(p) == "" || strings.ContainsAny(p, "\x00\r\n") {
 			return "", errors.New("coding_scope_invalid")

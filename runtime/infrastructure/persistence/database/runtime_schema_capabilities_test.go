@@ -42,10 +42,10 @@ func TestRuntimeSchemaInstallsOnlySelectedNativeCapabilities(t *testing.T) {
 	if lifecycleTables != 0 {
 		t.Fatalf("minimal Runtime schema installed %d Lifecycle module tables", lifecycleTables)
 	}
-	if _, err := minimal.DB().ExecContext(t.Context(), `CREATE TABLE customer (workspace_id TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (workspace_id, id))`); err != nil {
+	if _, err := minimal.DB().ExecContext(t.Context(), `CREATE TABLE customer (tenant_id TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (tenant_id, id))`); err != nil {
 		t.Fatal(err)
 	}
-	insert, err := minimal.SubjectEvidenceInsertBuilder("workspace-a", "customer", []string{"id"}, []any{"customer-1"})
+	insert, err := minimal.SubjectEvidenceInsertBuilder("tenant-a", "customer", []string{"id"}, []any{"customer-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

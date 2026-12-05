@@ -879,10 +879,10 @@ object := func(key string) (definitionmodel.ObjectSchema, bool) {
 
 - Command **MUST** 经 Application/Domain 入口执行，并由 Domain 维护业务不变量；Transport 和 Store 不得补写业务规则。
 - 单 Aggregate 写入 **SHOULD** 在一个 repository/transaction boundary 内完成。
-- Query 可直接使用 projection/read port，不要求为读取重建完整 Aggregate；但不得绕过字段权限、workspace scope 和审计规则。
-- authenticated tenant Command/Query 的 `Principal.WorkspaceID` **MUST** 非空；`Known: true` 的 Principal 必须显式携带 `WorkspaceID`，或为 bootstrap、installation、runtime-global 用例携带带 purpose 的 `SystemScope`。空 Workspace 不得被解释为系统权限。
-- 新 Command/Query 必须持有由 `NewWorkspaceCommandScope` / `NewWorkspaceQueryScope` 构造的不可变 scope；构造器拒绝空 Workspace。非租户入口必须改用 `NewSystemCommandScope` / `NewSystemQueryScope`，不得直接制造零值 scope。
-- `SystemScope` 只表达非租户执行边界，不授予普通管理员跨 Workspace 权限；租户 Worker、回放和异步 continuation 必须恢复原 Workspace，不能借 `SystemScope` 绕过。
+- Query 可直接使用 projection/read port，不要求为读取重建完整 Aggregate；但不得绕过字段权限、tenant scope 和审计规则。
+- authenticated tenant Command/Query 的 `Principal.TenantID` **MUST** 非空；`Known: true` 的 Principal 必须显式携带 `TenantID`，或为 bootstrap、installation、runtime-global 用例携带带 purpose 的 `SystemScope`。空 Tenant 不得被解释为系统权限。
+- 新 Command/Query 必须持有由 `NewTenantCommandScope` / `NewTenantQueryScope` 构造的不可变 scope；构造器拒绝空 Tenant。非租户入口必须改用 `NewSystemCommandScope` / `NewSystemQueryScope`，不得直接制造零值 scope。
+- `SystemScope` 只表达非租户执行边界，不授予普通管理员跨 Tenant 权限；租户 Worker、回放和异步 continuation 必须恢复原 Tenant，不能借 `SystemScope` 绕过。
 - 跨 Aggregate/owner 的同步事务必须有明确必要性；否则使用 Outbox/Domain Event 与幂等 consumer。事件表示业务事实，integration event 只在提交成功后发布。
 
 ### R11.5 Repository 开发规则
@@ -942,8 +942,8 @@ Runtime architecture tests 只强制检查无法由单一 owner package 或 Go �
 - Runtime Platform 只能保留 `config`、`localization`、`productbrand` 三类 host binding；
 - public Runtime package 不得依赖其他模块的 `internal` owner；
 - 禁止 `common/utils/shared/library` 等兜底目录；
-- production `Known: true` Principal 必须声明 `WorkspaceID` 或显式 `SystemScope`，客户端 Header 不得成为组织授权范围；
-- Domainry dependency 必须使用 release tag，Workspace SQL 例外必须经过精确审查。
+- production `Known: true` Principal 必须声明 `TenantID` 或显式 `SystemScope`，客户端 Header 不得成为组织授权范围；
+- Domainry dependency 必须使用 release tag，Tenant SQL 例外必须经过精确审查。
 
 文件名、行数、文件数量、文档关键词和生成 inventory 不作为 Go architecture test；行为与协议测试归对应 owner package。
 
@@ -956,4 +956,4 @@ Runtime architecture tests 只强制检查无法由单一 owner package 或 Go �
 
 ## R13. Reviewed legacy baseline
 
-Runtime 不再使用文件数、行数或符号清单作为架构完成度代理。当前仅保留 Workspace SQL 精确审查清单；其中的例外只能减少，新增例外必须说明 ORM 无等价能力并补方言测试。
+Runtime 不再使用文件数、行数或符号清单作为架构完成度代理。当前仅保留 Tenant SQL 精确审查清单；其中的例外只能减少，新增例外必须说明 ORM 无等价能力并补方言测试。

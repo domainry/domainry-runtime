@@ -17,11 +17,11 @@ import (
 func managerRecipientExecution(t *testing.T) *businessActionExecution {
 	t.Helper()
 	permissions := []string{"crm_task.escalate_overdue"}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "service"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "service"}}, accessfixture.Bundle{
 		Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll),
 	})
 	return &businessActionExecution{
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(),
+		tenant: runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(),
 		invocation: actionmodel.ActionInvocation{Principal: principal},
 		action: definitionmodel.ActionSchema{Key: "crm_task.escalate_overdue", ObjectKey: "crm_task", EffectSet: &definitionmodel.ActionEffectSet{
 			Read: []definitionmodel.ActionObjectEffect{{ObjectKey: "crm_task", Operations: []string{"get"}}},
@@ -35,8 +35,8 @@ func managerRecipientExecution(t *testing.T) *businessActionExecution {
 				return recordmodel.Record{RecordID: "task-1", Data: map[string]any{"owner": "alice"}}, nil
 			},
 			FindIdentityUser: func(ctx context.Context, id string) (identitysdk.User, bool, error) {
-				if requestcontext.WorkspaceID(ctx) != "workspace-a" {
-					t.Fatalf("identity lookup escaped workspace: %q", requestcontext.WorkspaceID(ctx))
+				if requestcontext.TenantID(ctx) != "tenant-a" {
+					t.Fatalf("identity lookup escaped tenant: %q", requestcontext.TenantID(ctx))
 				}
 				switch id {
 				case "alice":
@@ -51,7 +51,7 @@ func managerRecipientExecution(t *testing.T) *businessActionExecution {
 	}
 }
 
-func TestRecordManagerRecipientRequiresReadableUserFieldAndActiveWorkspaceManager(t *testing.T) {
+func TestRecordManagerRecipientRequiresReadableUserFieldAndActiveTenantManager(t *testing.T) {
 	execution := managerRecipientExecution(t)
 	request := runtimeext.RecordManagerRecipientRequest{ObjectKey: "crm_task", RecordID: "task-1", UserFieldKey: "owner"}
 	manager, err := execution.ResolveRecordManagerRecipient(t.Context(), request)

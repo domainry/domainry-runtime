@@ -18,7 +18,7 @@ func (e *WorkflowProcessEngine) Simulate(ctx context.Context, workflow definitio
 	if err := workflowAuthorizeQuery(principal); err != nil {
 		return nil, err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID)
+	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
 	if err := workflowpolicy.WorkflowValidateGraph(workflow.Graph); err != nil {
 		return nil, err
 	}

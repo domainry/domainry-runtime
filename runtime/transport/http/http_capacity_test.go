@@ -12,12 +12,12 @@ import (
 
 func initializedCapacityRequest(method, target string) *http.Request {
 	request := httptest.NewRequest(method, target, nil)
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 	return request
 }
 
 func TestHTTPAdmissionReturnsStableOverloadContract(t *testing.T) {
-	controller := capacityplatform.NewController(capacityplatform.Limits{GlobalInFlight: 1, WorkspaceInFlight: 1, UseCaseInFlight: 1, RetryAfter: 3 * time.Second}, nil)
+	controller := capacityplatform.NewController(capacityplatform.Limits{GlobalInFlight: 1, TenantInFlight: 1, UseCaseInFlight: 1, RetryAfter: 3 * time.Second}, nil)
 	router := &HTTPRouter{capacityController: controller, requestTimeout: time.Second}
 	entered, release := make(chan struct{}), make(chan struct{})
 	handler := router.withAdmission(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

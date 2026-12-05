@@ -16,32 +16,32 @@ import (
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
-func TestListDueRecordTimerWorkspacesValidatesAndStreamsDistinctWorkspaces(t *testing.T) {
+func TestListDueRecordTimerTenantsValidatesAndStreamsDistinctTenants(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "record_timer"}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := (RecordStore{}).ListDueRecordTimerWorkspaces(cancelled, object, time.Now()); !errors.Is(err, context.Canceled) {
+	if _, err := (RecordStore{}).ListDueRecordTimerTenants(cancelled, object, time.Now()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled error=%v", err)
 	}
-	if _, err := (RecordStore{}).ListDueRecordTimerWorkspaces(t.Context(), definitionmodel.ObjectSchema{}, time.Now()); err == nil {
+	if _, err := (RecordStore{}).ListDueRecordTimerTenants(t.Context(), definitionmodel.ObjectSchema{}, time.Now()); err == nil {
 		t.Fatal("blank object key accepted")
 	}
 
 	store := scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{err: errRecordSQL}}})
-	if _, err := store.ListDueRecordTimerWorkspaces(t.Context(), object, time.Now()); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListDueRecordTimerTenants(t.Context(), object, time.Now()); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("query error=%v", err)
 	}
-	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"workspace_id", "extra"}, rows: [][]driver.Value{{"workspace", "extra"}}}}})
-	if _, err := store.ListDueRecordTimerWorkspaces(t.Context(), object, time.Now()); err == nil {
+	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"tenant_id", "extra"}, rows: [][]driver.Value{{"tenant", "extra"}}}}})
+	if _, err := store.ListDueRecordTimerTenants(t.Context(), object, time.Now()); err == nil {
 		t.Fatal("scan type error not returned")
 	}
-	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"workspace_id"}, rows: [][]driver.Value{{" alpha "}, {" "}, {"beta"}}}}})
-	workspaces, err := store.ListDueRecordTimerWorkspaces(t.Context(), object, time.Now())
-	if err != nil || !reflect.DeepEqual(workspaces, []string{"alpha", "beta"}) {
-		t.Fatalf("workspaces=%v err=%v", workspaces, err)
+	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"tenant_id"}, rows: [][]driver.Value{{" alpha "}, {" "}, {"beta"}}}}})
+	tenants, err := store.ListDueRecordTimerTenants(t.Context(), object, time.Now())
+	if err != nil || !reflect.DeepEqual(tenants, []string{"alpha", "beta"}) {
+		t.Fatalf("tenants=%v err=%v", tenants, err)
 	}
-	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"workspace_id"}, nextErr: errRecordSQL}}})
-	if _, err := store.ListDueRecordTimerWorkspaces(t.Context(), object, time.Now()); !errors.Is(err, errRecordSQL) {
+	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"tenant_id"}, nextErr: errRecordSQL}}})
+	if _, err := store.ListDueRecordTimerTenants(t.Context(), object, time.Now()); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("terminal rows error=%v", err)
 	}
 }
@@ -190,7 +190,7 @@ func TestRecordMutationPredicateAndQueryProjectionBoundaries(t *testing.T) {
 	if strings.Count(projection, store.store.Identifier("status")) != 1 {
 		t.Fatalf("deduplicated projection=%q", projection)
 	}
-	for _, column := range []string{"workspace_id", "id", "created_at", "updated_at", "deleted", "ext_info", "create_by", "update_by"} {
+	for _, column := range []string{"tenant_id", "id", "created_at", "updated_at", "deleted", "ext_info", "create_by", "update_by"} {
 		if strings.Count(projection, store.store.Identifier(column)) != 1 {
 			t.Fatalf("Record system projection %s missing or duplicated: %q", column, projection)
 		}
@@ -214,18 +214,18 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 	object := definitionmodel.ObjectSchema{Key: "records", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
 	store := scriptedRecordStore(t, &recordSQLState{})
 	invalidFilter := recordmodel.RecordFilterExpression{Operator: "eq", Field: "missing", Value: "x"}
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, FilterExpression: &invalidFilter}); err == nil || !strings.Contains(err.Error(), "normalize record filter") {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, FilterExpression: &invalidFilter}); err == nil || !strings.Contains(err.Error(), "normalize record filter") {
 		t.Fatalf("invalid filter error=%v", err)
 	}
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, SelectFields: []string{"missing"}}); err == nil || !strings.Contains(err.Error(), "normalize record projection") {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, SelectFields: []string{"missing"}}); err == nil || !strings.Contains(err.Error(), "normalize record projection") {
 		t.Fatalf("invalid projection error=%v", err)
 	}
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{AuthorizationDiagnostic: &recordmodel.RecordAuthorizationDiagnostic{Code: "auth.scope_denied", ObjectKey: object.Key, Detail: "denied"}}); err == nil {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{AuthorizationDiagnostic: &recordmodel.RecordAuthorizationDiagnostic{Code: "auth.scope_denied", ObjectKey: object.Key, Detail: "denied"}}); err == nil {
 		t.Fatal("scope diagnostic accepted")
 	}
 
 	store = scriptedRecordStore(t, &recordSQLState{beginErr: errRecordSQL})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("begin relation snapshot error=%v", err)
 	}
 	for name, step := range map[string]recordSQLQueryStep{
@@ -235,7 +235,7 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{step}})
-			if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) && name != "scan" {
+			if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) && name != "scan" {
 				t.Fatalf("relation %s error=%v", name, err)
 			} else if name == "scan" && err == nil {
 				t.Fatal("relation scan mismatch accepted")
@@ -245,7 +245,7 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 
 	badScope := &recordmodel.RecordScopeExpression{Operator: "unsupported"}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: badScope}); err == nil {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: badScope}); err == nil {
 		t.Fatal("invalid persisted scope expression accepted")
 	}
 
@@ -253,7 +253,7 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 		{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}},
 		{columns: []string{"id", "created_at", "updated_at", "status"}, closeErr: errRecordSQL},
 	}})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("close rows error=%v", err)
 	}
 
@@ -262,7 +262,7 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 		{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}},
 		{columns: []string{"id", "created_at", "updated_at", "status"}},
 	}})
-	if _, err := store.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("commit relation snapshot error=%v", err)
 	}
 }
@@ -271,7 +271,7 @@ func TestRecordMutationRestorePredicateAndOptimisticInspectionFailures(t *testin
 	object, value := recordObjectFixture(), recordFixture()
 	restore := transactionmodel.RecordMutationCommit{Operation: "restore", Object: object, Record: value}
 	store := scriptedRecordStore(t, &recordSQLState{})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", restore); err != nil {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", restore); err != nil {
 		t.Fatalf("restore mutation=%v", err)
 	}
 
@@ -280,7 +280,7 @@ func TestRecordMutationRestorePredicateAndOptimisticInspectionFailures(t *testin
 		Predicates: []transactionmodel.MutationPredicate{{Field: "missing", Operator: "eq", Value: "x"}},
 	}
 	store = scriptedRecordStore(t, &recordSQLState{})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", invalidPredicate); err == nil {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", invalidPredicate); err == nil {
 		t.Fatal("invalid mutation predicate accepted")
 	}
 
@@ -292,7 +292,7 @@ func TestRecordMutationRestorePredicateAndOptimisticInspectionFailures(t *testin
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := scriptedRecordStore(t, state)
-			err := store.CommitRecordMutation(t.Context(), "workspace", optimistic)
+			err := store.CommitRecordMutation(t.Context(), "tenant", optimistic)
 			if err == nil {
 				t.Fatalf("optimistic %s returned nil", name)
 			}
@@ -303,7 +303,7 @@ func TestRecordMutationRestorePredicateAndOptimisticInspectionFailures(t *testin
 	}
 	noPredicate := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: value}
 	store = scriptedRecordStore(t, &recordSQLState{execSteps: []recordSQLExecStep{{rows: 0}}})
-	if err := store.CommitRecordMutation(t.Context(), "workspace", noPredicate); err == nil {
+	if err := store.CommitRecordMutation(t.Context(), "tenant", noPredicate); err == nil {
 		t.Fatal("zero-row update without predicate accepted")
 	}
 }
@@ -336,7 +336,7 @@ func callRelatedAggregateValidation(t *testing.T, state *recordSQLState, object 
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	return store.validateRelatedAggregateInvariantsTx(t.Context(), tx, "workspace", transactionmodel.RecordMutationCommit{
+	return store.validateRelatedAggregateInvariantsTx(t.Context(), tx, "tenant", transactionmodel.RecordMutationCommit{
 		Operation: "create", Object: object, Record: recordmodel.Record{RecordID: "candidate", Data: data},
 	}, "create")
 }
@@ -423,7 +423,7 @@ func callTemporalValidation(t *testing.T, state *recordSQLState, object definiti
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	return store.validateTemporalExclusionTx(t.Context(), tx, "workspace", transactionmodel.RecordMutationCommit{
+	return store.validateTemporalExclusionTx(t.Context(), tx, "tenant", transactionmodel.RecordMutationCommit{
 		Operation: "create", Object: object, Record: recordmodel.Record{RecordID: "candidate", Data: data},
 	}, "create")
 }

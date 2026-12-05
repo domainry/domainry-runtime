@@ -12,7 +12,7 @@ import (
 )
 
 func TestFailedWorkflowProcessExecutionProjectsLatestFailedNode(t *testing.T) {
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", ObjectKey: "order", RecordID: "record", DefinitionHash: "hash", CreatedAt: "created"}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", ObjectKey: "order", RecordID: "record", DefinitionHash: "hash", CreatedAt: "created"}
 	store := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{
 		"process": {
 			{NodeInstanceID: "ignored", NodeID: "ignored", Status: "completed"},
@@ -54,12 +54,12 @@ func TestSyncWorkflowExecutionWithProcessOutcomeMatrix(t *testing.T) {
 	}{
 		"missing":        {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process"}},
 		"get error":      {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process"}, getErr: errors.New("get")},
-		"running node":   {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", Status: "running", CurrentNodeIDs: []string{"node"}, UpdatedAt: "updated"}, found: true},
-		"decision error": {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", Status: "waiting", UpdatedAt: "updated"}, found: true, decisionErr: errors.New("decision")},
-		"completed":      {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", Status: "completed", UpdatedAt: "updated"}, found: true},
-		"rejected":       {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", Status: "rejected", UpdatedAt: "updated"}, found: true},
-		"cancelled":      {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", Status: "cancelled", UpdatedAt: "updated"}, found: true},
-		"update error":   {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", Status: "running", UpdatedAt: "updated"}, found: true, updateErr: errors.New("update")},
+		"running node":   {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", Status: "running", CurrentNodeIDs: []string{"node"}, UpdatedAt: "updated"}, found: true},
+		"decision error": {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", Status: "waiting", UpdatedAt: "updated"}, found: true, decisionErr: errors.New("decision")},
+		"completed":      {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", Status: "completed", UpdatedAt: "updated"}, found: true},
+		"rejected":       {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", Status: "rejected", UpdatedAt: "updated"}, found: true},
+		"cancelled":      {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", Status: "cancelled", UpdatedAt: "updated"}, found: true},
+		"update error":   {process: workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", Status: "running", UpdatedAt: "updated"}, found: true, updateErr: errors.New("update")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			executions := map[string]workflowmodel.WorkflowExecution{}

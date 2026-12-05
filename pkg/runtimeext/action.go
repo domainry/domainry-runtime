@@ -155,13 +155,13 @@ type HandlerDescriptor struct {
 	ConnectorCapabilities    []ActionConnectorCapability
 	FileCapabilities         []string
 	NotificationEventTypes   []string
-	CrossWorkspaceAggregates []CrossWorkspaceAggregateCapability
+	CrossTenantAggregates    []CrossTenantAggregateCapability
 	TargetOrganization       *ActionTargetOrganizationCapability
 	OrganizationUnitDelivery *OrganizationUnitDeliveryCapability
 	IdentityHandlerDelivery  *IdentityHandlerDeliveryCapability
 	AccountErasure           *AccountErasureCapability
 	OrganizationUnitCatalog  *OrganizationUnitCatalogCapability
-	WorkspaceIdentityUsage   *WorkspaceIdentityUsageCapability
+	TenantIdentityUsage      *TenantIdentityUsageCapability
 	Workflows                []WorkflowGrant
 }
 
@@ -252,7 +252,7 @@ func (d HandlerDescriptor) Validate() error {
 		workflows[key] = true
 	}
 	aggregates := map[string]bool{}
-	for _, capability := range d.CrossWorkspaceAggregates {
+	for _, capability := range d.CrossTenantAggregates {
 		key := strings.TrimSpace(capability.Key)
 		if key == "" || aggregates[key] || !capability.Valid() {
 			return ErrHandlerCapabilityInvalid
@@ -300,7 +300,7 @@ func (d HandlerDescriptor) Validate() error {
 	}
 	if d.IdentityHandlerDelivery != nil && d.TargetOrganization != nil {
 		for _, operation := range d.IdentityHandlerDelivery.Operations {
-			if operation == IdentityHandlerCreateWorkspace {
+			if operation == IdentityHandlerCreateTenant {
 				return ErrHandlerCapabilityInvalid
 			}
 		}
@@ -311,7 +311,7 @@ func (d HandlerDescriptor) Validate() error {
 	if d.OrganizationUnitCatalog != nil && !d.OrganizationUnitCatalog.Valid() {
 		return ErrHandlerCapabilityInvalid
 	}
-	if d.WorkspaceIdentityUsage != nil && !d.WorkspaceIdentityUsage.Valid() {
+	if d.TenantIdentityUsage != nil && !d.TenantIdentityUsage.Valid() {
 		return ErrHandlerCapabilityInvalid
 	}
 	return nil
@@ -334,7 +334,7 @@ func organizationUnitDeliveryTargetMatches(target *ActionTargetOrganizationCapab
 		switch operation {
 		case OrganizationUnitDeliveryCreate:
 			switch capability.ParentSource {
-			case OrganizationUnitParentSourceWorkspaceCompany:
+			case OrganizationUnitParentSourceTenantCompany:
 				if target.Source != TargetOrganizationSourceDeliveredOrganizationUnit {
 					return false
 				}

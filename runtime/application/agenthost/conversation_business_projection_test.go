@@ -69,7 +69,7 @@ func TestBusinessProjectionReusesOnlyExactCurrentPolicyAndSchema(t *testing.T) {
 		},
 		"revision":       func(p *principalmodel.Principal) { p.AccessBundle.AuthorizationRevision += "-changed" },
 		"bundle subject": func(p *principalmodel.Principal) { p.AccessBundle.Subject.SubjectID = "another-subject" },
-		"workspace":      func(p *principalmodel.Principal) { p.WorkspaceID = "another-workspace" },
+		"tenant":         func(p *principalmodel.Principal) { p.TenantID = "another-tenant" },
 		"role":           func(p *principalmodel.Principal) { p.RoleKey = "another-role" },
 		"system scope": func(p *principalmodel.Principal) {
 			p.SystemScope = principalmodel.NewSystemScope(principalmodel.SystemScopeInstallation, "projection-test")

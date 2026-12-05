@@ -50,11 +50,11 @@ func (r RecordStore) tryBeginRecordMutationOnce(ctx context.Context, request rec
 		request.LeaseTTL = 30 * time.Second
 	}
 	value := request.Execution
-	workspaceID, err := requireRecordWorkspaceID(value.WorkspaceID)
+	tenantID, err := requireRecordTenantID(value.TenantID)
 	if err != nil {
 		return recordmodel.RecordMutationClaimResult{}, err
 	}
-	value.WorkspaceID = workspaceID
+	value.TenantID = tenantID
 	value.Operation, value.ObjectKey, value.TargetID, value.IdempotencyKey = strings.TrimSpace(value.Operation), strings.TrimSpace(value.ObjectKey), strings.TrimSpace(value.TargetID), strings.TrimSpace(value.IdempotencyKey)
 	value.OperationID, err = recordMutationOperationID(value)
 	if err != nil {
@@ -68,7 +68,7 @@ func (r RecordStore) tryBeginRecordMutationOnce(ctx context.Context, request rec
 	if beginErr != nil {
 		return recordmodel.RecordMutationClaimResult{}, beginErr
 	}
-	if guardErr := r.store.GuardSubjectEvidenceWrite(ctx, tx, workspaceID, sharedoperation.TableName,
+	if guardErr := r.store.GuardSubjectEvidenceWrite(ctx, tx, tenantID, sharedoperation.TableName,
 		[]string{"operation_id", "owner", "resource_type", "resource_id", "requested_by"},
 		[]any{value.OperationID, recordMutationOwner, value.ObjectKey, value.TargetID, value.ActorID}); guardErr != nil {
 		_ = tx.Rollback()
@@ -79,7 +79,7 @@ func (r RecordStore) tryBeginRecordMutationOnce(ctx context.Context, request rec
 		if commitErr := tx.Commit(); commitErr != nil {
 			return recordmodel.RecordMutationClaimResult{}, commitErr
 		}
-		r.store.ObserveIdempotency(ctx, value.WorkspaceID, "record."+value.Operation, idempotency.OutcomeAcquired)
+		r.store.ObserveIdempotency(ctx, value.TenantID, "record."+value.Operation, idempotency.OutcomeAcquired)
 		return recordmodel.RecordMutationClaimResult{Decision: idempotency.DecisionAcquired, Execution: value}, nil
 	}
 	_ = tx.Rollback()
@@ -92,13 +92,13 @@ func (r RecordStore) tryBeginRecordMutationOnce(ctx context.Context, request rec
 	}
 	decision := idempotency.Classify(idempotency.ReceiptState{Status: idempotency.Status(current.Status), Fingerprint: current.RequestFingerprint, Lease: recordMutationLease(current)}, value.RequestFingerprint, now)
 	if decision != idempotency.DecisionAcquired {
-		r.store.ObserveIdempotency(ctx, value.WorkspaceID, "record."+value.Operation, idempotency.OutcomeForDecision(decision, false))
+		r.store.ObserveIdempotency(ctx, value.TenantID, "record."+value.Operation, idempotency.OutcomeForDecision(decision, false))
 		return recordmodel.RecordMutationClaimResult{Decision: decision, Execution: current}, nil
 	}
 	status, empty := string(idempotency.StatusProcessing), ""
 	resultJSON, metadataJSON := json.RawMessage(`{}`), json.RawMessage(recordMutationMetadataJSON(0))
 	changed, err := operationStore.PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: value.OperationID, Owner: recordMutationOwner, Kind: recordMutationKind,
+		TenantID: tenantID, OperationID: value.OperationID, Owner: recordMutationOwner, Kind: recordMutationKind,
 		RequestFingerprint: value.RequestFingerprint, LeaseExpiresAtOrBefore: now.Format(time.RFC3339Nano),
 		ReclaimableStatus: string(idempotency.StatusFailedRetryable), ExpiredLeaseStatus: string(idempotency.StatusProcessing),
 	}, sharedoperation.RecordChanges{
@@ -117,15 +117,15 @@ func (r RecordStore) tryBeginRecordMutationOnce(ctx context.Context, request rec
 		return recordmodel.RecordMutationClaimResult{}, fmt.Errorf("reclaimed record mutation receipt disappeared")
 	}
 	if changed {
-		r.store.ObserveIdempotency(ctx, value.WorkspaceID, "record."+value.Operation, idempotency.OutcomeReclaimed)
+		r.store.ObserveIdempotency(ctx, value.TenantID, "record."+value.Operation, idempotency.OutcomeReclaimed)
 		return recordmodel.RecordMutationClaimResult{Decision: idempotency.DecisionAcquired, Execution: current}, nil
 	}
-	r.store.ObserveIdempotency(ctx, value.WorkspaceID, "record."+value.Operation, idempotency.OutcomeInProgress)
+	r.store.ObserveIdempotency(ctx, value.TenantID, "record."+value.Operation, idempotency.OutcomeInProgress)
 	return recordmodel.RecordMutationClaimResult{Decision: idempotency.DecisionInProgress, Execution: current}, nil
 }
 
 func (r RecordStore) CommitRecordMutationExecution(ctx context.Context, commit transactionmodel.RecordMutationCommit, completion recordmodel.RecordMutationCompletion) (recordmodel.RecordMutationExecution, error) {
-	workspaceID, err := requireRecordWorkspaceID(completion.WorkspaceID)
+	tenantID, err := requireRecordTenantID(completion.TenantID)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
@@ -134,7 +134,7 @@ func (r RecordStore) CommitRecordMutationExecution(ctx context.Context, commit t
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := r.applyRecordMutationTx(ctx, tx, workspaceID, commit); err != nil {
+	if err := r.applyRecordMutationTx(ctx, tx, tenantID, commit); err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	resultJSON, err := database.MarshalTimeJSON(completion.Result)
@@ -145,23 +145,23 @@ func (r RecordStore) CommitRecordMutationExecution(ctx context.Context, commit t
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	filter, changes := recordMutationCompletionPatch(workspaceID, completion, resultJSON, 201, now)
+	filter, changes := recordMutationCompletionPatch(tenantID, completion, resultJSON, 201, now)
 	changed, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).PatchRecord(sharedoperation.WithExecutor(ctx, tx), filter, changes)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	if !changed {
-		r.observeRecordMutationLeaseLost(ctx, workspaceID, completion.OperationID)
+		r.observeRecordMutationLeaseLost(ctx, tenantID, completion.OperationID)
 		return recordmodel.RecordMutationExecution{}, mutation.MutationConflict("record_mutation_execution", completion.OperationID, mutation.MutationConflictLeaseLost, nil)
 	}
 	if err := tx.Commit(); err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
-	return r.findRecordMutationExecutionByID(ctx, workspaceID, completion.OperationID)
+	return r.findRecordMutationExecutionByID(ctx, tenantID, completion.OperationID)
 }
 
 func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, commits []transactionmodel.RecordMutationCommit, completion recordmodel.RecordMutationCompletion) (recordmodel.RecordMutationExecution, error) {
-	workspaceID, err := requireRecordWorkspaceID(completion.WorkspaceID)
+	tenantID, err := requireRecordTenantID(completion.TenantID)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
@@ -174,7 +174,7 @@ func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, com
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, commit := range commits {
-		if err := r.applyRecordMutationTx(ctx, tx, workspaceID, commit); err != nil {
+		if err := r.applyRecordMutationTx(ctx, tx, tenantID, commit); err != nil {
 			return recordmodel.RecordMutationExecution{}, err
 		}
 	}
@@ -186,23 +186,23 @@ func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, com
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	filter, changes := recordMutationCompletionPatch(workspaceID, completion, resultJSON, 204, now)
+	filter, changes := recordMutationCompletionPatch(tenantID, completion, resultJSON, 204, now)
 	changed, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).PatchRecord(sharedoperation.WithExecutor(ctx, tx), filter, changes)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	if !changed {
-		r.observeRecordMutationLeaseLost(ctx, workspaceID, completion.OperationID)
+		r.observeRecordMutationLeaseLost(ctx, tenantID, completion.OperationID)
 		return recordmodel.RecordMutationExecution{}, mutation.MutationConflict("record_mutation_execution", completion.OperationID, mutation.MutationConflictLeaseLost, nil)
 	}
 	if err := tx.Commit(); err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
-	return r.findRecordMutationExecutionByID(ctx, workspaceID, completion.OperationID)
+	return r.findRecordMutationExecutionByID(ctx, tenantID, completion.OperationID)
 }
 
 func (r RecordStore) CompleteRecordMutationExecution(ctx context.Context, completion recordmodel.RecordMutationCompletion) (recordmodel.RecordMutationExecution, error) {
-	workspaceID, err := requireRecordWorkspaceID(completion.WorkspaceID)
+	tenantID, err := requireRecordTenantID(completion.TenantID)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
@@ -218,21 +218,21 @@ func (r RecordStore) CompleteRecordMutationExecution(ctx context.Context, comple
 	if responseStatus == 0 {
 		responseStatus = 200
 	}
-	filter, changes := recordMutationCompletionPatch(workspaceID, completion, resultJSON, responseStatus, now)
+	filter, changes := recordMutationCompletionPatch(tenantID, completion, resultJSON, responseStatus, now)
 	changed, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).PatchRecord(ctx, filter, changes)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	if !changed {
-		r.observeRecordMutationLeaseLost(ctx, workspaceID, completion.OperationID)
+		r.observeRecordMutationLeaseLost(ctx, tenantID, completion.OperationID)
 		return recordmodel.RecordMutationExecution{}, mutation.MutationConflict("record_mutation_execution", completion.OperationID, mutation.MutationConflictLeaseLost, nil)
 	}
-	return r.findRecordMutationExecutionByID(ctx, workspaceID, completion.OperationID)
+	return r.findRecordMutationExecutionByID(ctx, tenantID, completion.OperationID)
 }
 
-func (r RecordStore) observeRecordMutationLeaseLost(ctx context.Context, workspaceID, executionID string) {
-	if execution, err := r.findRecordMutationExecutionByID(ctx, workspaceID, executionID); err == nil {
-		r.store.ObserveIdempotency(ctx, execution.WorkspaceID, "record."+execution.Operation, idempotency.OutcomeLeaseLost)
+func (r RecordStore) observeRecordMutationLeaseLost(ctx context.Context, tenantID, executionID string) {
+	if execution, err := r.findRecordMutationExecutionByID(ctx, tenantID, executionID); err == nil {
+		r.store.ObserveIdempotency(ctx, execution.TenantID, "record."+execution.Operation, idempotency.OutcomeLeaseLost)
 	}
 }
 
@@ -242,7 +242,7 @@ func (r RecordStore) findRecordMutationExecution(ctx context.Context, scope reco
 		return recordmodel.RecordMutationExecution{}, false, err
 	}
 	record, found, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).GetRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: scope.WorkspaceID, OperationID: operationID, Owner: recordMutationOwner, Kind: recordMutationKind,
+		TenantID: scope.TenantID, OperationID: operationID, Owner: recordMutationOwner, Kind: recordMutationKind,
 	})
 	if err != nil || !found {
 		return recordmodel.RecordMutationExecution{}, found, err
@@ -255,13 +255,13 @@ func (r RecordStore) FindRecordMutationExecution(ctx context.Context, scope reco
 	return r.findRecordMutationExecution(ctx, scope)
 }
 
-func (r RecordStore) findRecordMutationExecutionByID(ctx context.Context, workspaceID, id string) (recordmodel.RecordMutationExecution, error) {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) findRecordMutationExecutionByID(ctx context.Context, tenantID, id string) (recordmodel.RecordMutationExecution, error) {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	record, found, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).GetRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: strings.TrimSpace(id), Owner: recordMutationOwner, Kind: recordMutationKind,
+		TenantID: tenantID, OperationID: strings.TrimSpace(id), Owner: recordMutationOwner, Kind: recordMutationKind,
 	})
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
@@ -272,7 +272,7 @@ func (r RecordStore) findRecordMutationExecutionByID(ctx context.Context, worksp
 	return recordMutationExecution(record)
 }
 
-func recordMutationCompletionPatch(workspaceID string, completion recordmodel.RecordMutationCompletion, resultJSON json.RawMessage, responseStatus int, now time.Time) (sharedoperation.RecordFilter, sharedoperation.RecordChanges) {
+func recordMutationCompletionPatch(tenantID string, completion recordmodel.RecordMutationCompletion, resultJSON json.RawMessage, responseStatus int, now time.Time) (sharedoperation.RecordFilter, sharedoperation.RecordChanges) {
 	status := idempotency.StatusSucceeded
 	errorCode := strings.TrimSpace(completion.ErrorCode)
 	if errorCode != "" {
@@ -290,7 +290,7 @@ func recordMutationCompletionPatch(workspaceID string, completion recordmodel.Re
 	statusValue, metadataJSON := string(status), json.RawMessage(recordMutationMetadataJSON(responseStatus))
 	expiresAt, finishedAt, token := completion.ExpiresAt.UTC().Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), completion.FencingToken
 	return sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: completion.OperationID, Owner: recordMutationOwner, Kind: recordMutationKind,
+		TenantID: tenantID, OperationID: completion.OperationID, Owner: recordMutationOwner, Kind: recordMutationKind,
 		LeaseOwner: strings.TrimSpace(completion.LeaseOwner), FencingToken: &token, Status: string(idempotency.StatusProcessing),
 	}, sharedoperation.RecordChanges{
 		Status: &statusValue, ResultJSON: &resultJSON, MetadataJSON: &metadataJSON, ErrorCode: &errorCode,
@@ -306,7 +306,7 @@ func recordMutationRecord(value recordmodel.RecordMutationExecution, resultJSON 
 		failureClass = "terminal"
 	}
 	return sharedoperation.Record{
-		ID: value.ID, OperationID: value.OperationID, WorkspaceID: value.WorkspaceID, Owner: recordMutationOwner, Kind: recordMutationKind,
+		ID: value.ID, OperationID: value.OperationID, TenantID: value.TenantID, Owner: recordMutationOwner, Kind: recordMutationKind,
 		ActionKey: value.Operation, ResourceType: value.ObjectKey, ResourceID: value.TargetID,
 		IdempotencyKey: value.OperationID, RequestFingerprint: value.RequestFingerprint, RequestedBy: value.ActorID, Reference: value.IdempotencyKey,
 		Status: value.Status, StatusURL: "/operations/" + value.OperationID, ResultJSON: resultJSON,
@@ -328,7 +328,7 @@ func recordMutationMetadataJSON(responseStatus int) string {
 
 func recordMutationExecution(record sharedoperation.Record) (recordmodel.RecordMutationExecution, error) {
 	value := recordmodel.RecordMutationExecution{
-		ID: record.ID, OperationID: record.OperationID, WorkspaceID: record.WorkspaceID, Operation: record.ActionKey, ObjectKey: record.ResourceType, TargetID: record.ResourceID,
+		ID: record.ID, OperationID: record.OperationID, TenantID: record.TenantID, Operation: record.ActionKey, ObjectKey: record.ResourceType, TargetID: record.ResourceID,
 		RequestFingerprint: record.RequestFingerprint, ActorID: record.RequestedBy, IdempotencyKey: record.Reference, Status: record.Status,
 		ErrorCode: record.ErrorCode, LeaseOwner: record.LeaseOwner, LeaseExpiresAt: record.LeaseExpiresAt, FencingToken: record.FencingToken,
 		ExpiresAt: record.ExpiresAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
@@ -349,7 +349,7 @@ func recordMutationExecution(record sharedoperation.Record) (recordmodel.RecordM
 }
 
 func recordMutationOperationID(value recordmodel.RecordMutationExecution) (string, error) {
-	sum := sha256.Sum256([]byte(strings.Join([]string{strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.Operation), strings.TrimSpace(value.ObjectKey), strings.TrimSpace(value.TargetID), strings.TrimSpace(value.IdempotencyKey)}, "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{strings.TrimSpace(value.TenantID), strings.TrimSpace(value.Operation), strings.TrimSpace(value.ObjectKey), strings.TrimSpace(value.TargetID), strings.TrimSpace(value.IdempotencyKey)}, "\x00")))
 	return entityid.Derive("op", "runtime.record-mutation", hex.EncodeToString(sum[:]))
 }
 

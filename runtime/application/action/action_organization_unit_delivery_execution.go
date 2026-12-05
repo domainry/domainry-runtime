@@ -54,7 +54,7 @@ func (e *businessActionExecution) CreateOrganizationUnit(ctx context.Context, re
 	if err != nil {
 		return runtimeext.OrganizationUnitDeliveryResult{}, err
 	}
-	organizationID, err := stableOrganizationUnitID(e.workspace.ID, e.identity.ExecutionID)
+	organizationID, err := stableOrganizationUnitID(e.tenant.ID, e.identity.ExecutionID)
 	if err != nil {
 		return runtimeext.OrganizationUnitDeliveryResult{}, apperror.New(apperror.KindInternal, "identity.organization_unit_delivery.identity_invalid", err, nil)
 	}
@@ -190,7 +190,7 @@ func (e *businessActionExecution) organizationUnitParentID(ctx context.Context) 
 		return "", apperror.New(apperror.KindInternal, "backend.action.organization_unit_delivery_contract_invalid", nil, nil)
 	}
 	switch e.organizationUnitGrant.ParentSource {
-	case runtimeext.OrganizationUnitParentSourceWorkspaceCompany:
+	case runtimeext.OrganizationUnitParentSourceTenantCompany:
 		parentID := strings.TrimSpace(e.principal.OrgID)
 		if parentID == "" {
 			return "", apperror.New(apperror.KindForbidden, "backend.action.target_organization_denied", nil, nil)
@@ -207,6 +207,6 @@ func (e *businessActionExecution) organizationUnitParentID(ctx context.Context) 
 	}
 }
 
-func stableOrganizationUnitID(workspaceID, executionID string) (string, error) {
-	return entityid.Derive("org", "runtime.action.organization-unit", workspaceID, executionID)
+func stableOrganizationUnitID(tenantID, executionID string) (string, error) {
+	return entityid.Derive("org", "runtime.action.organization-unit", tenantID, executionID)
 }

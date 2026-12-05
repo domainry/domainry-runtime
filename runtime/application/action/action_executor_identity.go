@@ -66,7 +66,7 @@ func (e *businessActionExecution) VerifyFileClean(ctx context.Context, request r
 	if e.dependencies.VerifyFileClean == nil {
 		return runtimeext.FileVerificationEvidence{}, missingExecutorPort("verify_file_clean")
 	}
-	return e.dependencies.VerifyFileClean(uploadapplication.WithUploadClaimPrincipal(e.unitOfWork.executionContext(ctx), e.invocation.Principal), e.workspace.ID, request)
+	return e.dependencies.VerifyFileClean(uploadapplication.WithUploadClaimPrincipal(e.unitOfWork.executionContext(ctx), e.invocation.Principal), e.tenant.ID, request)
 }
 
 func (e *businessActionExecution) OpenVerifiedFile(ctx context.Context, request runtimeext.VerifiedFileRequest) (runtimeext.VerifiedFile, error) {
@@ -88,7 +88,7 @@ func (e *businessActionExecution) OpenVerifiedFile(ctx context.Context, request 
 	if e.dependencies.OpenVerifiedFile == nil {
 		return runtimeext.VerifiedFile{}, missingExecutorPort("open_verified_file")
 	}
-	return e.dependencies.OpenVerifiedFile(e.unitOfWork.executionContext(ctx), e.workspace.ID, request)
+	return e.dependencies.OpenVerifiedFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, request)
 }
 
 func (e *businessActionExecution) IssueFileDownload(ctx context.Context, request runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error) {
@@ -110,7 +110,7 @@ func (e *businessActionExecution) IssueFileDownload(ctx context.Context, request
 	if e.dependencies.IssueFileDownload == nil {
 		return runtimeext.FileDownloadTicket{}, missingExecutorPort("issue_file_download")
 	}
-	return e.dependencies.IssueFileDownload(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.principal, request)
+	return e.dependencies.IssueFileDownload(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.principal, request)
 }
 
 func (e *businessActionExecution) fileBindingMatches(result runtimeext.RecordQueryResult, objectKey, fieldKey, fileID string) bool {
@@ -148,7 +148,7 @@ func (e *businessActionExecution) CreateDerivedFile(ctx context.Context, request
 	if e.dependencies.CreateDerivedFile == nil {
 		return runtimeext.DerivedFileEvidence{}, missingExecutorPort("create_derived_file")
 	}
-	return e.dependencies.CreateDerivedFile(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.invocation.Principal, request)
+	return e.dependencies.CreateDerivedFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.invocation.Principal, request)
 }
 
 func (e *businessActionExecution) ReadKnowledgeFile(ctx context.Context, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {
@@ -167,7 +167,7 @@ func (e *businessActionExecution) ReadKnowledgeFile(ctx context.Context, request
 		return runtimeext.KnowledgeFileEvidence{}, err
 	}
 	defer lease.Release()
-	return e.dependencies.ReadKnowledgeFile(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.principal, request)
+	return e.dependencies.ReadKnowledgeFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.principal, request)
 }
 
 func (e *businessActionExecution) BindKnowledgeFile(ctx context.Context, request runtimeext.KnowledgeFileBindingRequest) error {
@@ -187,7 +187,7 @@ func (e *businessActionExecution) BindKnowledgeFile(ctx context.Context, request
 		return err
 	}
 	defer lease.Release()
-	return e.dependencies.BindKnowledgeFile(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.principal, request)
+	return e.dependencies.BindKnowledgeFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.principal, request)
 }
 
 func (e *businessActionExecution) RunBusinessJob(ctx context.Context, request runtimeext.BusinessJobRequest) (runtimeext.BusinessJobReceipt, error) {
@@ -208,7 +208,7 @@ func (e *businessActionExecution) RunBusinessJob(ctx context.Context, request ru
 	if _, err := e.unitOfWork.beginDeferredWriting(ctx); err != nil {
 		return runtimeext.BusinessJobReceipt{}, err
 	}
-	commit, receipt, err := e.dependencies.StageBusinessJob(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.invocation.Principal, request)
+	commit, receipt, err := e.dependencies.StageBusinessJob(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.invocation.Principal, request)
 	if err != nil {
 		return runtimeext.BusinessJobReceipt{}, err
 	}

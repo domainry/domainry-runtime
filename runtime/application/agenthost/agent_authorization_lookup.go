@@ -14,7 +14,7 @@ func agentAuthorizationError(code, revision string) error {
 }
 
 func agentPrincipalReference(principal principalmodel.Principal) agentsdk.PrincipalReference {
-	return agentsdk.PrincipalReference{UserID: principal.UserID, RoleKey: principal.RoleKey, WorkspaceID: principal.WorkspaceID, AuthorizationRevision: principal.AuthorizationRevision}
+	return agentsdk.PrincipalReference{UserID: principal.UserID, RoleKey: principal.RoleKey, TenantID: principal.TenantID, AuthorizationRevision: principal.AuthorizationRevision}
 }
 
 func findAgentServicePrincipal(snapshot appschemamodel.ApplicationSchemaSnapshot, key string) (agentsdk.AgentServicePrincipalBinding, bool) {

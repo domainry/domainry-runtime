@@ -10,7 +10,7 @@ import (
 func validOperationsCommand(now time.Time) operationsmodel.OperationsCommand {
 	return operationsmodel.OperationsCommand{
 		OperationID: "op_11111111111111111111111111111111", Owner: "scheduler", Kind: "scheduler.retry", ActionKey: "scheduler.retry",
-		Scope:          operationsmodel.OperationsScope{WorkspaceID: "workspace", ResourceType: "run", ResourceID: "run-1"},
+		Scope:          operationsmodel.OperationsScope{TenantID: "tenant", ResourceType: "run", ResourceID: "run-1"},
 		IdempotencyKey: "key", RequestFingerprint: "fingerprint", RequestedBy: "operator",
 		Reason: "recover", Reference: "INC-1", Status: operationsmodel.OperationsStatusCreated,
 		CreatedAt: now, UpdatedAt: now,
@@ -33,7 +33,7 @@ func TestOperationsValidateCommandCompleteMatrix(t *testing.T) {
 		{name: "requester", mutate: func(command *operationsmodel.OperationsCommand) { command.RequestedBy = "" }},
 		{name: "reason", mutate: func(command *operationsmodel.OperationsCommand) { command.Reason = "" }},
 		{name: "resource type", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.ResourceType = "" }},
-		{name: "no scope", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.WorkspaceID = "" }},
+		{name: "no scope", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.TenantID = "" }},
 		{name: "both scopes", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.SystemPurpose = "recovery" }},
 		{name: "status", mutate: func(command *operationsmodel.OperationsCommand) {
 			command.Status = operationsmodel.OperationsStatusStarted
@@ -53,7 +53,7 @@ func TestOperationsValidateCommandCompleteMatrix(t *testing.T) {
 		})
 	}
 	system := base
-	system.Scope.WorkspaceID, system.Scope.SystemPurpose = "", "disaster recovery"
+	system.Scope.TenantID, system.Scope.SystemPurpose = "", "disaster recovery"
 	if err := OperationsValidateCommand(system); err != nil {
 		t.Fatalf("system-scoped command: %v", err)
 	}
@@ -102,40 +102,40 @@ func TestOperationsClassifySubmissionShortCircuitOutcomes(t *testing.T) {
 	}
 }
 
-func validCrossWorkspaceCommand(now time.Time) operationsmodel.CrossWorkspaceCommand {
-	return operationsmodel.CrossWorkspaceCommand{
-		ID: "operation", Purpose: operationsmodel.CrossWorkspaceSupport,
-		SourceWorkspaceID: "workspace-a", TargetWorkspaceID: "workspace-b", ActorID: "operator",
+func validCrossTenantCommand(now time.Time) operationsmodel.CrossTenantCommand {
+	return operationsmodel.CrossTenantCommand{
+		ID: "operation", Purpose: operationsmodel.CrossTenantSupport,
+		SourceTenantID: "tenant-a", TargetTenantID: "tenant-b", ActorID: "operator",
 		Reason: "support", Reference: "INC-1", RequestedAt: now,
 	}
 }
 
-func TestCrossWorkspaceAndBreakGlassCompleteMatrix(t *testing.T) {
+func TestCrossTenantAndBreakGlassCompleteMatrix(t *testing.T) {
 	now := time.Now().UTC()
-	base := validCrossWorkspaceCommand(now)
+	base := validCrossTenantCommand(now)
 	for _, test := range []struct {
 		name   string
-		mutate func(*operationsmodel.CrossWorkspaceCommand)
+		mutate func(*operationsmodel.CrossTenantCommand)
 	}{
-		{name: "unknown purpose", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.Purpose = "unknown" }},
-		{name: "id", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.ID = "" }},
-		{name: "source", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.SourceWorkspaceID = "" }},
-		{name: "target", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.TargetWorkspaceID = "" }},
-		{name: "same workspace", mutate: func(command *operationsmodel.CrossWorkspaceCommand) {
-			command.TargetWorkspaceID = command.SourceWorkspaceID
+		{name: "unknown purpose", mutate: func(command *operationsmodel.CrossTenantCommand) { command.Purpose = "unknown" }},
+		{name: "id", mutate: func(command *operationsmodel.CrossTenantCommand) { command.ID = "" }},
+		{name: "source", mutate: func(command *operationsmodel.CrossTenantCommand) { command.SourceTenantID = "" }},
+		{name: "target", mutate: func(command *operationsmodel.CrossTenantCommand) { command.TargetTenantID = "" }},
+		{name: "same tenant", mutate: func(command *operationsmodel.CrossTenantCommand) {
+			command.TargetTenantID = command.SourceTenantID
 		}},
-		{name: "source wildcard", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.SourceWorkspaceID = "*" }},
-		{name: "target wildcard", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.TargetWorkspaceID = "*" }},
-		{name: "actor", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.ActorID = "" }},
-		{name: "reason", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.Reason = "" }},
-		{name: "reference", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.Reference = "" }},
-		{name: "requested at", mutate: func(command *operationsmodel.CrossWorkspaceCommand) { command.RequestedAt = time.Time{} }},
+		{name: "source wildcard", mutate: func(command *operationsmodel.CrossTenantCommand) { command.SourceTenantID = "*" }},
+		{name: "target wildcard", mutate: func(command *operationsmodel.CrossTenantCommand) { command.TargetTenantID = "*" }},
+		{name: "actor", mutate: func(command *operationsmodel.CrossTenantCommand) { command.ActorID = "" }},
+		{name: "reason", mutate: func(command *operationsmodel.CrossTenantCommand) { command.Reason = "" }},
+		{name: "reference", mutate: func(command *operationsmodel.CrossTenantCommand) { command.Reference = "" }},
+		{name: "requested at", mutate: func(command *operationsmodel.CrossTenantCommand) { command.RequestedAt = time.Time{} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			command := base
 			test.mutate(&command)
-			if err := OperationsValidateCrossWorkspaceCommand(command, now); err == nil {
-				t.Fatal("expected invalid cross-workspace command")
+			if err := OperationsValidateCrossTenantCommand(command, now); err == nil {
+				t.Fatal("expected invalid cross-tenant command")
 			}
 		})
 	}
@@ -163,90 +163,90 @@ func TestCrossWorkspaceAndBreakGlassCompleteMatrix(t *testing.T) {
 		})
 	}
 	base.BreakGlass = &validGrant
-	if err := OperationsValidateCrossWorkspaceCommand(base, now); err != nil {
+	if err := OperationsValidateCrossTenantCommand(base, now); err != nil {
 		t.Fatalf("valid break glass: %v", err)
 	}
 }
 
-func TestWorkspaceDeletionAndLeaseReleaseCompleteMatrix(t *testing.T) {
+func TestTenantDeletionAndLeaseReleaseCompleteMatrix(t *testing.T) {
 	now := time.Now().UTC()
-	base := operationsmodel.WorkspaceDeletion{WorkspaceID: "workspace", ActorID: "operator", Reason: "closure", Reference: "REQ-1", UpdatedAt: now}
+	base := operationsmodel.TenantDeletion{TenantID: "tenant", ActorID: "operator", Reason: "closure", Reference: "REQ-1", UpdatedAt: now}
 	current := base
-	current.State = operationsmodel.WorkspaceDeletionActive
+	current.State = operationsmodel.TenantDeletionActive
 	next := base
-	next.State = operationsmodel.WorkspaceDeletionFrozen
-	for _, mutate := range []func(*operationsmodel.WorkspaceDeletion, *operationsmodel.WorkspaceDeletion){
-		func(current, _ *operationsmodel.WorkspaceDeletion) { current.WorkspaceID = "" },
-		func(_, next *operationsmodel.WorkspaceDeletion) { next.WorkspaceID = "other" },
-		func(_, next *operationsmodel.WorkspaceDeletion) { next.ActorID = "" },
-		func(_, next *operationsmodel.WorkspaceDeletion) { next.Reason = "" },
-		func(_, next *operationsmodel.WorkspaceDeletion) { next.Reference = "" },
-		func(_, next *operationsmodel.WorkspaceDeletion) { next.UpdatedAt = time.Time{} },
+	next.State = operationsmodel.TenantDeletionFrozen
+	for _, mutate := range []func(*operationsmodel.TenantDeletion, *operationsmodel.TenantDeletion){
+		func(current, _ *operationsmodel.TenantDeletion) { current.TenantID = "" },
+		func(_, next *operationsmodel.TenantDeletion) { next.TenantID = "other" },
+		func(_, next *operationsmodel.TenantDeletion) { next.ActorID = "" },
+		func(_, next *operationsmodel.TenantDeletion) { next.Reason = "" },
+		func(_, next *operationsmodel.TenantDeletion) { next.Reference = "" },
+		func(_, next *operationsmodel.TenantDeletion) { next.UpdatedAt = time.Time{} },
 	} {
 		invalidCurrent, invalidNext := current, next
 		mutate(&invalidCurrent, &invalidNext)
-		if err := OperationsTransitionWorkspaceDeletion(invalidCurrent, invalidNext, now); err == nil {
+		if err := OperationsTransitionTenantDeletion(invalidCurrent, invalidNext, now); err == nil {
 			t.Fatal("expected invalid deletion audit context")
 		}
 	}
-	if err := OperationsTransitionWorkspaceDeletion(current, next, now); err != nil {
+	if err := OperationsTransitionTenantDeletion(current, next, now); err != nil {
 		t.Fatal(err)
 	}
 	frozen := next
 	exported := base
-	exported.State = operationsmodel.WorkspaceDeletionExported
-	if err := OperationsTransitionWorkspaceDeletion(frozen, exported, now); err == nil {
+	exported.State = operationsmodel.TenantDeletionExported
+	if err := OperationsTransitionTenantDeletion(frozen, exported, now); err == nil {
 		t.Fatal("export without evidence accepted")
 	}
 	exported.ExportReference = "export://1"
-	if err := OperationsTransitionWorkspaceDeletion(frozen, exported, now); err != nil {
+	if err := OperationsTransitionTenantDeletion(frozen, exported, now); err != nil {
 		t.Fatal(err)
 	}
 	retained := base
-	retained.State = operationsmodel.WorkspaceDeletionRetained
+	retained.State = operationsmodel.TenantDeletionRetained
 	for _, retention := range []time.Time{{}, now, now.Add(-time.Second)} {
 		retained.RetentionUntil = retention
-		if err := OperationsTransitionWorkspaceDeletion(exported, retained, now); err == nil {
+		if err := OperationsTransitionTenantDeletion(exported, retained, now); err == nil {
 			t.Fatal("invalid retention window accepted")
 		}
 	}
 	retained.RetentionUntil = now.Add(time.Hour)
-	if err := OperationsTransitionWorkspaceDeletion(exported, retained, now); err != nil {
+	if err := OperationsTransitionTenantDeletion(exported, retained, now); err != nil {
 		t.Fatal(err)
 	}
 	cleanup := base
-	cleanup.State = operationsmodel.WorkspaceDeletionCleanupPending
-	for _, mutate := range []func(*operationsmodel.WorkspaceDeletion){
-		func(current *operationsmodel.WorkspaceDeletion) { current.LegalHold = true },
-		func(current *operationsmodel.WorkspaceDeletion) { current.RetentionUntil = time.Time{} },
-		func(current *operationsmodel.WorkspaceDeletion) { current.RetentionUntil = now.Add(time.Second) },
+	cleanup.State = operationsmodel.TenantDeletionCleanupPending
+	for _, mutate := range []func(*operationsmodel.TenantDeletion){
+		func(current *operationsmodel.TenantDeletion) { current.LegalHold = true },
+		func(current *operationsmodel.TenantDeletion) { current.RetentionUntil = time.Time{} },
+		func(current *operationsmodel.TenantDeletion) { current.RetentionUntil = now.Add(time.Second) },
 	} {
 		blocked := retained
 		mutate(&blocked)
-		if err := OperationsTransitionWorkspaceDeletion(blocked, cleanup, now); err == nil {
+		if err := OperationsTransitionTenantDeletion(blocked, cleanup, now); err == nil {
 			t.Fatal("blocked cleanup accepted")
 		}
 	}
 	retained.RetentionUntil = now
-	if err := OperationsTransitionWorkspaceDeletion(retained, cleanup, now); err != nil {
+	if err := OperationsTransitionTenantDeletion(retained, cleanup, now); err != nil {
 		t.Fatal(err)
 	}
 	deleted := base
-	deleted.State = operationsmodel.WorkspaceDeletionDeleted
-	if err := OperationsTransitionWorkspaceDeletion(cleanup, deleted, now); err == nil {
+	deleted.State = operationsmodel.TenantDeletionDeleted
+	if err := OperationsTransitionTenantDeletion(cleanup, deleted, now); err == nil {
 		t.Fatal("deletion without cleanup evidence accepted")
 	}
 	deleted.CleanupEvidence = "cleanup-1"
-	if err := OperationsTransitionWorkspaceDeletion(cleanup, deleted, now); err != nil {
+	if err := OperationsTransitionTenantDeletion(cleanup, deleted, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := OperationsTransitionWorkspaceDeletion(current, deleted, now); err == nil {
+	if err := OperationsTransitionTenantDeletion(current, deleted, now); err == nil {
 		t.Fatal("invalid deletion transition accepted")
 	}
-	for _, wrongCurrent := range []operationsmodel.WorkspaceDeletion{frozen, exported, retained, cleanup} {
+	for _, wrongCurrent := range []operationsmodel.TenantDeletion{frozen, exported, retained, cleanup} {
 		wrongNext := base
 		wrongNext.State = wrongCurrent.State
-		if err := OperationsTransitionWorkspaceDeletion(wrongCurrent, wrongNext, now); err == nil {
+		if err := OperationsTransitionTenantDeletion(wrongCurrent, wrongNext, now); err == nil {
 			t.Fatalf("same-state deletion transition %s accepted", wrongCurrent.State)
 		}
 	}

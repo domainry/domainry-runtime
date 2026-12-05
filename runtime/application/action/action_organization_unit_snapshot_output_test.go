@@ -89,7 +89,7 @@ func TestPublishedOrganizationUnitSnapshotRequiresCatalogAndListGrants(t *testin
 	descriptor.OrganizationUnitDelivery = &runtimeext.OrganizationUnitDeliveryCapability{
 		Operations:   []runtimeext.OrganizationUnitDeliveryOperation{runtimeext.OrganizationUnitDeliveryCreate},
 		NodeTypes:    []runtimeext.OrganizationUnitNodeType{runtimeext.OrganizationUnitNodeType("store")},
-		ParentSource: runtimeext.OrganizationUnitParentSourceWorkspaceCompany,
+		ParentSource: runtimeext.OrganizationUnitParentSourceTenantCompany,
 	}
 	if err := validateOrganizationUnitSnapshotOutput(action, descriptor); err == nil {
 		t.Fatal("snapshot with a side-effecting Organization capability was accepted")

@@ -21,9 +21,9 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
+	tenantaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/tenantaggregate/contract"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
-	workspaceaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/workspaceaggregate/contract"
 )
 
 type ActionExecutionResult struct {
@@ -63,20 +63,20 @@ type BusinessHandlerExecutionDependencies struct {
 	StageBusinessJob                  func(context.Context, string, principalmodel.Principal, runtimeext.BusinessJobRequest) (transactionmodel.RecordMutationCommit, runtimeext.BusinessJobReceipt, error)
 	ObjectForKey                      func(string) (definitionmodel.ObjectSchema, bool)
 	NormalizeAggregateQuery           func(definitionmodel.ObjectSchema, recordmodel.RecordListQuery, principalmodel.Principal) recordmodel.RecordListQuery
-	WorkspaceAggregateCatalog         workspaceaggregatecontract.Catalog
-	WorkspaceActiveResolver           workspaceaggregatecontract.ActiveResolver
-	WorkspaceUsageResolver            workspaceaggregatecontract.UsageResolver
-	WorkspaceAggregateRepository      workspaceaggregatecontract.Repository
-	AuditWorkspaceAggregate           func(context.Context, WorkspaceAggregateAudit) error
-	AuditWorkspaceIdentityUsage       func(context.Context, WorkspaceIdentityUsageAudit) error
-	WorkspaceIdentityUsageCursor      WorkspaceIdentityUsageCursorCodec
-	AuthorizeWorkspaceIdentityUsage   func(context.Context, string) (identitysdk.WorkspaceIdentityUsageAuthorization, error)
+	TenantAggregateCatalog            tenantaggregatecontract.Catalog
+	TenantActiveResolver              tenantaggregatecontract.ActiveResolver
+	TenantUsageResolver               tenantaggregatecontract.UsageResolver
+	TenantAggregateRepository         tenantaggregatecontract.Repository
+	AuditTenantAggregate              func(context.Context, TenantAggregateAudit) error
+	AuditTenantIdentityUsage          func(context.Context, TenantIdentityUsageAudit) error
+	TenantIdentityUsageCursor         TenantIdentityUsageCursorCodec
+	AuthorizeTenantIdentityUsage      func(context.Context, string) (identitysdk.TenantIdentityUsageAuthorization, error)
 	ResolveRecordTargetOrganization   func(context.Context, definitionmodel.ActionSchema, actionmodel.ActionInvocation) (string, error)
 	BindOrganizationUnitDelivery      func(context.Context) (organizationunit.Delivery, error)
 	BindIdentityHandlerDelivery       func(context.Context) (identitysdk.HandlerDelivery, error)
 	StageApprovedAccountErasure       func(context.Context, lifecyclecontract.AccountErasureApproval) (lifecyclemodel.SubjectRequest, error)
 	GetAccountErasure                 func(context.Context, lifecyclecontract.AccountErasureReference) (lifecyclemodel.SubjectRequest, error)
-	BindWorkspaceIdentityUsage        func(context.Context) (identitysdk.WorkspaceIdentityUsageAggregate, error)
+	BindTenantIdentityUsage           func(context.Context) (identitysdk.TenantIdentityUsageAggregate, error)
 	ResolveProfileBindingField        func(string, string) (string, bool)
 	StageWorkflowWithdrawal           func(context.Context, runtimeext.WorkflowWithdrawal, string, principalmodel.Principal) (transactionmodel.WorkflowWithdrawalCommit, error)
 	StageWorkflowStart                func(context.Context, workflowmodel.WorkflowRouteStartRequest, principalmodel.Principal) (transactionmodel.WorkflowStartCommit, error)
@@ -116,7 +116,7 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 		identity:                     identity,
 		applicationTimeZone:          timeZone,
 		principal:                    toRuntimeextPrincipal(invocation.Principal),
-		workspace:                    runtimeext.Workspace{ID: invocation.Principal.WorkspaceID},
+		tenant:                       runtimeext.Tenant{ID: invocation.Principal.TenantID},
 		invocation:                   invocation,
 		action:                       action,
 		unitOfWork:                   governed.unitOfWork,
@@ -124,13 +124,13 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 		notificationGrants:           append([]string(nil), descriptor.NotificationEventTypes...),
 		fileGrants:                   append([]string(nil), descriptor.FileCapabilities...),
 		objectGrants:                 append([]runtimeext.ActionObjectCapability(nil), descriptor.ObjectCapabilities...),
-		aggregateGrants:              append([]runtimeext.CrossWorkspaceAggregateCapability(nil), descriptor.CrossWorkspaceAggregates...),
+		aggregateGrants:              append([]runtimeext.CrossTenantAggregateCapability(nil), descriptor.CrossTenantAggregates...),
 		targetGrant:                  cloneTargetOrganizationCapability(descriptor.TargetOrganization),
 		organizationUnitGrant:        cloneOrganizationUnitDeliveryCapability(descriptor.OrganizationUnitDelivery),
 		identityGrant:                cloneIdentityHandlerDeliveryCapability(descriptor.IdentityHandlerDelivery),
 		accountErasureGrant:          cloneAccountErasureCapability(descriptor.AccountErasure),
 		organizationUnitCatalogGrant: cloneOrganizationUnitCatalogCapability(descriptor.OrganizationUnitCatalog),
-		workspaceUsageGrant:          cloneWorkspaceIdentityUsageCapability(descriptor.WorkspaceIdentityUsage),
+		tenantUsageGrant:             cloneTenantIdentityUsageCapability(descriptor.TenantIdentityUsage),
 		workflowGrants:               cloneWorkflowGrants(descriptor.Workflows),
 	}
 	if requestIdentity, ok := identitysdk.RequestIdentityFromContext(ctx); ok {
@@ -250,7 +250,7 @@ type businessActionExecution struct {
 	identity                       runtimeext.ExecutionIdentity
 	applicationTimeZone            string
 	principal                      runtimeext.Principal
-	workspace                      runtimeext.Workspace
+	tenant                         runtimeext.Tenant
 	invocation                     actionmodel.ActionInvocation
 	action                         definitionmodel.ActionSchema
 	unitOfWork                     *actionUnitOfWork
@@ -258,7 +258,7 @@ type businessActionExecution struct {
 	notificationGrants             []string
 	fileGrants                     []string
 	objectGrants                   []runtimeext.ActionObjectCapability
-	aggregateGrants                []runtimeext.CrossWorkspaceAggregateCapability
+	aggregateGrants                []runtimeext.CrossTenantAggregateCapability
 	targetGrant                    *runtimeext.ActionTargetOrganizationCapability
 	organizationUnitGrant          *runtimeext.OrganizationUnitDeliveryCapability
 	identityGrant                  *runtimeext.IdentityHandlerDeliveryCapability
@@ -266,7 +266,7 @@ type businessActionExecution struct {
 	accountErasureCalls            int
 	accountErasureOK               bool
 	organizationUnitCatalogGrant   *runtimeext.OrganizationUnitCatalogCapability
-	workspaceUsageGrant            *runtimeext.WorkspaceIdentityUsageCapability
+	tenantUsageGrant               *runtimeext.TenantIdentityUsageCapability
 	workflowGrants                 []runtimeext.WorkflowGrant
 	workflowStarts                 []transactionmodel.WorkflowStartCommit
 	workflowWithdrawals            []transactionmodel.WorkflowWithdrawalCommit
@@ -302,20 +302,20 @@ var _ runtimeext.ActionExecution = (*businessActionExecution)(nil)
 var _ runtimeext.ConnectionAccountWriteExecution = (*businessActionExecution)(nil)
 var _ runtimeext.FileDownloadExecution = (*businessActionExecution)(nil)
 var _ runtimeext.RecordNotificationRecipientExecution = (*businessActionExecution)(nil)
-var _ runtimeext.CrossWorkspaceAggregateExecution = (*businessActionExecution)(nil)
+var _ runtimeext.CrossTenantAggregateExecution = (*businessActionExecution)(nil)
 var _ runtimeext.TargetOrganizationExecution = (*businessActionExecution)(nil)
 var _ runtimeext.OrganizationUnitDeliveryExecution = (*businessActionExecution)(nil)
 var _ runtimeext.IdentityHandlerDeliveryExecution = (*businessActionExecution)(nil)
 var _ runtimeext.AccountErasureExecution = (*businessActionExecution)(nil)
 var _ runtimeext.OrganizationUnitCatalogExecution = (*businessActionExecution)(nil)
-var _ runtimeext.WorkspaceIdentityUsageExecution = (*businessActionExecution)(nil)
+var _ runtimeext.TenantIdentityUsageExecution = (*businessActionExecution)(nil)
 var _ runtimeext.ConditionalUpdateManyExecution = (*businessActionExecution)(nil)
 
 func (e *businessActionExecution) Identity() runtimeext.ExecutionIdentity { return e.identity }
 func (e *businessActionExecution) Principal() runtimeext.Principal {
 	return cloneRuntimeextPrincipal(e.principal)
 }
-func (e *businessActionExecution) Workspace() runtimeext.Workspace { return e.workspace }
+func (e *businessActionExecution) Tenant() runtimeext.Tenant { return e.tenant }
 func (e *businessActionExecution) mutatedRecord(objectKey, recordID string) (recordmodel.Record, bool) {
 	record, ok := e.mutatedRecords[strings.TrimSpace(objectKey)+"\x00"+strings.TrimSpace(recordID)]
 	return record, ok

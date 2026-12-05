@@ -30,7 +30,7 @@ import (
 	principalapplication "github.com/domainry/domainry-runtime/runtime/application/principal"
 	publicationhandoff "github.com/domainry/domainry-runtime/runtime/application/publicationhandoff"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
-	workspaceprovisionapplication "github.com/domainry/domainry-runtime/runtime/application/workspaceprovision"
+	tenantprovisionapplication "github.com/domainry/domainry-runtime/runtime/application/tenantprovision"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/redisdiagnostics"
 
 	"github.com/domainry/domainry-foundation/ratelimit"
@@ -44,12 +44,12 @@ import (
 	businesseventmemory "github.com/domainry/domainry-runtime/runtime/infrastructure/broadcast/memory"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	operationspersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/operations"
-	workspaceprovisionpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workspaceprovision"
+	tenantprovisionpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/tenantprovision"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
 	notificationhttp "github.com/domainry/domainry-runtime/runtime/transport/http/notifications"
 	publicationhandoffhttp "github.com/domainry/domainry-runtime/runtime/transport/http/publicationhandoff"
-	workspaceprovisionhttp "github.com/domainry/domainry-runtime/runtime/transport/http/workspaceprovision"
+	tenantprovisionhttp "github.com/domainry/domainry-runtime/runtime/transport/http/tenantprovision"
 )
 
 type HTTPServerDependencies struct {
@@ -70,7 +70,7 @@ type HTTPServerDependencies struct {
 	RateLimiter              ratelimit.Limiter
 	ProjectModel             projectmodel.RuntimeModel
 	SchemaCapabilities       *persistence.RuntimeSchemaCapabilities
-	WorkspaceRolePolicy      workspaceprovisionpersistence.WorkspaceBootstrapRolePolicyEvidence
+	TenantRolePolicy         tenantprovisionpersistence.TenantBootstrapRolePolicyEvidence
 	WorkerControl            *workerplatform.Controller
 	Clock                    identitysdk.Clock
 	RuntimeInstanceID        string
@@ -139,8 +139,8 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 	if identityProjection == nil || identityPrincipals == nil {
 		panic("transport.AssembleRuntimeHTTPServer requires a complete Identity SDK Binding")
 	}
-	workspaceAdministrationStore := workspaceprovisionpersistence.NewWorkspaceAdministrationStore(dependencies.Store)
-	workspaceAdmission := workspaceAdmissionForIdentityBinding(dependencies.IdentityBinding, workspaceAdministrationStore)
+	tenantAdministrationStore := tenantprovisionpersistence.NewTenantAdministrationStore(dependencies.Store)
+	tenantAdmission := tenantAdmissionForIdentityBinding(dependencies.IdentityBinding, tenantAdministrationStore)
 	integrationAuthentication := newIntegrationAPIKeyPrincipalProvider(
 		dependencies.IntegrationBinding,
 		identityPrincipals,
@@ -148,10 +148,10 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		dependencies.Config.HTTPAPIKeyRateLimitPerMinute,
 	)
 	server := runtimehttp.NewHTTPRouter(runtimehttp.HTTPRouterConfig{
-		WorkspaceProvisionClientID:      dependencies.Config.RuntimeWorkspaceProvisionClientID,
-		WorkspaceProvisionSigningSecret: dependencies.Config.RuntimeWorkspaceProvisionSigningSecret,
-		ProductBrandName:                dependencies.Config.EffectiveProductBrandName(),
-		CORSAllowedOrigins:              dependencies.Config.CORSAllowedOrigins, AllowDevAuthHeaders: dependencies.Config.RuntimeAllowDevIdentityHeaders,
+		TenantProvisionClientID:      dependencies.Config.RuntimeTenantProvisionClientID,
+		TenantProvisionSigningSecret: dependencies.Config.RuntimeTenantProvisionSigningSecret,
+		ProductBrandName:             dependencies.Config.EffectiveProductBrandName(),
+		CORSAllowedOrigins:           dependencies.Config.CORSAllowedOrigins, AllowDevAuthHeaders: dependencies.Config.RuntimeAllowDevIdentityHeaders,
 		HealthCheckTimeout: dependencies.Config.HealthCheckTimeout,
 		MaxJSONBodyBytes:   int64(dependencies.Config.HTTPMaxJSONBodyBytes),
 		RequestTimeout:     dependencies.Config.CapacityRequestTimeout,
@@ -172,9 +172,9 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 				AllowedOrigins: append([]string(nil), dependencies.Config.HTTPOpsOrigins...),
 			},
 		},
-		CapacityLimits:           capacityplatform.Limits{GlobalInFlight: dependencies.Config.CapacityGlobalInFlight, WorkspaceInFlight: dependencies.Config.CapacityWorkspaceInFlight, UseCaseInFlight: dependencies.Config.CapacityUseCaseInFlight, RetryInFlight: dependencies.Config.CapacityRetryInFlight, GlobalRate: dependencies.Config.CapacityGlobalRatePerMinute, WorkspaceRate: dependencies.Config.CapacityWorkspaceRatePerMinute, UseCaseRate: dependencies.Config.CapacityUseCaseRatePerMinute, RateWindow: time.Minute, MaxWorkspaceStates: dependencies.Config.CapacityMaxWorkspaceStates, MaxUseCaseStates: dependencies.Config.CapacityMaxUseCaseStates, WorkspaceStateTTL: dependencies.Config.CapacityWorkspaceStateTTL, DegradedRatio: dependencies.Config.CapacityDegradedRatio, RecoveryRatio: dependencies.Config.CapacityRecoveryRatio, RetryAfter: dependencies.Config.CapacityRetryAfter},
+		CapacityLimits:           capacityplatform.Limits{GlobalInFlight: dependencies.Config.CapacityGlobalInFlight, TenantInFlight: dependencies.Config.CapacityTenantInFlight, UseCaseInFlight: dependencies.Config.CapacityUseCaseInFlight, RetryInFlight: dependencies.Config.CapacityRetryInFlight, GlobalRate: dependencies.Config.CapacityGlobalRatePerMinute, TenantRate: dependencies.Config.CapacityTenantRatePerMinute, UseCaseRate: dependencies.Config.CapacityUseCaseRatePerMinute, RateWindow: time.Minute, MaxTenantStates: dependencies.Config.CapacityMaxTenantStates, MaxUseCaseStates: dependencies.Config.CapacityMaxUseCaseStates, TenantStateTTL: dependencies.Config.CapacityTenantStateTTL, DegradedRatio: dependencies.Config.CapacityDegradedRatio, RecoveryRatio: dependencies.Config.CapacityRecoveryRatio, RetryAfter: dependencies.Config.CapacityRetryAfter},
 		BusinessEventReplayLimit: dependencies.Config.BusinessEventReplayLimit, BusinessEventSubscriberBuffer: dependencies.Config.BusinessEventSubscriberBuffer,
-		BusinessEventGlobalConnections: dependencies.Config.BusinessEventGlobalConnections, BusinessEventWorkspaceConnections: dependencies.Config.BusinessEventWorkspaceConnections,
+		BusinessEventGlobalConnections: dependencies.Config.BusinessEventGlobalConnections, BusinessEventTenantConnections: dependencies.Config.BusinessEventTenantConnections,
 		BusinessEventPrincipalConnections: dependencies.Config.BusinessEventPrincipalConnections, BusinessEventHeartbeatInterval: dependencies.Config.BusinessEventHeartbeatInterval,
 		BusinessEventRetryInterval: dependencies.Config.BusinessEventRetryInterval,
 	}, runtimehttp.HTTPRouterDependencies{
@@ -191,10 +191,10 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 				return records.Schema().IdentityProfileExtensions
 			},
 		}),
-		WorkspaceAdmission: workspaceAdmission,
-		SecurityAudit:      records.Applications().Audit,
-		RuntimeHealth:      records.Applications().RuntimeStatus,
-		RuntimeReadiness:   records.Applications().RuntimeStatus,
+		TenantAdmission:  tenantAdmission,
+		SecurityAudit:    records.Applications().Audit,
+		RuntimeHealth:    records.Applications().RuntimeStatus,
+		RuntimeReadiness: records.Applications().RuntimeStatus,
 		TechnicalMetrics: func(ctx context.Context) string {
 			return runtimeTechnicalOpenMetrics(ctx, dependencies.Store, records.Applications().RuntimeStatus) +
 				runtimeOptionalWorkerMetrics(dependencies.WorkerControl) +
@@ -245,7 +245,7 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 	assembly.wireRecordAndProcessHandlers()
 	assembly.wireMetadataAndProjectExtensions()
 	assembly.wireRuntimePublicationHandoff()
-	assembly.wireWorkspaceProvisioning(ctx)
+	assembly.wireTenantProvisioning(ctx)
 	assembly.wireNotificationHandlers()
 	server = runtimehttp.UseHandlers(server, assembly.handlers)
 	server = runtimehttp.UseServiceIdentity(server, dependencies.Config.RuntimeVersion)
@@ -253,33 +253,33 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 	return runtimehttp.UseProjectModelIdentity(server, dependencies.ProjectModel.ProjectKey, dependencies.ProjectModel.ContentHash)
 }
 
-// workspaceAdmissionForIdentityBinding keeps workspace lifecycle ownership at
+// tenantAdmissionForIdentityBinding keeps tenant lifecycle ownership at
 // the same boundary that authenticated the request. A global SaaS Identity
-// binding resolves the workspace dynamically from the verified request and is
-// authoritative for that workspace. Consulting this product's local
-// _workspaces table as a second admission source would reject every valid
-// external workspace that was not provisioned into the product database.
+// binding resolves the tenant dynamically from the verified request and is
+// authoritative for that tenant. Consulting this product's local
+// _tenants table as a second admission source would reject every valid
+// external tenant that was not provisioned into the product database.
 //
-// Embedded and workspace-pinned bindings still use the local administration
-// store because Runtime owns their workspace lifecycle.
-func workspaceAdmissionForIdentityBinding(binding identitysdk.Binding, local runtimehttp.WorkspaceAdmission) runtimehttp.WorkspaceAdmission {
+// Embedded and tenant-pinned bindings still use the local administration
+// store because Runtime owns their tenant lifecycle.
+func tenantAdmissionForIdentityBinding(binding identitysdk.Binding, local runtimehttp.TenantAdmission) runtimehttp.TenantAdmission {
 	if global, ok := binding.(identitysdk.GlobalApplicationBinding); ok && global.IsGlobalApplication() {
 		return nil
 	}
 	return local
 }
 
-func (a *httpServerAssembly) wireWorkspaceProvisioning(ctx context.Context) {
+func (a *httpServerAssembly) wireTenantProvisioning(ctx context.Context) {
 	if a.dependencies.Store == nil {
 		return
 	}
-	repository := workspaceprovisionpersistence.NewWorkspaceProvisionStoreWithFailureInjector(
+	repository := tenantprovisionpersistence.NewTenantProvisionStoreWithFailureInjector(
 		a.dependencies.Store,
 		a.dependencies.IdentityBinding,
 		a.dependencies.ProjectModel,
-		a.workspaceBootstrapParticipant(),
-		workspaceprovisionpersistence.NewAcceptanceFailureInjector(a.dependencies.Config.WorkspaceProvisionFailurePoint),
-		a.dependencies.WorkspaceRolePolicy,
+		a.tenantBootstrapParticipant(),
+		tenantprovisionpersistence.NewAcceptanceFailureInjector(a.dependencies.Config.TenantProvisionFailurePoint),
+		a.dependencies.TenantRolePolicy,
 	)
 	repository.ConfigureRemoteInitialCredentialRotation(a.dependencies.Config.AuthInitialCredentialRotationRequired)
 	integration := a.dependencies.IntegrationBinding
@@ -287,39 +287,39 @@ func (a *httpServerAssembly) wireWorkspaceProvisioning(ctx context.Context) {
 		mappings := a.dependencies.ProjectExtensions.ProjectDefinitions().IntegrationMappings
 		if len(mappings) > 0 {
 			owner := integration.Requirements()
-			repository.ConfigureIntegrationEventMappingPublication(func(ctx context.Context, workspaceID string) error {
-				return composition.SynchronizeWorkspaceIntegrationEventMappings(ctx, owner, mappings, workspaceID)
+			repository.ConfigureIntegrationEventMappingPublication(func(ctx context.Context, tenantID string) error {
+				return composition.SynchronizeTenantIntegrationEventMappings(ctx, owner, mappings, tenantID)
 			})
 		}
 	}
-	service := workspaceprovisionapplication.NewWorkspaceProvisionApplicationService(repository)
+	service := tenantprovisionapplication.NewTenantProvisionApplicationService(repository)
 	installationIdentity, err := a.dependencies.Store.InstallationIdentity(ctx)
 	if err != nil {
-		panic("assemble Workspace administration cursor: " + err.Error())
+		panic("assemble Tenant administration cursor: " + err.Error())
 	}
 	cursorKey := a.dependencies.Config.AuditExportTokenKey
 	if cursorKey == "" {
 		cursorKey = config.DevAuditExportTokenKey
 	}
-	cursor, err := workspaceprovisionapplication.NewWorkspaceAdministrationCursorCodec([]byte(cursorKey), installationIdentity, nil)
+	cursor, err := tenantprovisionapplication.NewTenantAdministrationCursorCodec([]byte(cursorKey), installationIdentity, nil)
 	if err != nil {
-		panic("assemble Workspace administration cursor: " + err.Error())
+		panic("assemble Tenant administration cursor: " + err.Error())
 	}
-	administration := workspaceprovisionapplication.NewWorkspaceAdministrationApplicationService(
-		workspaceprovisionpersistence.NewWorkspaceAdministrationStore(a.dependencies.Store), cursor,
+	administration := tenantprovisionapplication.NewTenantAdministrationApplicationService(
+		tenantprovisionpersistence.NewTenantAdministrationStore(a.dependencies.Store), cursor,
 	)
-	a.handlers.WorkspaceProvision = workspaceprovisionhttp.NewWorkspaceProvisionHandler(workspaceprovisionhttp.WorkspaceProvisionDependencies{
+	a.handlers.TenantProvision = tenantprovisionhttp.NewTenantProvisionHandler(tenantprovisionhttp.TenantProvisionDependencies{
 		UseCases: service, Administration: administration, Principal: a.callbacks.Principal, DecodeJSON: a.callbacks.DecodeJSON,
 		WriteJSON: a.callbacks.WriteJSON, WriteServiceError: a.callbacks.WriteServiceError,
 		SecurityAudit: a.callbacks.SecurityAudit,
 	})
 }
 
-func (a *httpServerAssembly) workspaceBootstrapParticipant() runtimeext.WorkspaceBootstrapParticipant {
+func (a *httpServerAssembly) tenantBootstrapParticipant() runtimeext.TenantBootstrapParticipant {
 	if a == nil || a.dependencies.ProjectExtensions == nil {
 		return nil
 	}
-	return a.dependencies.ProjectExtensions.WorkspaceBootstrapParticipant()
+	return a.dependencies.ProjectExtensions.TenantBootstrapParticipant()
 }
 
 // wireRuntimePublicationHandoff exposes only the Runtime-owned publication

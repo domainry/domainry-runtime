@@ -8,14 +8,14 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (e OwnerExecutor) previewSpec(ctx context.Context, workspaceID string, spec cleanupSpec, policyKey string, cutoff time.Time) (int64, time.Time, error) {
+func (e OwnerExecutor) previewSpec(ctx context.Context, tenantID string, spec cleanupSpec, policyKey string, cutoff time.Time) (int64, time.Time, error) {
 	if e.archives == nil {
 		return 0, time.Time{}, fmt.Errorf("Lifecycle archive store is unavailable")
 	}
 	const candidateAlias = "candidate"
 	builder := query.NewSelectBuilder(e.renderer, spec.table).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
 	if spec.tenantColumn != "" {
-		builder = query.NewWorkspaceSelectBuilder(e.renderer, spec.table, workspaceID).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
+		builder = query.NewTenantSelectBuilder(e.renderer, spec.table, tenantID).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
 	}
 	queryValue, args, err := builder.Where(cleanupPredicate(spec, cutoff, candidateAlias)).OrderBy(query.Ascending(spec.timeColumn), query.Ascending(spec.idColumn)).Build()
 	if err != nil {
@@ -34,7 +34,7 @@ func (e OwnerExecutor) previewSpec(ctx context.Context, workspaceID string, spec
 		if err := rows.Scan(&resourceID, &timestamp); err != nil {
 			return 0, time.Time{}, err
 		}
-		archived, err := e.archives.Archived(ctx, workspaceID, spec.table, resourceID, policyKey)
+		archived, err := e.archives.Archived(ctx, tenantID, spec.table, resourceID, policyKey)
 		if err != nil {
 			return 0, time.Time{}, err
 		}

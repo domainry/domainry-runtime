@@ -82,12 +82,12 @@ func (a recordMutationPolicyAdapter) validateDomainPolicies(ctx context.Context,
 	return a.validation.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal)
 }
 
-func (a recordMutationPolicyAdapter) validateUnique(ctx context.Context, workspaceID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
-	return a.validation.ValidateUnique(ctx, workspaceID, objectKey, object, currentID, data)
+func (a recordMutationPolicyAdapter) validateUnique(ctx context.Context, tenantID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
+	return a.validation.ValidateUnique(ctx, tenantID, objectKey, object, currentID, data)
 }
 
-func (a recordMutationPolicyAdapter) validateDuplicateIdentity(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
-	return a.validation.ValidateDuplicateIdentity(ctx, workspaceID, object, currentID, data)
+func (a recordMutationPolicyAdapter) validateDuplicateIdentity(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
+	return a.validation.ValidateDuplicateIdentity(ctx, tenantID, object, currentID, data)
 }
 
 type recordApplicationRuntimeAdapter struct{ records *runtimeAssembly }

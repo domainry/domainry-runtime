@@ -30,11 +30,11 @@ func testNotificationIntent() runtimeext.NotificationIntent {
 func TestBusinessActionStagesGrantedNotificationAtomicallyWithAudit(t *testing.T) {
 	compiled := 0
 	execution := &businessActionExecution{
-		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-1", ReceiptID: "operation-1"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-1", ReceiptID: "operation-1"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 		principal: runtimeext.Principal{UserID: "user-1", RoleKey: "operator", CausationID: "cause-1"}, invocation: actionTestInvocation(), notificationGrants: []string{"business_task.assigned"},
 		dependencies: BusinessHandlerExecutionDependencies{CompileNotification: func(_ context.Context, intent runtimeext.NotificationIntent, principal principalmodel.Principal) (notificationmodel.NotificationEvent, error) {
 			compiled++
-			if intent.SourceEventID == "" || principal.WorkspaceID != "workspace-a" || intent.Variables[0].Value() != "PT COMEX order" {
+			if intent.SourceEventID == "" || principal.TenantID != "tenant-a" || intent.Variables[0].Value() != "PT COMEX order" {
 				t.Fatalf("intent=%+v principal=%+v", intent, principal)
 			}
 			return notificationmodel.NotificationEvent{EventID: "notevt_11111111111111111111111111111111", Source: "project", Category: "task", Snapshot: notificationmodel.NotificationInboxSnapshot{Title: "Assigned", Actions: []notificationmodel.NotificationInboxActionRef{{ResourceType: "project_record", ResourceID: "task-42"}}}}, nil
@@ -50,7 +50,7 @@ func TestBusinessActionStagesGrantedNotificationAtomicallyWithAudit(t *testing.T
 		t.Fatalf("commits=%+v err=%v", commits, err)
 	}
 	event := commits[0].NotificationEvents[0]
-	if event.WorkspaceID != "workspace-a" || event.SourceEventID != "s10:order-42:v7:assigned:user-2" || event.SubjectVersion != "order-version-7" || event.DedupeKey == "" {
+	if event.TenantID != "tenant-a" || event.SourceEventID != "s10:order-42:v7:assigned:user-2" || event.SubjectVersion != "order-version-7" || event.DedupeKey == "" {
 		t.Fatalf("event=%+v", event)
 	}
 	if commits[0].Audits[0].Event != runtimeext.NotificationDispatchOperationKey || commits[0].Audits[0].Metadata["recipient_count"] != 1 || commits[0].Audits[0].OperationID != "operation-1" || commits[0].Audits[0].CausationID != "cause-1" {
@@ -85,11 +85,11 @@ func TestBusinessActionNotificationFailsClosedBeforeCommit(t *testing.T) {
 func TestBusinessActionStagesBoundedNotificationBatchInOrderWithoutPartialFailure(t *testing.T) {
 	compiled := 0
 	execution := &businessActionExecution{
-		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-batch"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-batch"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 		principal: runtimeext.Principal{UserID: "user-1", RoleKey: "operator"}, invocation: actionTestInvocation(), notificationGrants: []string{"business_task.assigned"},
 		dependencies: BusinessHandlerExecutionDependencies{CompileNotification: func(_ context.Context, intent runtimeext.NotificationIntent, principal principalmodel.Principal) (notificationmodel.NotificationEvent, error) {
 			compiled++
-			if principal.WorkspaceID != "workspace-a" || intent.SourceEventID == "" {
+			if principal.TenantID != "tenant-a" || intent.SourceEventID == "" {
 				t.Fatalf("principal=%+v intent=%+v", principal, intent)
 			}
 			eventID := "notevt_11111111111111111111111111111111"
@@ -144,7 +144,7 @@ func TestBusinessActionNotificationBatchRejectsSizeBeforeRuntimeWork(t *testing.
 func TestConditionalMutationResultUsesCanonicalCommitVersionForNotification(t *testing.T) {
 	const revision = "2026-08-22T10:11:12.123456789Z"
 	mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-		WorkspaceID: "workspace-a", Source: transactionmodel.MutationSourceAction,
+		TenantID: "tenant-a", Source: transactionmodel.MutationSourceAction,
 		ActionKey: "business_task.assign", ApplicationSchemaRevision: "metadata-1",
 	})
 	if err != nil {
@@ -159,8 +159,8 @@ func TestConditionalMutationResultUsesCanonicalCommitVersionForNotification(t *t
 	}
 	execution := &businessActionExecution{
 		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "request-1"},
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, principal: runtimeext.Principal{UserID: "user-1"},
-		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a", UserID: "user-1"}}},
+		tenant: runtimeext.Tenant{ID: "tenant-a"}, principal: runtimeext.Principal{UserID: "user-1"},
+		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a", UserID: "user-1"}}},
 		action: definitionmodel.ActionSchema{Key: "business_task.assign", EffectSet: &definitionmodel.ActionEffectSet{
 			Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "business_task"}},
 		}},

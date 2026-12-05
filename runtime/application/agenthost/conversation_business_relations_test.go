@@ -23,7 +23,7 @@ func relationTestPrincipal(a agentsdk.ConversationAuthority, denied string) prin
 	}
 	policies = append(policies, accessfixture.FieldPolicyFixture{ObjectKey: "order", FieldKey: "masked_ref", Read: true, Masked: true})
 	policies = append(policies, accessfixture.FieldPolicyFixture{ObjectKey: "order", FieldKey: "secret", Read: false})
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, WorkspaceID: a.WorkspaceID}}, accessfixture.Bundle{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, TenantID: a.TenantID}}, accessfixture.Bundle{
 		Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOwner), FieldPolicies: policies,
 	})
 }
@@ -37,20 +37,20 @@ func newBusinessRelationFixture(t *testing.T) (*ConversationBusinessHost, *busin
 	h, resolver, reads, a := newConversationBusinessFixture(t, order, project)
 	resolver.principal = relationTestPrincipal(a, "")
 	for _, row := range []struct {
-		object               definitionmodel.ObjectSchema
-		id, owner, workspace string
-		data                 map[string]any
+		object            definitionmodel.ObjectSchema
+		id, owner, tenant string
+		data              map[string]any
 	}{
-		{project, "p1", a.UserID, a.WorkspaceID, map[string]any{"name": "交付项目", "customer": "own-1"}},
-		{order, "o1", a.UserID, a.WorkspaceID, map[string]any{"name": "订单甲", "amount": int64(10), "customer": "own-1", "sponsor": "own-2", "project": "p1", "secret": "PRIVATE-RELATION"}},
-		{order, "o2", a.UserID, a.WorkspaceID, map[string]any{"name": "订单乙", "amount": int64(20), "customer": "own-1", "sponsor": "own-2"}},
-		{order, "o3", a.UserID, a.WorkspaceID, map[string]any{"name": "其他客户订单", "amount": int64(30), "customer": "own-2"}},
-		{order, "target-denied", a.UserID, a.WorkspaceID, map[string]any{"name": "不可读客户的订单", "customer": "other-owner"}},
-		{order, "unset", a.UserID, a.WorkspaceID, map[string]any{"name": "未关联客户"}},
-		{order, "hidden", "colleague", a.WorkspaceID, map[string]any{"name": "PRIVATE-OWNER", "customer": "own-1"}},
-		{order, "hidden-workspace", a.UserID, "other-workspace", map[string]any{"name": "PRIVATE-WORKSPACE", "customer": "own-1"}},
+		{project, "p1", a.UserID, a.TenantID, map[string]any{"name": "交付项目", "customer": "own-1"}},
+		{order, "o1", a.UserID, a.TenantID, map[string]any{"name": "订单甲", "amount": int64(10), "customer": "own-1", "sponsor": "own-2", "project": "p1", "secret": "PRIVATE-RELATION"}},
+		{order, "o2", a.UserID, a.TenantID, map[string]any{"name": "订单乙", "amount": int64(20), "customer": "own-1", "sponsor": "own-2"}},
+		{order, "o3", a.UserID, a.TenantID, map[string]any{"name": "其他客户订单", "amount": int64(30), "customer": "own-2"}},
+		{order, "target-denied", a.UserID, a.TenantID, map[string]any{"name": "不可读客户的订单", "customer": "other-owner"}},
+		{order, "unset", a.UserID, a.TenantID, map[string]any{"name": "未关联客户"}},
+		{order, "hidden", "colleague", a.TenantID, map[string]any{"name": "PRIVATE-OWNER", "customer": "own-1"}},
+		{order, "hidden-tenant", a.UserID, "other-tenant", map[string]any{"name": "PRIVATE-WORKSPACE", "customer": "own-1"}},
 	} {
-		if err := reads.repository.InsertRecord(t.Context(), row.workspace, row.object, recordmodel.Record{RecordID: row.id, OwnerUserID: row.owner, CreatedAt: "2026-09-10T01:00:00Z", UpdatedAt: "2026-09-10T01:00:00Z", Data: row.data}); err != nil {
+		if err := reads.repository.InsertRecord(t.Context(), row.tenant, row.object, recordmodel.Record{RecordID: row.id, OwnerUserID: row.owner, CreatedAt: "2026-09-10T01:00:00Z", UpdatedAt: "2026-09-10T01:00:00Z", Data: row.data}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -126,7 +126,7 @@ func TestConversationBusinessRelationsRejectUnauthorizedOriginsAndCursorReuse(t 
 	}
 	for _, change := range []func(*agentsdk.ConversationBusinessRelatedQuery){
 		func(q *agentsdk.ConversationBusinessRelatedQuery) { q.RecordID = "other-owner" },
-		func(q *agentsdk.ConversationBusinessRelatedQuery) { q.RecordID = "other-workspace" },
+		func(q *agentsdk.ConversationBusinessRelatedQuery) { q.RecordID = "other-tenant" },
 		func(q *agentsdk.ConversationBusinessRelatedQuery) { q.RelationKey = "reverse:order:secret" },
 		func(q *agentsdk.ConversationBusinessRelatedQuery) { q.RelationKey = "reverse:order:masked_ref" },
 		func(q *agentsdk.ConversationBusinessRelatedQuery) { q.RelationKey = "invented.path.customer" },
@@ -169,7 +169,7 @@ func TestConversationBusinessRelationCatalogBoundsEmbeddedDiscovery(t *testing.T
 	}
 	h, resolver, _, a := newConversationBusinessFixture(t, definitionmodel.ObjectSchema{Key: "many", Fields: fields})
 	permissions := []string{"customer.read", "many.read"}
-	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, WorkspaceID: a.WorkspaceID}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
+	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, TenantID: a.TenantID}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
 	first, err := h.BusinessCatalog(t.Context(), agentsdk.ConversationBusinessCatalogQuery{ObjectKey: "customer"}, a)
 	if err != nil || len(first.Items) != 1 || len(first.Items[0].Relations) != 10 || first.Items[0].RelationsNextCursor == "" {
 		t.Fatal(first, err)

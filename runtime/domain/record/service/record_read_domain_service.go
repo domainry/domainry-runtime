@@ -125,7 +125,7 @@ func (s *RecordReadDomainService) listRecords(ctx context.Context, objectKey str
 			return recordmodel.RecordPageResult{}, err
 		}
 	}
-	page, err := s.repository.ListRecords(ctx, principal.WorkspaceID, object, query)
+	page, err := s.repository.ListRecords(ctx, principal.TenantID, object, query)
 	if err != nil {
 		return recordmodel.RecordPageResult{}, recordInternalError("list records", err)
 	}
@@ -195,7 +195,7 @@ func (s *RecordReadDomainService) getRecord(ctx context.Context, objectKey, reco
 		return recordmodel.Record{}, err
 	}
 	query := s.policy.NormalizeListQuery(object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, Filters: map[string]any{"record_id__in": []any{recordID}}, LockIntent: lockIntent}, principal)
-	page, err := s.repository.ListRecords(ctx, principal.WorkspaceID, object, query)
+	page, err := s.repository.ListRecords(ctx, principal.TenantID, object, query)
 	if err != nil {
 		return recordmodel.Record{}, recordInternalError("get record", err)
 	}

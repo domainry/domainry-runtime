@@ -20,19 +20,19 @@ func NewRecordUniquenessValidator(repository recordrepository.RecordRepository) 
 	return &RecordUniquenessValidator{repository: repository}
 }
 
-func (s *RecordUniquenessValidator) ValidateDuplicateIdentity(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
+func (s *RecordUniquenessValidator) ValidateDuplicateIdentity(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
 	// Retain the legacy validation port for composed consumers. All declared
 	// uniqueness is enforced by ValidateUnique; field names must not add hidden
 	// constraints (or exemptions for particular objects) before that validation.
 	return nil
 }
 
-func (s *RecordUniquenessValidator) ValidateUnique(ctx context.Context, workspaceID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
+func (s *RecordUniquenessValidator) ValidateUnique(ctx context.Context, tenantID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
 	for _, field := range object.Fields {
 		if !field.Unique || recordvalidation.RecordIsEmptyValue(data[field.Key]) {
 			continue
 		}
-		exists, err := s.repository.UniqueExists(ctx, workspaceID, objectKey, field.Key, currentID, data[field.Key])
+		exists, err := s.repository.UniqueExists(ctx, tenantID, objectKey, field.Key, currentID, data[field.Key])
 		if err != nil {
 			return recordInternalError("check unique field", err)
 		}
@@ -61,7 +61,7 @@ func (s *RecordUniquenessValidator) ValidateUnique(ctx context.Context, workspac
 		if !complete {
 			continue
 		}
-		page, err := s.repository.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
+		page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
 		if err != nil {
 			return recordInternalError("check unique combination", err)
 		}
@@ -97,7 +97,7 @@ func (s *RecordUniquenessValidator) ValidateUnique(ctx context.Context, workspac
 				filters[key] = value
 			}
 			filters[policy.ConditionField] = conditionValue
-			page, listErr := s.repository.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
+			page, listErr := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
 			if listErr != nil {
 				return recordInternalError("check conditional unique combination", listErr)
 			}

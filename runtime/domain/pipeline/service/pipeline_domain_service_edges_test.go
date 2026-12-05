@@ -55,8 +55,8 @@ func (r *pipelineEdgeRepository) ListRecords(_ context.Context, _ string, object
 func TestPipelineGetStageAndDefaultValidationEdges(t *testing.T) {
 	repository := &pipelineEdgeRepository{stages: []recordmodel.Record{{RecordID: "stage-1", Data: map[string]any{"pipeline": "pipeline-1"}}, {RecordID: "denied", Data: map[string]any{"pipeline": "pipeline-1"}}}}
 	service := pipelineEdgeService(repository)
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}
-	stage, err := service.GetStage(t.Context(), principal.WorkspaceID, " stage-1 ")
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}
+	stage, err := service.GetStage(t.Context(), principal.TenantID, " stage-1 ")
 	if err != nil || stage.RecordID != "stage-1" {
 		t.Fatalf("stage=%+v err=%v", stage, err)
 	}
@@ -86,15 +86,15 @@ func TestPipelineGetStageAndDefaultValidationEdges(t *testing.T) {
 	}
 
 	missingObject := NewPipelineDomainService(PipelineDependencies{Repository: repository})
-	if _, err := missingObject.GetStage(t.Context(), "workspace-a", "stage-1"); errorCode(err) != "backend.pipeline.stage_object_missing" {
+	if _, err := missingObject.GetStage(t.Context(), "tenant-a", "stage-1"); errorCode(err) != "backend.pipeline.stage_object_missing" {
 		t.Fatalf("missing stage object err=%v", err)
 	}
 	repository.getErr = errors.New("database unavailable")
-	if _, err := service.GetStage(t.Context(), "workspace-a", "stage-1"); errorCode(err) != "backend.internal" || !errors.Is(err, repository.getErr) || apperror.ParamsOf(err)["operation"] != "get pipeline stage" {
+	if _, err := service.GetStage(t.Context(), "tenant-a", "stage-1"); errorCode(err) != "backend.internal" || !errors.Is(err, repository.getErr) || apperror.ParamsOf(err)["operation"] != "get pipeline stage" {
 		t.Fatalf("get failure err=%v", err)
 	}
 	repository.getErr = nil
-	if _, err := service.GetStage(t.Context(), "workspace-a", "missing"); errorCode(err) != "backend.pipeline.stage_not_found" {
+	if _, err := service.GetStage(t.Context(), "tenant-a", "missing"); errorCode(err) != "backend.pipeline.stage_not_found" {
 		t.Fatalf("missing stage err=%v", err)
 	}
 }
@@ -121,7 +121,7 @@ func TestPipelineApplyItemDefaultsCoversStageAndPipelinePaths(t *testing.T) {
 		},
 	}
 	service := pipelineEdgeService(repository)
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}
 	item := definitionmodel.ObjectSchema{Key: "pipeline_item"}
 	if err := service.ApplyItemDefaults(t.Context(), definitionmodel.ObjectSchema{Key: "other"}, nil, principal, false); err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestPipelineApplyItemDefaultsCoversStageAndPipelinePaths(t *testing.T) {
 	if err := service.ApplyItemDefaults(t.Context(), item, map[string]any{"pipeline": "pipeline-mismatch"}, principal, false); errorCode(err) != "backend.pipeline.stage_pipeline_mismatch" {
 		t.Fatalf("default stage mismatch err=%v", err)
 	}
-	next, err := service.NextStage(t.Context(), "workspace-a", "pipeline-first", recordmodel.Record{RecordID: "current", Data: map[string]any{"sort_order": 1.5}})
+	next, err := service.NextStage(t.Context(), "tenant-a", "pipeline-first", recordmodel.Record{RecordID: "current", Data: map[string]any{"sort_order": 1.5}})
 	if err != nil || next.RecordID != "stage-later" {
 		t.Fatalf("next=%+v err=%v", next, err)
 	}
@@ -196,7 +196,7 @@ func TestPipelineApplyItemDefaultsCoversStageAndPipelinePaths(t *testing.T) {
 	if err := service.ApplyItemDefaults(t.Context(), item, map[string]any{"pipeline": "pipeline-first"}, principal, false); errorCode(err) != "backend.internal" || !errors.Is(err, repository.listErr) {
 		t.Fatalf("stage list failure err=%v", err)
 	}
-	if _, err := service.NextStage(t.Context(), "workspace-a", "pipeline-first", recordmodel.Record{}); errorCode(err) != "backend.internal" {
+	if _, err := service.NextStage(t.Context(), "tenant-a", "pipeline-first", recordmodel.Record{}); errorCode(err) != "backend.internal" {
 		t.Fatalf("next stage list failure err=%v", err)
 	}
 
@@ -206,7 +206,7 @@ func TestPipelineApplyItemDefaultsCoversStageAndPipelinePaths(t *testing.T) {
 	if err := missingObject.ApplyItemDefaults(t.Context(), item, map[string]any{"pipeline": "pipeline-default"}, principal, false); errorCode(err) != "backend.pipeline.object_missing" {
 		t.Fatalf("missing pipeline object err=%v", err)
 	}
-	if _, err := missingObject.FirstStage(t.Context(), "workspace-a", "pipeline-default"); errorCode(err) != "backend.pipeline.stage_object_missing" {
+	if _, err := missingObject.FirstStage(t.Context(), "tenant-a", "pipeline-default"); errorCode(err) != "backend.pipeline.stage_object_missing" {
 		t.Fatalf("missing stage object err=%v", err)
 	}
 }

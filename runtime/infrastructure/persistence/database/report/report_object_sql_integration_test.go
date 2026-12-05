@@ -24,8 +24,8 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`CREATE TABLE sale (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, sale_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ext_info TEXT NOT NULL DEFAULT '{}', create_by TEXT, update_by TEXT, owner_user_id TEXT, owner_org_id TEXT, employee_id TEXT, team_id TEXT, organization_path TEXT, status TEXT, net_total TEXT, discount_total TEXT, refund_total TEXT, units INTEGER)`,
-		`CREATE TABLE payment (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, payment_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ext_info TEXT NOT NULL DEFAULT '{}', create_by TEXT, update_by TEXT, owner_user_id TEXT, owner_org_id TEXT, sale_id TEXT, owner_id TEXT, kind TEXT, amount TEXT)`,
+		`CREATE TABLE sale (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, sale_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ext_info TEXT NOT NULL DEFAULT '{}', create_by TEXT, update_by TEXT, owner_user_id TEXT, owner_org_id TEXT, employee_id TEXT, team_id TEXT, organization_path TEXT, status TEXT, net_total TEXT, discount_total TEXT, refund_total TEXT, units INTEGER)`,
+		`CREATE TABLE payment (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, payment_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ext_info TEXT NOT NULL DEFAULT '{}', create_by TEXT, update_by TEXT, owner_user_id TEXT, owner_org_id TEXT, sale_id TEXT, owner_id TEXT, kind TEXT, amount TEXT)`,
 	} {
 		if _, err := store.DB().ExecContext(t.Context(), statement); err != nil {
 			t.Fatal(err)
@@ -40,19 +40,19 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 		"payment": {Key: "payment", Fields: []definitionmodel.FieldSchema{{Key: "sale_id", Type: "relation"}, {Key: "owner_id", Type: "user"}, {Key: "kind", Type: "text"}, {Key: "amount", Type: "currency", Config: currency}}},
 	}
 	records := recordpersistence.NewRecordStore(store)
-	insert := func(workspace string, object definitionmodel.ObjectSchema, id string, data map[string]any) {
+	insert := func(tenant string, object definitionmodel.ObjectSchema, id string, data map[string]any) {
 		t.Helper()
-		if err := records.InsertRecord(t.Context(), workspace, object, recordmodel.Record{RecordID: id, CreatedAt: "2026-08-01T10:00:00Z", UpdatedAt: "2026-08-01T10:00:00Z", Data: data}); err != nil {
+		if err := records.InsertRecord(t.Context(), tenant, object, recordmodel.Record{RecordID: id, CreatedAt: "2026-08-01T10:00:00Z", UpdatedAt: "2026-08-01T10:00:00Z", Data: data}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	insert("workspace-a", objects["sale"], "s1", map[string]any{"employee_id": "e1", "team_id": "t1", "organization_path": "sales/east", "status": "paid", "net_total": "10.10", "discount_total": "0.30", "refund_total": "0.00", "units": 2})
-	insert("workspace-a", objects["sale"], "s2", map[string]any{"employee_id": "e1", "team_id": "t2", "organization_path": "sales/west", "status": "refunded", "net_total": "20.20", "discount_total": "1.20", "refund_total": "5.05", "units": 0})
-	insert("workspace-a", objects["sale"], "s3", map[string]any{"employee_id": "e2", "team_id": "t1", "organization_path": "sales/east", "status": "paid", "net_total": "0.10", "discount_total": "0.00", "refund_total": "0.00", "units": 1})
-	insert("workspace-b", objects["sale"], "other", map[string]any{"employee_id": "e1", "team_id": "t1", "organization_path": "sales/east", "status": "paid", "net_total": "999.99", "discount_total": "0.00", "refund_total": "0.00", "units": 1})
-	insert("workspace-a", objects["payment"], "p1", map[string]any{"sale_id": "s1", "owner_id": "user-1", "kind": "cash", "amount": "10.10"})
-	insert("workspace-a", objects["payment"], "p2", map[string]any{"sale_id": "s2", "owner_id": "user-2", "kind": "card", "amount": "15.15"})
-	insert("workspace-a", objects["payment"], "p3", map[string]any{"sale_id": "s2", "owner_id": "user-1", "kind": "cash", "amount": "5.05"})
+	insert("tenant-a", objects["sale"], "s1", map[string]any{"employee_id": "e1", "team_id": "t1", "organization_path": "sales/east", "status": "paid", "net_total": "10.10", "discount_total": "0.30", "refund_total": "0.00", "units": 2})
+	insert("tenant-a", objects["sale"], "s2", map[string]any{"employee_id": "e1", "team_id": "t2", "organization_path": "sales/west", "status": "refunded", "net_total": "20.20", "discount_total": "1.20", "refund_total": "5.05", "units": 0})
+	insert("tenant-a", objects["sale"], "s3", map[string]any{"employee_id": "e2", "team_id": "t1", "organization_path": "sales/east", "status": "paid", "net_total": "0.10", "discount_total": "0.00", "refund_total": "0.00", "units": 1})
+	insert("tenant-b", objects["sale"], "other", map[string]any{"employee_id": "e1", "team_id": "t1", "organization_path": "sales/east", "status": "paid", "net_total": "999.99", "discount_total": "0.00", "refund_total": "0.00", "units": 1})
+	insert("tenant-a", objects["payment"], "p1", map[string]any{"sale_id": "s1", "owner_id": "user-1", "kind": "cash", "amount": "10.10"})
+	insert("tenant-a", objects["payment"], "p2", map[string]any{"sale_id": "s2", "owner_id": "user-2", "kind": "card", "amount": "15.15"})
+	insert("tenant-a", objects["payment"], "p3", map[string]any{"sale_id": "s2", "owner_id": "user-1", "kind": "cash", "amount": "5.05"})
 
 	executor := NewReportSQLStore(store)
 	executeWithParameters := func(schema reportmodel.ReportObjectSQLSchema, queries map[string]recordmodel.RecordListQuery, parameters map[string]any) []map[string]string {
@@ -66,7 +66,7 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 			query.SelectFields = append([]string(nil), source.Fields...)
 			queries[source.Alias] = query
 		}
-		result, err := executor.ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{WorkspaceID: "workspace-a", Plan: plan, Objects: aliasObjects(plan, objects), Queries: queries, Parameters: parameters, Timeout: 2 * time.Second})
+		result, err := executor.ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{TenantID: "tenant-a", Plan: plan, Objects: aliasObjects(plan, objects), Queries: queries, Parameters: parameters, Timeout: 2 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +159,7 @@ func TestReportObjectSQLExecutesInexactNumberAndExactPercentAggregatesWithRows(t
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE back_ledger (workspace_id TEXT NOT NULL, id TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT, quantity REAL, rate_snapshot TEXT, UNIQUE(workspace_id,id))`); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE back_ledger (tenant_id TEXT NOT NULL, id TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT, quantity REAL, rate_snapshot TEXT, UNIQUE(tenant_id,id))`); err != nil {
 		t.Fatal(err)
 	}
 	percentConfig := map[string]any{"precision": 8, "scale": 2}
@@ -171,7 +171,7 @@ func TestReportObjectSQLExecutesInexactNumberAndExactPercentAggregatesWithRows(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO back_ledger VALUES ('workspace-a','back-1',0,0,'posted',1.25,?)`, encodedRate); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO back_ledger VALUES ('tenant-a','back-1',0,0,'posted',1.25,?)`, encodedRate); err != nil {
 		t.Fatal(err)
 	}
 	object := definitionmodel.ObjectSchema{Key: "back_ledger", Fields: []definitionmodel.FieldSchema{
@@ -197,7 +197,7 @@ func TestReportObjectSQLExecutesInexactNumberAndExactPercentAggregatesWithRows(t
 	}
 	query := recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, SelectFields: append([]string(nil), plan.Sources[0].Fields...)}
 	result, err := NewReportSQLStore(store).ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{
-		WorkspaceID: "workspace-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"b": object}, Queries: map[string]recordmodel.RecordListQuery{"b": query}, Parameters: map[string]any{"status": "posted"}, Timeout: 2 * time.Second,
+		TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"b": object}, Queries: map[string]recordmodel.RecordListQuery{"b": query}, Parameters: map[string]any{"status": "posted"}, Timeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

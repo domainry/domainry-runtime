@@ -42,7 +42,7 @@ func (s *AgentAuthorizationApplicationService) AuthorizeInteractive(ctx context.
 	if err != nil {
 		return AgentInteractiveAuthorization{}, err
 	}
-	if !livePrincipal.Known || livePrincipal.WorkspaceID != resolved.Principal.WorkspaceID {
+	if !livePrincipal.Known || livePrincipal.TenantID != resolved.Principal.TenantID {
 		return AgentInteractiveAuthorization{}, agentAuthorizationError("agent.authorization.execution_principal_inactive", livePrincipal.AuthorizationRevision)
 	}
 	full, visible := fullAgentSchema(ctx, s.schema), s.schema.SchemaForPrincipal(ctx, livePrincipal)

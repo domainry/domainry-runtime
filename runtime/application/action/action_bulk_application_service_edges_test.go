@@ -45,9 +45,9 @@ func (s *actionBulkExecutionStore) CommitExecution(_ context.Context, _ []transa
 }
 
 func TestActionBulkAvailableActionBoundaryFailures(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	service := NewActionBulkApplicationService(ActionBulkDependencies{})
-	if _, err := service.ActionsForObject(t.Context(), "order", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ActionsForObject(t.Context(), "order", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unauthorized actions error=%v", err)
 	}
 	want := errors.New("object validation failed")
@@ -81,7 +81,7 @@ func TestActionBulkAvailableActionBoundaryFailures(t *testing.T) {
 }
 
 func TestActionBulkExecutionInputAndDependencyFailures(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	actionDefinition := definitionmodel.ActionSchema{Key: "order.approve", ObjectKey: "order"}
 	base := func() ActionBulkDependencies {
 		return ActionBulkDependencies{
@@ -103,7 +103,7 @@ func TestActionBulkExecutionInputAndDependencyFailures(t *testing.T) {
 			t.Fatalf("%s error=%v code=%s", name, err, apperror.CodeOf(err))
 		}
 	}
-	assertCode("authorization", "backend.workspace_scope_required", base(), "order", "order.approve", request, principalmodel.Principal{})
+	assertCode("authorization", "backend.tenant_scope_required", base(), "order", "order.approve", request, principalmodel.Principal{})
 	dependencies := base()
 	want := errors.New("object validation failed")
 	dependencies.ValidateObject = func(context.Context, principalmodel.Principal, string) error { return want }
@@ -150,7 +150,7 @@ func TestActionBulkExecutionInputAndDependencyFailures(t *testing.T) {
 }
 
 func TestActionBulkExecutionItemAndCompletionFailures(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	want := errors.New("invoke failed")
 	store := &actionBulkExecutionStore{}
 	dependencies := ActionBulkDependencies{

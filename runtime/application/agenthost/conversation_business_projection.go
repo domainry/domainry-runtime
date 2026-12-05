@@ -72,7 +72,7 @@ func businessProjectionKey(snapshot appschemamodel.ApplicationSchemaSnapshot, p 
 		return "", expiresAt, false
 	}
 	// Hash the complete current principal, including the actual policy content,
-	// revision, subject/workspace, role, system scope/capabilities and business
+	// revision, subject/tenant, role, system scope/capabilities and business
 	// claims. Revision alone is not a sufficient invalidation key. Only expiry
 	// is kept on the entry, so an equivalent refreshed bundle cannot extend the
 	// lifetime of an older cached entry. Include evaluation time explicitly:

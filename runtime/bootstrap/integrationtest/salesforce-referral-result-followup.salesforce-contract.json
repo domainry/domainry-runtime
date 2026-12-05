@@ -29,6 +29,6 @@
     "capabilities": ["object_metadata", "business_action", "workflow", "portal_identity", "relationship_authorization", "field_permission", "scheduler", "inbox", "outbox", "break_glass_audit"]
   },
   "synthetic_data_policy": "Use fictional patients, guardians, clinics, appointments, referral reasons, results, and bills; no real PII, PHI, images, or provider records.",
-  "acceptance_axes": ["permission", "idempotency", "transaction", "workspace", "async_execution", "external_side_effect", "failure_recovery", "audit"],
+  "acceptance_axes": ["permission", "idempotency", "transaction", "tenant", "async_execution", "external_side_effect", "failure_recovery", "audit"],
   "forbidden_production_tokens": ["tribeca", "referral_result_followup_case"]
 }

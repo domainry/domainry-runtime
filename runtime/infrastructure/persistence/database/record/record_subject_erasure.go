@@ -14,8 +14,8 @@ import (
 	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 )
 
-func (r RecordStore) ApplySubjectErasure(ctx context.Context, workspaceID string, objects []definitionmodel.ObjectSchema, mutations []recordmodel.SubjectErasureMutation) error {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) ApplySubjectErasure(ctx context.Context, tenantID string, objects []definitionmodel.ObjectSchema, mutations []recordmodel.SubjectErasureMutation) error {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func (r RecordStore) ApplySubjectErasure(ctx context.Context, workspaceID string
 		if !found || strings.TrimSpace(mutation.RecordID) == "" || mutation.AfterUpdatedAt == "" || mutation.AfterUpdatedAt == mutation.BeforeUpdatedAt {
 			return fmt.Errorf("invalid prepared subject record mutation")
 		}
-		statement, args, err := query.NewWorkspaceSelectBuilder(r.store.RuntimeRenderer(), object.Key, workspaceID).Columns("updated_at").Where(query.Equal(recordBusinessIDColumn(object.Key), mutation.RecordID)).Build()
+		statement, args, err := query.NewTenantSelectBuilder(r.store.RuntimeRenderer(), object.Key, tenantID).Columns("updated_at").Where(query.Equal(recordBusinessIDColumn(object.Key), mutation.RecordID)).Build()
 		if err != nil {
 			return err
 		}
@@ -62,7 +62,7 @@ func (r RecordStore) ApplySubjectErasure(ctx context.Context, workspaceID string
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		builder := query.NewWorkspaceUpdateBuilder(r.store.RuntimeRenderer(), object.Key, workspaceID).Set("updated_at", recordTimestampDBValue(r.store.RuntimeEngine, mutation.AfterUpdatedAt))
+		builder := query.NewTenantUpdateBuilder(r.store.RuntimeRenderer(), object.Key, tenantID).Set("updated_at", recordTimestampDBValue(r.store.RuntimeEngine, mutation.AfterUpdatedAt))
 		for _, key := range keys {
 			field, found := fields[key]
 			if !found || recordFieldIsSystemOwned(object.Key, key) || recordpolicy.RecordSubjectEraseMode(field) == recordpolicy.RecordLifecycleEraseRetain {
@@ -73,7 +73,7 @@ func (r RecordStore) ApplySubjectErasure(ctx context.Context, workspaceID string
 			// Remove every translation in the same transaction; an anonymized
 			// base value remains the fallback, while retained fields are untouched.
 			if recordmodel.RecordFieldIsLocalized(field) {
-				statement, args, err := query.NewWorkspaceDeleteBuilder(r.store.RuntimeRenderer(), recordLocalizedValueTable, workspaceID).
+				statement, args, err := query.NewTenantDeleteBuilder(r.store.RuntimeRenderer(), recordLocalizedValueTable, tenantID).
 					Where(query.And(query.Equal("object_key", object.Key), query.Equal("record_id", mutation.RecordID), query.Equal("field_key", key))).Build()
 				if err != nil {
 					return err

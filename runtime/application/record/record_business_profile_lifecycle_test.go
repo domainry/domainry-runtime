@@ -76,12 +76,12 @@ func TestBusinessProfileDeactivationFieldContract(t *testing.T) {
 	}
 }
 
-func TestDeactivateBusinessProfileRequiresWorkspaceAndBindingDefinition(t *testing.T) {
+func TestDeactivateBusinessProfileRequiresTenantAndBindingDefinition(t *testing.T) {
 	service := &RecordApplicationService{}
-	if _, err := service.DeactivateBusinessProfile(t.Context(), "member_profile", "member-1", "cancelled", "", "key", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.DeactivateBusinessProfile(t.Context(), "member_profile", "member-1", "cancelled", "", "key", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown principal err=%v", err)
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	if _, err := service.DeactivateBusinessProfile(t.Context(), "member_profile", "member-1", "cancelled", "", "key", principal); apperror.CodeOf(err) != "backend.identity.profile_binding_unavailable" {
 		t.Fatalf("missing binding err=%v", err)
 	}
@@ -96,10 +96,10 @@ func TestReactivateBusinessProfileRequiresAuthorizedActionProvenance(t *testing.
 			},
 		}}
 	}}
-	if _, err := service.ReactivateBusinessProfile(t.Context(), "member_profile", "member-1", "active", "", "key", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ReactivateBusinessProfile(t.Context(), "member_profile", "member-1", "active", "", "key", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown principal err=%v", err)
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	if _, err := service.ReactivateBusinessProfile(t.Context(), "member_profile", "member-1", "active", "", "key", principal); apperror.CodeOf(err) != "backend.action.authorization_context_required" {
 		t.Fatalf("missing Action provenance err=%v", err)
 	}
@@ -115,14 +115,14 @@ func TestDeactivateBusinessProfileValidatesIdempotencyAfterDefinition(t *testing
 	service := &RecordApplicationService{identityProfileExtensions: func() []profilebindingmodel.Binding {
 		return []profilebindingmodel.Binding{{ObjectKey: "member_profile", BusinessIdentity: profilebindingmodel.BusinessIdentityBinding{StatusField: "status", ActiveStatusValues: []string{"active"}}}}
 	}}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}}
 	if _, err := service.DeactivateBusinessProfile(t.Context(), "member_profile", "member", "inactive", "", "", principal); apperror.CodeOf(err) != "backend.idempotency.key_required" {
 		t.Fatalf("err=%v", err)
 	}
 }
 
 func TestBusinessProfileLifecycleDefinitionErrorsSkipsAndExpectedRevision(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "admin"}}, recordFullAccessBundle())
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "admin"}}, recordFullAccessBundle())
 	if _, err := (&RecordApplicationService{}).DeactivateBusinessProfile(t.Context(), "profile", "id", "inactive", "", "key", principal); apperror.CodeOf(err) != "backend.identity.profile_binding_unavailable" {
 		t.Fatalf("definition err=%v", err)
 	}

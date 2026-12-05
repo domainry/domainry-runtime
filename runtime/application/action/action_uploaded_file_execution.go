@@ -61,7 +61,7 @@ func (e *businessActionExecution) IngestUploadedFile(ctx context.Context, reques
 		return runtimeext.FileVerificationEvidence{}, missingExecutorPort("ingest_uploaded_file")
 	}
 	request.IdempotencyKey = e.identity.ExecutionID + ":" + strings.TrimSpace(request.IdempotencyKey)
-	return e.dependencies.IngestUploadedFile(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.invocation.Principal, request, policy)
+	return e.dependencies.IngestUploadedFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.invocation.Principal, request, policy)
 }
 
 func (e *businessActionExecution) InspectUploadedFile(ctx context.Context, request runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error) {
@@ -75,5 +75,5 @@ func (e *businessActionExecution) InspectUploadedFile(ctx context.Context, reque
 	if e.dependencies.InspectUploadedFile == nil {
 		return runtimeext.FileVerificationEvidence{}, missingExecutorPort("inspect_uploaded_file")
 	}
-	return e.dependencies.InspectUploadedFile(e.unitOfWork.executionContext(ctx), e.workspace.ID, e.invocation.Principal, request)
+	return e.dependencies.InspectUploadedFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.invocation.Principal, request)
 }

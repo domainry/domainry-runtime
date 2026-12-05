@@ -29,7 +29,7 @@ var operationsDefinitionCatalog = []operationsmodel.OperationsDefinition{
 	operationsDefinition("idempotency.receipt.retry", "deployment", "idempotency_receipt", false, operationscontract.ActionRetryIdempotencyReceipt, "receipt is failed_retryable or has an expired processing lease"),
 	operationsDefinition("idempotency.receipt.reset", "deployment", "idempotency_receipt", false, operationscontract.ActionResetIdempotencyReceipt, "receipt is terminal, explicitly confirmed, and owner policy permits reset"),
 	operationsSystemDefinition("database.retirement.execute", "operations", "database_object", true, "runtime.operations.execute_database_retirement", "observation, comparison, backup, restore drill, maintenance, drain, approval, and quarantine evidence pass"),
-	operationsDefinition("workspace.deletion.execute", "operations", "workspace", true, operationscontract.ActionDeleteWorkspace, "workspace is frozen, exported, outside retention, without legal hold, and cleanup is confirmed"),
+	operationsDefinition("tenant.deletion.execute", "operations", "tenant", true, operationscontract.ActionDeleteTenant, "tenant is frozen, exported, outside retention, without legal hold, and cleanup is confirmed"),
 	operationsSystemDefinition("runtime.maintenance.enable", "operations", "runtime", false, operationscontract.ActionEnableMaintenance, "reason and change reference are present and recovery routes remain available"),
 	operationsSystemDefinition("runtime.maintenance.disable", "operations", "runtime", false, operationscontract.ActionDisableMaintenance, "readiness blockers are resolved and operator explicitly confirms recovery"),
 	operationsSystemDefinition("worker.owner.pause", "operations", "worker_owner", false, operationscontract.ActionPauseWorkerOwner, "owner is registered and reason is present"),
@@ -50,7 +50,7 @@ var operationsDefinitionCatalog = []operationsmodel.OperationsDefinition{
 
 func operationsDefinition(kind, owner, resourceType string, longRunning bool, actionKey, precondition string) operationsmodel.OperationsDefinition {
 	return operationsmodel.OperationsDefinition{
-		Kind: kind, Owner: owner, ActionKey: actionKey, ExecutionScope: operationsmodel.OperationsExecutionWorkspace,
+		Kind: kind, Owner: owner, ActionKey: actionKey, ExecutionScope: operationsmodel.OperationsExecutionTenant,
 		ResourceType: resourceType, Preconditions: []string{precondition}, Idempotency: "caller_key_and_semantic_fingerprint",
 		AuditEvent: kind + ".requested", ReceiptType: "operations.receipt.v1",
 		FailureSemantics: []operationsmodel.OperationsFailureClass{operationsmodel.OperationsFailureRetryable, operationsmodel.OperationsFailureTerminal, operationsmodel.OperationsFailureManualIntervention},

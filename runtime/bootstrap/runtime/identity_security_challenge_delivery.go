@@ -36,7 +36,7 @@ func (delivery runtimeIdentitySecurityChallengeDelivery) DeliverSecurityChalleng
 	}
 	result, err := delivery.operations.Call(ctx, integrationsdk.ProviderCallRequest{
 		RequestID:       strings.TrimSpace(request.ChallengeID),
-		WorkspaceID:     strings.TrimSpace(request.WorkspaceID),
+		TenantID:        strings.TrimSpace(request.TenantID),
 		ConnectorKey:    connectorKey,
 		ConnectionKey:   strings.TrimSpace(request.ConnectionKey),
 		Operation:       operation,

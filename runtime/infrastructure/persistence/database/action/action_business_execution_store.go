@@ -72,11 +72,11 @@ func (r ActionBusinessExecutionStore) tryBeginExecutionOnce(ctx context.Context,
 		request.LeaseTTL = 30 * time.Second
 	}
 	value := request.Execution
-	value.WorkspaceID = integrationWorkspaceID(value.WorkspaceID)
+	value.TenantID = integrationTenantID(value.TenantID)
 	value.ObjectKey, value.RecordID = strings.TrimSpace(value.ObjectKey), strings.TrimSpace(value.RecordID)
 	value.ActionKey, value.IdempotencyKey = strings.TrimSpace(value.ActionKey), strings.TrimSpace(value.IdempotencyKey)
 	value.RequestFingerprint, value.LeaseOwner = strings.TrimSpace(request.RequestFingerprint), strings.TrimSpace(request.LeaseOwner)
-	operationID, err := businessActionOperationID(value.WorkspaceID, value.ObjectKey, value.RecordID, value.ActionKey, value.IdempotencyKey)
+	operationID, err := businessActionOperationID(value.TenantID, value.ObjectKey, value.RecordID, value.ActionKey, value.IdempotencyKey)
 	if err != nil {
 		return actionmodel.ActionExecutionClaimResult{}, err
 	}
@@ -89,7 +89,7 @@ func (r ActionBusinessExecutionStore) tryBeginExecutionOnce(ctx context.Context,
 	if beginErr != nil {
 		return actionmodel.ActionExecutionClaimResult{}, beginErr
 	}
-	if guardErr := r.store.GuardSubjectEvidenceWrite(ctx, tx, value.WorkspaceID, sharedoperation.TableName,
+	if guardErr := r.store.GuardSubjectEvidenceWrite(ctx, tx, value.TenantID, sharedoperation.TableName,
 		[]string{"operation_id", "owner", "resource_type", "resource_id", "requested_by"},
 		[]any{value.OperationID, actionExecutionOwner, value.ObjectKey, value.RecordID, value.ActorID}); guardErr != nil {
 		_ = tx.Rollback()
@@ -100,11 +100,11 @@ func (r ActionBusinessExecutionStore) tryBeginExecutionOnce(ctx context.Context,
 		if commitErr := tx.Commit(); commitErr != nil {
 			return actionmodel.ActionExecutionClaimResult{}, commitErr
 		}
-		r.store.ObserveIdempotency(ctx, value.WorkspaceID, "action.execute", idempotency.OutcomeAcquired)
+		r.store.ObserveIdempotency(ctx, value.TenantID, "action.execute", idempotency.OutcomeAcquired)
 		return actionmodel.ActionExecutionClaimResult{Decision: idempotency.DecisionAcquired, Execution: value}, nil
 	}
 	_ = tx.Rollback()
-	current, found, err := r.waitForExecutionByScope(ctx, value.WorkspaceID, value.ObjectKey, value.RecordID, value.ActionKey, value.IdempotencyKey)
+	current, found, err := r.waitForExecutionByScope(ctx, value.TenantID, value.ObjectKey, value.RecordID, value.ActionKey, value.IdempotencyKey)
 	if err != nil {
 		return actionmodel.ActionExecutionClaimResult{}, err
 	}
@@ -116,7 +116,7 @@ func (r ActionBusinessExecutionStore) tryBeginExecutionOnce(ctx context.Context,
 		decision = idempotency.DecisionInProgress
 	}
 	if decision != idempotency.DecisionAcquired {
-		r.store.ObserveIdempotency(ctx, value.WorkspaceID, "action.execute", idempotency.OutcomeForDecision(decision, false))
+		r.store.ObserveIdempotency(ctx, value.TenantID, "action.execute", idempotency.OutcomeForDecision(decision, false))
 		return actionmodel.ActionExecutionClaimResult{Decision: decision, Execution: current}, nil
 	}
 	status, empty := string(idempotency.StatusProcessing), ""
@@ -127,7 +127,7 @@ func (r ActionBusinessExecutionStore) tryBeginExecutionOnce(ctx context.Context,
 		FinishedAt: &empty, ExpiresAt: &empty, UpdatedAt: &value.UpdatedAt,
 	}
 	filter := sharedoperation.RecordFilter{
-		WorkspaceID: value.WorkspaceID, OperationID: value.OperationID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
+		TenantID: value.TenantID, OperationID: value.OperationID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
 		RequestFingerprint: value.RequestFingerprint, LeaseExpiresAtOrBefore: now.Format(time.RFC3339Nano),
 		ReclaimableStatus: string(idempotency.StatusFailedRetryable), ExpiredLeaseStatus: string(idempotency.StatusProcessing),
 	}
@@ -135,31 +135,31 @@ func (r ActionBusinessExecutionStore) tryBeginExecutionOnce(ctx context.Context,
 	if err != nil {
 		return actionmodel.ActionExecutionClaimResult{}, err
 	}
-	current, found, err = r.findExecutionByScope(ctx, value.WorkspaceID, value.ObjectKey, value.RecordID, value.ActionKey, value.IdempotencyKey)
+	current, found, err = r.findExecutionByScope(ctx, value.TenantID, value.ObjectKey, value.RecordID, value.ActionKey, value.IdempotencyKey)
 	if err != nil || !found {
 		return actionmodel.ActionExecutionClaimResult{}, err
 	}
 	if changed {
-		r.store.ObserveIdempotency(ctx, value.WorkspaceID, "action.execute", idempotency.OutcomeReclaimed)
+		r.store.ObserveIdempotency(ctx, value.TenantID, "action.execute", idempotency.OutcomeReclaimed)
 		return actionmodel.ActionExecutionClaimResult{Decision: idempotency.DecisionAcquired, Execution: current}, nil
 	}
-	r.store.ObserveIdempotency(ctx, value.WorkspaceID, "action.execute", idempotency.OutcomeInProgress)
+	r.store.ObserveIdempotency(ctx, value.TenantID, "action.execute", idempotency.OutcomeInProgress)
 	return actionmodel.ActionExecutionClaimResult{Decision: idempotency.DecisionInProgress, Execution: current}, nil
 }
 
 func (r ActionBusinessExecutionStore) FindExecution(ctx context.Context, scope actionmodel.ActionBusinessExecution) (actionmodel.ActionBusinessExecution, bool, error) {
-	if strings.TrimSpace(scope.WorkspaceID) == "" || strings.TrimSpace(scope.ObjectKey) == "" || strings.TrimSpace(scope.ActionKey) == "" || strings.TrimSpace(scope.IdempotencyKey) == "" {
+	if strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.ObjectKey) == "" || strings.TrimSpace(scope.ActionKey) == "" || strings.TrimSpace(scope.IdempotencyKey) == "" {
 		return actionmodel.ActionBusinessExecution{}, false, fmt.Errorf("action receipt scope is incomplete")
 	}
-	return r.findExecutionByScope(ctx, scope.WorkspaceID, scope.ObjectKey, scope.RecordID, scope.ActionKey, scope.IdempotencyKey)
+	return r.findExecutionByScope(ctx, scope.TenantID, scope.ObjectKey, scope.RecordID, scope.ActionKey, scope.IdempotencyKey)
 }
 
 var _ actioncontract.ActionExecutionReader = ActionBusinessExecutionStore{}
 
-func (r ActionBusinessExecutionStore) waitForExecutionByScope(ctx context.Context, workspaceID, objectKey, recordID, actionKey, idempotencyKey string) (actionmodel.ActionBusinessExecution, bool, error) {
+func (r ActionBusinessExecutionStore) waitForExecutionByScope(ctx context.Context, tenantID, objectKey, recordID, actionKey, idempotencyKey string) (actionmodel.ActionBusinessExecution, bool, error) {
 	var lastErr error
 	for attempt := 0; attempt < r.waitAttempts; attempt++ {
-		value, found, err := r.findExecutionByScope(ctx, workspaceID, objectKey, recordID, actionKey, idempotencyKey)
+		value, found, err := r.findExecutionByScope(ctx, tenantID, objectKey, recordID, actionKey, idempotencyKey)
 		if err == nil && found {
 			return value, true, nil
 		}
@@ -255,12 +255,12 @@ func (t *actionExecutionTransaction) Commit(ctx context.Context, commits []trans
 
 	recordStore := recordpersistence.NewRecordStore(t.owner.store)
 	for _, commit := range commits {
-		if err := recordStore.ApplyRecordMutationTx(ctx, t.executor, completion.Execution.WorkspaceID, commit); err != nil {
+		if err := recordStore.ApplyRecordMutationTx(ctx, t.executor, completion.Execution.TenantID, commit); err != nil {
 			return actionmodel.ActionBusinessExecution{}, database.MutationTransactionError(err, commit.Object.Key, commit.Record.RecordID)
 		}
 	}
 	for _, evidence := range completion.AuditEvents {
-		evidence.WorkspaceID = completion.Execution.WorkspaceID
+		evidence.TenantID = completion.Execution.TenantID
 		if err := recordStore.ApplyAuditTx(ctx, t.executor, evidence); err != nil {
 			return actionmodel.ActionBusinessExecution{}, database.MutationTransactionError(err, "audit_event", evidence.AuditEventID)
 		}
@@ -303,8 +303,8 @@ func (t *actionExecutionTransaction) Commit(ctx context.Context, commits []trans
 		return actionmodel.ActionBusinessExecution{}, mutation.TransactionCommitUnknown("business_action_execution", completion.OperationID, err)
 	}
 	t.done = true
-	recordStore.PublishCommittedOutboxWakeups(ctx, completion.Execution.WorkspaceID, commits)
-	recordStore.PublishCommittedNotificationWakeups(ctx, completion.Execution.WorkspaceID, commits)
+	recordStore.PublishCommittedOutboxWakeups(ctx, completion.Execution.TenantID, commits)
+	recordStore.PublishCommittedNotificationWakeups(ctx, completion.Execution.TenantID, commits)
 	return t.owner.findExecutionByID(ctx, completion.OperationID)
 }
 
@@ -312,13 +312,13 @@ func (t *actionExecutionTransaction) commitSQL(ctx context.Context) error {
 	return t.transaction.Commit(ctx)
 }
 
-func (r ActionBusinessExecutionStore) findExecutionByScope(ctx context.Context, workspaceID, objectKey, recordID, actionKey, idempotencyKey string) (actionmodel.ActionBusinessExecution, bool, error) {
-	operationID, err := businessActionOperationID(workspaceID, objectKey, recordID, actionKey, idempotencyKey)
+func (r ActionBusinessExecutionStore) findExecutionByScope(ctx context.Context, tenantID, objectKey, recordID, actionKey, idempotencyKey string) (actionmodel.ActionBusinessExecution, bool, error) {
+	operationID, err := businessActionOperationID(tenantID, objectKey, recordID, actionKey, idempotencyKey)
 	if err != nil {
 		return actionmodel.ActionBusinessExecution{}, false, err
 	}
 	record, found, err := sharedoperation.NewSQLStore(r.db, r.store.SQLRenderer).GetRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: operationID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
+		TenantID: tenantID, OperationID: operationID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
 	})
 	if err != nil || !found {
 		return actionmodel.ActionBusinessExecution{}, found, err
@@ -351,7 +351,7 @@ func actionExecutionCompletionPatch(completion actionmodel.ActionExecutionComple
 	errorCode, expiresAt, finishedAt := strings.TrimSpace(completion.ErrorCode), completion.ExpiresAt.UTC().Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)
 	token := completion.FencingToken
 	return sharedoperation.RecordFilter{
-		WorkspaceID: completion.Execution.WorkspaceID, OperationID: completion.OperationID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
+		TenantID: completion.Execution.TenantID, OperationID: completion.OperationID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
 		LeaseOwner: strings.TrimSpace(completion.LeaseOwner), FencingToken: &token, Status: string(idempotency.StatusProcessing),
 	}, sharedoperation.RecordChanges{
 		Status: &statusValue, ResultJSON: &resultJSON, MetadataJSON: &metadataJSON, ErrorCode: &errorCode,
@@ -367,7 +367,7 @@ func actionExecutionRecord(value actionmodel.ActionBusinessExecution, resultJSON
 		failureClass = "terminal"
 	}
 	return sharedoperation.Record{
-		ID: value.ID, OperationID: value.OperationID, WorkspaceID: value.WorkspaceID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
+		ID: value.ID, OperationID: value.OperationID, TenantID: value.TenantID, Owner: actionExecutionOwner, Kind: actionExecutionKind,
 		ActionKey: value.ActionKey, ResourceType: value.ObjectKey, ResourceID: value.RecordID,
 		IdempotencyKey: value.OperationID, RequestFingerprint: value.RequestFingerprint, RequestedBy: value.ActorID, Reference: value.IdempotencyKey,
 		Status: value.Status, StatusURL: "/operations/" + value.OperationID, ResultJSON: resultJSON,
@@ -399,7 +399,7 @@ func (r ActionBusinessExecutionStore) actionLeaseMutationResult(ctx context.Cont
 	}
 	if !changed {
 		if execution, loadErr := r.findExecutionByID(ctx, executionID); loadErr == nil {
-			r.store.ObserveIdempotency(ctx, execution.WorkspaceID, "action.execute", idempotency.OutcomeLeaseLost)
+			r.store.ObserveIdempotency(ctx, execution.TenantID, "action.execute", idempotency.OutcomeLeaseLost)
 		}
 		return mutation.MutationConflict("business_action_execution", executionID, mutation.MutationConflictLeaseLost, nil)
 	}
@@ -408,7 +408,7 @@ func (r ActionBusinessExecutionStore) actionLeaseMutationResult(ctx context.Cont
 
 func actionBusinessExecution(record sharedoperation.Record) (actionmodel.ActionBusinessExecution, error) {
 	execution := actionmodel.ActionBusinessExecution{
-		ID: record.ID, OperationID: record.OperationID, WorkspaceID: record.WorkspaceID, ActionKey: record.ActionKey, ObjectKey: record.ResourceType, RecordID: record.ResourceID,
+		ID: record.ID, OperationID: record.OperationID, TenantID: record.TenantID, ActionKey: record.ActionKey, ObjectKey: record.ResourceType, RecordID: record.ResourceID,
 		RequestFingerprint: record.RequestFingerprint, ActorID: record.RequestedBy, IdempotencyKey: record.Reference, Status: record.Status,
 		ErrorCode: record.ErrorCode, LeaseOwner: record.LeaseOwner, LeaseExpiresAt: record.LeaseExpiresAt, FencingToken: record.FencingToken,
 		ExpiresAt: record.ExpiresAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
@@ -426,8 +426,8 @@ func actionBusinessExecution(record sharedoperation.Record) (actionmodel.ActionB
 	return execution, nil
 }
 
-func businessActionOperationID(workspaceID, objectKey, recordID, actionKey, idempotencyKey string) (string, error) {
-	digest := businessActionShortHash(strings.Join([]string{integrationWorkspaceID(workspaceID), strings.TrimSpace(objectKey), strings.TrimSpace(recordID), strings.TrimSpace(actionKey), strings.TrimSpace(idempotencyKey)}, "\x00"))
+func businessActionOperationID(tenantID, objectKey, recordID, actionKey, idempotencyKey string) (string, error) {
+	digest := businessActionShortHash(strings.Join([]string{integrationTenantID(tenantID), strings.TrimSpace(objectKey), strings.TrimSpace(recordID), strings.TrimSpace(actionKey), strings.TrimSpace(idempotencyKey)}, "\x00"))
 	return entityid.Derive("op", "runtime.business-action", digest)
 }
 
@@ -436,7 +436,7 @@ func businessActionShortHash(value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func integrationWorkspaceID(value string) string {
+func integrationTenantID(value string) string {
 	return strings.TrimSpace(value)
 }
 

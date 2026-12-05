@@ -123,11 +123,11 @@ func (s *RuntimeStore) Metadata() metadatasdk.Binding {
 }
 
 type NotificationSaaSPublicationScope struct {
-	WorkspaceID, ApplicationKey string
+	TenantID, ApplicationKey string
 }
 
 func (s *RuntimeStore) BindNotificationSaaSPublications(scope NotificationSaaSPublicationScope) error {
-	if s == nil || strings.TrimSpace(scope.WorkspaceID) == "" || strings.TrimSpace(scope.ApplicationKey) == "" {
+	if s == nil || strings.TrimSpace(scope.TenantID) == "" || strings.TrimSpace(scope.ApplicationKey) == "" {
 		return fmt.Errorf("Notification SaaS publication scope is required")
 	}
 	s.notificationMu.Lock()
@@ -212,19 +212,19 @@ func (s *RuntimeStore) WorkerScopes() *sharedworkerscope.Store {
 	return sharedworkerscope.NewStore(s.DB(), s.SQLRenderer)
 }
 
-func (s *RuntimeStore) RegisterWorkerQueueScope(ctx context.Context, executor WorkerScopeExecutor, queueKind, workspaceID, updatedAt string) error {
+func (s *RuntimeStore) RegisterWorkerQueueScope(ctx context.Context, executor WorkerScopeExecutor, queueKind, tenantID, updatedAt string) error {
 	if s == nil || executor == nil {
 		return fmt.Errorf("worker queue scope store is required")
 	}
-	queueKind, workspaceID, updatedAt = strings.TrimSpace(queueKind), strings.TrimSpace(workspaceID), strings.TrimSpace(updatedAt)
+	queueKind, tenantID, updatedAt = strings.TrimSpace(queueKind), strings.TrimSpace(tenantID), strings.TrimSpace(updatedAt)
 	if queueKind == "" {
-		return fmt.Errorf("worker queue kind and workspace are required")
+		return fmt.Errorf("worker queue kind and tenant are required")
 	}
 	if _, registered := WorkerScopeRegistrationFor(queueKind); !registered {
 		return fmt.Errorf("worker scope owner %q is not registered", queueKind)
 	}
-	if len(workspaceID) == 0 {
-		return fmt.Errorf("worker queue kind and workspace are required")
+	if len(tenantID) == 0 {
+		return fmt.Errorf("worker queue kind and tenant are required")
 	}
 	when := time.Now().UTC()
 	if updatedAt != "" {
@@ -238,7 +238,7 @@ func (s *RuntimeStore) RegisterWorkerQueueScope(ctx context.Context, executor Wo
 	if workerScopes == nil {
 		return fmt.Errorf("worker queue scope store is required")
 	}
-	return workerScopes.Register(ctx, executor, sharedworkerscope.NewIdentity(queueKind, workspaceID), when)
+	return workerScopes.Register(ctx, executor, sharedworkerscope.NewIdentity(queueKind, tenantID), when)
 }
 
 func (s *RuntimeStore) WorkerQueueScopePage(ctx context.Context, queryer WorkerScopeQueryer, queueKind string, limit int) ([]string, error) {
@@ -536,9 +536,9 @@ func (s *RuntimeStore) DatabaseReadiness() DatabaseReadiness {
 	return result
 }
 
-func (s *RuntimeStore) ObserveIdempotency(_ context.Context, workspaceID, scope string, outcome idempotency.Outcome) {
+func (s *RuntimeStore) ObserveIdempotency(_ context.Context, tenantID, scope string, outcome idempotency.Outcome) {
 	if s != nil && s.idempotencyMetrics != nil {
-		s.idempotencyMetrics.Observe(workspaceID, scope, outcome)
+		s.idempotencyMetrics.Observe(tenantID, scope, outcome)
 	}
 }
 

@@ -16,7 +16,7 @@ func OperationsNormalizeCommand(command operationsmodel.OperationsCommand) opera
 	command.Kind = strings.TrimSpace(command.Kind)
 	command.ActionKey = strings.TrimSpace(command.ActionKey)
 	command.ParentOperationID = strings.TrimSpace(command.ParentOperationID)
-	command.Scope.WorkspaceID = strings.TrimSpace(command.Scope.WorkspaceID)
+	command.Scope.TenantID = strings.TrimSpace(command.Scope.TenantID)
 	command.Scope.SystemPurpose = strings.TrimSpace(command.Scope.SystemPurpose)
 	command.Scope.ResourceType = strings.TrimSpace(command.Scope.ResourceType)
 	command.Scope.ResourceID = strings.TrimSpace(command.Scope.ResourceID)
@@ -45,9 +45,9 @@ func OperationsValidateCommand(command operationsmodel.OperationsCommand) error 
 	if command.Scope.ResourceType == "" {
 		return fmt.Errorf("operations.resource_scope_required")
 	}
-	workspaceScoped := command.Scope.WorkspaceID != ""
+	tenantScoped := command.Scope.TenantID != ""
 	systemScoped := command.Scope.SystemPurpose != ""
-	if workspaceScoped == systemScoped {
+	if tenantScoped == systemScoped {
 		return fmt.Errorf("operations.execution_scope_required")
 	}
 	if command.Status != operationsmodel.OperationsStatusCreated {

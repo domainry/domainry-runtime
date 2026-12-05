@@ -22,7 +22,7 @@ func (s *ApplicationSchemaDomainService) ForPrincipalLocale(ctx context.Context,
 	if s.metadata == nil {
 		return snapshot
 	}
-	values, err := s.metadata.List(ctx, metadatasdk.LocalizedTextQuery{WorkspaceID: principal.WorkspaceID, Locale: locale})
+	values, err := s.metadata.List(ctx, metadatasdk.LocalizedTextQuery{TenantID: principal.TenantID, Locale: locale})
 	if err != nil || len(values) == 0 {
 		return snapshot
 	}

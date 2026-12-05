@@ -88,8 +88,8 @@ func TestAutomationOutboxRejectsRevalidatedRoleMismatch(t *testing.T) {
 		Record: recordmodel.Record{RecordID: "order-1"},
 	}
 	message := publicationmodel.Message{
-		WorkspaceID: "workspace-1",
-		Payload:     automationbusiness.LifecycleEventPayload(event),
+		TenantID: "tenant-1",
+		Payload:  automationbusiness.LifecycleEventPayload(event),
 	}
 	if err := service.ExecuteOutboxMessage(t.Context(), message); apperror.CodeOf(err) != "backend.automation.identity_revoked" {
 		t.Fatalf("role mismatch error=%v", err)

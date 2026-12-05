@@ -35,7 +35,7 @@ func TestProjectHTTPUsesRuntimeAuthenticationWithoutCompiledActionRoute(t *testi
 		}
 		response.WriteHeader(http.StatusNoContent)
 	})
-	known := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "developer"}}
+	known := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "developer"}}
 	router := &HTTPRouter{projectHTTP: project, allowDevAuthHeaders: true, identityAuthorization: routerIdentityAuthorizationStub{principal: known}}
 	mux := http.NewServeMux()
 	mux.Handle("/api/", project)
@@ -60,7 +60,7 @@ func TestProjectHTTPReceivesResolvedSessionIdentityAndAccessToken(t *testing.T) 
 			DataScopes: []identitysdk.DataScope{identitysdk.DataScopeAll},
 		}},
 	}
-	principal := identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "seller", AccessBundle: bundle}
+	principal := identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "seller", AccessBundle: bundle}
 	project := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		resolved, ok := (&HTTPRouter{}).PrincipalFromContext(request.Context())
 		if !ok || resolved.EffectiveAuthorizationRevision() != "business-auth" {
@@ -98,11 +98,11 @@ func TestProjectEngineAcceptsVerifiedSignedRequestIdentity(t *testing.T) {
 		}},
 	}
 	identity := identitysdk.RequestIdentity{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace-signed", UserID: "service:verdent-knowledge", AccessBundle: bundle,
+		Known: true, TenantID: "tenant-signed", UserID: "service:verdent-knowledge", AccessBundle: bundle,
 	}}
 	ctx := identitysdk.WithRequestIdentity(context.Background(), identity)
 	principal, ok := (&HTTPRouter{}).PrincipalFromContext(ctx)
-	if !ok || principal.UserID != identity.Principal.UserID || principal.WorkspaceID != identity.Principal.WorkspaceID ||
+	if !ok || principal.UserID != identity.Principal.UserID || principal.TenantID != identity.Principal.TenantID ||
 		!principal.HasPermission("knowledge_runtime.read") || principal.AuthorizationEvaluatedAt.IsZero() {
 		t.Fatalf("principal=%+v ok=%v", principal, ok)
 	}
@@ -148,7 +148,7 @@ func TestProjectHTTPReplacesGenericRecordHTTPRoutes(t *testing.T) {
 		response.WriteHeader(http.StatusNoContent)
 	})
 	router.allowDevAuthHeaders = true
-	router.identityAuthorization = routerIdentityAuthorizationStub{principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "developer"}}}
+	router.identityAuthorization = routerIdentityAuthorizationStub{principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "developer"}}}
 
 	handler := router.Routes()
 	if recordRegistrations != 0 {

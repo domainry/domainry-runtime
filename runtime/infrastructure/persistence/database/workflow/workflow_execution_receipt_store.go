@@ -45,14 +45,14 @@ func (r WorkflowWorkerStore) tryBeginExecutionOnce(ctx context.Context, request 
 		request.LeaseTTL = 5 * time.Minute
 	}
 	receipt := request.Receipt
-	workspaceID, err := requireWorkflowWorkspaceID(receipt.WorkspaceID)
+	tenantID, err := requireWorkflowTenantID(receipt.TenantID)
 	if err != nil {
 		return workflowmodel.WorkflowExecutionClaimResult{}, err
 	}
-	receipt.WorkspaceID = workspaceID
+	receipt.TenantID = tenantID
 	receipt.WorkflowKey, receipt.IdempotencyKey = strings.TrimSpace(receipt.WorkflowKey), strings.TrimSpace(receipt.IdempotencyKey)
 	receipt.RequestFingerprint, receipt.LeaseOwner = strings.TrimSpace(request.RequestFingerprint), strings.TrimSpace(request.LeaseOwner)
-	receipt.OperationID, err = workflowReceiptOperationID(receipt.WorkspaceID, receipt.WorkflowKey, receipt.IdempotencyKey)
+	receipt.OperationID, err = workflowReceiptOperationID(receipt.TenantID, receipt.WorkflowKey, receipt.IdempotencyKey)
 	if err != nil {
 		return workflowmodel.WorkflowExecutionClaimResult{}, err
 	}
@@ -64,7 +64,7 @@ func (r WorkflowWorkerStore) tryBeginExecutionOnce(ctx context.Context, request 
 	if beginErr != nil {
 		return workflowmodel.WorkflowExecutionClaimResult{}, beginErr
 	}
-	if guardErr := r.store.GuardSubjectEvidenceWrite(ctx, tx, workspaceID, sharedoperation.TableName,
+	if guardErr := r.store.GuardSubjectEvidenceWrite(ctx, tx, tenantID, sharedoperation.TableName,
 		[]string{"operation_id", "owner", "resource_type", "resource_id"}, []any{receipt.OperationID, workflowReceiptOwner, "workflow", receipt.WorkflowKey}); guardErr != nil {
 		_ = tx.Rollback()
 		return workflowmodel.WorkflowExecutionClaimResult{}, guardErr
@@ -74,11 +74,11 @@ func (r WorkflowWorkerStore) tryBeginExecutionOnce(ctx context.Context, request 
 		if commitErr := tx.Commit(); commitErr != nil {
 			return workflowmodel.WorkflowExecutionClaimResult{}, commitErr
 		}
-		r.store.ObserveIdempotency(ctx, receipt.WorkspaceID, "workflow.execute", idempotency.OutcomeAcquired)
+		r.store.ObserveIdempotency(ctx, receipt.TenantID, "workflow.execute", idempotency.OutcomeAcquired)
 		return workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
 	}
 	_ = tx.Rollback()
-	current, found, err := r.findExecutionReceipt(ctx, receipt.WorkspaceID, receipt.WorkflowKey, receipt.IdempotencyKey)
+	current, found, err := r.findExecutionReceipt(ctx, receipt.TenantID, receipt.WorkflowKey, receipt.IdempotencyKey)
 	if err != nil {
 		return workflowmodel.WorkflowExecutionClaimResult{}, err
 	}
@@ -90,14 +90,14 @@ func (r WorkflowWorkerStore) tryBeginExecutionOnce(ctx context.Context, request 
 		decision = idempotency.DecisionInProgress
 	}
 	if decision != idempotency.DecisionAcquired {
-		r.store.ObserveIdempotency(ctx, receipt.WorkspaceID, "workflow.execute", idempotency.OutcomeForDecision(decision, false))
+		r.store.ObserveIdempotency(ctx, receipt.TenantID, "workflow.execute", idempotency.OutcomeForDecision(decision, false))
 		return workflowmodel.WorkflowExecutionClaimResult{Decision: decision, Receipt: current}, nil
 	}
 	status, empty := string(idempotency.StatusProcessing), ""
 	resultJSON, relatedIDs := json.RawMessage(`{}`), json.RawMessage(`[]`)
 	nowText := now.Format(time.RFC3339Nano)
 	changed, err := operationStore.PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: receipt.WorkspaceID, OperationID: receipt.OperationID, Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
+		TenantID: receipt.TenantID, OperationID: receipt.OperationID, Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
 		RequestFingerprint: receipt.RequestFingerprint, Status: string(idempotency.StatusProcessing), LeaseExpiresAtOrBefore: nowText,
 	}, sharedoperation.RecordChanges{
 		Status: &status, LeaseOwner: &receipt.LeaseOwner, LeaseExpiresAt: &receipt.LeaseExpiresAt, IncrementFencingToken: true,
@@ -106,20 +106,20 @@ func (r WorkflowWorkerStore) tryBeginExecutionOnce(ctx context.Context, request 
 	if err != nil {
 		return workflowmodel.WorkflowExecutionClaimResult{}, err
 	}
-	current, _, err = r.findExecutionReceipt(ctx, receipt.WorkspaceID, receipt.WorkflowKey, receipt.IdempotencyKey)
+	current, _, err = r.findExecutionReceipt(ctx, receipt.TenantID, receipt.WorkflowKey, receipt.IdempotencyKey)
 	if err != nil {
 		return workflowmodel.WorkflowExecutionClaimResult{}, err
 	}
 	if changed {
-		r.store.ObserveIdempotency(ctx, receipt.WorkspaceID, "workflow.execute", idempotency.OutcomeReclaimed)
+		r.store.ObserveIdempotency(ctx, receipt.TenantID, "workflow.execute", idempotency.OutcomeReclaimed)
 		return workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: current}, nil
 	}
-	r.store.ObserveIdempotency(ctx, receipt.WorkspaceID, "workflow.execute", idempotency.OutcomeInProgress)
+	r.store.ObserveIdempotency(ctx, receipt.TenantID, "workflow.execute", idempotency.OutcomeInProgress)
 	return workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionInProgress, Receipt: current}, nil
 }
 
 func (r WorkflowWorkerStore) CompleteExecutionReceipt(ctx context.Context, completion workflowmodel.WorkflowExecutionReceiptCompletion) error {
-	workspaceID, err := requireWorkflowWorkspaceID(completion.WorkspaceID)
+	tenantID, err := requireWorkflowTenantID(completion.TenantID)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func (r WorkflowWorkerStore) CompleteExecutionReceipt(ctx context.Context, compl
 	status := string(idempotency.StatusSucceeded)
 	expiresAt, finishedAt, token := completion.ExpiresAt.UTC().Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), completion.FencingToken
 	changed, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: strings.TrimSpace(completion.OperationID), Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
+		TenantID: tenantID, OperationID: strings.TrimSpace(completion.OperationID), Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
 		LeaseOwner: strings.TrimSpace(completion.LeaseOwner), FencingToken: &token, Status: string(idempotency.StatusProcessing),
 	}, sharedoperation.RecordChanges{
 		Status: &status, ResultJSON: &resultJSON, RelatedIDsJSON: &relatedIDs, ExpiresAt: &expiresAt, FinishedAt: &finishedAt, UpdatedAt: &finishedAt,
@@ -145,23 +145,23 @@ func (r WorkflowWorkerStore) CompleteExecutionReceipt(ctx context.Context, compl
 		return err
 	}
 	if !changed {
-		r.store.ObserveIdempotency(ctx, workspaceID, "workflow.execute", idempotency.OutcomeLeaseLost)
+		r.store.ObserveIdempotency(ctx, tenantID, "workflow.execute", idempotency.OutcomeLeaseLost)
 		return mutation.MutationConflict("workflow_execution_receipt", completion.OperationID, mutation.MutationConflictLeaseLost, nil)
 	}
 	return nil
 }
 
-func (r WorkflowWorkerStore) findExecutionReceipt(ctx context.Context, workspaceID, workflowKey, key string) (workflowmodel.WorkflowExecutionReceipt, bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) findExecutionReceipt(ctx context.Context, tenantID, workflowKey, key string) (workflowmodel.WorkflowExecutionReceipt, bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return workflowmodel.WorkflowExecutionReceipt{}, false, err
 	}
-	operationID, err := workflowReceiptOperationID(workspaceID, workflowKey, key)
+	operationID, err := workflowReceiptOperationID(tenantID, workflowKey, key)
 	if err != nil {
 		return workflowmodel.WorkflowExecutionReceipt{}, false, err
 	}
 	record, found, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).GetRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: operationID, Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
+		TenantID: tenantID, OperationID: operationID, Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
 	})
 	if err != nil || !found {
 		return workflowmodel.WorkflowExecutionReceipt{}, found, err
@@ -172,11 +172,11 @@ func (r WorkflowWorkerStore) findExecutionReceipt(ctx context.Context, workspace
 
 // FindExecutionReceipt only reads a scoped receipt. Unlike TryBeginExecution,
 // it neither creates a claim nor changes an expired lease.
-func (r WorkflowWorkerStore) FindExecutionReceipt(ctx context.Context, workspaceID, workflowKey, key string) (workflowmodel.WorkflowExecutionReceipt, bool, error) {
+func (r WorkflowWorkerStore) FindExecutionReceipt(ctx context.Context, tenantID, workflowKey, key string) (workflowmodel.WorkflowExecutionReceipt, bool, error) {
 	if strings.TrimSpace(workflowKey) == "" || strings.TrimSpace(key) == "" {
 		return workflowmodel.WorkflowExecutionReceipt{}, false, fmt.Errorf("workflow and idempotency key are required")
 	}
-	return r.findExecutionReceipt(ctx, workspaceID, workflowKey, key)
+	return r.findExecutionReceipt(ctx, tenantID, workflowKey, key)
 }
 
 func workflowReceiptRecord(value workflowmodel.WorkflowExecutionReceipt) sharedoperation.Record {
@@ -186,7 +186,7 @@ func workflowReceiptRecord(value workflowmodel.WorkflowExecutionReceipt) sharedo
 		relatedIDs = related
 	}
 	return sharedoperation.Record{
-		ID: value.ID, OperationID: value.OperationID, WorkspaceID: value.WorkspaceID, Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
+		ID: value.ID, OperationID: value.OperationID, TenantID: value.TenantID, Owner: workflowReceiptOwner, Kind: workflowReceiptKind,
 		ActionKey: "workflow.execute", ResourceType: "workflow", ResourceID: value.WorkflowKey,
 		IdempotencyKey: value.OperationID, RequestFingerprint: value.RequestFingerprint, Reference: value.IdempotencyKey,
 		Status: value.Status, StatusURL: "/operations/" + value.OperationID, ResultJSON: json.RawMessage(workflowReceiptResultJSON(value.ExecutionID)),
@@ -207,7 +207,7 @@ func workflowReceiptResultJSON(executionID string) string {
 
 func workflowReceipt(record sharedoperation.Record) (workflowmodel.WorkflowExecutionReceipt, error) {
 	value := workflowmodel.WorkflowExecutionReceipt{
-		ID: record.ID, OperationID: record.OperationID, WorkspaceID: record.WorkspaceID, WorkflowKey: record.ResourceID, IdempotencyKey: record.Reference,
+		ID: record.ID, OperationID: record.OperationID, TenantID: record.TenantID, WorkflowKey: record.ResourceID, IdempotencyKey: record.Reference,
 		RequestFingerprint: record.RequestFingerprint, Status: record.Status, LeaseOwner: record.LeaseOwner,
 		LeaseExpiresAt: record.LeaseExpiresAt, FencingToken: record.FencingToken, ExpiresAt: record.ExpiresAt,
 		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
@@ -228,8 +228,8 @@ func workflowReceiptLease(value workflowmodel.WorkflowExecutionReceipt) idempote
 	return idempotency.Lease{Owner: value.LeaseOwner, Token: value.FencingToken, ExpiresAt: expiresAt}
 }
 
-func workflowReceiptOperationID(workspaceID, workflowKey, key string) (string, error) {
-	sum := sha256.Sum256([]byte(strings.Join([]string{strings.TrimSpace(workspaceID), strings.TrimSpace(workflowKey), strings.TrimSpace(key)}, ":")))
+func workflowReceiptOperationID(tenantID, workflowKey, key string) (string, error) {
+	sum := sha256.Sum256([]byte(strings.Join([]string{strings.TrimSpace(tenantID), strings.TrimSpace(workflowKey), strings.TrimSpace(key)}, ":")))
 	return entityid.Derive("op", "runtime.workflow-receipt", hex.EncodeToString(sum[:]))
 }
 

@@ -17,7 +17,7 @@ func TestRecordPersistenceForbidsOffsetPagination(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(strings.ToUpper(string(raw)), " OFFSET ") {
-		t.Fatal("workspace record persistence must use an ID cursor instead of OFFSET")
+		t.Fatal("tenant record persistence must use an ID cursor instead of OFFSET")
 	}
 }
 

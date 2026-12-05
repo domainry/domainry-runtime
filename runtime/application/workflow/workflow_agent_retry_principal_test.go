@@ -16,27 +16,27 @@ import (
 
 type workflowAgentRetryWorker struct{ *workflowExecutionWorkerStub }
 
-func (s *workflowAgentRetryWorker) UpdateExecutionWhere(ctx context.Context, workspace string, next workflowmodel.WorkflowExecution, expected map[string]any) (bool, error) {
+func (s *workflowAgentRetryWorker) UpdateExecutionWhere(ctx context.Context, tenant string, next workflowmodel.WorkflowExecution, expected map[string]any) (bool, error) {
 	old, found := s.executions[next.ExecutionID]
 	if !found || old.Status != expected["status"] || old.LeaseOwner != expected["lease_owner"] || old.FencingToken != expected["fencing_token"] {
 		return false, nil
 	}
-	return true, s.UpdateExecution(ctx, workspace, next)
+	return true, s.UpdateExecution(ctx, tenant, next)
 }
 
 func workflowAgentRetryFixture(t *testing.T) (*WorkflowApplicationService, *workflowProcessStoreEdgeStub, *workflowAgentRetryWorker, *workflowPrincipalResolverTestStub, *[]WorkflowBusinessActionInvocation) {
 	t.Helper()
 	at := time.Now().UTC().Add(-time.Minute)
 	proof := runtimeext.WorkflowAgentTaskEvidence{Available: true, TaskRunID: "owner-run", ProcessID: "process", NodeID: "decide", NodeInstanceID: "source-node", TaskKey: "decide-task", TaskVersion: "1", Outcome: "success", ExecutionUserID: "agent", ExecutionRoleKey: "agent_service", CompletedAt: at.UnixMilli()}
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace-1", ProcessID: "process", WorkflowKey: "flow", ObjectKey: "turn", RecordID: "turn-a", Status: "configuration_error", Variables: map[string]any{"record_id": "turn-a"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: []definitionmodel.WorkflowGraphNode{
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant-1", ProcessID: "process", WorkflowKey: "flow", ObjectKey: "turn", RecordID: "turn-a", Status: "configuration_error", Variables: map[string]any{"record_id": "turn-a"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: []definitionmodel.WorkflowGraphNode{
 		{ID: "decide", Type: "agent_task", Contract: &definitionmodel.WorkflowNodeContract{AgentTask: &definitionmodel.WorkflowAgentTaskNodeContract{TaskKey: "decide-task", TaskVersion: "1"}}},
 		{ID: "save", Type: "action", Contract: &definitionmodel.WorkflowNodeContract{Action: &definitionmodel.WorkflowBusinessActionNodeContract{ActionKey: "turn.save", ObjectKey: "turn", RecordID: "$workflow.record_id"}}},
 	}, Edges: []definitionmodel.WorkflowGraphEdge{{ID: "decide-save", Source: "decide", Target: "save", Branch: "success"}}}}}
-	nodes := []workflowmodel.WorkflowNodeInstance{{WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, NodeID: "decide", NodeInstanceID: "source-node", NodeType: "agent_task", Iteration: 1, Status: "success", CompletedAt: at.Format(time.RFC3339Nano), Input: map[string]any{"agent_task_run_id": "owner-run", workflowAgentEvidenceKey: proof}}, {WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, NodeID: "save", NodeInstanceID: "failed-node", NodeType: "action", Iteration: 1, Status: "failed", StartedAt: at.Add(time.Second).Format(time.RFC3339Nano)}}
+	nodes := []workflowmodel.WorkflowNodeInstance{{TenantID: process.TenantID, ProcessID: process.ProcessID, NodeID: "decide", NodeInstanceID: "source-node", NodeType: "agent_task", Iteration: 1, Status: "success", CompletedAt: at.Format(time.RFC3339Nano), Input: map[string]any{"agent_task_run_id": "owner-run", workflowAgentEvidenceKey: proof}}, {TenantID: process.TenantID, ProcessID: process.ProcessID, NodeID: "save", NodeInstanceID: "failed-node", NodeType: "action", Iteration: 1, Status: "failed", StartedAt: at.Add(time.Second).Format(time.RFC3339Nano)}}
 	store := &workflowProcessStoreEdgeStub{workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{"process": process}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{"process": nodes}}}
-	execution := workflowmodel.WorkflowExecution{WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, WorkflowKey: process.WorkflowKey, ObjectKey: process.ObjectKey, RecordID: process.RecordID, ExecutionID: "resume", Status: "dead_letter", Trigger: "agent_task_terminal", ActorID: "agent", Result: map[string]any{"resume_explicit": true, "resume_process_id": "process", "resume_node_ids": []string{"save"}, "agent_task_run_id": "owner-run", "execution_user_id": "agent", "execution_role_key": "agent_service"}}
+	execution := workflowmodel.WorkflowExecution{TenantID: process.TenantID, ProcessID: process.ProcessID, WorkflowKey: process.WorkflowKey, ObjectKey: process.ObjectKey, RecordID: process.RecordID, ExecutionID: "resume", Status: "dead_letter", Trigger: "agent_task_terminal", ActorID: "agent", Result: map[string]any{"resume_explicit": true, "resume_process_id": "process", "resume_node_ids": []string{"save"}, "agent_task_run_id": "owner-run", "execution_user_id": "agent", "execution_role_key": "agent_service"}}
 	worker := &workflowAgentRetryWorker{&workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{"resume": execution}}}
-	agent := workflowPrincipalWithPermissions(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: process.WorkspaceID, UserID: "agent", RoleKey: "agent_service"}}, "turn.save")
+	agent := workflowPrincipalWithPermissions(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: process.TenantID, UserID: "agent", RoleKey: "agent_service"}}, "turn.save")
 	resolver := &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(agent)}
 	calls := []WorkflowBusinessActionInvocation{}
 	service := NewWorkflowApplicationService(WorkflowDependencies{Processes: store, Workers: worker, Principals: resolver, Schema: workflowSchemaProviderEdgeStub{}, InvokeAction: func(_ context.Context, in WorkflowBusinessActionInvocation) (WorkflowBusinessActionInvocationResult, error) {
@@ -76,7 +76,7 @@ func TestWorkflowAgentRetryUsesLiveContinuationIdentityAndRetainsOperatorAudit(t
 }
 
 func TestWorkflowAgentRetryRejectsRevokedOrForeignContinuationBeforeProcessMutation(t *testing.T) {
-	for _, mode := range []string{"revoked", "directory error", "foreign process", "foreign workspace", "forged role", "wrong source run", "missing proof", "newer task iteration", "disconnected node", "approval barrier", "active execution", "held lease"} {
+	for _, mode := range []string{"revoked", "directory error", "foreign process", "foreign tenant", "forged role", "wrong source run", "missing proof", "newer task iteration", "disconnected node", "approval barrier", "active execution", "held lease"} {
 		t.Run(mode, func(t *testing.T) {
 			s, store, worker, resolver, calls := workflowAgentRetryFixture(t)
 			p := store.processes["process"]
@@ -92,8 +92,8 @@ func TestWorkflowAgentRetryRejectsRevokedOrForeignContinuationBeforeProcessMutat
 				resolver.err = errors.New("Identity unavailable")
 			case "foreign process":
 				e.ProcessID = "other"
-			case "foreign workspace":
-				e.WorkspaceID = "other"
+			case "foreign tenant":
+				e.TenantID = "other"
 			case "forged role":
 				e.Result["execution_role_key"] = "admin"
 			case "wrong source run":
@@ -126,7 +126,7 @@ func TestWorkflowAgentRetryKeepsActionPermissionRevocationAndResumesErrorBranch(
 	s, store, worker, resolver, calls := workflowAgentRetryFixture(t)
 	// The identity is still active; removal of the business grant is enforced
 	// by the Action boundary, never replaced with the operator's access bundle.
-	resolved := workflowPrincipalWithPermissions(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "agent", RoleKey: "agent_service"}})
+	resolved := workflowPrincipalWithPermissions(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "agent", RoleKey: "agent_service"}})
 	resolver.resolution = workflowPrincipalResolution(resolved)
 	if _, err := s.RetryWorkflowProcessWithKey(t.Context(), "process", "revoked-action", workflowAdminPrincipal()); err == nil || len(*calls) != 1 || (*calls)[0].Principal.UserID != "agent" || store.processes["process"].Status != "configuration_error" {
 		t.Fatal("Action revocation bypassed", err)

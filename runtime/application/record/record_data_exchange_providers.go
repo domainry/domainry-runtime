@@ -174,13 +174,13 @@ func (p *DataExchangeProviders) principal(ctx context.Context, scope dataexchang
 	value := principalmodel.Principal{}
 	// Scope is authenticated by Data Exchange (or restored from its durable job),
 	// while SDK HTTP middleware does not publish Foundation request context.
-	// Identity must receive the trusted workspace before resolving the subject.
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(scope.WorkspaceID))
+	// Identity must receive the trusted tenant before resolving the subject.
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(scope.TenantID))
 	ctx = requestcontext.WithActorID(ctx, strings.TrimSpace(scope.ActorID))
 	if p.resolve != nil {
 		value = p.resolve(ctx, scope.ActorID, scope.RoleKey)
 	}
-	value.WorkspaceID, value.UserID, value.RequestID = scope.WorkspaceID, scope.ActorID, scope.RequestID
+	value.TenantID, value.UserID, value.RequestID = scope.TenantID, scope.ActorID, scope.RequestID
 	return value
 }
 
@@ -296,7 +296,7 @@ func (p dataExchangeExportProvider) CompleteExport(ctx context.Context, completi
 		expiresAt = completion.Artifact.ExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
 	return notify(ctx, notificationmodel.NotificationIntent{
-		WorkspaceID: completion.Scope.WorkspaceID, SourceEventID: sourceEventID, EventType: "record.export.completed",
+		TenantID: completion.Scope.TenantID, SourceEventID: sourceEventID, EventType: "record.export.completed",
 		RecipientUserIDs: []string{completion.Scope.ActorID}, SubjectType: "record_export", SubjectID: completion.JobID,
 		SubjectVersion: completion.Artifact.SHA256, DedupeKey: sourceEventID, ActionState: notificationmodel.NotificationActionOpen,
 		ExpiresAt: expiresAt, OccurredAt: now().UTC().Format(time.RFC3339Nano),
@@ -335,7 +335,7 @@ func decodeRecordExportCursor(cursor string) (recordExportCursor, error) {
 }
 
 func projectRecordDataExchangeJob(job dataexchange.Job, scope dataexchange.Scope) (any, error) {
-	if job.Provider != "records" || job.WorkspaceID != strings.TrimSpace(scope.WorkspaceID) || job.ActorID != strings.TrimSpace(scope.ActorID) {
+	if job.Provider != "records" || job.TenantID != strings.TrimSpace(scope.TenantID) || job.ActorID != strings.TrimSpace(scope.ActorID) {
 		return nil, dataexchange.ErrJobNotFound
 	}
 	return recordBatchJobFromDataExchange(job), nil

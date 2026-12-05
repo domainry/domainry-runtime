@@ -34,18 +34,18 @@ func TestIdempotencyReceiptScopeAndStatusInputBoundaries(t *testing.T) {
 	base := openDeploymentFailureStore(t)
 	store := NewRuntimeStatusStore(base)
 	if _, err := store.IdempotencyOperationalStatus(t.Context(), "", time.Time{}); err == nil {
-		t.Fatal("empty status workspace accepted")
+		t.Fatal("empty status tenant accepted")
 	}
 	if _, err := store.IdempotencyOperationalStatusForSystem(t.Context(), principalmodel.SystemScope{}, time.Time{}); err == nil {
 		t.Fatal("invalid system scope accepted")
 	}
 	if _, err := store.ListIdempotencyReceipts(t.Context(), "", "", 10); err == nil {
-		t.Fatal("empty receipt workspace accepted")
+		t.Fatal("empty receipt tenant accepted")
 	}
-	if changed, err := store.RetryIdempotencyReceipt(t.Context(), "workspace-primary", "unknown", "id"); err != nil || changed {
+	if changed, err := store.RetryIdempotencyReceipt(t.Context(), "tenant-primary", "unknown", "id"); err != nil || changed {
 		t.Fatalf("unknown owner changed=%v err=%v", changed, err)
 	}
-	if changed, err := store.ResetIdempotencyReceipt(t.Context(), "workspace-primary", "record", " "); err != nil || changed {
+	if changed, err := store.ResetIdempotencyReceipt(t.Context(), "tenant-primary", "record", " "); err != nil || changed {
 		t.Fatalf("empty id changed=%v err=%v", changed, err)
 	}
 }
@@ -66,7 +66,7 @@ func TestRuntimeStatusStagedQueryFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{querySteps: test.steps})
 			defer closeDB()
-			if _, err := store.IdempotencyOperationalStatus(t.Context(), "workspace-primary", time.Now()); err == nil {
+			if _, err := store.IdempotencyOperationalStatus(t.Context(), "tenant-primary", time.Now()); err == nil {
 				t.Fatal("status query failure ignored")
 			}
 		})
@@ -86,22 +86,22 @@ func TestRuntimeStatusStagedQueryFailures(t *testing.T) {
 func TestReceiptListAndTransitionStagedFailures(t *testing.T) {
 	base := openDeploymentFailureStore(t)
 	wantErr := errors.New("injected receipt failure")
-	columns := []string{"id", "workspace", "scope", "target", "key", "fingerprint", "status", "fencing", "updated", "expires"}
+	columns := []string{"id", "tenant", "scope", "target", "key", "fingerprint", "status", "fencing", "updated", "expires"}
 	for _, step := range []deploymentQueryStep{
 		{err: wantErr},
-		{columns: append(columns, "extra"), rows: [][]driver.Value{{"id", "workspace-primary", "scope", "target", "key", "fingerprint", "status", int64(1), "updated", "expires", "extra"}}},
+		{columns: append(columns, "extra"), rows: [][]driver.Value{{"id", "tenant-primary", "scope", "target", "key", "fingerprint", "status", int64(1), "updated", "expires", "extra"}}},
 		{columns: columns, closeErr: wantErr},
 		{columns: columns, nextErr: wantErr},
 	} {
 		store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{querySteps: []deploymentQueryStep{step}})
-		if _, err := store.ListIdempotencyReceipts(t.Context(), "workspace-primary", " processing ", 10); err == nil {
+		if _, err := store.ListIdempotencyReceipts(t.Context(), "tenant-primary", " processing ", 10); err == nil {
 			t.Fatal("receipt list failure ignored")
 		}
 		closeDB()
 	}
 	for _, step := range []deploymentExecStep{{err: wantErr}, {rowsErr: wantErr}, {rows: 0}, {rows: 1}} {
 		store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{execSteps: []deploymentExecStep{step}})
-		changed, err := store.RetryIdempotencyReceipt(t.Context(), "workspace-primary", "record", "id")
+		changed, err := store.RetryIdempotencyReceipt(t.Context(), "tenant-primary", "record", "id")
 		closeDB()
 		if step.err == nil && step.rowsErr == nil && ((step.rows == 1) != changed || err != nil) {
 			t.Fatalf("step=%#v changed=%v err=%v", step, changed, err)
@@ -130,7 +130,7 @@ func TestRuntimeStatusCleanupStatesAndReceiptLimit(t *testing.T) {
 			steps := deploymentOperationalStatusSteps(test.row)
 			store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{querySteps: steps})
 			defer closeDB()
-			status, err := store.IdempotencyOperationalStatus(t.Context(), "workspace-primary", now)
+			status, err := store.IdempotencyOperationalStatus(t.Context(), "tenant-primary", now)
 			if err != nil || status.Cleanup.State != test.want {
 				t.Fatalf("state=%q want=%q err=%v", status.Cleanup.State, test.want, err)
 			}
@@ -143,20 +143,20 @@ func TestRuntimeStatusCleanupStatesAndReceiptLimit(t *testing.T) {
 	}
 	store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{querySteps: steps})
 	defer closeDB()
-	values, err := store.ListIdempotencyReceipts(t.Context(), "workspace-primary", "", 1)
+	values, err := store.ListIdempotencyReceipts(t.Context(), "tenant-primary", "", 1)
 	if err != nil || len(values) != 1 || values[0].FencingToken != int64(len(idempotencyReceiptTables)-1) {
 		t.Fatalf("values=%#v err=%v", values, err)
 	}
 }
 
 func deploymentOperationColumns() []string {
-	return []string{"id", "operation_id", "workspace_id", "system_purpose", "owner", "kind", "action_key", "parent_operation_id", "resource_type", "resource_id", "idempotency_key", "request_fingerprint", "requested_by", "reason", "reference", "status", "status_url", "result_json", "metadata_json", "error_code", "failure_class", "next_action", "related_ids_json", "evidence_json", "lease_owner", "lease_expires_at", "fencing_token", "expires_at", "created_at", "started_at", "finished_at", "updated_at"}
+	return []string{"id", "operation_id", "tenant_id", "system_purpose", "owner", "kind", "action_key", "parent_operation_id", "resource_type", "resource_id", "idempotency_key", "request_fingerprint", "requested_by", "reason", "reference", "status", "status_url", "result_json", "metadata_json", "error_code", "failure_class", "next_action", "related_ids_json", "evidence_json", "lease_owner", "lease_expires_at", "fencing_token", "expires_at", "created_at", "started_at", "finished_at", "updated_at"}
 }
 
 func deploymentOperationRow(spec idempotencyReceiptTable, index int) []driver.Value {
 	updatedAt := timevalue.Millis(fmt.Sprintf("2026-07-20T12:00:0%dZ", index))
 	return []driver.Value{
-		int64(index + 1), fmt.Sprintf("op-%d", index), "workspace-primary", "", spec.rowOwner, "scope", "scope", "", "resource", "target", "key", "fingerprint", "actor", "", "key",
+		int64(index + 1), fmt.Sprintf("op-%d", index), "tenant-primary", "", spec.rowOwner, "scope", "scope", "", "resource", "target", "key", "fingerprint", "actor", "", "key",
 		"processing", "/operations/id", "{}", "{}", "", "", "", "[]", "[]", "", int64(0), int64(index), int64(0), updatedAt, updatedAt, int64(0), updatedAt,
 	}
 }
@@ -212,10 +212,10 @@ func TestCleanupLeaseAndDeleteStages(t *testing.T) {
 		state *deploymentDBState
 	}{
 		{name: "query", state: &deploymentDBState{querySteps: []deploymentQueryStep{{err: wantErr}}}},
-		{name: "scan", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "workspace_id", "extra"}, rows: [][]driver.Value{{"id", "workspace", "extra"}}}}}},
-		{name: "close", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "workspace_id"}, closeErr: wantErr}}}},
-		{name: "delete", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "workspace_id"}, rows: [][]driver.Value{{"id", "workspace"}}}}, execSteps: []deploymentExecStep{{err: wantErr}}}},
-		{name: "delete rows", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "workspace_id"}, rows: [][]driver.Value{{"id", "workspace"}}}}, execSteps: []deploymentExecStep{{rowsErr: wantErr}}}},
+		{name: "scan", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "tenant_id", "extra"}, rows: [][]driver.Value{{"id", "tenant", "extra"}}}}}},
+		{name: "close", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "tenant_id"}, closeErr: wantErr}}}},
+		{name: "delete", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "tenant_id"}, rows: [][]driver.Value{{"id", "tenant"}}}}, execSteps: []deploymentExecStep{{err: wantErr}}}},
+		{name: "delete rows", state: &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "tenant_id"}, rows: [][]driver.Value{{"id", "tenant"}}}}, execSteps: []deploymentExecStep{{rowsErr: wantErr}}}},
 	} {
 		store, closeDB := scriptedDeploymentStore(base, test.state)
 		if _, err := store.deleteExpiredReceiptBatch(t.Context(), idempotencyReceiptTable{table: "receipts"}, "worker", 1, validNow, 1); err == nil {
@@ -223,7 +223,7 @@ func TestCleanupLeaseAndDeleteStages(t *testing.T) {
 		}
 		closeDB()
 	}
-	store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "workspace_id"}}}})
+	store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{querySteps: []deploymentQueryStep{{columns: []string{"id", "tenant_id"}}}})
 	deleted, err := store.deleteExpiredReceiptBatch(t.Context(), idempotencyReceiptTable{table: "receipts"}, "worker", 1, validNow, 1)
 	closeDB()
 	if err != nil || deleted != 0 {
@@ -235,7 +235,7 @@ func TestCleanupRunLoopAndCompletionStages(t *testing.T) {
 	base := openDeploymentFailureStore(t)
 	wantErr := errors.New("injected cleanup run failure")
 	token := deploymentQueryStep{columns: []string{"fencing_token"}, rows: [][]driver.Value{{int64(7)}}}
-	empty := deploymentQueryStep{columns: []string{"id", "workspace_id"}}
+	empty := deploymentQueryStep{columns: []string{"id", "tenant_id"}}
 
 	for _, batchSize := range []int{0, 5001} {
 		queries := []deploymentQueryStep{token, empty, empty, empty, empty, empty}
@@ -253,7 +253,7 @@ func TestCleanupRunLoopAndCompletionStages(t *testing.T) {
 	store, closeDB := scriptedDeploymentStore(base, &deploymentDBState{
 		querySteps: []deploymentQueryStep{
 			token,
-			{columns: []string{"id", "workspace_id"}, rows: [][]driver.Value{{"receipt", "workspace-primary"}}},
+			{columns: []string{"id", "tenant_id"}, rows: [][]driver.Value{{"receipt", "tenant-primary"}}},
 			{columns: []string{"id"}, rows: [][]driver.Value{{idempotencyCleanupLeaseID}}},
 		},
 		execSteps: []deploymentExecStep{{rows: 1}, {rows: 1}, {rows: 1}, {rows: 1}},

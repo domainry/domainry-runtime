@@ -24,7 +24,7 @@ import (
 // submits one complete PermissionDefinition snapshot per canonical Action
 // owner. Object fields, references and facts stay in Runtime metadata and are
 // intentionally absent from the Identity contract.
-func reconcileRuntimeIdentityAuthorization(ctx context.Context, binding identitysdk.Binding, snapshot appschemamodel.ApplicationSchemaSnapshot, moduleActions []actioncontract.ActionDefinition, previousRegistry *actioncontract.Registry, roles []projectmodel.Role, workspaceID, applicationKey string, redirectURLs []string, selected ...persistence.RuntimeSchemaCapabilities) (*actioncontract.Registry, error) {
+func reconcileRuntimeIdentityAuthorization(ctx context.Context, binding identitysdk.Binding, snapshot appschemamodel.ApplicationSchemaSnapshot, moduleActions []actioncontract.ActionDefinition, previousRegistry *actioncontract.Registry, roles []projectmodel.Role, tenantID, applicationKey string, redirectURLs []string, selected ...persistence.RuntimeSchemaCapabilities) (*actioncontract.Registry, error) {
 	registry, err := runtimeAuthorizationActionRegistry(snapshot, applicationKey, moduleActions, selected...)
 	if err != nil {
 		return nil, err
@@ -36,15 +36,15 @@ func reconcileRuntimeIdentityAuthorization(ctx context.Context, binding identity
 		return registry, nil
 	}
 	application := identitysdk.ApplicationRef{
-		WorkspaceID:    identitysdk.WorkspaceID(strings.TrimSpace(workspaceID)),
+		TenantID:       identitysdk.TenantID(strings.TrimSpace(tenantID)),
 		ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(applicationKey)),
 	}
-	// A global SaaS Identity binding resolves its workspace from request context.
+	// A global SaaS Identity binding resolves its tenant from request context.
 	// Runtime bootstrap is not entered through HTTP middleware, so scope the
 	// registration and permission-catalog calls explicitly before using the
-	// binding. Without this, the remote SDK omits X-Domainry-Workspace-ID and
+	// binding. Without this, the remote SDK omits X-Domainry-Tenant-ID and
 	// Identity correctly rejects the service credential as unscoped.
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(workspaceID))
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(tenantID))
 	if _, err := binding.Applications().Register(ctx, identitysdk.ApplicationRegistration{Application: application, RedirectURLs: append([]string(nil), redirectURLs...)}); err != nil {
 		return nil, fmt.Errorf("register Runtime Identity application: %w", err)
 	}

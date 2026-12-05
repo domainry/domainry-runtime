@@ -47,28 +47,28 @@ func TestValidateRecordPoliciesRelatedStatusAndFieldResolution(t *testing.T) {
 		definitionmodel.ValidationSchema{Key: "relation_config", Type: "related_record_status", Config: map[string]any{"relation_field": "account_id", "disallowed_statuses": []any{"disabled"}}},
 		definitionmodel.ValidationSchema{Key: "fields", Type: "related_record_status", Fields: []string{"account_id"}, Config: map[string]any{"must_not_statuses": []any{"closed"}}},
 	)
-	if err := validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}); err != nil {
+	if err := validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}); err != nil {
 		t.Fatalf("valid related statuses rejected: %v", err)
 	}
 
 	repository.record.Data["status"] = "blocked"
-	err := validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}})
+	err := validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}})
 	assertRecordAppError(t, err, apperror.KindBadRequest, "backend.policy.related_status_not_allowed", map[string]string{"object": "account", "status": "blocked"})
 
 	repository.record.Data["status"] = "disabled"
 	object.Validations = []definitionmodel.ValidationSchema{{Key: "deny", Type: "related_record_status", FieldKey: "account_id", Message: "backend.invoice.account_disabled", Config: map[string]any{"disallowed_statuses": []any{"disabled"}}}}
-	err = validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}})
+	err = validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}})
 	assertRecordAppError(t, err, apperror.KindBadRequest, "backend.invoice.account_disabled", map[string]string{"status": "disabled"})
 
 	object.Validations[0].Config = map[string]any{"must_not_statuses": []any{"disabled"}}
-	err = validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}})
+	err = validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}})
 	assertRecordAppError(t, err, apperror.KindBadRequest, "backend.invoice.account_disabled", nil)
 }
 
 func TestValidateRecordPoliciesRelatedBoolean(t *testing.T) {
 	repository := &relatedPolicyRepositoryProbe{record: recordmodel.Record{RecordID: "account-1", Data: map[string]any{"locked": true}}, found: true}
 	validator := newRelatedPolicyValidatorForTest(repository, map[string]definitionmodel.ObjectSchema{"account": relatedPolicyObject("account")}, nil)
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 
 	object := recordPolicyRelationObject(definitionmodel.ValidationSchema{Key: "missing_field", Type: "related_boolean_false", FieldKey: "account_id"})
 	err := validator.ValidateRecordPolicies(t.Context(), object, map[string]any{"account_id": "account-1"}, "update", principal)
@@ -89,7 +89,7 @@ func TestValidateRecordPoliciesRelatedBoolean(t *testing.T) {
 }
 
 func TestRelatedRecordForValidationFailuresAndSuccess(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	object := recordPolicyRelationObject()
 	validation := definitionmodel.ValidationSchema{Key: "policy"}
 	repository := &relatedPolicyRepositoryProbe{}
@@ -131,7 +131,7 @@ func TestRelatedRecordForValidationFailuresAndSuccess(t *testing.T) {
 }
 
 func TestLookupRelatedRecordBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	repository := &relatedPolicyRepositoryProbe{pages: map[int]recordmodel.RecordPageResult{1: {Items: []recordmodel.Record{{RecordID: "account-1"}}}}}
 	allow := false
 	objects := map[string]definitionmodel.ObjectSchema{"account": relatedPolicyObject("account")}
@@ -181,7 +181,7 @@ func TestRelatedRecordForValidationUsesMatchLookup(t *testing.T) {
 	repository := &relatedPolicyRepositoryProbe{pages: map[int]recordmodel.RecordPageResult{1: {Items: []recordmodel.Record{{RecordID: "account-1"}}}}}
 	validator := newRelatedPolicyValidatorForTest(repository, map[string]definitionmodel.ObjectSchema{"account": relatedPolicyObject("account")}, nil)
 	validation := definitionmodel.ValidationSchema{Key: "by_code", Config: map[string]any{"target_object": "account", "source_field": "account_code", "target_match_field": "external_code"}}
-	key, _, record, found, err := validator.relatedRecordForValidation(t.Context(), definitionmodel.ObjectSchema{}, map[string]any{"account_code": "A"}, validation, "", principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}})
+	key, _, record, found, err := validator.relatedRecordForValidation(t.Context(), definitionmodel.ObjectSchema{}, map[string]any{"account_code": "A"}, validation, "", principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}})
 	if err != nil || !found || key != "account" || record.RecordID != "account-1" || repository.queries[0].Filters["external_code"] != "A" {
 		t.Fatalf("match lookup = %q %#v found=%v queries=%#v err=%v", key, record, found, repository.queries, err)
 	}

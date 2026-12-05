@@ -14,7 +14,7 @@ import (
 func TestBusinessEventPublicationMiddlewarePublishesOnlySuccessfulAuthenticatedMutations(t *testing.T) {
 	service := businesseventapplication.NewBusinessEventApplicationService(businesseventmemory.NewBusinessEventBackplane(8, 4), businesseventapplication.Limits{})
 	router := &HTTPRouter{businessEvents: service}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}
 	subscription, err := service.Open(t.Context(), principal, "")
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestBusinessEventPublicationMiddlewarePublishesOnlySuccessfulAuthenticatedM
 	handler.ServeHTTP(response, request)
 	select {
 	case event := <-subscription.Events:
-		if event.WorkspaceID != "workspace-a" || event.ObjectKey != "customer" || event.Reason != "mutation" {
+		if event.TenantID != "tenant-a" || event.ObjectKey != "customer" || event.Reason != "mutation" {
 			t.Fatalf("unexpected event: %+v", event)
 		}
 	case <-t.Context().Done():
@@ -52,7 +52,7 @@ func TestBusinessEventStatusWriterPreservesResponseController(t *testing.T) {
 func TestBusinessEventPublicationFailureIsOperationalMetricNotAuditEvidence(t *testing.T) {
 	service := businesseventapplication.NewBusinessEventApplicationService(nil, businesseventapplication.Limits{})
 	router := &HTTPRouter{businessEvents: service}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}
 	handler := router.withBusinessEventPublication(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, requestWithPrincipal(httptest.NewRequest(http.MethodPost, "/records/customer", nil), principal))

@@ -52,12 +52,12 @@ func (r *deadLetterDeliveryRepository) GetOutbox(context.Context, string, string
 }
 
 func deadLetterPrincipal() principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "operator"}}, accessfixture.Bundle{})
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "operator"}}, accessfixture.Bundle{})
 }
 
 func TestPublicationHandoffDeadLetterOwnerInspectRetryResolveAndProjectionFallbacks(t *testing.T) {
 	repository := &deadLetterDeliveryRepository{found: true, message: publicationmodel.Message{
-		MessageID: "message", WorkspaceID: "workspace", ConnectorKey: "__automation__", Operation: "run", Status: "dead_letter", Error: "failed", EventID: "event", DedupKey: "dedup", AttemptCount: 2, UpdatedAt: "now",
+		MessageID: "message", TenantID: "tenant", ConnectorKey: "__automation__", Operation: "run", Status: "dead_letter", Error: "failed", EventID: "event", DedupKey: "dedup", AttemptCount: 2, UpdatedAt: "now",
 	}}
 	service := publicationhandoff.NewPublicationHandoffApplicationService(publicationhandoff.Dependencies{Repository: repository})
 	owner := publicationHandoffDeadLetterOwner{service: service}

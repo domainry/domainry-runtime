@@ -83,7 +83,7 @@ func TestProjectDefinitionRegistryRejectsInvalidExternalAuthorizationActions(t *
 	})
 }
 
-func TestProjectDefinitionRegistryBindsIntegrationWorkspaceAtRuntime(t *testing.T) {
+func TestProjectDefinitionRegistryBindsIntegrationTenantAtRuntime(t *testing.T) {
 	mapping := integrationsdk.EventMappingRequirement{
 		Key: "calendar-event", Provider: "calendar", EventType: "calendar.changed", TargetType: "action",
 		ObjectKey: "meeting", ActionKey: "meeting.ingest", RecordID: "meeting-a", Enabled: true,
@@ -93,12 +93,12 @@ func TestProjectDefinitionRegistryBindsIntegrationWorkspaceAtRuntime(t *testing.
 		t.Fatalf("deployment-neutral mapping rejected: %v", err)
 	}
 	stored := registry.ProjectDefinitions().IntegrationMappings
-	if len(stored) != 1 || stored[0].WorkspaceID != "" {
+	if len(stored) != 1 || stored[0].TenantID != "" {
 		t.Fatalf("stored mappings=%#v", stored)
 	}
-	mapping.WorkspaceID = "workspace-baked-into-source"
+	mapping.TenantID = "tenant-baked-into-source"
 	if err := NewProjectExtensionRegistry().RegisterProjectExtensions(ProjectExtensions{Definitions: ProjectDefinitions{IntegrationMappings: []integrationsdk.EventMappingRequirement{mapping}}}); !errors.Is(err, ErrProjectDefinitionInvalid) {
-		t.Fatalf("source-owned workspace error=%v", err)
+		t.Fatalf("source-owned tenant error=%v", err)
 	}
 }
 
@@ -113,7 +113,7 @@ func TestProjectDefinitionRegistryFreezesDeploymentNeutralIntegrationConnections
 	registry.Freeze()
 	connection.Config[0] = '['
 	snapshot := registry.ProjectDefinitions()
-	if len(snapshot.IntegrationConnections) != 1 || snapshot.IntegrationConnections[0].WorkspaceID != "" || string(snapshot.IntegrationConnections[0].Config) != `{}` {
+	if len(snapshot.IntegrationConnections) != 1 || snapshot.IntegrationConnections[0].TenantID != "" || string(snapshot.IntegrationConnections[0].Config) != `{}` {
 		t.Fatalf("connections=%#v", snapshot.IntegrationConnections)
 	}
 	snapshot.IntegrationConnections[0].Config[0] = '['
@@ -125,10 +125,10 @@ func TestProjectDefinitionRegistryFreezesDeploymentNeutralIntegrationConnections
 		t.Fatalf("identities=%#v", identities)
 	}
 
-	connection.WorkspaceID = "source-owned-workspace"
+	connection.TenantID = "source-owned-tenant"
 	err := NewProjectExtensionRegistry().RegisterProjectExtensions(ProjectExtensions{Definitions: ProjectDefinitions{IntegrationConnections: []integrationsdk.ConnectionRequirement{connection}}})
 	if !errors.Is(err, ErrProjectDefinitionInvalid) {
-		t.Fatalf("source-owned workspace error=%v", err)
+		t.Fatalf("source-owned tenant error=%v", err)
 	}
 }
 

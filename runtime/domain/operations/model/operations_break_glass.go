@@ -13,7 +13,7 @@ const (
 type OperationsBreakGlassGrant struct {
 	ID                int64                     `json:"id"`
 	BreakGlassGrantID string                    `json:"break_glass_grant_id"`
-	WorkspaceID       string                    `json:"workspace_id"`
+	TenantID          string                    `json:"tenant_id"`
 	State             OperationsBreakGlassState `json:"state"`
 	ActorID           string                    `json:"actor_id"`
 	ApproverIDs       []string                  `json:"approver_ids"`

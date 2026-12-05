@@ -77,7 +77,7 @@ func (s *RecordUpdateApplicationService) PlanConditionalUpdateMutation(ctx conte
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
-	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.WorkspaceID, object, recordID, authorizationScope)
+	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.TenantID, object, recordID, authorizationScope)
 	if err != nil {
 		operation := "get conditional record"
 		if s.dependencies.LoadTargetForAction != nil {

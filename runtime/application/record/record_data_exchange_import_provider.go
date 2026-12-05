@@ -80,7 +80,7 @@ func (p *recordDataExchangeImportProvider) validateScope(scope dataexchangesdk.S
 	if p == nil || p.service == nil {
 		return apperror.New(apperror.KindInternal, "backend.data_exchange.import_provider_unavailable", nil, nil)
 	}
-	if strings.TrimSpace(scope.WorkspaceID) != strings.TrimSpace(p.principal.WorkspaceID) || strings.TrimSpace(scope.ActorID) != strings.TrimSpace(p.principal.UserID) {
+	if strings.TrimSpace(scope.TenantID) != strings.TrimSpace(p.principal.TenantID) || strings.TrimSpace(scope.ActorID) != strings.TrimSpace(p.principal.UserID) {
 		return apperror.New(apperror.KindForbidden, "backend.data_exchange.import_scope_mismatch", nil, nil)
 	}
 	return nil

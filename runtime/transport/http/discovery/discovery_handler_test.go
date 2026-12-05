@@ -102,7 +102,7 @@ func TestDiscoveryPublishedRuntimeRoutes(t *testing.T) {
 		t.Fatalf("unscoped runtime schema status=%d", response.Code)
 	}
 	handler.principal = func(*http.Request) principalmodel.Principal {
-		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "user"}}
+		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "user"}}
 	}
 	response = httptest.NewRecorder()
 	handler.getBusinessRuntimeSchema(response, httptest.NewRequest(http.MethodGet, "/discovery/schema", nil))

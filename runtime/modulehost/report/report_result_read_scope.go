@@ -35,7 +35,7 @@ func (h *ReportModuleQueryHost) ReadReportResultScope(ctx context.Context, repor
 			Root, OwnerOrganization, Locale, FallbackLocale string
 		}{query, query.AuthorizationMode, resultScopeExpression(query.ScopeExpression), query.RootObjectKey, query.OwnerOrganizationScopeID, query.Locale, query.FallbackLocale}
 	}
-	raw, err := json.Marshal([]any{request.WorkspaceID, request.Objects, projections, principal.UserID, principal.OrgID, canonicalReportAccessSlice(principal.OrgScopeIDs), principal.SupportOrgID, canonicalReportAccessSlice(principal.SupportOrgScopeIDs), canonicalReportAccessSlice(principal.ReportingScopeUserIDs), canonicalReportAccessSlice(principal.BusinessProfiles), principal.ActiveBusinessProfile, principal.BusinessClaims, principal.SystemScope.Kind})
+	raw, err := json.Marshal([]any{request.TenantID, request.Objects, projections, principal.UserID, principal.OrgID, canonicalReportAccessSlice(principal.OrgScopeIDs), principal.SupportOrgID, canonicalReportAccessSlice(principal.SupportOrgScopeIDs), canonicalReportAccessSlice(principal.ReportingScopeUserIDs), canonicalReportAccessSlice(principal.BusinessProfiles), principal.ActiveBusinessProfile, principal.BusinessClaims, principal.SystemScope.Kind})
 	if err != nil {
 		return "", stableReportHostError(err)
 	}

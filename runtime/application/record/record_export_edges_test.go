@@ -21,8 +21,8 @@ type exportEdgeRepository struct {
 	list func(context.Context, string, definitionmodel.ObjectSchema, recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error)
 }
 
-func (r *exportEdgeRepository) ListRecords(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	return r.list(ctx, workspaceID, object, query)
+func (r *exportEdgeRepository) ListRecords(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+	return r.list(ctx, tenantID, object, query)
 }
 
 func recordExportEdgeService(object definitionmodel.ObjectSchema, repository recordrepository.RecordRepository) *RecordExportApplicationService {
@@ -35,7 +35,7 @@ func recordExportEdgeService(object definitionmodel.ObjectSchema, repository rec
 }
 
 func recordExportPrincipal(objectKey string) principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Permissions: []string{objectKey + ".export"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{
 			ObjectKey: objectKey, Scope: "all", Read: true,
@@ -64,8 +64,8 @@ func TestExportAuthorizationAndFieldSelectionFailures(t *testing.T) {
 		wantCode  string
 	}{
 		{name: "object missing", service: NewRecordExportApplicationService(RecordExportDependencies{}), principal: recordExportPrincipal(object.Key), wantCode: "backend.object.not_found"},
-		{name: "permission denied", service: recordExportEdgeService(object, emptyRepository), principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, wantCode: "backend.permission.denied"},
-		{name: "missing SDK access bundle", service: recordExportEdgeService(object, emptyRepository), principal: accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Permissions: []string{"customer.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer"}}}), wantCode: "backend.permission.denied"},
+		{name: "permission denied", service: recordExportEdgeService(object, emptyRepository), principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, wantCode: "backend.permission.denied"},
+		{name: "missing SDK access bundle", service: recordExportEdgeService(object, emptyRepository), principal: accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Permissions: []string{"customer.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer"}}}), wantCode: "backend.permission.denied"},
 		{name: "no object fields", service: recordExportEdgeService(definitionmodel.ObjectSchema{Key: "customer"}, emptyRepository), principal: recordExportPrincipal(object.Key), wantCode: "backend.export.no_fields"},
 		{name: "requested fields excluded", service: recordExportEdgeService(object, emptyRepository), principal: recordExportPrincipal(object.Key), options: RecordExportOptions{Fields: []string{"missing"}}, wantCode: "backend.export.no_fields"},
 	} {

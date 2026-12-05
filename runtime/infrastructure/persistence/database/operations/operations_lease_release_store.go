@@ -17,22 +17,22 @@ import (
 type operationsLeaseReleaseSpec struct {
 	table           string
 	idColumn        string
-	workspaceColumn string
+	tenantColumn    string
 	publicationType string
 	scopeColumn     string
 	scopeValue      string
 }
 
 var operationsLeaseReleaseSpecs = map[string]operationsLeaseReleaseSpec{
-	"dispatch_callback":          {table: sharedoperation.TableName, idColumn: "id", workspaceColumn: "workspace_id", scopeColumn: "owner", scopeValue: "dispatch"},
-	"workflow":                   {table: sharedoperation.TableName, idColumn: "id", workspaceColumn: "workspace_id", scopeColumn: "owner", scopeValue: "workflow"},
-	"workflow_execution":         {table: "_workflow_executions", idColumn: "execution_id", workspaceColumn: "workspace_id"},
-	"workflow_deadline":          {table: "_workflow_tasks", idColumn: "task_id", workspaceColumn: "workspace_id"},
-	"business_action":            {table: sharedoperation.TableName, idColumn: "id", workspaceColumn: "workspace_id", scopeColumn: "owner", scopeValue: "action"},
-	"record_mutation":            {table: sharedoperation.TableName, idColumn: "id", workspaceColumn: "workspace_id", scopeColumn: "owner", scopeValue: "record"},
+	"dispatch_callback":          {table: sharedoperation.TableName, idColumn: "id", tenantColumn: "tenant_id", scopeColumn: "owner", scopeValue: "dispatch"},
+	"workflow":                   {table: sharedoperation.TableName, idColumn: "id", tenantColumn: "tenant_id", scopeColumn: "owner", scopeValue: "workflow"},
+	"workflow_execution":         {table: "_workflow_executions", idColumn: "execution_id", tenantColumn: "tenant_id"},
+	"workflow_deadline":          {table: "_workflow_tasks", idColumn: "task_id", tenantColumn: "tenant_id"},
+	"business_action":            {table: sharedoperation.TableName, idColumn: "id", tenantColumn: "tenant_id", scopeColumn: "owner", scopeValue: "action"},
+	"record_mutation":            {table: sharedoperation.TableName, idColumn: "id", tenantColumn: "tenant_id", scopeColumn: "owner", scopeValue: "record"},
 	"idempotency_cleanup":        {table: sharedworkerscope.TableName, idColumn: "id", scopeColumn: "owner", scopeValue: sharedworkerscope.OwnerIdempotencyCleanup},
-	"automation":                 {table: "_automation_runs", idColumn: "run_id", workspaceColumn: "workspace_id", scopeColumn: "run_kind", scopeValue: "instruction"},
-	"runtime_publication_outbox": {table: "_publication_outbox", idColumn: "message_id", workspaceColumn: "workspace_id", publicationType: "integration.connector"},
+	"automation":                 {table: "_automation_runs", idColumn: "run_id", tenantColumn: "tenant_id", scopeColumn: "run_kind", scopeValue: "instruction"},
+	"runtime_publication_outbox": {table: "_publication_outbox", idColumn: "message_id", tenantColumn: "tenant_id", publicationType: "integration.connector"},
 }
 
 func (s OperationsStore) ForceReleaseOperationsLease(ctx context.Context, request operationsmodel.OperationsLeaseReleaseRequest) (operationsmodel.OperationsLeaseReleaseResult, bool, error) {
@@ -46,8 +46,8 @@ func (s OperationsStore) ForceReleaseOperationsLease(ctx context.Context, reques
 	if !s.store.RuntimeSchemaCapabilities().IncludesTable(spec.table) {
 		return operationsmodel.OperationsLeaseReleaseResult{}, false, fmt.Errorf("backend.operations.lease_owner_not_selected")
 	}
-	if spec.workspaceColumn != "" && strings.TrimSpace(request.WorkspaceID) == "" {
-		return operationsmodel.OperationsLeaseReleaseResult{}, false, fmt.Errorf("backend.workspace_scope_required")
+	if spec.tenantColumn != "" && strings.TrimSpace(request.TenantID) == "" {
+		return operationsmodel.OperationsLeaseReleaseResult{}, false, fmt.Errorf("backend.tenant_scope_required")
 	}
 	tx, err := s.database().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
@@ -62,8 +62,8 @@ func (s OperationsStore) ForceReleaseOperationsLease(ctx context.Context, reques
 	}
 	predicate := operationsLeaseReleasePredicate(spec, request)
 	selectBuilder := query.NewSelectBuilder(s.store.SQLRenderer, spec.table).Columns("lease_owner", "lease_expires_at", "fencing_token")
-	if spec.workspaceColumn != "" {
-		selectBuilder = query.NewWorkspaceSelectBuilder(s.store.SQLRenderer, spec.table, request.WorkspaceID).Columns("lease_owner", "lease_expires_at", "fencing_token")
+	if spec.tenantColumn != "" {
+		selectBuilder = query.NewTenantSelectBuilder(s.store.SQLRenderer, spec.table, request.TenantID).Columns("lease_owner", "lease_expires_at", "fencing_token")
 	}
 	queryValue, args, buildErr := selectBuilder.Where(predicate).Build()
 	if buildErr != nil {
@@ -91,8 +91,8 @@ func (s OperationsStore) ForceReleaseOperationsLease(ctx context.Context, reques
 	}
 	updatePredicate := query.And(predicate, query.Equal("lease_owner", request.ExpectedLeaseOwner), query.Equal("fencing_token", request.ExpectedFencingToken))
 	updateBuilder := query.NewUpdateBuilder(s.store.SQLRenderer, spec.table)
-	if spec.workspaceColumn != "" {
-		updateBuilder = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer, spec.table, request.WorkspaceID)
+	if spec.tenantColumn != "" {
+		updateBuilder = query.NewTenantUpdateBuilder(s.store.SQLRenderer, spec.table, request.TenantID)
 	}
 	update, updateArgs, buildErr := updateBuilder.Set("lease_owner", "").Set("lease_expires_at", int64(0)).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", request.Now.UTC().UnixMilli()).Where(updatePredicate).Build()
 	if buildErr != nil {
@@ -109,7 +109,7 @@ func (s OperationsStore) ForceReleaseOperationsLease(ctx context.Context, reques
 	if err := tx.Commit(); err != nil {
 		return operationsmodel.OperationsLeaseReleaseResult{}, false, err
 	}
-	return operationsmodel.OperationsLeaseReleaseResult{Owner: request.Owner, WorkspaceID: request.WorkspaceID, ResourceID: request.ResourceID, PreviousLeaseOwner: currentOwner, PreviousFencingToken: currentToken, NextFencingToken: currentToken + 1, PreviousExpiresAt: expires, ReleasedAt: request.Now.UTC(), Eligibility: eligibility}, true, nil
+	return operationsmodel.OperationsLeaseReleaseResult{Owner: request.Owner, TenantID: request.TenantID, ResourceID: request.ResourceID, PreviousLeaseOwner: currentOwner, PreviousFencingToken: currentToken, NextFencingToken: currentToken + 1, PreviousExpiresAt: expires, ReleasedAt: request.Now.UTC(), Eligibility: eligibility}, true, nil
 }
 
 func (s OperationsStore) forceReleaseWorkerScopeLease(ctx context.Context, tx *sql.Tx, request operationsmodel.OperationsLeaseReleaseRequest) (operationsmodel.OperationsLeaseReleaseResult, bool, error) {
@@ -126,7 +126,7 @@ func (s OperationsStore) forceReleaseWorkerScopeLease(ctx context.Context, tx *s
 		return operationsmodel.OperationsLeaseReleaseResult{}, false, err
 	}
 	return operationsmodel.OperationsLeaseReleaseResult{
-		Owner: request.Owner, WorkspaceID: request.WorkspaceID, ResourceID: request.ResourceID,
+		Owner: request.Owner, TenantID: request.TenantID, ResourceID: request.ResourceID,
 		PreviousLeaseOwner: released.PreviousLeaseOwner, PreviousFencingToken: released.PreviousFencingToken,
 		NextFencingToken: released.NextFencingToken, PreviousExpiresAt: released.PreviousLeaseExpiresAt,
 		ReleasedAt: request.Now.UTC(), Eligibility: released.Eligibility,
@@ -141,7 +141,7 @@ func (s OperationsStore) forceReleaseSharedOperationLease(ctx context.Context, t
 	txContext := sharedoperation.WithExecutor(ctx, tx)
 	token := request.ExpectedFencingToken
 	filter := sharedoperation.RecordFilter{
-		WorkspaceID: request.WorkspaceID, OperationID: request.ResourceID, Owner: spec.scopeValue,
+		TenantID: request.TenantID, OperationID: request.ResourceID, Owner: spec.scopeValue,
 		LeaseOwner: request.ExpectedLeaseOwner, FencingToken: &token,
 	}
 	record, found, err := ledger.GetRecord(txContext, filter)
@@ -170,7 +170,7 @@ func (s OperationsStore) forceReleaseSharedOperationLease(ctx context.Context, t
 		return operationsmodel.OperationsLeaseReleaseResult{}, false, err
 	}
 	return operationsmodel.OperationsLeaseReleaseResult{
-		Owner: request.Owner, WorkspaceID: request.WorkspaceID, ResourceID: request.ResourceID,
+		Owner: request.Owner, TenantID: request.TenantID, ResourceID: request.ResourceID,
 		PreviousLeaseOwner: record.LeaseOwner, PreviousFencingToken: record.FencingToken, NextFencingToken: record.FencingToken + 1,
 		PreviousExpiresAt: expires, ReleasedAt: request.Now.UTC(), Eligibility: eligibility,
 	}, true, nil
@@ -190,9 +190,9 @@ func operationsLeaseReleasePredicate(spec operationsLeaseReleaseSpec, request op
 func (s OperationsStore) operationsLeaseReleaseIdentity(spec operationsLeaseReleaseSpec, request operationsmodel.OperationsLeaseReleaseRequest) (string, []any) {
 	where := s.store.Identifier(spec.idColumn) + " = " + s.store.Placeholder(1)
 	args := []any{request.ResourceID}
-	if spec.workspaceColumn != "" {
-		args = append(args, request.WorkspaceID)
-		where += " AND " + s.store.Identifier(spec.workspaceColumn) + " = " + s.store.Placeholder(2)
+	if spec.tenantColumn != "" {
+		args = append(args, request.TenantID)
+		where += " AND " + s.store.Identifier(spec.tenantColumn) + " = " + s.store.Placeholder(2)
 	}
 	return where, args
 }

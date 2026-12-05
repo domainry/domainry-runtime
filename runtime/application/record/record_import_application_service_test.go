@@ -99,7 +99,7 @@ func TestImportIdempotentReplayStoreFailure(t *testing.T) {
 			return recordmodel.Record{}, false, nil
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}})
 	if _, _, err := service.ApplyIdempotent(t.Context(), object.Key, []byte("name\nAcme\n"), "key", principal); !errors.Is(err, failure) {
 		t.Fatalf("err=%v", err)
 	}
@@ -122,7 +122,7 @@ func TestImportIdempotentClaimStageReplayAndConflictEvidence(t *testing.T) {
 			return recordmodel.Record{RecordID: key, Data: data}, replayed, nil
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}, RequestID: "request"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}, RequestID: "request"})
 	raw := []byte("name\nAcme\n")
 	if _, replayed, err := service.ApplyIdempotent(t.Context(), object.Key, raw, "key", principal); err != nil || replayed {
 		t.Fatalf("first replayed=%v err=%v", replayed, err)
@@ -182,7 +182,7 @@ func TestImportServiceBuildsRowLevelDuplicatePreview(t *testing.T) {
 			return nil
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 
 	preview, err := service.Preview(t.Context(), "customer", []byte("Name,Status\nAcme,active\nAcme,prospect\n"), principal)
 	if err != nil {
@@ -209,7 +209,7 @@ func TestImportServiceConsumesStructuredDataExchangeRowsWithoutCSVRoundTrip(t *t
 		},
 		CanWrite: func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	preview, err := service.PreviewRows(t.Context(), object.Key, []string{"Name", "Status"}, []dataexchange.ImportRow{
 		{Number: 2, Values: []string{"Acme", "active"}},
 		{Number: 3, Values: []string{"Acme", "prospect"}},
@@ -244,7 +244,7 @@ func TestImportServiceAppliesValidPreviewThroughCreatePort(t *testing.T) {
 			events = append(events, event)
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 
 	result, err := service.Apply(t.Context(), "customer", []byte("name\nAcme\nBeta\n"), principal)
 	if err != nil {
@@ -284,7 +284,7 @@ func TestImportServiceUsesOperationAndRowKeysForResumeReplayAndConflict(t *testi
 			return recordmodel.Record{RecordID: key, Data: data}, false, nil
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}, RequestID: "request-a"})
 	rawCSV := []byte("name\nAcme\nBeta\n")
 	if _, _, err := service.ApplyIdempotent(t.Context(), "customer", rawCSV, "import-1", principal); err == nil {
 		t.Fatal("expected injected row failure")
@@ -318,7 +318,7 @@ func TestImportServicePreservesPermissionAndRepositoryErrors(t *testing.T) {
 			event = value
 		},
 	})
-	_, err := service.Preview(t.Context(), "customer", []byte("name\nAcme\n"), principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	_, err := service.Preview(t.Context(), "customer", []byte("name\nAcme\n"), principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if !errors.Is(err, permissionErr) || event != "record_import_denied" {
 		t.Fatalf("permission error=%v event=%q", err, event)
 	}
@@ -331,7 +331,7 @@ func TestImportServicePreservesPermissionAndRepositoryErrors(t *testing.T) {
 		},
 		CanWrite: func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	_, err = service.Preview(t.Context(), "customer", []byte("name\nAcme\n"), recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err = service.Preview(t.Context(), "customer", []byte("name\nAcme\n"), recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordApplicationError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "check duplicate field"})
 }
 
@@ -344,7 +344,7 @@ func TestImportServiceBoundsRowsColumnsBytesAndCancellation(t *testing.T) {
 		},
 		CanWrite: func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	var rows strings.Builder
 	rows.WriteString("name\n")
 	for index := 0; index <= recordImportMaxRows; index++ {

@@ -45,7 +45,7 @@ type RuleExecutionRequest struct {
 	Candidate          map[string]any
 	Record             *recordmodel.Record
 	Principal          principalmodel.Principal
-	WorkspaceID        string
+	TenantID           string
 	Initialize         func()
 	MatchCondition     automationpolicy.AutomationConditionMatcher
 	ExecuteInstruction func(context.Context, automationmodel.AutomationInstructionSchema) (automationmodel.AutomationInstructionResult, error)
@@ -78,8 +78,8 @@ func (s *AutomationRuleApplicationService) Execute(ctx context.Context, request 
 	if err := automationAuthorizeCommand(request.Principal); err != nil {
 		return automationprojection.AutomationRuleTrace{}, err
 	}
-	if strings.TrimSpace(request.WorkspaceID) != strings.TrimSpace(request.Principal.WorkspaceID) {
-		return automationprojection.AutomationRuleTrace{}, automationError(apperror.KindForbidden, "backend.workspace_scope_mismatch", nil)
+	if strings.TrimSpace(request.TenantID) != strings.TrimSpace(request.Principal.TenantID) {
+		return automationprojection.AutomationRuleTrace{}, automationError(apperror.KindForbidden, "backend.tenant_scope_mismatch", nil)
 	}
 	if ctx == nil {
 		return automationprojection.AutomationRuleTrace{}, automationError(apperror.KindInternal, "backend.internal", nil, "operation", "automation execution context is required")
@@ -108,7 +108,7 @@ func (s *AutomationRuleApplicationService) Execute(ctx context.Context, request 
 			return
 		}
 		execution := automationmodel.AutomationRuleExecution{
-			RunID: executionID, IdempotencyKey: idempotencyKey, WorkspaceID: request.WorkspaceID, RuleKey: request.Rule.Key, ObjectKey: request.Rule.ObjectKey, RecordID: recordID,
+			RunID: executionID, IdempotencyKey: idempotencyKey, TenantID: request.TenantID, RuleKey: request.Rule.Key, ObjectKey: request.Rule.ObjectKey, RecordID: recordID,
 			Phase: request.Phase, Operation: request.Rule.Trigger.Operation, Status: trace.Status, ActorID: request.Principal.UserID, RoleKey: request.Principal.RoleKey,
 			RequestID: request.Principal.RequestID, EventID: strings.TrimSpace(request.EventID),
 			DurationMS: trace.DurationMS, ErrorCode: trace.ErrorCode, Candidate: recordcontract.RecordCloneData(request.Candidate), Trace: automationdomain.TraceMap(trace),
@@ -117,7 +117,7 @@ func (s *AutomationRuleApplicationService) Execute(ctx context.Context, request 
 			_ = request.PersistExecution(ctx, execution)
 			return
 		}
-		_, _ = s.executionRepository.InsertExecution(ctx, request.WorkspaceID, execution)
+		_, _ = s.executionRepository.InsertExecution(ctx, request.TenantID, execution)
 	}()
 	trace.NodeTraces = append(trace.NodeTraces, automationprojection.AutomationNodeTrace{
 		NodeID: "trigger", Kind: "trigger", Status: "succeeded",
@@ -165,7 +165,7 @@ func (s *AutomationRuleApplicationService) Execute(ctx context.Context, request 
 			"rule_key": request.Rule.Key, "instruction_key": instruction.Key, "instruction_type": instruction.Type, "instruction_index": index,
 		})
 		stepResult, stepErr := s.instructionService.Execute(ctx, AutomationInstructionExecutionRequest{
-			Phase: request.Phase, Simulation: simulation, WorkspaceID: request.WorkspaceID, Rule: request.Rule, Instruction: instruction, Record: request.Record,
+			Phase: request.Phase, Simulation: simulation, TenantID: request.TenantID, Rule: request.Rule, Instruction: instruction, Record: request.Record,
 			Execute: func(instructionCtx context.Context) (automationmodel.AutomationInstructionResult, error) {
 				return request.ExecuteInstruction(instructionCtx, instruction)
 			},

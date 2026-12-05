@@ -12,16 +12,16 @@ func TestConversationExecutionAuthorizationUsesCurrentRuntimePrincipal(t *testin
 	if allowed, err := host.AuthorizeConversationExecution(t.Context(), in); err != nil || !allowed {
 		t.Fatal("current authenticated owner denied", err)
 	}
-	if resolver.request.SubjectID != "operator" || resolver.request.RoleKey != a.RoleKey || resolver.workspace != string(host.application.WorkspaceID) {
+	if resolver.request.SubjectID != "operator" || resolver.request.RoleKey != a.RoleKey || resolver.tenant != string(host.application.TenantID) {
 		t.Fatal("current principal not resolved in host application")
 	}
-	for _, change := range []string{"runtime", "workspace", "user", "known"} {
+	for _, change := range []string{"runtime", "tenant", "user", "known"} {
 		forged := in
 		switch change {
 		case "runtime":
 			forged.Authority.RuntimeID = "another-runtime"
-		case "workspace":
-			forged.Authority.WorkspaceID = "another-workspace"
+		case "tenant":
+			forged.Authority.TenantID = "another-tenant"
 		case "user":
 			forged.Authority.UserID = "another-user"
 		case "known":

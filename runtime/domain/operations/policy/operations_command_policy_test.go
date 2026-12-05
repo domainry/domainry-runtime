@@ -11,7 +11,7 @@ func TestOperationsValidateCommandRequiresAuthorizationScopeIdempotencyAndAudit(
 	now := time.Date(2026, 7, 19, 8, 0, 0, 0, time.UTC)
 	valid := operationsmodel.OperationsCommand{
 		OperationID: " op_11111111111111111111111111111111 ", Owner: " scheduler ", Kind: " scheduler.run.retry ", ActionKey: " scheduler.runs.retry ",
-		Scope:          operationsmodel.OperationsScope{WorkspaceID: " workspace-a ", ResourceType: " scheduler_run ", ResourceID: " run-1 "},
+		Scope:          operationsmodel.OperationsScope{TenantID: " tenant-a ", ResourceType: " scheduler_run ", ResourceID: " run-1 "},
 		IdempotencyKey: " retry-1 ", RequestFingerprint: " fingerprint-1 ", RequestedBy: " user-1 ",
 		Reason: " recover transient failure ", Reference: " INC-42 ", Status: operationsmodel.OperationsStatusCreated, CreatedAt: now, UpdatedAt: now,
 	}
@@ -29,7 +29,7 @@ func TestOperationsValidateCommandRequiresAuthorizationScopeIdempotencyAndAudit(
 		{name: "fingerprint", mutate: func(command *operationsmodel.OperationsCommand) { command.RequestFingerprint = "" }},
 		{name: "actor", mutate: func(command *operationsmodel.OperationsCommand) { command.RequestedBy = "" }},
 		{name: "reason", mutate: func(command *operationsmodel.OperationsCommand) { command.Reason = "" }},
-		{name: "scope", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.WorkspaceID = "" }},
+		{name: "scope", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.TenantID = "" }},
 		{name: "ambiguous scope", mutate: func(command *operationsmodel.OperationsCommand) { command.Scope.SystemPurpose = "restore" }},
 	}
 	for _, test := range tests {

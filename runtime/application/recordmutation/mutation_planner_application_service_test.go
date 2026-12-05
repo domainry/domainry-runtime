@@ -22,7 +22,7 @@ func TestMutationPlannerBuildsCanonicalContextFromPrincipalAndInvocation(t *test
 	planner := NewMutationPlannerApplicationService(func(context.Context, principalmodel.Principal) (string, error) { return "published-17", nil })
 	ctx := requestcontext.WithRequestID(t.Context(), "request-1")
 	ctx = WithMutationInvocation(ctx, MutationInvocation{Source: transactionmodel.MutationSourceAction, ActionKey: "order.pay", IdempotencyKey: "idem-1", EffectAuthority: map[string][]string{"order": {"status"}}, AssuranceEvidence: map[string]string{"mfa": "verified"}})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a", UserID: "user-a"}, RequestID: "request-1"}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a", UserID: "user-a"}, RequestID: "request-1"}, accessfixture.Bundle{
 		Key: "cashier", Permissions: []string{"order.update"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.update"}, "owner"),
 	})
 	plan, err := planner.Plan(ctx, principal, transactionmodel.RecordMutationCommit{Operation: "update", Object: definitionmodel.ObjectSchema{Key: "order"}, Record: recordmodel.Record{RecordID: "order-1", Data: map[string]any{"status": "paid"}}}, map[string]any{"status": "draft"})
@@ -38,7 +38,7 @@ func TestMutationPlannerBuildsCanonicalContextFromPrincipalAndInvocation(t *test
 func TestMutationPlannerUsesDeterministicObjectRevisionWithoutRepositoryResolver(t *testing.T) {
 	planner := NewMutationPlannerApplicationService(nil)
 	commit := transactionmodel.RecordMutationCommit{Operation: "create", Object: definitionmodel.ObjectSchema{Key: "order"}, Record: recordmodel.Record{RecordID: "order-1"}}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}
 	first, err := planner.Plan(t.Context(), principal, commit, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestMutationPlannerUsesDeterministicObjectRevisionWithoutRepositoryResolver
 
 func TestMutationPlannerRejectsMissingPublishedRevision(t *testing.T) {
 	planner := NewMutationPlannerApplicationService(func(context.Context, principalmodel.Principal) (string, error) { return "", nil })
-	_, err := planner.Plan(t.Context(), principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}, transactionmodel.RecordMutationCommit{Operation: "create", Object: definitionmodel.ObjectSchema{Key: "order"}, Record: recordmodel.Record{RecordID: "order-1"}}, nil)
+	_, err := planner.Plan(t.Context(), principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}, transactionmodel.RecordMutationCommit{Operation: "create", Object: definitionmodel.ObjectSchema{Key: "order"}, Record: recordmodel.Record{RecordID: "order-1"}}, nil)
 	var typed *MutationPlannerError
 	if !errors.As(err, &typed) || typed.Code != "backend.mutation.metadata_revision_unavailable" {
 		t.Fatalf("error=%#v", err)
@@ -61,7 +61,7 @@ func TestMutationPlannerRejectsMissingPublishedRevision(t *testing.T) {
 func TestMutationPlannerEnforcesPublishedObjectWritePolicy(t *testing.T) {
 	planner := NewMutationPlannerApplicationService(func(context.Context, principalmodel.Principal) (string, error) { return "revision-1", nil })
 	commit := transactionmodel.RecordMutationCommit{Operation: "update", Object: definitionmodel.ObjectSchema{Key: "payment", Config: map[string]any{"write_policy": "action_only"}}, Record: recordmodel.Record{RecordID: "payment-1", Data: map[string]any{"status": "settled"}}}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}
 	_, err := planner.Plan(t.Context(), principal, commit, map[string]any{"status": "pending"})
 	var typed *MutationPlannerError
 	if !errors.As(err, &typed) || typed.Code != "backend.mutation.action_required" || typed.Field != "payment" {
@@ -83,7 +83,7 @@ func TestMutationPlannerEnforcesLifecyclePolicyForEveryInvocationSource(t *testi
 	commit := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "entry-1"}}
 	for _, source := range []transactionmodel.MutationSource{transactionmodel.MutationSourceHTTP, transactionmodel.MutationSourceAction, transactionmodel.MutationSourceAutomation, transactionmodel.MutationSourceWorkflow, transactionmodel.MutationSourceInternal} {
 		ctx := WithMutationInvocation(t.Context(), MutationInvocation{Source: source})
-		_, err := planner.Plan(ctx, principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}, commit, map[string]any{"amount": 10})
+		_, err := planner.Plan(ctx, principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}, commit, map[string]any{"amount": 10})
 		if code := apperror.CodeOf(err); code != "backend.record.lifecycle_append_only" {
 			t.Fatalf("source=%s code=%q err=%v", source, code, err)
 		}
@@ -117,7 +117,7 @@ func TestMutationPlannerContextHelpersAndRemainingPlanBranches(t *testing.T) {
 		Object:    definitionmodel.ObjectSchema{Key: "order"},
 		Record:    recordmodel.Record{RecordID: "order-1", Data: map[string]any{"status": "active"}},
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a", UserID: "user-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a", UserID: "user-a"}}
 	planner := NewMutationPlannerApplicationService(func(context.Context, principalmodel.Principal) (string, error) {
 		return "revision-1", nil
 	})
@@ -143,7 +143,7 @@ func TestMutationPlannerContextHelpersAndRemainingPlanBranches(t *testing.T) {
 		t.Fatal("unsupported operation must fail the canonical plan")
 	}
 	if _, err := planner.Plan(t.Context(), principalmodel.Principal{}, commit, map[string]any{"status": "draft"}); err == nil {
-		t.Fatal("missing workspace must fail mutation context construction")
+		t.Fatal("missing tenant must fail mutation context construction")
 	}
 }
 
@@ -153,7 +153,7 @@ func TestMutationPlannerRemainingRevisionAndErrorBranches(t *testing.T) {
 		Object:    definitionmodel.ObjectSchema{Key: "order"},
 		Record:    recordmodel.Record{RecordID: "order-1"},
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}
 	revisionErr := errors.New("revision unavailable")
 	planner := NewMutationPlannerApplicationService(func(context.Context, principalmodel.Principal) (string, error) {
 		return "", revisionErr

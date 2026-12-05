@@ -47,7 +47,7 @@ func (s *WorkflowApplicationService) executeCommittedWorkflowIntents(ctx context
 		claimed.Status, claimed.UpdatedAt = "running", time.Now().UTC().Format(time.RFC3339)
 		claimOK := true
 		var claimErr error
-		claimOK, claimErr = s.workerRepo.UpdateExecutionWhere(ctx, principal.WorkspaceID, claimed, map[string]any{"status": "pending", "updated_at": intent.UpdatedAt})
+		claimOK, claimErr = s.workerRepo.UpdateExecutionWhere(ctx, principal.TenantID, claimed, map[string]any{"status": "pending", "updated_at": intent.UpdatedAt})
 		if claimErr != nil || !claimOK {
 			continue
 		}
@@ -64,7 +64,7 @@ func (s *WorkflowApplicationService) executeCommittedWorkflowIntents(ctx context
 			claimed.Status, claimed.Message = "skipped", "workflow.message.retryContinued"
 			claimed.Result["continued_execution_id"], claimed.Result["continued_status"] = execution.ExecutionID, execution.Status
 		}
-		_ = s.workerRepo.UpdateExecution(ctx, principal.WorkspaceID, claimed)
+		_ = s.workerRepo.UpdateExecution(ctx, principal.TenantID, claimed)
 	}
 }
 
@@ -73,24 +73,24 @@ func (s *WorkflowApplicationService) executeCommittedWorkflowIntents(ctx context
 // leaves the pending intent for the polling worker, which activates exactly
 // the same process instead of starting a second one.
 func (s *WorkflowApplicationService) activateCommittedWorkflowStart(ctx context.Context, workflow definitionmodel.WorkflowSchema, claimed workflowmodel.WorkflowExecution, principal principalmodel.Principal) {
-	process, found, err := s.workerRepo.GetProcess(ctx, principal.WorkspaceID, claimed.ProcessID)
+	process, found, err := s.workerRepo.GetProcess(ctx, principal.TenantID, claimed.ProcessID)
 	claimed.Result = workflowpolicy.WorkflowCloneMap(claimed.Result)
 	claimed.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if err != nil || !found {
 		claimed.Status, claimed.LastError, claimed.Message = "dead_letter", "backend.workflow.process_not_found", "workflow.message.processNotFound"
-		_ = s.workerRepo.UpdateExecution(ctx, principal.WorkspaceID, claimed)
+		_ = s.workerRepo.UpdateExecution(ctx, principal.TenantID, claimed)
 		return
 	}
 	activated, activateErr := s.processEngine.activateStartingProcess(ctx, process, principal)
 	claimed.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if activateErr != nil {
 		workflowpolicy.WorkflowMarkFailed(&claimed, workflow, activateErr, time.Now().UTC())
-		_ = s.workerRepo.UpdateExecution(ctx, principal.WorkspaceID, claimed)
+		_ = s.workerRepo.UpdateExecution(ctx, principal.TenantID, claimed)
 		return
 	}
 	claimed.Status, claimed.Message, claimed.LastError, claimed.NextRunAt = activated.Status, "workflow.message.continuationCompleted", "", ""
 	claimed.Result["process_status"], claimed.Result["current_node_ids"] = activated.Status, activated.CurrentNodeIDs
-	_ = s.workerRepo.UpdateExecution(ctx, principal.WorkspaceID, claimed)
+	_ = s.workerRepo.UpdateExecution(ctx, principal.TenantID, claimed)
 }
 
 func (s *WorkflowApplicationService) ExecuteCommittedWorkflowIntents(ctx context.Context, intents []workflowmodel.WorkflowExecution, principal principalmodel.Principal) {
@@ -291,7 +291,7 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 			for page.Scanned < limit {
 				remaining := limit - page.Scanned
 				pageSize := min(200, remaining)
-				result, listErr := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.WorkspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: pageSize, SkipTotal: true, AfterID: afterID, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
+				result, listErr := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.TenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: pageSize, SkipTotal: true, AfterID: afterID, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
 				if listErr != nil {
 					return workflowmodel.WorkflowScheduledPage{}, internalError("list records for scheduled workflow", listErr)
 				}

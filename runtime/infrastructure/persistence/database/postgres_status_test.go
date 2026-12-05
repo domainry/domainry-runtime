@@ -75,7 +75,7 @@ func TestPostgresTableIdentifierQualifiesOnlyRelations(t *testing.T) {
 	if got := store.TableIdentifier("business_records"); got != `"domainry_runtime"."business_records"` {
 		t.Fatalf("TableIdentifier() = %s", got)
 	}
-	if got := store.Identifier("workspace_id"); got != `"workspace_id"` {
+	if got := store.Identifier("tenant_id"); got != `"tenant_id"` {
 		t.Fatalf("Identifier() qualified a column: %s", got)
 	}
 }

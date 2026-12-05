@@ -46,7 +46,7 @@ func TestContextRecordMutationDialectContracts(t *testing.T) {
 			}
 			repository := store
 			for _, id := range []string{"first", "second"} {
-				if err := recordStore(repository).InsertRecord(t.Context(), "workspace-primary", object, recordmodel.Record{RecordID: id, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}}); err != nil {
+				if err := recordStore(repository).InsertRecord(t.Context(), "tenant-primary", object, recordmodel.Record{RecordID: id, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}}); err != nil {
 					t.Fatalf("insert %s: %v", id, err)
 				}
 			}
@@ -55,7 +55,7 @@ func TestContextRecordMutationDialectContracts(t *testing.T) {
 				{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "first", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2026-01-01T00:00:00Z", Audit: dialectAudit(driver, "first-conflict"), Outbox: []publicationmodel.Message{dialectOutbox(driver, "conflict")}, WorkflowIntents: []workflowmodel.WorkflowExecution{dialectWorkflowIntent(driver, "conflict")}},
 				{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "second", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2025-12-31T00:00:00Z", Audit: dialectAudit(driver, "second-conflict")},
 			}
-			if err := recordStore(repository).CommitRecordMutationBatch(t.Context(), "workspace-primary", conflicting); !mutation.IsMutationConflict(err, mutation.MutationConflictOptimistic) {
+			if err := recordStore(repository).CommitRecordMutationBatch(t.Context(), "tenant-primary", conflicting); !mutation.IsMutationConflict(err, mutation.MutationConflictOptimistic) {
 				t.Fatalf("expected typed optimistic concurrency conflict, got %v", err)
 			}
 			assertDialectRecords(t, recordStore(repository), object, "pending", "2026-01-01T00:00:00Z")
@@ -67,7 +67,7 @@ func TestContextRecordMutationDialectContracts(t *testing.T) {
 				{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "first", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2026-01-01T00:00:00Z", Audit: dialectAudit(driver, "first-success"), Audits: []auditmodel.AuditEvent{*dialectAudit(driver, "first-mandatory-domain-event")}, Outbox: []publicationmodel.Message{dialectOutbox(driver, "success")}, WorkflowIntents: []workflowmodel.WorkflowExecution{dialectWorkflowIntent(driver, "success")}},
 				{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "second", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2026-01-01T00:00:00Z", Audit: dialectAudit(driver, "second-success")},
 			}
-			if err := recordStore(repository).CommitRecordMutationBatch(t.Context(), "workspace-primary", successful); err != nil {
+			if err := recordStore(repository).CommitRecordMutationBatch(t.Context(), "tenant-primary", successful); err != nil {
 				t.Fatalf("commit successful batch: %v", err)
 			}
 			assertDialectRecords(t, recordStore(repository), object, "approved", "2026-01-02T00:00:00Z")
@@ -76,14 +76,14 @@ func TestContextRecordMutationDialectContracts(t *testing.T) {
 			assertDialectOutboxCount(t, store, driver, 1)
 
 			duplicateRecord := transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: recordmodel.Record{RecordID: "first", CreatedAt: "2026-01-03T00:00:00Z", UpdatedAt: "2026-01-03T00:00:00Z", Data: map[string]any{"status": "duplicate"}}}
-			if err := recordStore(repository).CommitRecordMutation(t.Context(), "workspace-primary", duplicateRecord); !mutation.IsMutationConflict(err, mutation.MutationConflictUnique) {
+			if err := recordStore(repository).CommitRecordMutation(t.Context(), "tenant-primary", duplicateRecord); !mutation.IsMutationConflict(err, mutation.MutationConflictUnique) {
 				t.Fatalf("expected typed unique conflict, got %v", err)
 			}
 			duplicateIntent := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "first", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-03T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2026-01-02T00:00:00Z", WorkflowIntents: []workflowmodel.WorkflowExecution{dialectWorkflowIntent(driver, "success")}}
-			if err := recordStore(repository).CommitRecordMutation(t.Context(), "workspace-primary", duplicateIntent); !mutation.IsMutationConflict(err, mutation.MutationConflictIdempotency) {
+			if err := recordStore(repository).CommitRecordMutation(t.Context(), "tenant-primary", duplicateIntent); !mutation.IsMutationConflict(err, mutation.MutationConflictIdempotency) {
 				t.Fatalf("expected typed idempotency conflict, got %v", err)
 			}
-			record, found, err := recordStore(repository).GetRecord(t.Context(), "workspace-primary", object, "first")
+			record, found, err := recordStore(repository).GetRecord(t.Context(), "tenant-primary", object, "first")
 			if err != nil || !found || record.UpdatedAt != "2026-01-02T00:00:00Z" {
 				t.Fatalf("idempotency conflict did not roll back record update: %#v found=%v err=%v", record, found, err)
 			}
@@ -104,7 +104,7 @@ func dialectWorkflowIntent(driver, suffix string) workflowmodel.WorkflowExecutio
 }
 
 func dialectOutbox(driver, suffix string) publicationmodel.Message {
-	return publicationmodel.Message{MessageID: fmt.Sprintf("outbox_%s_%s", driver, suffix), WorkspaceID: "workspace-primary", ConnectorKey: "test", Operation: "notify", DedupKey: "dialect:" + driver + ":" + suffix, Status: "queued", Payload: map[string]any{"record_id": "first"}, CreatedBy: "tester"}
+	return publicationmodel.Message{MessageID: fmt.Sprintf("outbox_%s_%s", driver, suffix), TenantID: "tenant-primary", ConnectorKey: "test", Operation: "notify", DedupKey: "dialect:" + driver + ":" + suffix, Status: "queued", Payload: map[string]any{"record_id": "first"}, CreatedBy: "tester"}
 }
 
 func assertDialectRecords(t *testing.T, repository interface {
@@ -112,7 +112,7 @@ func assertDialectRecords(t *testing.T, repository interface {
 }, object definitionmodel.ObjectSchema, status, updatedAt string) {
 	t.Helper()
 	for _, id := range []string{"first", "second"} {
-		record, found, err := repository.GetRecord(t.Context(), "workspace-primary", object, id)
+		record, found, err := repository.GetRecord(t.Context(), "tenant-primary", object, id)
 		if err != nil || !found {
 			t.Fatalf("get %s: found=%v err=%v", id, found, err)
 		}
@@ -125,7 +125,7 @@ func assertDialectRecords(t *testing.T, repository interface {
 func assertDialectAuditCount(t *testing.T, store *RuntimeStore, driver string, expected int) {
 	t.Helper()
 	var count int
-	if err := store.DB().QueryRow(`SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ?`, "workspace-primary").Scan(&count); err != nil {
+	if err := store.DB().QueryRow(`SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ?`, "tenant-primary").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != expected {
@@ -165,7 +165,7 @@ func TestCommitRecordMutationBatchRollsBackEveryRecordOnConflict(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "atomic_record", Name: "Atomic Record", Fields: []definitionmodel.FieldSchema{{Key: "status", Name: "Status", Type: "text"}}}
 	createGeneratedRecordTable(t, store, object.Key, ormschema.Column("status", ormschema.Text()))
 	for _, id := range []string{"first", "second"} {
-		if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", object, recordmodel.Record{RecordID: id, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}}); err != nil {
+		if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", object, recordmodel.Record{RecordID: id, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}}); err != nil {
 			t.Fatalf("insert %s: %v", id, err)
 		}
 	}
@@ -173,11 +173,11 @@ func TestCommitRecordMutationBatchRollsBackEveryRecordOnConflict(t *testing.T) {
 		{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "first", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2026-01-01T00:00:00Z"},
 		{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "second", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}, ExpectedUpdatedAt: "2025-12-31T00:00:00Z"},
 	}
-	if err := recordStore(store).CommitRecordMutationBatch(t.Context(), "workspace-primary", commits); !mutation.IsMutationConflict(err, mutation.MutationConflictOptimistic) {
+	if err := recordStore(store).CommitRecordMutationBatch(t.Context(), "tenant-primary", commits); !mutation.IsMutationConflict(err, mutation.MutationConflictOptimistic) {
 		t.Fatalf("expected typed optimistic concurrency conflict, got %v", err)
 	}
 	for _, id := range []string{"first", "second"} {
-		record, ok, err := recordStore(store).GetRecord(t.Context(), "workspace-primary", object, id)
+		record, ok, err := recordStore(store).GetRecord(t.Context(), "tenant-primary", object, id)
 		if err != nil || !ok {
 			t.Fatalf("get %s: ok=%v err=%v", id, ok, err)
 		}
@@ -204,7 +204,7 @@ func TestRecordMutationAuthorizationScopeGuardsUpdateDeleteAndWholeBatch(t *test
 		{RecordID: "owned", OwnerUserID: "user-a", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}},
 		{RecordID: "foreign", OwnerUserID: "user-b", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}},
 	} {
-		if err := repository.InsertRecord(t.Context(), "workspace-primary", object, candidate); err != nil {
+		if err := repository.InsertRecord(t.Context(), "tenant-primary", object, candidate); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,24 +225,24 @@ func TestRecordMutationAuthorizationScopeGuardsUpdateDeleteAndWholeBatch(t *test
 		}
 	}
 
-	assertOutsideScope(repository.CommitRecordMutation(t.Context(), "workspace-primary", update("foreign", "2026-01-02T00:00:00Z", "forged-update")))
-	foreign, found, err := repository.GetRecord(t.Context(), "workspace-primary", object, "foreign")
+	assertOutsideScope(repository.CommitRecordMutation(t.Context(), "tenant-primary", update("foreign", "2026-01-02T00:00:00Z", "forged-update")))
+	foreign, found, err := repository.GetRecord(t.Context(), "tenant-primary", object, "foreign")
 	if err != nil || !found || foreign.Data["status"] != "pending" || foreign.UpdatedAt != "2026-01-01T00:00:00Z" {
 		t.Fatalf("out-of-scope update changed row: record=%#v found=%v err=%v", foreign, found, err)
 	}
 
-	assertOutsideScope(repository.CommitRecordMutation(t.Context(), "workspace-primary", transactionmodel.RecordMutationCommit{
+	assertOutsideScope(repository.CommitRecordMutation(t.Context(), "tenant-primary", transactionmodel.RecordMutationCommit{
 		Operation: "delete", Object: object, RecordID: "foreign", Record: foreign, ExpectedUpdatedAt: "2026-01-01T00:00:00Z", AuthorizationScope: scope,
 	}))
-	if _, found, err := repository.GetRecord(t.Context(), "workspace-primary", object, "foreign"); err != nil || !found {
+	if _, found, err := repository.GetRecord(t.Context(), "tenant-primary", object, "foreign"); err != nil || !found {
 		t.Fatalf("out-of-scope delete removed row: found=%v err=%v", found, err)
 	}
 
-	assertOutsideScope(repository.CommitRecordMutationBatch(t.Context(), "workspace-primary", []transactionmodel.RecordMutationCommit{
+	assertOutsideScope(repository.CommitRecordMutationBatch(t.Context(), "tenant-primary", []transactionmodel.RecordMutationCommit{
 		update("owned", "2026-01-02T00:00:00Z", "approved"),
 		update("foreign", "2026-01-02T00:00:00Z", "forged-batch-update"),
 	}))
-	owned, found, err := repository.GetRecord(t.Context(), "workspace-primary", object, "owned")
+	owned, found, err := repository.GetRecord(t.Context(), "tenant-primary", object, "owned")
 	if err != nil || !found || owned.Data["status"] != "pending" || owned.UpdatedAt != "2026-01-01T00:00:00Z" {
 		t.Fatalf("authorization failure did not roll back whole batch: record=%#v found=%v err=%v", owned, found, err)
 	}
@@ -263,7 +263,7 @@ func TestConditionalMutationPredicateIsAtomicAcrossDialects(t *testing.T) {
 				t.Fatal(err)
 			}
 			initial := recordmodel.Record{RecordID: "class-1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"reserved": 19.0, "status": "open"}}
-			if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", object, initial); err != nil {
+			if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", object, initial); err != nil {
 				t.Fatal(err)
 			}
 			commit := transactionmodel.RecordMutationCommit{
@@ -271,17 +271,17 @@ func TestConditionalMutationPredicateIsAtomicAcrossDialects(t *testing.T) {
 				Record:     recordmodel.Record{RecordID: initial.RecordID, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"reserved": 20.0, "status": "open"}},
 				Predicates: []transactionmodel.MutationPredicate{{Field: "reserved", Operator: "lt", Value: 20.0, ErrorCode: "capacity_full"}, {Field: "status", Operator: "eq", Value: "open", ErrorCode: "capacity_closed"}},
 			}
-			if err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", commit); err != nil {
+			if err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", commit); err != nil {
 				t.Fatalf("first conditional mutation: %v", err)
 			}
 			commit.Record.UpdatedAt = "2026-01-03T00:00:00Z"
 			commit.Record.Data["reserved"] = 21.0
-			err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", commit)
+			err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", commit)
 			var conflict *mutation.PolicyConflictError
 			if !errors.As(err, &conflict) || conflict.Code != "capacity_full" || conflict.Field != "reserved" {
 				t.Fatalf("business conflict=%#v err=%v", conflict, err)
 			}
-			persisted, found, err := recordStore(store).GetRecord(t.Context(), "workspace-primary", object, initial.RecordID)
+			persisted, found, err := recordStore(store).GetRecord(t.Context(), "tenant-primary", object, initial.RecordID)
 			if err != nil || !found || fmt.Sprint(persisted.Data["reserved"]) != "20" || persisted.UpdatedAt != "2026-01-02T00:00:00Z" {
 				t.Fatalf("predicate failure leaked mutation: record=%#v found=%v err=%v", persisted, found, err)
 			}
@@ -306,7 +306,7 @@ func TestMutationSideFactFailureWindowsRollbackRecordAuditOutboxAndWorkflowInten
 			auditmodulefixture.Bind(t, t.Context(), store)
 			object := definitionmodel.ObjectSchema{Key: "failure_window_record", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
 			createGeneratedRecordTable(t, store, object.Key, ormschema.Column("status", ormschema.Text()))
-			if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", object, recordmodel.Record{RecordID: "record-1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}}); err != nil {
+			if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", object, recordmodel.Record{RecordID: "record-1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"status": "pending"}}); err != nil {
 				t.Fatal(err)
 			}
 			trigger := "fail_" + failure.name
@@ -319,10 +319,10 @@ func TestMutationSideFactFailureWindowsRollbackRecordAuditOutboxAndWorkflowInten
 				Outbox:          []publicationmodel.Message{dialectOutbox(failure.name, "rollback")},
 				WorkflowIntents: []workflowmodel.WorkflowExecution{dialectWorkflowIntent(failure.name, "rollback")},
 			}
-			if err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", commit); err == nil {
+			if err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", commit); err == nil {
 				t.Fatal("expected injected side fact failure")
 			}
-			record, found, err := recordStore(store).GetRecord(t.Context(), "workspace-primary", object, "record-1")
+			record, found, err := recordStore(store).GetRecord(t.Context(), "tenant-primary", object, "record-1")
 			if err != nil || !found || record.Data["status"] != "pending" || record.UpdatedAt != "2026-01-01T00:00:00Z" {
 				t.Fatalf("record leaked through %s failure: record=%#v found=%v err=%v", failure.name, record, found, err)
 			}
@@ -350,10 +350,10 @@ func TestTemporalExclusionIsEnforcedInsideMutationTransaction(t *testing.T) {
 	commit := func(id, owner, start, end, status string) transactionmodel.RecordMutationCommit {
 		return transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: recordmodel.Record{RecordID: id, CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"owner": owner, "starts_at": start, "ends_at": end, "status": status}}}
 	}
-	if err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", commit("one", "coach-1", "2026-07-21T10:00:00Z", "2026-07-21T11:00:00Z", "confirmed")); err != nil {
+	if err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", commit("one", "coach-1", "2026-07-21T10:00:00Z", "2026-07-21T11:00:00Z", "confirmed")); err != nil {
 		t.Fatal(err)
 	}
-	err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", commit("overlap", "coach-1", "2026-07-21T10:30:00Z", "2026-07-21T11:30:00Z", "confirmed"))
+	err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", commit("overlap", "coach-1", "2026-07-21T10:30:00Z", "2026-07-21T11:30:00Z", "confirmed"))
 	var conflict *mutation.PolicyConflictError
 	if !errors.As(err, &conflict) || conflict.Code != "booking.owner_busy" || conflict.Field != "owner_schedule" {
 		t.Fatalf("temporal conflict=%#v err=%v", conflict, err)
@@ -363,7 +363,7 @@ func TestTemporalExclusionIsEnforcedInsideMutationTransaction(t *testing.T) {
 		commit("other-scope", "coach-2", "2026-07-21T10:30:00Z", "2026-07-21T11:30:00Z", "confirmed"),
 		commit("excluded", "coach-1", "2026-07-21T10:30:00Z", "2026-07-21T11:30:00Z", "cancelled"),
 	} {
-		if err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", allowed); err != nil {
+		if err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", allowed); err != nil {
 			t.Fatalf("allowed temporal mutation %s: %v", allowed.Record.RecordID, err)
 		}
 	}
@@ -371,7 +371,7 @@ func TestTemporalExclusionIsEnforcedInsideMutationTransaction(t *testing.T) {
 		commit("batch-one", "coach-3", "2026-07-21T13:00:00Z", "2026-07-21T14:00:00Z", "confirmed"),
 		commit("batch-overlap", "coach-3", "2026-07-21T13:30:00Z", "2026-07-21T14:30:00Z", "confirmed"),
 	}
-	if err := recordStore(store).CommitRecordMutationBatch(t.Context(), "workspace-primary", batch); !errors.As(err, &conflict) {
+	if err := recordStore(store).CommitRecordMutationBatch(t.Context(), "tenant-primary", batch); !errors.As(err, &conflict) {
 		t.Fatalf("batch temporal conflict=%#v err=%v", conflict, err)
 	}
 	for _, id := range []string{"overlap", "batch-one", "batch-overlap"} {
@@ -395,7 +395,7 @@ func TestRelatedAggregateInvariantLocksParentAndUsesExactCandidateAggregate(t *t
 	createGeneratedRecordTable(t, store, "class_booking", ormschema.Column("class_id", ormschema.Text()), ormschema.Column("status", ormschema.Text()))
 	currency := definitionmodel.FieldSchema{Key: "amount", Type: "currency", Config: map[string]any{"precision": 12, "scale": 2}}
 	payment := definitionmodel.ObjectSchema{Key: "payment_limit", Fields: []definitionmodel.FieldSchema{{Key: "paid_amount", Type: "currency", Config: currency.Config}}}
-	if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", payment, recordmodel.Record{RecordID: "payment-1", CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"paid_amount": "100.00"}}); err != nil {
+	if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", payment, recordmodel.Record{RecordID: "payment-1", CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"paid_amount": "100.00"}}); err != nil {
 		t.Fatal(err)
 	}
 	refund := definitionmodel.ObjectSchema{Key: "refund_fact", Fields: []definitionmodel.FieldSchema{
@@ -407,18 +407,18 @@ func TestRelatedAggregateInvariantLocksParentAndUsesExactCandidateAggregate(t *t
 		return transactionmodel.RecordMutationCommit{Operation: "create", Object: refund, Record: recordmodel.Record{RecordID: id, CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"payment_id": "payment-1", "amount": amount, "status": status}}}
 	}
 	for _, commit := range []transactionmodel.RecordMutationCommit{refundCommit("refund-60", "60.00", "approved"), refundCommit("refund-40", "40.00", "pending"), refundCommit("refund-cancelled", "50.00", "cancelled")} {
-		if err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", commit); err != nil {
+		if err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", commit); err != nil {
 			t.Fatalf("allowed refund %s: %v", commit.Record.RecordID, err)
 		}
 	}
-	err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", refundCommit("refund-over", "0.01", "approved"))
+	err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", refundCommit("refund-over", "0.01", "approved"))
 	var conflict *mutation.PolicyConflictError
 	if !errors.As(err, &conflict) || conflict.Code != "refund.amount_exceeds_paid" || conflict.Field != "refund_not_above_paid" {
 		t.Fatalf("refund aggregate conflict=%#v err=%v", conflict, err)
 	}
 
 	class := definitionmodel.ObjectSchema{Key: "class_limit", Fields: []definitionmodel.FieldSchema{{Key: "capacity", Type: "number"}}}
-	if err := recordStore(store).InsertRecord(t.Context(), "workspace-primary", class, recordmodel.Record{RecordID: "class-1", CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"capacity": 2}}); err != nil {
+	if err := recordStore(store).InsertRecord(t.Context(), "tenant-primary", class, recordmodel.Record{RecordID: "class-1", CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"capacity": 2}}); err != nil {
 		t.Fatal(err)
 	}
 	booking := definitionmodel.ObjectSchema{Key: "class_booking", Fields: []definitionmodel.FieldSchema{
@@ -429,10 +429,10 @@ func TestRelatedAggregateInvariantLocksParentAndUsesExactCandidateAggregate(t *t
 	bookingCommit := func(id string) transactionmodel.RecordMutationCommit {
 		return transactionmodel.RecordMutationCommit{Operation: "create", Object: booking, Record: recordmodel.Record{RecordID: id, CreatedAt: "now", UpdatedAt: "now", Data: map[string]any{"class_id": "class-1", "status": "reserved"}}}
 	}
-	if err := recordStore(store).CommitRecordMutationBatch(t.Context(), "workspace-primary", []transactionmodel.RecordMutationCommit{bookingCommit("booking-1"), bookingCommit("booking-2")}); err != nil {
+	if err := recordStore(store).CommitRecordMutationBatch(t.Context(), "tenant-primary", []transactionmodel.RecordMutationCommit{bookingCommit("booking-1"), bookingCommit("booking-2")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordStore(store).CommitRecordMutation(t.Context(), "workspace-primary", bookingCommit("booking-3")); !errors.As(err, &conflict) || conflict.Code != "business.capacity_full" {
+	if err := recordStore(store).CommitRecordMutation(t.Context(), "tenant-primary", bookingCommit("booking-3")); !errors.As(err, &conflict) || conflict.Code != "business.capacity_full" {
 		t.Fatalf("count aggregate conflict=%#v err=%v", conflict, err)
 	}
 	for _, id := range []string{"refund-over", "booking-3"} {

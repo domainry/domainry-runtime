@@ -113,7 +113,7 @@ func TestIdentityModuleInstallsItsOwnCanonicalSchema(t *testing.T) {
 		AuditFactory:    auditmodule.NewFactory(auditmodule.Options{}),
 		MetadataFactory: metadatamodule.NewFactory(),
 	}).OpenWithDatabase(
-		t.Context(), identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"}, handle,
+		t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"}, handle,
 	)
 	if err != nil {
 		t.Fatal(err)

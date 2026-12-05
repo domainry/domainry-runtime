@@ -51,7 +51,7 @@ func recordTimerObject() definitionmodel.ObjectSchema {
 	for index := range object.Fields {
 		switch object.Fields[index].Key {
 		case "timer_key", "object_key", "record_id", "purpose":
-			// These stable identifiers form one workspace-scoped composite index.
+			// These stable identifiers form one tenant-scoped composite index.
 			// Their explicit bound keeps the exact unique key portable to InnoDB
 			// without prefix-index semantics or hashed collision risk.
 			object.Fields[index].Config["max_length"] = 128

@@ -8,12 +8,12 @@ import (
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
 )
 
-func (r RecordStore) ApplyRecordMutationTx(ctx context.Context, tx TransactionExecutor, workspaceID string, commit transactionmodel.RecordMutationCommit) error {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) ApplyRecordMutationTx(ctx context.Context, tx TransactionExecutor, tenantID string, commit transactionmodel.RecordMutationCommit) error {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return err
 	}
-	return r.applyRecordMutationTx(ctx, tx, workspaceID, commit)
+	return r.applyRecordMutationTx(ctx, tx, tenantID, commit)
 }
 
 // ApplyAuditTx lets another owner adapter include explicit evidence in its

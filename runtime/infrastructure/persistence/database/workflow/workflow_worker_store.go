@@ -39,12 +39,12 @@ func (r WorkflowWorkerStore) waitForClaimRetry(ctx context.Context, attempt int)
 	return workflowClaimBackoff(ctx, attempt)
 }
 
-func (r WorkflowWorkerStore) InsertExecution(ctx context.Context, workspaceID string, execution workflowmodel.WorkflowExecution) error {
+func (r WorkflowWorkerStore) InsertExecution(ctx context.Context, tenantID string, execution workflowmodel.WorkflowExecution) error {
 	var err error
-	if workspaceID, err = requireWorkflowWorkspaceID(workspaceID); err != nil {
+	if tenantID, err = requireWorkflowTenantID(tenantID); err != nil {
 		return err
 	}
-	execution.WorkspaceID = workspaceID
+	execution.TenantID = tenantID
 	columns, values, err := workflowExecutionInsertValues(execution)
 	if err != nil {
 		return err
@@ -59,39 +59,39 @@ func (r WorkflowWorkerStore) InsertExecution(ctx context.Context, workspaceID st
 		return err
 	}
 	if execution.ProcessID != "" && execution.Status != "cancelled" {
-		if err := r.guardExecutionProcessTx(ctx, tx, workspaceID, execution.ProcessID); err != nil {
+		if err := r.guardExecutionProcessTx(ctx, tx, tenantID, execution.ProcessID); err != nil {
 			return err
 		}
 	}
-	if err := r.store.GuardSubjectEvidenceWrite(ctx, tx, workspaceID, "_workflow_executions", columns, values); err != nil {
+	if err := r.store.GuardSubjectEvidenceWrite(ctx, tx, tenantID, "_workflow_executions", columns, values); err != nil {
 		return err
 	}
-	statement, args, err := query.NewWorkspaceInsertBuilder(r.store.SQLRenderer, "_workflow_executions", workspaceID).Columns(scopedColumns...).Values(scopedValues...).Build()
+	statement, args, err := query.NewTenantInsertBuilder(r.store.SQLRenderer, "_workflow_executions", tenantID).Columns(scopedColumns...).Values(scopedValues...).Build()
 	if err != nil {
 		return fmt.Errorf("build workflow execution insert: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
 		return err
 	}
-	if err := RegisterWorkflowContinuationScope(ctx, r.store, tx, workspaceID, execution.UpdatedAt); err != nil {
+	if err := RegisterWorkflowContinuationScope(ctx, r.store, tx, tenantID, execution.UpdatedAt); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (r WorkflowWorkerStore) ListWorkflowContinuationWorkspaces(ctx context.Context, scope principalmodel.SystemScope, limit int) ([]string, error) {
+func (r WorkflowWorkerStore) ListWorkflowContinuationTenants(ctx context.Context, scope principalmodel.SystemScope, limit int) ([]string, error) {
 	if !scope.Valid() || scope.Kind != principalmodel.SystemScopeRuntimeGlobal {
 		return nil, principalmodel.ErrSystemScopeRequired
 	}
 	return r.store.WorkerQueueScopePage(ctx, r.database(), workflowContinuationQueueKind, limit)
 }
 
-func (r WorkflowWorkerStore) GetExecution(ctx context.Context, workspaceID, executionID string) (workflowmodel.WorkflowExecution, bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) GetExecution(ctx context.Context, tenantID, executionID string) (workflowmodel.WorkflowExecution, bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return workflowmodel.WorkflowExecution{}, false, err
 	}
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_executions", workspaceID).Columns(workflowExecutionColumns()...).Where(query.Equal("execution_id", executionID)).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_executions", tenantID).Columns(workflowExecutionColumns()...).Where(query.Equal("execution_id", executionID)).Build()
 	if err != nil {
 		return workflowmodel.WorkflowExecution{}, false, fmt.Errorf("build workflow execution lookup: %w", err)
 	}
@@ -103,12 +103,12 @@ func (r WorkflowWorkerStore) GetExecution(ctx context.Context, workspaceID, exec
 	return execution, err == nil, err
 }
 
-func (r WorkflowWorkerStore) GetExecutionByProcessID(ctx context.Context, workspaceID, processID string) (workflowmodel.WorkflowExecution, bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) GetExecutionByProcessID(ctx context.Context, tenantID, processID string) (workflowmodel.WorkflowExecution, bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return workflowmodel.WorkflowExecution{}, false, err
 	}
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_executions", workspaceID).
+	queryValue, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_executions", tenantID).
 		Columns(workflowExecutionColumns()...).
 		Where(query.Equal("process_id", strings.TrimSpace(processID))).
 		OrderBy(query.Descending("id")).Limit(1).Build()
@@ -122,8 +122,8 @@ func (r WorkflowWorkerStore) GetExecutionByProcessID(ctx context.Context, worksp
 	return execution, err == nil, err
 }
 
-func (r WorkflowWorkerStore) ListExecutions(ctx context.Context, workspaceID string, limit int) ([]workflowmodel.WorkflowExecution, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) ListExecutions(ctx context.Context, tenantID string, limit int) ([]workflowmodel.WorkflowExecution, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (r WorkflowWorkerStore) ListExecutions(ctx context.Context, workspaceID str
 	} else if limit > 1000 {
 		limit = 1000
 	}
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_executions", workspaceID).Columns(workflowExecutionColumns()...).OrderBy(query.Descending("created_at")).Limit(limit).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_executions", tenantID).Columns(workflowExecutionColumns()...).OrderBy(query.Descending("created_at")).Limit(limit).Build()
 	if err != nil {
 		return nil, fmt.Errorf("build workflow execution list: %w", err)
 	}
@@ -155,12 +155,12 @@ func (r WorkflowWorkerStore) ListExecutions(ctx context.Context, workspaceID str
 	return out, nil
 }
 
-func (r WorkflowWorkerStore) UpdateExecution(ctx context.Context, workspaceID string, execution workflowmodel.WorkflowExecution) error {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) UpdateExecution(ctx context.Context, tenantID string, execution workflowmodel.WorkflowExecution) error {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return err
 	}
-	updated, err := r.UpdateExecutionWhere(ctx, workspaceID, execution, nil)
+	updated, err := r.UpdateExecutionWhere(ctx, tenantID, execution, nil)
 	if err != nil {
 		return err
 	}
@@ -170,8 +170,8 @@ func (r WorkflowWorkerStore) UpdateExecution(ctx context.Context, workspaceID st
 	return nil
 }
 
-func (r WorkflowWorkerStore) UpdateExecutionWhere(ctx context.Context, workspaceID string, execution workflowmodel.WorkflowExecution, conditions map[string]any) (bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) UpdateExecutionWhere(ctx context.Context, tenantID string, execution workflowmodel.WorkflowExecution, conditions map[string]any) (bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -180,11 +180,11 @@ func (r WorkflowWorkerStore) UpdateExecutionWhere(ctx context.Context, workspace
 	if err != nil {
 		return false, err
 	}
-	builder := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, "_workflow_executions", workspaceID)
+	builder := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_executions", tenantID)
 	for i, column := range columns {
 		builder.Set(column, values[i])
 	}
-	predicates := []query.Predicate{query.Equal("execution_id", execution.ExecutionID), r.store.SubjectEvidenceWriteAllowed(workspaceID, "_workflow_executions", execution.ExecutionID)}
+	predicates := []query.Predicate{query.Equal("execution_id", execution.ExecutionID), r.store.SubjectEvidenceWriteAllowed(tenantID, "_workflow_executions", execution.ExecutionID)}
 	if execution.Status != "cancelled" {
 		predicates = append(predicates, query.NotEqual("status", "cancelled"))
 	}
@@ -211,8 +211,8 @@ func (r WorkflowWorkerStore) UpdateExecutionWhere(ctx context.Context, workspace
 	return affected == 1, nil
 }
 
-func (r WorkflowWorkerStore) ListTasks(ctx context.Context, workspaceID, processID, assigneeUserID, status string, limit int) ([]workflowmodel.WorkflowTask, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) ListTasks(ctx context.Context, tenantID, processID, assigneeUserID, status string, limit int) ([]workflowmodel.WorkflowTask, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (r WorkflowWorkerStore) ListTasks(ctx context.Context, workspaceID, process
 			predicates = append(predicates, query.Equal(filter.column, strings.TrimSpace(filter.value)))
 		}
 	}
-	builder := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_tasks", workspaceID).Columns(workflowTaskSelectColumns()...).OrderBy(query.Descending("created_at"), query.Descending("id")).Limit(limit)
+	builder := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_tasks", tenantID).Columns(workflowTaskSelectColumns()...).OrderBy(query.Descending("created_at"), query.Descending("id")).Limit(limit)
 	if len(predicates) > 0 {
 		builder.Where(query.And(predicates...))
 	}
@@ -250,13 +250,13 @@ func (r WorkflowWorkerStore) ListTasks(ctx context.Context, workspaceID, process
 	return out, rows.Err()
 }
 
-func (r WorkflowWorkerStore) GetProcess(ctx context.Context, workspaceID, processID string) (workflowmodel.WorkflowProcessInstance, bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) GetProcess(ctx context.Context, tenantID, processID string) (workflowmodel.WorkflowProcessInstance, bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, false, err
 	}
 	columns := workflowProcessColumns
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_process_instances", workspaceID).Columns(columns...).Where(query.Equal("process_id", processID)).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_process_instances", tenantID).Columns(columns...).Where(query.Equal("process_id", processID)).Build()
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, false, fmt.Errorf("build workflow process lookup: %w", err)
 	}
@@ -268,8 +268,8 @@ func (r WorkflowWorkerStore) GetProcess(ctx context.Context, workspaceID, proces
 	return process, err == nil, err
 }
 
-func (r WorkflowWorkerStore) ListProcessEvents(ctx context.Context, workspaceID, processID string, limit int) ([]workflowmodel.WorkflowProcessEvent, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) ListProcessEvents(ctx context.Context, tenantID, processID string, limit int) ([]workflowmodel.WorkflowProcessEvent, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +277,7 @@ func (r WorkflowWorkerStore) ListProcessEvents(ctx context.Context, workspaceID,
 		limit = 200
 	}
 	columns := workflowEventSelectColumns()
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_process_events", workspaceID).Columns(columns...).Where(query.Equal("process_id", processID)).OrderBy(query.Ascending("created_at")).Limit(limit).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_process_events", tenantID).Columns(columns...).Where(query.Equal("process_id", processID)).OrderBy(query.Ascending("created_at")).Limit(limit).Build()
 	if err != nil {
 		return nil, fmt.Errorf("build workflow process event list: %w", err)
 	}
@@ -292,7 +292,7 @@ func (r WorkflowWorkerStore) ListProcessEvents(ctx context.Context, workspaceID,
 		var metadata string
 		var nodeID, taskID sql.NullString
 		var createdAt int64
-		if err := rows.Scan(&event.ID, &event.WorkspaceID, &event.EventID, &event.ProcessID, &nodeID, &taskID, &event.Event, &event.ActorID, &event.Summary, &metadata, &createdAt); err != nil {
+		if err := rows.Scan(&event.ID, &event.TenantID, &event.EventID, &event.ProcessID, &nodeID, &taskID, &event.Event, &event.ActorID, &event.Summary, &metadata, &createdAt); err != nil {
 			return nil, err
 		}
 		event.NodeID = nodeID.String
@@ -304,34 +304,34 @@ func (r WorkflowWorkerStore) ListProcessEvents(ctx context.Context, workspaceID,
 	return out, rows.Err()
 }
 
-func (r WorkflowWorkerStore) UpdateTask(ctx context.Context, workspaceID string, task workflowmodel.WorkflowTask) error {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowWorkerStore) UpdateTask(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask) error {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return err
 	}
 	evidence, _ := database.MarshalTimeJSON(task.AssigneeEvidence)
 	columns := []string{"assignee_user_id", "assignee_name", "assignee_role_key", "assignee_resolver_key", "assignee_evidence_json", "status", "decision", "comment", "due_at", "completed_by", "completed_at", "updated_at"}
 	values := []any{task.AssigneeUserID, task.AssigneeName, task.AssigneeRoleKey, task.AssigneeResolverKey, string(evidence), task.Status, task.Decision, task.Comment, timevalue.Millis(task.DueAt), task.CompletedBy, timevalue.Millis(task.CompletedAt), timevalue.Millis(task.UpdatedAt)}
-	return r.updateRow(ctx, "_workflow_tasks", workspaceID, task.TaskID, columns, values)
+	return r.updateRow(ctx, "_workflow_tasks", tenantID, task.TaskID, columns, values)
 }
 
-func (r WorkflowWorkerStore) InsertProcessEvent(ctx context.Context, workspaceID string, event workflowmodel.WorkflowProcessEvent) error {
+func (r WorkflowWorkerStore) InsertProcessEvent(ctx context.Context, tenantID string, event workflowmodel.WorkflowProcessEvent) error {
 	var err error
-	if workspaceID, err = requireWorkflowWorkspaceID(workspaceID); err != nil {
+	if tenantID, err = requireWorkflowTenantID(tenantID); err != nil {
 		return err
 	}
-	event.WorkspaceID = workspaceID
+	event.TenantID = tenantID
 	metadata, _ := database.MarshalTimeJSON(database.NonNilMap(event.Metadata))
 	columns := workflowEventColumns
-	values := []any{event.WorkspaceID, event.EventID, event.ProcessID, event.NodeID, event.TaskID, event.Event, event.ActorID, event.Summary, string(metadata), timevalue.Millis(event.CreatedAt)}
+	values := []any{event.TenantID, event.EventID, event.ProcessID, event.NodeID, event.TaskID, event.Event, event.ActorID, event.Summary, string(metadata), timevalue.Millis(event.CreatedAt)}
 	_, scopedColumns, scopedValues, err := workflowScopedInsert(columns, values)
 	if err != nil {
 		return err
 	}
-	if err := r.store.GuardSubjectEvidenceWrite(ctx, r.database(), workspaceID, "_workflow_process_events", columns, values); err != nil {
+	if err := r.store.GuardSubjectEvidenceWrite(ctx, r.database(), tenantID, "_workflow_process_events", columns, values); err != nil {
 		return err
 	}
-	queryValue, args, err := query.NewWorkspaceInsertBuilder(r.store.SQLRenderer, "_workflow_process_events", workspaceID).Columns(scopedColumns...).Values(scopedValues...).Build()
+	queryValue, args, err := query.NewTenantInsertBuilder(r.store.SQLRenderer, "_workflow_process_events", tenantID).Columns(scopedColumns...).Values(scopedValues...).Build()
 	if err == nil {
 		_, err = r.database().ExecContext(ctx, queryValue, args...)
 	}
@@ -341,15 +341,15 @@ func (r WorkflowWorkerStore) InsertProcessEvent(ctx context.Context, workspaceID
 	return nil
 }
 
-func (r WorkflowWorkerStore) updateRow(ctx context.Context, table, workspaceID, id string, columns []string, values []any) error {
+func (r WorkflowWorkerStore) updateRow(ctx context.Context, table, tenantID, id string, columns []string, values []any) error {
 	if len(columns) != len(values) {
 		return fmt.Errorf("update %s: columns=%d values=%d", table, len(columns), len(values))
 	}
-	builder := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, table, workspaceID)
+	builder := query.NewTenantUpdateBuilder(r.store.SQLRenderer, table, tenantID)
 	for i, column := range columns {
 		builder.Set(column, values[i])
 	}
-	predicates := []query.Predicate{query.Equal(workflowEntityIDColumn(table), id), r.store.SubjectEvidenceWriteAllowed(workspaceID, table, id)}
+	predicates := []query.Predicate{query.Equal(workflowEntityIDColumn(table), id), r.store.SubjectEvidenceWriteAllowed(tenantID, table, id)}
 	for i, column := range columns {
 		if column == "status" && values[i] != "cancelled" {
 			predicates = append(predicates, query.NotEqual("status", "cancelled"))
@@ -376,15 +376,15 @@ func (r WorkflowWorkerStore) updateRow(ctx context.Context, table, workspaceID, 
 // Lock the process before inserting a late engine receipt, following the same
 // process-then-execution lock order as withdrawal. Missing process IDs remain
 // valid for execution intents that have not created a process yet.
-func (r WorkflowWorkerStore) guardExecutionProcessTx(ctx context.Context, tx *sql.Tx, workspaceID, processID string) error {
-	statement, args, err := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", workspaceID).SetExpression("updated_at", query.Column("updated_at")).Where(query.Equal("process_id", processID)).Build()
+func (r WorkflowWorkerStore) guardExecutionProcessTx(ctx context.Context, tx *sql.Tx, tenantID, processID string) error {
+	statement, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", tenantID).SetExpression("updated_at", query.Column("updated_at")).Where(query.Equal("process_id", processID)).Build()
 	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
 		return err
 	}
-	statement, args, err = query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_process_instances", workspaceID).Columns("status").Where(query.Equal("process_id", processID)).Build()
+	statement, args, err = query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_process_instances", tenantID).Columns("status").Where(query.Equal("process_id", processID)).Build()
 	if err != nil {
 		return err
 	}

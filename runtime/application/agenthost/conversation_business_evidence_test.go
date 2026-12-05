@@ -33,7 +33,7 @@ func sealedBusinessEvidence(t *testing.T, h *ConversationBusinessHost, a agentsd
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := agentsdk.ConversationBusinessEvidence{Version: 1, Source: h.source, ScopeSHA256: conversationBusinessDigest([]string{h.source, a.RuntimeID, a.WorkspaceID, a.UserID}), Operation: op, Input: in, Data: data}
+	e := agentsdk.ConversationBusinessEvidence{Version: 1, Source: h.source, ScopeSHA256: conversationBusinessDigest([]string{h.source, a.RuntimeID, a.TenantID, a.UserID}), Operation: op, Input: in, Data: data}
 	e.HostProof, err = h.SealBusinessEvidence(t.Context(), e, a)
 	if err != nil || e.HostProof == "" {
 		t.Fatalf("seal: %v", err)
@@ -43,13 +43,13 @@ func sealedBusinessEvidence(t *testing.T, h *ConversationBusinessHost, a agentsd
 
 func mutateBusinessEvidenceRow(t *testing.T, r *businessReadProbe, a agentsdk.ConversationAuthority, object definitionmodel.ObjectSchema, id string, mutate func(*recordmodel.Record)) {
 	t.Helper()
-	row, found, err := r.repository.GetRecord(t.Context(), a.WorkspaceID, object, id)
+	row, found, err := r.repository.GetRecord(t.Context(), a.TenantID, object, id)
 	if err != nil || !found {
 		t.Fatal(found, err)
 	}
 	mutate(&row)
 	row.UpdatedAt = "2026-09-10T02:00:00Z"
-	if err := r.repository.UpdateRecord(t.Context(), a.WorkspaceID, object, row); err != nil {
+	if err := r.repository.UpdateRecord(t.Context(), a.TenantID, object, row); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -194,7 +194,7 @@ func TestConversationBusinessSnapshotRejectsNewConditionalMaskPolicy(t *testing.
 	}
 	e := sealedBusinessEvidence(t, h, a, "get_record", q, row)
 	permissions := []string{"customer.read"}
-	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, WorkspaceID: a.WorkspaceID}}, accessfixture.Bundle{
+	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, TenantID: a.TenantID}}, accessfixture.Bundle{
 		Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOwner),
 		FieldPolicies: []accessfixture.FieldPolicyFixture{
 			{ObjectKey: "customer", FieldKey: "name", Read: true, Policies: []accessfixture.FieldRuleFixture{{Key: "alpha-masked", Priority: 100, Actions: []string{"read"}, Effect: "mask", MaskStrategy: &accessfixture.MaskFixture{Type: "last_n", LastN: 1}, Predicate: &accessfixture.PredicateFixture{Operator: "eq", FieldKey: "name", ValueSource: "literal", Values: []string{"Alpha"}}}}},

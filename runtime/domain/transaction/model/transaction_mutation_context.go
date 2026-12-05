@@ -21,7 +21,7 @@ const (
 )
 
 type MutationContextInput struct {
-	WorkspaceID               string
+	TenantID                  string
 	ActorID                   string
 	RoleKey                   string
 	Permissions               []string
@@ -39,7 +39,7 @@ type MutationContextInput struct {
 }
 
 type MutationContext struct {
-	workspaceID       string
+	tenantID          string
 	actorID           string
 	roleKey           string
 	permissions       []string
@@ -66,7 +66,7 @@ func (e *MutationContextError) Error() string {
 }
 
 func NewMutationContext(input MutationContextInput) (MutationContext, error) {
-	input.WorkspaceID = strings.TrimSpace(input.WorkspaceID)
+	input.TenantID = strings.TrimSpace(input.TenantID)
 	input.ActorID = strings.TrimSpace(input.ActorID)
 	input.RoleKey = strings.TrimSpace(input.RoleKey)
 	input.IdentityVersion = strings.TrimSpace(input.IdentityVersion)
@@ -77,8 +77,8 @@ func NewMutationContext(input MutationContextInput) (MutationContext, error) {
 	input.IdempotencyKey = strings.TrimSpace(input.IdempotencyKey)
 	input.CausationID = strings.TrimSpace(input.CausationID)
 	input.ApplicationSchemaRevision = strings.TrimSpace(input.ApplicationSchemaRevision)
-	if input.WorkspaceID == "" {
-		return MutationContext{}, mutationContextError("workspace_id")
+	if input.TenantID == "" {
+		return MutationContext{}, mutationContextError("tenant_id")
 	}
 	if !mutationSourceValid(input.Source) {
 		return MutationContext{}, mutationContextError("source")
@@ -94,7 +94,7 @@ func NewMutationContext(input MutationContextInput) (MutationContext, error) {
 		}
 	}
 	return MutationContext{
-		workspaceID: input.WorkspaceID, actorID: input.ActorID, roleKey: input.RoleKey,
+		tenantID: input.TenantID, actorID: input.ActorID, roleKey: input.RoleKey,
 		permissions: mutationNormalizedStrings(input.Permissions), identityVersion: input.IdentityVersion,
 		source: input.Source, actionKey: input.ActionKey, workflowKey: input.WorkflowKey, automationKey: input.AutomationKey,
 		requestID: input.RequestID, idempotencyKey: input.IdempotencyKey,
@@ -103,7 +103,7 @@ func NewMutationContext(input MutationContextInput) (MutationContext, error) {
 	}, nil
 }
 
-func (c MutationContext) WorkspaceID() string               { return c.workspaceID }
+func (c MutationContext) TenantID() string                  { return c.tenantID }
 func (c MutationContext) ActorID() string                   { return c.actorID }
 func (c MutationContext) RoleKey() string                   { return c.roleKey }
 func (c MutationContext) Permissions() []string             { return slices.Clone(c.permissions) }

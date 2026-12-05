@@ -268,7 +268,7 @@ func newOperationsRecoveryHTTPMuxWithLease(t *testing.T, includeLease bool) *htt
 	deps := OperationsDependencies{
 		Service: service, Controls: operationsapplication.NewOperationsControlApplicationService(repository, service, repository, nil),
 		Principal: func(r *http.Request) principalmodel.Principal {
-			principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
+			principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
 				operationscontract.ActionListOperations,
 				operationscontract.ActionGetOperation,
 				operationscontract.ActionRetryIdempotencyReceipt,

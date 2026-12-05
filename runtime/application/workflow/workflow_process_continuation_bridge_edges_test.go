@@ -15,8 +15,8 @@ func TestRunCommittedWorkflowContinuationClaimLoadRunAndCommitOutcomes(t *testin
 	principal := workflowAdminPrincipal()
 	condition := definitionmodel.WorkflowGraphNode{ID: "condition", Type: "condition", Contract: &definitionmodel.WorkflowNodeContract{Condition: &definitionmodel.WorkflowConditionContract{Type: "always"}}}
 	process := workflowEngineProcess([]definitionmodel.WorkflowGraphNode{condition}, nil)
-	process.WorkspaceID = principal.WorkspaceID
-	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", WorkspaceID: principal.WorkspaceID, ProcessID: process.ProcessID, WorkflowKey: process.WorkflowKey, Status: "pending", UpdatedAt: "old", Result: map[string]any{"resume_node_ids": []string{"condition"}}}
+	process.TenantID = principal.TenantID
+	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", TenantID: principal.TenantID, ProcessID: process.ProcessID, WorkflowKey: process.WorkflowKey, Status: "pending", UpdatedAt: "old", Result: map[string]any{"resume_node_ids": []string{"condition"}}}
 	makeRuntime := func(worker *workflowRuntimeWorkerEdgeStub, store *workflowProcessStoreEdgeStub) *WorkflowProcessRuntime {
 		return NewWorkflowProcessRuntime(WorkflowDependencies{Processes: store, Workers: worker, Schema: workflowSchemaProviderEdgeStub{}})
 	}
@@ -69,7 +69,7 @@ func TestRunCommittedWorkflowContinuationClaimLoadRunAndCommitOutcomes(t *testin
 	}
 	waitingNode := definitionmodel.WorkflowGraphNode{ID: "approval", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &definitionmodel.WorkflowApprovalNodeContract{Resolvers: []definitionmodel.WorkflowAssigneeResolver{{Type: "users", UserIDs: []string{"approver"}}}}}}
 	waitingProcess := workflowEngineProcess([]definitionmodel.WorkflowGraphNode{waitingNode}, nil)
-	waitingProcess.WorkspaceID = principal.WorkspaceID
+	waitingProcess.TenantID = principal.TenantID
 	waitingExecution := execution
 	waitingExecution.Result = map[string]any{"resume_node_ids": []string{"approval"}}
 	worker = &workflowRuntimeWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{"execution": waitingExecution}}, whereResults: []bool{true}, continuation: waitingProcess, continuationFound: true}
@@ -96,7 +96,7 @@ func TestExecuteWorkflowGraphProcessReplayStartAndPersistenceOutcomes(t *testing
 	}
 	replay := workflowmodel.WorkflowExecution{ExecutionID: "replay", Status: "completed"}
 	workflow.IdempotencyKeys = []string{"idempotency_key"}
-	worker = &workflowIdempotencyWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{"replay": replay}}, claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", WorkspaceID: principal.WorkspaceID, ExecutionID: "replay"}}}
+	worker = &workflowIdempotencyWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{"replay": replay}}, claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", TenantID: principal.TenantID, ExecutionID: "replay"}}}
 	replayed, err := makeService(baseStore(), worker).executeWorkflowGraphProcess(t.Context(), workflow, map[string]any{"idempotency_key": "key"}, principal, "manual", 1, false)
 	if err != nil || replayed.ExecutionID != "replay" {
 		t.Fatalf("replayed=%+v err=%v", replayed, err)
@@ -128,7 +128,7 @@ func TestExecuteWorkflowGraphProcessReplayStartAndPersistenceOutcomes(t *testing
 	if _, err := makeService(baseStore(), worker).executeWorkflowGraphProcess(t.Context(), workflow, nil, principal, "manual", 1, true); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("success insert=%v", err)
 	}
-	claim := workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, LeaseOwner: "owner", FencingToken: 1}}
+	claim := workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", TenantID: principal.TenantID, WorkflowKey: workflow.Key, LeaseOwner: "owner", FencingToken: 1}}
 	worker = &workflowIdempotencyWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, claim: claim, completionErr: errors.New("receipt")}
 	if _, err := makeService(baseStore(), worker).executeWorkflowGraphProcess(t.Context(), workflow, map[string]any{"idempotency_key": "key"}, principal, "manual", 1, false); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("success receipt=%v", err)

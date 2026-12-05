@@ -192,7 +192,7 @@ func (s *RecordDeleteApplicationService) planDelete(ctx context.Context, objectK
 	if err != nil {
 		return err
 	}
-	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.WorkspaceID, object, recordID, authorizationScope)
+	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.TenantID, object, recordID, authorizationScope)
 	if err != nil {
 		operation := "get record"
 		if s.dependencies.LoadTargetForAction != nil {
@@ -312,7 +312,7 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 func (s *RecordDeleteApplicationService) planHardDelete(ctx context.Context, objectKey, recordID, expectedUpdatedAt string, object definitionmodel.ObjectSchema, record recordmodel.Record, beforeData map[string]any, principal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression, visited map[string]bool, group *recordDeletePlanGroup) error {
 	readRevision := record.UpdatedAt
 	if s.dependencies.Relations != nil {
-		if err := s.dependencies.Relations.Apply(ctx, principal.WorkspaceID, objectKey, recordID, recordservice.RecordDeleteRelationCallbacks{
+		if err := s.dependencies.Relations.Apply(ctx, principal.TenantID, objectKey, recordID, recordservice.RecordDeleteRelationCallbacks{
 			SetNull: func(ctx context.Context, reference recordservice.RecordDeleteReference) error {
 				if s.dependencies.PlanUpdateReference == nil {
 					return recordDeleteInternalError("plan set-null relation mutation", nil)

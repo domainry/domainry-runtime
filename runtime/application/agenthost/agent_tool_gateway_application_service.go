@@ -69,7 +69,7 @@ func NewAgentToolGateway(dependencies AgentToolGatewayDependencies) *AgentToolGa
 
 type AgentToolInvocationRequest struct {
 	Credential                                                  string
-	WorkspaceID, ProcessID, TaskRunID                           string
+	TenantID, ProcessID, TaskRunID                              string
 	Initiator                                                   principalmodel.Principal
 	Identity                                                    agentsdk.AgentTaskIdentity
 	ExpectedRotationVersion                                     int
@@ -90,7 +90,7 @@ type AgentToolInvocationResult struct {
 }
 
 func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocationRequest) (result AgentToolInvocationResult, err error) {
-	ctx, span := telemetry.StartUseCase(ctx, "agent.tool.invoke", attribute.String("workspace.id", request.WorkspaceID), attribute.String("workflow.process_id", request.ProcessID), attribute.String("agent.task_run_id", request.TaskRunID), attribute.String("agent.tool", request.Tool))
+	ctx, span := telemetry.StartUseCase(ctx, "agent.tool.invoke", attribute.String("tenant.id", request.TenantID), attribute.String("workflow.process_id", request.ProcessID), attribute.String("agent.task_run_id", request.TaskRunID), attribute.String("agent.tool", request.Tool))
 	defer func() { telemetry.EndUseCase(span, err, result.Status) }()
 	if g == nil || g.dependencies.Authorization == nil || g.dependencies.Credentials == nil {
 		return result, apperror.New(apperror.KindUnavailable, "agent.tool.gateway_unavailable", nil, nil)
@@ -99,7 +99,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 	if _, supported := agentsdk.LookupAgentTool(request.Tool); !supported {
 		return result, apperror.New(apperror.KindForbidden, "agent.tool.not_allowed", nil, nil)
 	}
-	claims, err := g.dependencies.Credentials.Verify(ctx, request.Credential, AgentTaskCredentialScope{WorkspaceID: request.WorkspaceID, ProcessID: request.ProcessID, TaskRunID: request.TaskRunID, Tool: request.Tool})
+	claims, err := g.dependencies.Credentials.Verify(ctx, request.Credential, AgentTaskCredentialScope{TenantID: request.TenantID, ProcessID: request.ProcessID, TaskRunID: request.TaskRunID, Tool: request.Tool})
 	if err != nil {
 		return result, err
 	}
@@ -122,7 +122,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 		return result, apperror.New(apperror.KindBadRequest, "agent.tool.input_invalid", err, nil)
 	}
 	if g.dependencies.RateLimiter != nil {
-		decision, rateErr := g.dependencies.RateLimiter.Allow(ctx, "agent_tool:"+request.WorkspaceID+":"+request.TaskRunID, maxAgentToolCalls(authorization.Task), time.Minute)
+		decision, rateErr := g.dependencies.RateLimiter.Allow(ctx, "agent_tool:"+request.TenantID+":"+request.TaskRunID, maxAgentToolCalls(authorization.Task), time.Minute)
 		if rateErr != nil {
 			return result, rateErr
 		}

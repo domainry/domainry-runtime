@@ -38,12 +38,12 @@ func TestOperationsResultRegistrationFailureDeletesOnlyUnreferencedBlob(t *testi
 	artifacts := &failingOperationsArtifactStore{Store: base, err: registerErr}
 	store := NewOperationsResultArtifactStore(artifacts, blobs)
 	now := time.Date(2026, 9, 23, 8, 0, 0, 0, time.UTC)
-	value := operationsrepository.OperationsResultArtifact{OperationID: "operation-failure", WorkspaceID: "workspace-a", CreatedBy: "operator-a", Content: []byte(`{"ok":true}`), CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	value := operationsrepository.OperationsResultArtifact{OperationID: "operation-failure", TenantID: "tenant-a", CreatedBy: "operator-a", Content: []byte(`{"ok":true}`), CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	if _, err = store.PutOperationsResult(t.Context(), value); !errors.Is(err, registerErr) {
 		t.Fatalf("put err=%v", err)
 	}
 	blobKey := operationsResultBlobKey(value)
-	if _, err = blobs.Stat(t.Context(), value.WorkspaceID, blobKey); !errors.Is(err, runtimefile.ErrBlobNotFound) {
+	if _, err = blobs.Stat(t.Context(), value.TenantID, blobKey); !errors.Is(err, runtimefile.ErrBlobNotFound) {
 		t.Fatalf("unregistered Blob remains: %v", err)
 	}
 
@@ -52,7 +52,7 @@ func TestOperationsResultRegistrationFailureDeletesOnlyUnreferencedBlob(t *testi
 	if err != nil || reference.ArtifactID == "" {
 		t.Fatalf("uncertain registration reference=%#v err=%v", reference, err)
 	}
-	if _, err = blobs.Stat(t.Context(), value.WorkspaceID, blobKey); err != nil {
+	if _, err = blobs.Stat(t.Context(), value.TenantID, blobKey); err != nil {
 		t.Fatalf("registered Blob was deleted: %v", err)
 	}
 }
@@ -76,7 +76,7 @@ func (s *failingOperationsArtifactStore) Register(ctx context.Context, value fou
 
 func operationsResultBlobKey(value operationsrepository.OperationsResultArtifact) string {
 	digest := sha256.Sum256(value.Content)
-	artifactID, err := entityid.Derive("art", "runtime.operations-result", value.WorkspaceID, value.OperationID)
+	artifactID, err := entityid.Derive("art", "runtime.operations-result", value.TenantID, value.OperationID)
 	if err != nil {
 		panic(err)
 	}
@@ -100,20 +100,20 @@ func TestOperationsResultArtifactStorePersistsBytesAndOperationBinding(t *testin
 	now := time.Date(2026, 9, 23, 8, 0, 0, 0, time.UTC)
 	content := []byte(`{"items":"` + strings.Repeat("bounded-result", 2000) + `"}`)
 	reference, err := store.PutOperationsResult(t.Context(), operationsrepository.OperationsResultArtifact{
-		OperationID: "operation-1", WorkspaceID: "workspace-a", CreatedBy: "operator-a", Content: content, CreatedAt: now, ExpiresAt: now.Add(30 * 24 * time.Hour),
+		OperationID: "operation-1", TenantID: "tenant-a", CreatedBy: "operator-a", Content: content, CreatedAt: now, ExpiresAt: now.Add(30 * 24 * time.Hour),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, loadedReference, err := store.GetOperationsResult(t.Context(), "workspace-a", "operation-1", reference.ArtifactID)
+	loaded, loadedReference, err := store.GetOperationsResult(t.Context(), "tenant-a", "operation-1", reference.ArtifactID)
 	if err != nil || !bytes.Equal(loaded, content) || loadedReference != reference {
 		t.Fatalf("loaded bytes=%d reference=%#v err=%v", len(loaded), loadedReference, err)
 	}
 	var artifacts, bindings int
-	if err := runtimeStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _artifacts WHERE workspace_id = ? AND owner = 'operations' AND kind = 'result'`, "workspace-a").Scan(&artifacts); err != nil {
+	if err := runtimeStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _artifacts WHERE tenant_id = ? AND owner = 'operations' AND kind = 'result'`, "tenant-a").Scan(&artifacts); err != nil {
 		t.Fatal(err)
 	}
-	if err := runtimeStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _artifact_bindings WHERE workspace_id = ? AND owner = 'operations' AND kind = 'operation' AND resource_id = ?`, "workspace-a", "operation-1").Scan(&bindings); err != nil {
+	if err := runtimeStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _artifact_bindings WHERE tenant_id = ? AND owner = 'operations' AND kind = 'operation' AND resource_id = ?`, "tenant-a", "operation-1").Scan(&bindings); err != nil {
 		t.Fatal(err)
 	}
 	if artifacts != 1 || bindings != 1 {

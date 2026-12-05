@@ -303,11 +303,11 @@ func Registry(providers ...connector.Adapter) *connector.Registry {
 }
 
 func fromConnection(connection connector.Connection) integrationsdk.Connection {
-	return integrationsdk.Connection{Key: connection.Key, WorkspaceID: connection.WorkspaceID, ConnectorKey: connection.ConnectorKey, ProviderKey: connection.ProviderKey, Name: connection.Name, Status: connection.Status, Config: cloneAny(connection.Config), SecretRefs: cloneStrings(connection.SecretRefs), CreatedBy: connection.CreatedBy, CreatedAt: connection.CreatedAt, UpdatedAt: connection.UpdatedAt}
+	return integrationsdk.Connection{Key: connection.Key, TenantID: connection.TenantID, ConnectorKey: connection.ConnectorKey, ProviderKey: connection.ProviderKey, Name: connection.Name, Status: connection.Status, Config: cloneAny(connection.Config), SecretRefs: cloneStrings(connection.SecretRefs), CreatedBy: connection.CreatedBy, CreatedAt: connection.CreatedAt, UpdatedAt: connection.UpdatedAt}
 }
 
 func fromPrincipal(principal connector.Principal) principalmodel.Principal {
-	return principalmodel.Principal{Principal: identitysdk.Principal{UserID: principal.UserID, WorkspaceID: principal.WorkspaceID, OrgID: principal.OrgID, RoleKey: principal.RoleKey, Known: principal.IsAuthenticated}, RequestID: principal.RequestID, CausationID: principal.CausationID}
+	return principalmodel.Principal{Principal: identitysdk.Principal{UserID: principal.UserID, TenantID: principal.TenantID, OrgID: principal.OrgID, RoleKey: principal.RoleKey, Known: principal.IsAuthenticated}, RequestID: principal.RequestID, CausationID: principal.CausationID}
 }
 
 func decodePayload(raw json.RawMessage) (map[string]any, error) {

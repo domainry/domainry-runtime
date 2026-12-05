@@ -15,13 +15,13 @@ import (
 // CandidateScopeMatches evaluates create authorization in the current Action
 // transaction, so related records written earlier in the same unit of work are
 // visible without inserting the candidate root record first.
-func (r RecordStore) CandidateScopeMatches(ctx context.Context, workspaceID string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression) (bool, error) {
-	return r.candidateScopeMatches(ctx, workspaceID, candidate, expression, recordservice.RecordPlannedRelations(ctx))
+func (r RecordStore) CandidateScopeMatches(ctx context.Context, tenantID string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression) (bool, error) {
+	return r.candidateScopeMatches(ctx, tenantID, candidate, expression, recordservice.RecordPlannedRelations(ctx))
 }
 
 func (r RecordStore) candidateScopeMatches(
 	ctx context.Context,
-	workspaceID string,
+	tenantID string,
 	candidate recordmodel.Record,
 	expression recordmodel.RecordScopeExpression,
 	planned map[string]map[string]recordmodel.Record,
@@ -32,7 +32,7 @@ func (r RecordStore) candidateScopeMatches(
 			return false, fmt.Errorf("candidate scope and requires at least two children")
 		}
 		for _, child := range expression.Children {
-			matched, err := r.candidateScopeMatches(ctx, workspaceID, candidate, child, planned)
+			matched, err := r.candidateScopeMatches(ctx, tenantID, candidate, child, planned)
 			if err != nil || !matched {
 				return matched, err
 			}
@@ -43,7 +43,7 @@ func (r RecordStore) candidateScopeMatches(
 			return false, fmt.Errorf("candidate scope or requires at least two children")
 		}
 		for _, child := range expression.Children {
-			matched, err := r.candidateScopeMatches(ctx, workspaceID, candidate, child, planned)
+			matched, err := r.candidateScopeMatches(ctx, tenantID, candidate, child, planned)
 			if err != nil {
 				return false, err
 			}
@@ -56,7 +56,7 @@ func (r RecordStore) candidateScopeMatches(
 		if len(expression.Children) != 1 {
 			return false, fmt.Errorf("candidate scope not requires exactly one child")
 		}
-		matched, err := r.candidateScopeMatches(ctx, workspaceID, candidate, expression.Children[0], planned)
+		matched, err := r.candidateScopeMatches(ctx, tenantID, candidate, expression.Children[0], planned)
 		return !matched, err
 	}
 	if len(expression.Path) > 0 {
@@ -66,7 +66,7 @@ func (r RecordStore) candidateScopeMatches(
 			remaining := expression
 			remaining.Path = append([]recordmodel.RecordScopePathSegment(nil), expression.Path[1:]...)
 			for _, record := range related {
-				matched, err := r.candidateScopeMatches(ctx, workspaceID, record, remaining, planned)
+				matched, err := r.candidateScopeMatches(ctx, tenantID, record, remaining, planned)
 				if err != nil {
 					return false, err
 				}
@@ -78,7 +78,7 @@ func (r RecordStore) candidateScopeMatches(
 		}
 	}
 	executor := r.queryExecutor(ctx)
-	return querypersistence.CandidateScopeMatches(r.store, workspaceID, candidate, expression, func(statement string, args ...any) (bool, error) {
+	return querypersistence.CandidateScopeMatches(r.store, tenantID, candidate, expression, func(statement string, args ...any) (bool, error) {
 		var marker string
 		err := executor.QueryRowContext(ctx, statement, args...).Scan(&marker)
 		if errors.Is(err, sql.ErrNoRows) {

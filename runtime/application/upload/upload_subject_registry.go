@@ -14,7 +14,7 @@ import (
 // UploadSubjectBinding is a host fact recorded from the authenticated upload,
 // independently of editable business records and scanner receipts.
 type UploadSubjectBinding struct {
-	WorkspaceID, FileID, Filename, ObjectKey, FieldKey, UserID, SHA256 string
+	TenantID, FileID, Filename, ObjectKey, FieldKey, UserID, SHA256 string
 }
 
 type UploadSubjectStore interface {
@@ -32,15 +32,15 @@ func (s *UploadSubjectRegistry) Register(ctx context.Context, artifact lifecycle
 	if err := s.validateBindingPrincipal(artifact, principal); err != nil {
 		return err
 	}
-	return s.store.InsertUploadSubject(ctx, UploadSubjectBinding{WorkspaceID: artifact.WorkspaceID, FileID: artifact.ArtifactID, Filename: artifact.Filename, ObjectKey: artifact.ObjectKey, FieldKey: artifact.FieldKey, UserID: principal.UserID, SHA256: artifact.SHA256})
+	return s.store.InsertUploadSubject(ctx, UploadSubjectBinding{TenantID: artifact.TenantID, FileID: artifact.ArtifactID, Filename: artifact.Filename, ObjectKey: artifact.ObjectKey, FieldKey: artifact.FieldKey, UserID: principal.UserID, SHA256: artifact.SHA256})
 }
 
 func (s *UploadSubjectRegistry) Ensure(ctx context.Context, artifact lifecyclecontract.UploadArtifact, principal principalmodel.Principal) error {
 	if err := s.validateBindingPrincipal(artifact, principal); err != nil {
 		return err
 	}
-	expected := UploadSubjectBinding{WorkspaceID: artifact.WorkspaceID, FileID: artifact.ArtifactID, Filename: artifact.Filename, ObjectKey: artifact.ObjectKey, FieldKey: artifact.FieldKey, UserID: principal.UserID, SHA256: artifact.SHA256}
-	existing, err := s.store.FindUploadSubject(ctx, artifact.WorkspaceID, artifact.ArtifactID)
+	expected := UploadSubjectBinding{TenantID: artifact.TenantID, FileID: artifact.ArtifactID, Filename: artifact.Filename, ObjectKey: artifact.ObjectKey, FieldKey: artifact.FieldKey, UserID: principal.UserID, SHA256: artifact.SHA256}
+	existing, err := s.store.FindUploadSubject(ctx, artifact.TenantID, artifact.ArtifactID)
 	if err == nil {
 		if existing != expected {
 			return uploadAccessError(apperror.KindForbidden, "backend.upload.subject_binding_denied")
@@ -57,18 +57,18 @@ func (s *UploadSubjectRegistry) validateBindingPrincipal(artifact lifecyclecontr
 	if err := uploadAuthorizePrincipal(principal); err != nil {
 		return err
 	}
-	if s == nil || s.store == nil || principal.UserID == "" || artifact.WorkspaceID != principal.WorkspaceID {
+	if s == nil || s.store == nil || principal.UserID == "" || artifact.TenantID != principal.TenantID {
 		return uploadAccessError(apperror.KindForbidden, "backend.upload.subject_binding_denied")
 	}
 	return nil
 }
 
-func (s *UploadSubjectRegistry) Authorize(ctx context.Context, workspace, user, identifier string) error {
-	if s == nil || s.store == nil || strings.TrimSpace(workspace) == "" || strings.TrimSpace(user) == "" {
+func (s *UploadSubjectRegistry) Authorize(ctx context.Context, tenant, user, identifier string) error {
+	if s == nil || s.store == nil || strings.TrimSpace(tenant) == "" || strings.TrimSpace(user) == "" {
 		return uploadAccessError(apperror.KindForbidden, "backend.upload.subject_binding_denied")
 	}
-	binding, err := s.store.FindUploadSubject(ctx, workspace, identifier)
-	if err != nil || binding.WorkspaceID != workspace || binding.UserID != user || (binding.FileID != identifier && binding.Filename != identifier) {
+	binding, err := s.store.FindUploadSubject(ctx, tenant, identifier)
+	if err != nil || binding.TenantID != tenant || binding.UserID != user || (binding.FileID != identifier && binding.Filename != identifier) {
 		return uploadAccessError(apperror.KindForbidden, "backend.upload.subject_binding_denied")
 	}
 	return nil

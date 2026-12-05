@@ -208,7 +208,7 @@ func TestRestoreDrillPreviewAndCommandEdgeContracts(t *testing.T) {
 		t.Fatalf("fully evidenced non-dry-run rejected: %v", err)
 	}
 
-	checks := map[string]bool{"checksum": true, "schema": true, "critical_tables": true, "workspace_counts": true, "outbox": true, "leases": true, "idempotency_receipts": true, "no_duplicate_terminal_effect": true}
+	checks := map[string]bool{"checksum": true, "schema": true, "critical_tables": true, "tenant_counts": true, "outbox": true, "leases": true, "idempotency_receipts": true, "no_duplicate_terminal_effect": true}
 	drill := DrillEvidence{DrillID: "drill", BackupID: "backup", Scenario: "operator_error", StartedAt: now.Add(-time.Minute), CompletedAt: now, ActualRPO: 0, ActualRTO: 1, Checks: checks}
 	if err := drill.Validate(); err != nil {
 		t.Fatal(err)

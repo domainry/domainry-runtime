@@ -111,8 +111,8 @@ func TestOperationsDiagnosticsFinalBoundsSubmissionAndReplayStatusEdges(t *testi
 	}
 	command := OperationsDiagnosticsCommand{Sections: []string{"db_pool"}, Page: 1, PageSize: 1, Reason: "test"}
 	denied := principal
-	denied.WorkspaceID = ""
-	if _, err := service.CaptureDiagnostics(t.Context(), command, "denied", denied); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	denied.TenantID = ""
+	if _, err := service.CaptureDiagnostics(t.Context(), command, "denied", denied); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("diagnostics submission error = %v", err)
 	}
 	if _, err := service.CaptureDiagnostics(t.Context(), command, "capture", principal); err != nil {

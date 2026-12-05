@@ -15,11 +15,11 @@ func TestReportContainsUsesORMEscapingAndExistingParameterOffsets(t *testing.T) 
 	for _, driver := range []string{"sqlite", "postgres", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
 			dialect := objectSQLGoldenDialect{driver: driver}
-			args := []any{"workspace-a", "store-a"}
+			args := []any{"tenant-a", "store-a"}
 			emitter := reportObjectSQLEmitter{dialect: dialect, profile: reportTestEngineProfile(driver), args: &args, parameters: map[string]any{"keyword": " 50%_off~猫 ' "}}
 			sql, err := emitter.expression(expression)
 			want := "(" + dialect.Identifier("v") + "." + dialect.Identifier("customer") + " LIKE " + dialect.Placeholder(3) + " ESCAPE '~')"
-			if err != nil || sql != want || !reflect.DeepEqual(args, []any{"workspace-a", "store-a", "% 50~%~_off~~猫 ' %"}) {
+			if err != nil || sql != want || !reflect.DeepEqual(args, []any{"tenant-a", "store-a", "% 50~%~_off~~猫 ' %"}) {
 				t.Fatalf("sql=%q args=%#v error=%v", sql, args, err)
 			}
 			emitter.parameters["keyword"] = nil

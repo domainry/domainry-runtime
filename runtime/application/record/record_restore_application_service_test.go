@@ -83,7 +83,7 @@ func TestRestoreServiceOwnsCompleteRestoreTransaction(t *testing.T) {
 		},
 	})
 
-	restored, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}))
+	restored, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestPlanRestoreMutationUsesObservedRevisionWithoutCommit(t *testing.T) {
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	plan, restored, err := service.PlanRestoreMutation(t.Context(), "customer", "customer-1", "", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	plan, restored, err := service.PlanRestoreMutation(t.Context(), "customer", "customer-1", "", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestPlanRestoreMutationUsesObservedRevisionWithoutCommit(t *testing.T) {
 	if commit.Operation != "restore" || commit.Optimistic.ExpectedUpdatedAt != "revision-1" || restored.Data["status"] != "active" {
 		t.Fatalf("planned commit=%#v restored=%#v", commit, restored)
 	}
-	if _, _, err := service.PlanRestoreMutation(t.Context(), "customer", "customer-1", "stale", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); apperror.CodeOf(err) != "backend.record.version_conflict" {
+	if _, _, err := service.PlanRestoreMutation(t.Context(), "customer", "customer-1", "stale", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); apperror.CodeOf(err) != "backend.record.version_conflict" {
 		t.Fatalf("stale revision err = %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestRestoreServicePreservesStructuredFailures(t *testing.T) {
 		service := NewRecordRestoreApplicationService(RecordRestoreDependencies{ObjectForAction: func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error) {
 			return definitionmodel.ObjectSchema{Key: "customer"}, nil
 		}})
-		_, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+		_, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 		assertRecordApplicationError(t, err, apperror.KindBadRequest, "backend.record.restore_unsupported", nil)
 	})
 
@@ -147,7 +147,7 @@ func TestRestoreServicePreservesStructuredFailures(t *testing.T) {
 			},
 			CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return false },
 		})
-		_, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+		_, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 		assertRecordApplicationError(t, err, apperror.KindForbidden, "backend.record.outside_scope", nil)
 	})
 
@@ -159,7 +159,7 @@ func TestRestoreServicePreservesStructuredFailures(t *testing.T) {
 				return restoreTestObject(), nil
 			},
 		})
-		_, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+		_, err := service.Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 		assertRecordApplicationError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "get record"})
 	})
 }

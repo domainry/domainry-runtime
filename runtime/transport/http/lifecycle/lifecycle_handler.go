@@ -65,7 +65,7 @@ func (h *LifecycleHandler) runCleanupJob(w http.ResponseWriter, r *http.Request)
 	jobID := strings.TrimSpace(r.PathValue("jobID"))
 	run := func(ctx context.Context) (any, error) {
 		return h.service.ProcessCleanupJob(
-			ctx, principal.WorkspaceID, jobID, "http-"+requestcontext.NewRequestID(),
+			ctx, principal.TenantID, jobID, "http-"+requestcontext.NewRequestID(),
 			2*time.Minute, batch, time.Now().UTC(), h.cleanupProcessorPrincipal,
 		)
 	}
@@ -83,7 +83,7 @@ func (h *LifecycleHandler) runCleanupJob(w http.ResponseWriter, r *http.Request)
 			if !ok {
 				return apperror.New(apperror.KindInternal, "backend.lifecycle.cleanup_inspection_unavailable", nil, nil)
 			}
-			_, err := inspector.InspectCleanupJob(ctx, principal.WorkspaceID, jobID, h.cleanupProcessorPrincipal)
+			_, err := inspector.InspectCleanupJob(ctx, principal.TenantID, jobID, h.cleanupProcessorPrincipal)
 			return err
 		},
 	}, principal, run)

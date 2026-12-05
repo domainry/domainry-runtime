@@ -47,10 +47,10 @@ func TestDeleteServiceCombinesExpectedVersionWithAtomicDeletePredicate(t *testin
 		},
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 	})
-	if err := service.DeleteExpected(t.Context(), "customer", "customer-1", "version-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); apperror.CodeOf(err) != "backend.record.version_conflict" || len(repository.commits) != 0 {
+	if err := service.DeleteExpected(t.Context(), "customer", "customer-1", "version-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); apperror.CodeOf(err) != "backend.record.version_conflict" || len(repository.commits) != 0 {
 		t.Fatalf("stale delete err=%v commits=%#v", err, repository.commits)
 	}
-	if err := service.DeleteExpected(t.Context(), "customer", "customer-1", "version-2", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); err != nil {
+	if err := service.DeleteExpected(t.Context(), "customer", "customer-1", "version-2", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); err != nil {
 		t.Fatal(err)
 	}
 	if len(repository.commits) != 1 || repository.commits[0].Optimistic.ExpectedUpdatedAt != "version-2" {
@@ -75,7 +75,7 @@ func TestDeleteServiceUsesPersistedRelationScope(t *testing.T) {
 			return true, nil
 		},
 	})
-	if err := service.Delete(t.Context(), object.Key, "contact-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); err != nil {
+	if err := service.Delete(t.Context(), object.Key, "contact-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); err != nil {
 		t.Fatal(err)
 	}
 	if !persistedScopeCalled || len(repository.commits) != 1 {
@@ -95,7 +95,7 @@ func TestPlanDeleteMutationDoesNotCommit(t *testing.T) {
 		},
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 	})
-	plans, err := service.PlanDeleteMutation(t.Context(), "customer", "customer-1", "", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	plans, err := service.PlanDeleteMutation(t.Context(), "customer", "customer-1", "", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestDeleteServiceOwnsSoftDeleteTransaction(t *testing.T) {
 		Now: func() time.Time { return time.Date(2026, time.July, 17, 12, 0, 0, 0, time.UTC) },
 	})
 
-	if err := service.Delete(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})); err != nil {
+	if err := service.Delete(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})); err != nil {
 		t.Fatal(err)
 	}
 	if len(repository.commits) != 1 {
@@ -230,7 +230,7 @@ func TestDeleteServiceOwnsHardDeleteCascadeAndSetNull(t *testing.T) {
 			setNullRecords = append(setNullRecords, reference.Record.RecordID)
 			updated := reference.Record
 			updated.Data = map[string]any{"root_id": nil}
-			mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{WorkspaceID: principal.WorkspaceID, Source: transactionmodel.MutationSourceHTTP, ApplicationSchemaRevision: "revision-1"})
+			mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: principal.TenantID, Source: transactionmodel.MutationSourceHTTP, ApplicationSchemaRevision: "revision-1"})
 			if err != nil {
 				return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 			}
@@ -243,7 +243,7 @@ func TestDeleteServiceOwnsHardDeleteCascadeAndSetNull(t *testing.T) {
 		Now: func() time.Time { return time.Date(2026, time.July, 17, 12, 0, 0, 0, time.UTC) },
 	})
 
-	if err := service.Delete(t.Context(), "root", "root-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); err != nil {
+	if err := service.Delete(t.Context(), "root", "root-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); err != nil {
 		t.Fatal(err)
 	}
 	if automationCalls != 1 || len(setNullRecords) != 1 || setNullRecords[0] != "note-1" {
@@ -280,7 +280,7 @@ func TestCascadeDeleteBatchFailureLeavesNoPartialCommitOrPostCommitEffect(t *tes
 		CanAccess:       func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 		ExecuteWorkflow: func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal) { effects++ },
 	})
-	err := service.Delete(t.Context(), "root", "root-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	err := service.Delete(t.Context(), "root", "root-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if !errors.Is(err, failure) || repository.batch != 1 || repository.single != 0 || len(repository.commits) != 0 || effects != 0 {
 		t.Fatalf("err=%v batch=%d single=%d commits=%d effects=%d", err, repository.batch, repository.single, len(repository.commits), effects)
 	}

@@ -36,12 +36,12 @@ func (s *notificationSDKRetentionArchiveStore) store() lifecyclecontract.Archive
 	return s.target
 }
 
-func (s *notificationSDKRetentionArchiveStore) Archived(ctx context.Context, workspaceID, sourceTable, resourceID, policyKey string) (bool, error) {
+func (s *notificationSDKRetentionArchiveStore) Archived(ctx context.Context, tenantID, sourceTable, resourceID, policyKey string) (bool, error) {
 	target := s.store()
 	if target == nil {
 		return false, fmt.Errorf("shared Lifecycle retention archive store is unavailable")
 	}
-	return target.Archived(ctx, workspaceID, sourceTable, resourceID, policyKey)
+	return target.Archived(ctx, tenantID, sourceTable, resourceID, policyKey)
 }
 
 func (s *notificationSDKRetentionArchiveStore) ArchivePayload(ctx context.Context, owner string, job modulehost.RetentionArchiveJob, policy modulehost.RetentionArchivePolicy, sourceTable, resourceID string, payload []byte) (bool, error) {
@@ -50,8 +50,8 @@ func (s *notificationSDKRetentionArchiveStore) ArchivePayload(ctx context.Contex
 		return false, fmt.Errorf("shared Lifecycle retention archive store is unavailable")
 	}
 	return target.ArchivePayload(ctx, owner,
-		lifecyclemodel.CleanupJob{JobID: job.JobID, WorkspaceID: job.WorkspaceID, PolicyKey: policy.Key, PolicyVersion: policy.Version, UpdatedAt: job.ArchivedAt},
-		lifecyclemodel.PolicyVersion{WorkspaceID: job.WorkspaceID, Policy: lifecyclemodel.RetentionPolicy{Key: policy.Key, Version: policy.Version, Owner: owner}},
+		lifecyclemodel.CleanupJob{JobID: job.JobID, TenantID: job.TenantID, PolicyKey: policy.Key, PolicyVersion: policy.Version, UpdatedAt: job.ArchivedAt},
+		lifecyclemodel.PolicyVersion{TenantID: job.TenantID, Policy: lifecyclemodel.RetentionPolicy{Key: policy.Key, Version: policy.Version, Owner: owner}},
 		sourceTable, resourceID, payload)
 }
 

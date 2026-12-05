@@ -36,13 +36,13 @@ func (stub *orderedClaimRepositoryStub) UpdateRecordWhere(_ context.Context, _ s
 
 func TestRecordOrderedClaimCoversGenericContractAndRepositoryEdges(t *testing.T) {
 	valid := RecordOrderedClaimRequest{
-		WorkspaceID: "workspace", Object: definitionmodel.ObjectSchema{Key: "work_item"},
+		TenantID: "tenant", Object: definitionmodel.ObjectSchema{Key: "work_item"},
 		StatusField: "status", EligibleStatuses: []string{" ready ", " "}, ClaimedStatus: "processing",
 		ClaimPatch: map[string]any{" owner ": "user", " ": "ignored"}, Now: time.Date(2026, 7, 22, 1, 2, 3, 0, time.UTC),
 	}
 	for index, mutate := range []func(*RecordOrderedClaimRequest){
 		func(*RecordOrderedClaimRequest) {},
-		func(value *RecordOrderedClaimRequest) { value.WorkspaceID = "" },
+		func(value *RecordOrderedClaimRequest) { value.TenantID = "" },
 		func(value *RecordOrderedClaimRequest) { value.Object.Key = "" },
 		func(value *RecordOrderedClaimRequest) { value.StatusField = "" },
 		func(value *RecordOrderedClaimRequest) { value.ClaimedStatus = "" },

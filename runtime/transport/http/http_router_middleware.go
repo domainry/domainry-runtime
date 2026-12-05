@@ -9,7 +9,7 @@ import (
 	"github.com/domainry/domainry-foundation/requestcontext"
 	"github.com/domainry/domainry-foundation/telemetry"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
-	workspaceprovision "github.com/domainry/domainry-runtime/runtime/application/workspaceprovision"
+	tenantprovision "github.com/domainry/domainry-runtime/runtime/application/tenantprovision"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	localization "github.com/domainry/domainry-runtime/runtime/platform/localization"
@@ -156,7 +156,7 @@ func CORSMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Vary", "Origin")
 		}
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, Last-Event-ID, Traceparent, Tracestate, Baggage, X-API-Key, X-User-ID, X-Role, X-User-Role, X-Preview-Role, X-Preview-User-ID, X-Workspace-ID, X-Request-ID, X-Domainry-Product-Surface, X-Operation-Reason, X-Operation-Confirmation, Idempotency-Key")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, Last-Event-ID, Traceparent, Tracestate, Baggage, X-API-Key, X-User-ID, X-Role, X-User-Role, X-Preview-Role, X-Preview-User-ID, X-Tenant-ID, X-Request-ID, X-Domainry-Product-Surface, X-Operation-Reason, X-Operation-Confirmation, Idempotency-Key")
 		w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, X-Resource-Hash, X-Operation-ID, X-Operation-Status, X-Operation-Replayed, Operation-ID, Operation-Location, Idempotency-Replayed")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
@@ -205,7 +205,7 @@ func (s *HTTPRouter) withAuth(routes *http.ServeMux, next http.Handler) http.Han
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		policy := routePolicyFor(routes, r)
 		resolved := s.resolveRequestAction(routes, r)
-		if resolved.found && resolved.definition.Key == workspaceprovision.ProvisionActionKey && provisioningSignaturePresented(r) {
+		if resolved.found && resolved.definition.Key == tenantprovision.ProvisionActionKey && provisioningSignaturePresented(r) {
 			verified, ok := s.authenticateProvisioningSignature(w, r)
 			if ok {
 				next.ServeHTTP(w, verified)
@@ -220,15 +220,15 @@ func (s *HTTPRouter) withAuth(routes *http.ServeMux, next http.Handler) http.Han
 					writeServiceError(w, r, err)
 					return
 				}
-				if !principal.Known || strings.TrimSpace(principal.WorkspaceID) == "" || strings.TrimSpace(principal.UserID) == "" {
+				if !principal.Known || strings.TrimSpace(principal.TenantID) == "" || strings.TrimSpace(principal.UserID) == "" {
 					writeError(w, r, http.StatusForbidden, "auth.signed_request_invalid")
 					return
 				}
-				if !s.admitAuthenticatedWorkspace(w, r, principal) {
+				if !s.admitAuthenticatedTenant(w, r, principal) {
 					return
 				}
-				if !authenticatedWorkspaceMatchesRequest(principal, r) {
-					writeError(w, r, http.StatusForbidden, "backend.workspace_scope_mismatch")
+				if !authenticatedTenantMatchesRequest(principal, r) {
+					writeError(w, r, http.StatusForbidden, "backend.tenant_scope_mismatch")
 					return
 				}
 				s.appendSecurityAuditForPrincipal(r, principal, "auth_signed_request_authenticated", "Signed request authenticated", map[string]any{"path": r.URL.Path, "method": r.Method})
@@ -246,7 +246,7 @@ func (s *HTTPRouter) withAuth(routes *http.ServeMux, next http.Handler) http.Han
 				writeError(w, r, http.StatusServiceUnavailable, "backend.integration.api_key_authentication_unavailable")
 				return
 			}
-			principal, apiKey, err := s.integrationAuth.PrincipalFromIntegrationAPIKey(r.Context(), token, workspaceIDFromRequest(r), requestIDFromRequest(r))
+			principal, apiKey, err := s.integrationAuth.PrincipalFromIntegrationAPIKey(r.Context(), token, tenantIDFromRequest(r), requestIDFromRequest(r))
 			if err != nil {
 				if apperror.CodeOf(err) == "backend.integration.api_key.rate_limited" {
 					s.appendSecurityAudit(r, "auth_api_rate_limited", "Business API key rate limited", map[string]any{"path": r.URL.Path, "method": r.Method, "reason": "rate_limited"})
@@ -267,12 +267,12 @@ func (s *HTTPRouter) withAuth(routes *http.ServeMux, next http.Handler) http.Han
 				writeError(w, r, http.StatusUnauthorized, "auth.session_expired")
 				return
 			}
-			if !s.admitAuthenticatedWorkspace(w, r, principal) {
+			if !s.admitAuthenticatedTenant(w, r, principal) {
 				return
 			}
-			if !authenticatedWorkspaceMatchesRequest(principal, r) {
-				s.appendSecurityAuditForPrincipal(r, principal, "auth_workspace_denied", "Authenticated workspace does not match request target", map[string]any{"target_workspace_id": explicitWorkspaceIDFromRequest(r)})
-				writeError(w, r, http.StatusForbidden, "backend.workspace_scope_mismatch")
+			if !authenticatedTenantMatchesRequest(principal, r) {
+				s.appendSecurityAuditForPrincipal(r, principal, "auth_tenant_denied", "Authenticated tenant does not match request target", map[string]any{"target_tenant_id": explicitTenantIDFromRequest(r)})
+				writeError(w, r, http.StatusForbidden, "backend.tenant_scope_mismatch")
 				return
 			}
 			principal = s.principalWithBusinessProfile(principal, r)
@@ -313,12 +313,12 @@ func (s *HTTPRouter) withAuth(routes *http.ServeMux, next http.Handler) http.Han
 				writeError(w, authenticatedRequest, http.StatusUnauthorized, "auth.session_expired")
 				return
 			}
-			if !s.admitAuthenticatedWorkspace(w, authenticatedRequest, principal) {
+			if !s.admitAuthenticatedTenant(w, authenticatedRequest, principal) {
 				return
 			}
-			if !authenticatedWorkspaceMatchesRequest(principal, authenticatedRequest) {
-				s.appendSecurityAuditForPrincipal(authenticatedRequest, principal, "auth_workspace_denied", "Authenticated workspace does not match request target", map[string]any{"target_workspace_id": explicitWorkspaceIDFromRequest(authenticatedRequest)})
-				writeError(w, authenticatedRequest, http.StatusForbidden, "backend.workspace_scope_mismatch")
+			if !authenticatedTenantMatchesRequest(principal, authenticatedRequest) {
+				s.appendSecurityAuditForPrincipal(authenticatedRequest, principal, "auth_tenant_denied", "Authenticated tenant does not match request target", map[string]any{"target_tenant_id": explicitTenantIDFromRequest(authenticatedRequest)})
+				writeError(w, authenticatedRequest, http.StatusForbidden, "backend.tenant_scope_mismatch")
 				return
 			}
 			principal = s.principalWithBusinessProfile(principal, authenticatedRequest)
@@ -337,19 +337,19 @@ func requestWithResolvedIdentity(request *http.Request, principal principalmodel
 	))
 }
 
-func (s *HTTPRouter) admitAuthenticatedWorkspace(w http.ResponseWriter, r *http.Request, principal principalmodel.Principal) bool {
-	if s.workspaceAdmission == nil {
+func (s *HTTPRouter) admitAuthenticatedTenant(w http.ResponseWriter, r *http.Request, principal principalmodel.Principal) bool {
+	if s.tenantAdmission == nil {
 		return true
 	}
-	active, err := s.workspaceAdmission.WorkspaceActive(r.Context(), principal.WorkspaceID)
+	active, err := s.tenantAdmission.TenantActive(r.Context(), principal.TenantID)
 	if err != nil {
-		s.appendSecurityAuditForPrincipal(r, principal, "auth_workspace_denied", "Workspace admission failed closed", map[string]any{"reason": "workspace_admission_failed"})
-		writeError(w, r, http.StatusServiceUnavailable, "workspace.administration_unavailable")
+		s.appendSecurityAuditForPrincipal(r, principal, "auth_tenant_denied", "Tenant admission failed closed", map[string]any{"reason": "tenant_admission_failed"})
+		writeError(w, r, http.StatusServiceUnavailable, "tenant.administration_unavailable")
 		return false
 	}
 	if !active {
-		s.appendSecurityAuditForPrincipal(r, principal, "auth_workspace_denied", "Workspace is suspended", map[string]any{"reason": "workspace_suspended"})
-		writeError(w, r, http.StatusUnauthorized, "auth.workspace_suspended")
+		s.appendSecurityAuditForPrincipal(r, principal, "auth_tenant_denied", "Tenant is suspended", map[string]any{"reason": "tenant_suspended"})
+		writeError(w, r, http.StatusUnauthorized, "auth.tenant_suspended")
 		return false
 	}
 	return true

@@ -65,8 +65,8 @@ import (
 	recordpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
 	reportpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/report"
 	reportnotification "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/reportnotification"
+	tenantaggregatepersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/tenantaggregate"
 	workflowpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workflow"
-	workspaceaggregatepersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workspaceaggregate"
 	lifecyclemodule "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/lifecyclemodule"
 	subjectevidence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/subjectevidence"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
@@ -117,7 +117,7 @@ type runtimeExtensionRegistries struct {
 	reportAnalysisTables           reportmodulehost.AnalysisTableSource
 	identityHandlerDeliveryBinder  identitysdk.HandlerDeliveryUnitOfWorkBinder
 	organizationUnitDeliveryBinder organizationunit.UnitOfWorkBinder
-	workspaceIdentityUsageBinder   identitysdk.WorkspaceIdentityUsageUnitOfWorkBinder
+	tenantIdentityUsageBinder      identitysdk.TenantIdentityUsageUnitOfWorkBinder
 	blobStore                      runtimefile.BlobStore
 	fileScanner                    runtimefile.FileScanner
 	knowledgeFiles                 knowledgefiles.Service
@@ -153,7 +153,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 	var reportAnalysisTables reportmodulehost.AnalysisTableSource
 	var identityHandlerDeliveryBinder identitysdk.HandlerDeliveryUnitOfWorkBinder
 	var organizationUnitDeliveryBinder organizationunit.UnitOfWorkBinder
-	var workspaceIdentityUsageBinder identitysdk.WorkspaceIdentityUsageUnitOfWorkBinder
+	var tenantIdentityUsageBinder identitysdk.TenantIdentityUsageUnitOfWorkBinder
 	var dataExchangeProviderKey string
 	var dataExchangeImportProvider dataexchangemodulehost.ImportProvider
 	var dataExchangeExportProvider dataexchangemodulehost.ExportProvider
@@ -204,7 +204,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		reportAnalysisTables = extensionRegistries[0].reportAnalysisTables
 		identityHandlerDeliveryBinder = extensionRegistries[0].identityHandlerDeliveryBinder
 		organizationUnitDeliveryBinder = extensionRegistries[0].organizationUnitDeliveryBinder
-		workspaceIdentityUsageBinder = extensionRegistries[0].workspaceIdentityUsageBinder
+		tenantIdentityUsageBinder = extensionRegistries[0].tenantIdentityUsageBinder
 		dataExchangeProviderKey = extensionRegistries[0].dataExchangeProviderKey
 		dataExchangeImportProvider = extensionRegistries[0].dataExchangeImportProvider
 		dataExchangeExportProvider = extensionRegistries[0].dataExchangeExportProvider
@@ -233,14 +233,14 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		auditSubjectLifecycle = runtimeauditmodule.NewSubjectLifecycle(auditBinding)
 	}
 	records := recordpersistence.NewRecordStore(store)
-	workspaceAggregates := workspaceaggregatepersistence.NewStore(store)
+	tenantAggregates := tenantaggregatepersistence.NewStore(store)
 	installationIdentity, err := store.InstallationIdentity(ctx)
 	if err != nil {
 		return runtimeServiceAssembly{}, fmt.Errorf("load Runtime installation identity: %w", err)
 	}
-	workspaceIdentityUsageCursor, err := actionapplication.NewWorkspaceIdentityUsageCursorCodec([]byte(cfg.AuditExportTokenKey), installationIdentity, workerDependencies.Clock.Now)
+	tenantIdentityUsageCursor, err := actionapplication.NewTenantIdentityUsageCursorCodec([]byte(cfg.AuditExportTokenKey), installationIdentity, workerDependencies.Clock.Now)
 	if err != nil {
-		return runtimeServiceAssembly{}, fmt.Errorf("initialize Workspace identity usage cursor: %w", err)
+		return runtimeServiceAssembly{}, fmt.Errorf("initialize Tenant identity usage cursor: %w", err)
 	}
 	dataExchangeBinding, dataExchangeProviders, err := openOptionalDataExchangeBinding(
 		ctx,
@@ -397,8 +397,8 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			recordSubjectLifecycle.BindSubjectUploads(store.SubjectUploadReferences)
 		}
 		if audit, ok := auditSubjectLifecycle.(*runtimeauditmodule.SubjectLifecycle); ok {
-			audit.BindSubjectResourceResolver(func(ctx context.Context, workspaceID, subjectID string) ([]auditcontract.SubjectResource, error) {
-				refs, err := recordSubjectLifecycle.SubjectRecordReferences(ctx, workspaceID, subjectID)
+			audit.BindSubjectResourceResolver(func(ctx context.Context, tenantID, subjectID string) ([]auditcontract.SubjectResource, error) {
+				refs, err := recordSubjectLifecycle.SubjectRecordReferences(ctx, tenantID, subjectID)
 				if err != nil {
 					return nil, err
 				}
@@ -518,18 +518,18 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 	}
 	if len(extensionRegistries) > 0 && extensionRegistries[0].knowledgeFiles != nil {
 		files := extensionRegistries[0].knowledgeFiles
-		readKnowledgeFile = func(ctx context.Context, workspaceID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {
-			value, err := files.Get(ctx, knowledgefiles.Authority{RuntimeID: cfg.RuntimeInstanceID, WorkspaceID: workspaceID, SubjectID: principal.UserID}, request.FileID)
+		readKnowledgeFile = func(ctx context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {
+			value, err := files.Get(ctx, knowledgefiles.Authority{RuntimeID: cfg.RuntimeInstanceID, TenantID: tenantID, SubjectID: principal.UserID}, request.FileID)
 			if err != nil {
 				return runtimeext.KnowledgeFileEvidence{}, classifyKnowledgeFileError(err)
 			}
 			return runtimeext.KnowledgeFileEvidence{
-				ID: value.ID, WorkspaceID: value.WorkspaceID, CreatedBy: value.CreatedBy, Filename: value.Filename,
+				ID: value.ID, TenantID: value.TenantID, CreatedBy: value.CreatedBy, Filename: value.Filename,
 				ContentType: value.ContentType, SizeBytes: value.SizeBytes, SHA256: value.SHA256,
 			}, nil
 		}
-		bindKnowledgeFile = func(ctx context.Context, workspaceID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileBindingRequest) error {
-			err := files.Bind(ctx, knowledgefiles.Authority{RuntimeID: cfg.RuntimeInstanceID, WorkspaceID: workspaceID, SubjectID: principal.UserID}, request.FileID, knowledgefiles.Binding{
+		bindKnowledgeFile = func(ctx context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileBindingRequest) error {
+			err := files.Bind(ctx, knowledgefiles.Authority{RuntimeID: cfg.RuntimeInstanceID, TenantID: tenantID, SubjectID: principal.UserID}, request.FileID, knowledgefiles.Binding{
 				Owner: request.Owner, ResourceType: request.ResourceType, ResourceID: request.ResourceID, FieldKey: request.FieldKey,
 			})
 			if err != nil {
@@ -588,10 +588,10 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			ActionExecutions:                    actionpersistence.NewActionBusinessExecutionStore(store),
 			ActionAssurance:                     actionpersistence.NewActionAssuranceStore(store),
 			ProjectExtensions:                   projectExtensions,
-			WorkspaceAggregateCatalog:           workspaceAggregates,
-			WorkspaceActiveResolver:             workspaceAggregates,
-			WorkspaceUsageResolver:              workspaceAggregates,
-			WorkspaceAggregateRepository:        workspaceAggregates,
+			TenantAggregateCatalog:              tenantAggregates,
+			TenantActiveResolver:                tenantAggregates,
+			TenantUsageResolver:                 tenantAggregates,
+			TenantAggregateRepository:           tenantAggregates,
 			VerifyFileClean:                     verifyFileClean,
 			OpenVerifiedFile:                    openVerifiedFile,
 			IssueFileDownload:                   issueFileDownload,
@@ -609,11 +609,11 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 					return nil, fmt.Errorf("backend.upload.capability_unselected")
 				}
 				fileID, contentHash, receipt := strings.TrimSpace(fmt.Sprint(payload["file_id"])), strings.TrimSpace(fmt.Sprint(payload["content_sha256"])), strings.TrimSpace(fmt.Sprint(payload["scan_receipt"]))
-				evidence, err := fileScans.VerifyClean(ctx, message.WorkspaceID, fileID, contentHash, receipt)
+				evidence, err := fileScans.VerifyClean(ctx, message.TenantID, fileID, contentHash, receipt)
 				if err != nil {
 					return nil, err
 				}
-				reader, err := blobs.Open(ctx, message.WorkspaceID, evidence.Filename)
+				reader, err := blobs.Open(ctx, message.TenantID, evidence.Filename)
 				if err != nil {
 					return nil, fmt.Errorf("backend.integration.email.attachment_unavailable: %w", err)
 				}
@@ -645,8 +645,8 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			IdentityHandlerDeliveryBinder:  identityHandlerDeliveryBinder,
 			AccountErasures:                accountErasures,
 			OrganizationUnitDeliveryBinder: organizationUnitDeliveryBinder,
-			WorkspaceIdentityUsageBinder:   workspaceIdentityUsageBinder,
-			WorkspaceIdentityUsageCursor:   workspaceIdentityUsageCursor,
+			TenantIdentityUsageBinder:      tenantIdentityUsageBinder,
+			TenantIdentityUsageCursor:      tenantIdentityUsageCursor,
 			IntegrationOwnerDelivery:       integrationOwnerDelivery,
 			IntegrationOwnerCatalog:        integrationOwnerCatalog,
 			IntegrationOwnerManagement:     integrationOwnerManagement,
@@ -662,7 +662,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		lifecyclePrincipal := lifecycleaccess.NewSystemPrincipal("runtime-lifecycle", lifecycleScope)
 		services.Applications().RuntimeStatus.ConfigureLifecycleHealth(ctx, lifecycleBinding.System())
 		installLifecycle = func() error {
-			return lifecycleBinding.System().InstallDefaultPolicies(ctx, principalmodel.InstallationWorkspaceID, lifecyclePrincipal, time.Now().UTC())
+			return lifecycleBinding.System().InstallDefaultPolicies(ctx, principalmodel.InstallationTenantID, lifecyclePrincipal, time.Now().UTC())
 		}
 	}
 	return completeRuntimeServiceAssembly(

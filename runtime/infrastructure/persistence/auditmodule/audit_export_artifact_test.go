@@ -53,7 +53,7 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	if _, err := binding.Appender().Append(ctx, contract.AppendRequest{
 		Family: contract.EventFamilyBusinessEntity,
 		Event:  "order.completed", ObjectKey: "order", RecordID: "order-1",
-		Actor:    contract.Actor{WorkspaceID: "workspace-a", SubjectID: "user-a", RoleKey: "member", RequestID: "source-request"},
+		Actor:    contract.Actor{TenantID: "tenant-a", SubjectID: "user-a", RoleKey: "member", RequestID: "source-request"},
 		Metadata: map[string]any{"result": "completed", "reason": "order_fulfilled"},
 	}); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 		return nil
 	})
 	principal := contract.ExportPrincipal{
-		WorkspaceID: "workspace-a", UserID: "user-a", RoleKey: "member",
+		TenantID: "tenant-a", UserID: "user-a", RoleKey: "member",
 		AuthorizationRevision: "revision-1", RequestID: "prepare-request",
 	}
 	prepared, err := binding.Exporter().PrepareExport(ctx, contract.ExportRequest{}, "export-idempotency-1", principal)
@@ -76,7 +76,7 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	if err := store.DB().QueryRowContext(ctx, `
 		SELECT owner, kind, storage_reference, content_sha256, size_bytes
 		FROM _artifacts
-		WHERE workspace_id = ? AND artifact_id = ?`, principal.WorkspaceID, prepared.ArtifactID,
+		WHERE tenant_id = ? AND artifact_id = ?`, principal.TenantID, prepared.ArtifactID,
 	).Scan(&owner, &kind, &storageReference, &contentSHA256, &sizeBytes); err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +87,9 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	if err := store.DB().QueryRowContext(ctx, `
 		SELECT COUNT(*)
 		FROM _artifact_bindings
-		WHERE workspace_id = ? AND artifact_id = ? AND owner = 'audit'
+		WHERE tenant_id = ? AND artifact_id = ? AND owner = 'audit'
 		  AND kind = 'subject' AND resource_type = 'audit_export_requester'
-		  AND resource_id = ?`, principal.WorkspaceID, prepared.ArtifactID, principal.UserID,
+		  AND resource_id = ?`, principal.TenantID, prepared.ArtifactID, principal.UserID,
 	).Scan(&requesterBindings); err != nil || requesterBindings != 1 {
 		t.Fatalf("requester bindings=%d err=%v", requesterBindings, err)
 	}
@@ -97,8 +97,8 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	if err := store.DB().QueryRowContext(ctx, `
 		SELECT operation_id, status, result_json
 		FROM _operations
-		WHERE workspace_id = ? AND owner = 'audit' AND kind = 'audit.export.prepare'
-		  AND idempotency_key = ?`, principal.WorkspaceID, "export-idempotency-1",
+		WHERE tenant_id = ? AND owner = 'audit' AND kind = 'audit.export.prepare'
+		  AND idempotency_key = ?`, principal.TenantID, "export-idempotency-1",
 	).Scan(&operationID, &operationStatus, &operationResult); err != nil {
 		t.Fatal(err)
 	}
@@ -109,9 +109,9 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	if err := store.DB().QueryRowContext(ctx, `
 		SELECT COUNT(*)
 		FROM _artifact_bindings
-		WHERE workspace_id = ? AND artifact_id = ? AND owner = 'audit'
+		WHERE tenant_id = ? AND artifact_id = ? AND owner = 'audit'
 		  AND kind = 'operation' AND resource_type = 'operation'
-		  AND resource_id = ?`, principal.WorkspaceID, prepared.ArtifactID, operationID,
+		  AND resource_id = ?`, principal.TenantID, prepared.ArtifactID, operationID,
 	).Scan(&operationBindings); err != nil || operationBindings != 1 {
 		t.Fatalf("operation bindings=%d err=%v", operationBindings, err)
 	}
@@ -122,7 +122,7 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	).Scan(&privateExportTables); err != nil || privateExportTables != 0 {
 		t.Fatalf("private Audit export tables=%d err=%v", privateExportTables, err)
 	}
-	blobInfo, err := content.Stat(ctx, principal.WorkspaceID, storageReference)
+	blobInfo, err := content.Stat(ctx, principal.TenantID, storageReference)
 	if err != nil || blobInfo.SHA256 != contentSHA256 || blobInfo.Size != sizeBytes {
 		t.Fatalf("blob info=%+v err=%v", blobInfo, err)
 	}
@@ -140,7 +140,7 @@ func TestAuditExportUsesRuntimeSharedArtifactMetadataAndBlobContent(t *testing.T
 	if replay, replayFilename, replayErr := binding.Exporter().DownloadExport(ctx, prepared.DownloadToken, downloadPrincipal); replayErr != nil || replayFilename != filename || !bytes.Equal(replay, exported) {
 		t.Fatalf("repeat download filename=%q size=%d err=%v", replayFilename, len(replay), replayErr)
 	}
-	events, err := binding.Reader().List(ctx, principal.WorkspaceID, contract.Query{Event: "audit_export_downloaded", Limit: 10})
+	events, err := binding.Reader().List(ctx, principal.TenantID, contract.Query{Event: "audit_export_downloaded", Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

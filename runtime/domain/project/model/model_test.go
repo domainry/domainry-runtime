@@ -10,7 +10,7 @@ import (
 func validModelJSON() string {
 	return `{
   "schema_version":"1",
-  "project":{"key":"crm","name":"CRM","default_locale":"zh-CN","time_zone":"Asia/Shanghai","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"crm","name":"CRM","default_locale":"zh-CN","time_zone":"Asia/Shanghai","initial_tenant_administrator_role":"administrator"},
   "objects":{"customer":{"name":"Customer","description":"","fields":{"name":"text!"}}},
   "roles":{"administrator":{"name":"Administrator","permissions":["customer.read;all"]}},
   "identity_profiles":{}
@@ -42,7 +42,7 @@ func TestDecodeAcceptsOnlyMinimalClosedModel(t *testing.T) {
 func TestDecodeAcceptsIdentityOnlyModelWithoutBusinessObjects(t *testing.T) {
 	model, err := Decode([]byte(`{
   "schema_version":"1",
-  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}
@@ -50,7 +50,7 @@ func TestDecodeAcceptsIdentityOnlyModelWithoutBusinessObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(model.Objects) != 0 || model.Project.InitialWorkspaceAdministratorRole != "administrator" {
+	if len(model.Objects) != 0 || model.Project.InitialTenantAdministratorRole != "administrator" {
 		t.Fatalf("model = %#v", model)
 	}
 }

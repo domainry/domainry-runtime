@@ -33,20 +33,20 @@ func (e *businessActionExecution) DeliverIdentity(ctx context.Context, request r
 	if request.User.User.UserID != "" || request.User.User.OrgID != "" {
 		return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindForbidden, "identity.handler_delivery_runtime_owned_identity_fields", nil, nil)
 	}
-	workspaceCreate := request.User.Operation == runtimeext.IdentityHandlerCreateWorkspace
-	creating := workspaceCreate || request.User.Operation == runtimeext.IdentityHandlerCreate
+	tenantCreate := request.User.Operation == runtimeext.IdentityHandlerCreateTenant
+	creating := tenantCreate || request.User.Operation == runtimeext.IdentityHandlerCreate
 	targetID := strings.TrimSpace(e.targetOrganization.ID)
-	if workspaceCreate && (e.targetGrant != nil || e.targetResolved || targetID != "" || request.ProfileBinding != nil) {
-		return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindForbidden, "identity.handler_delivery_workspace_scope_invalid", nil, nil)
+	if tenantCreate && (e.targetGrant != nil || e.targetResolved || targetID != "" || request.ProfileBinding != nil) {
+		return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindForbidden, "identity.handler_delivery_tenant_scope_invalid", nil, nil)
 	}
-	if !workspaceCreate && (e.targetGrant == nil || !e.targetResolved || targetID == "") {
+	if !tenantCreate && (e.targetGrant == nil || !e.targetResolved || targetID == "") {
 		return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindBadRequest, "backend.action.target_organization_unresolved", nil, nil)
 	}
 	if creating {
 		if request.User.ExpectedVersion != 0 || request.User.LoginMode != runtimeext.IdentityHandlerLoginNone && request.User.LoginMode != runtimeext.IdentityHandlerLoginPassword {
 			return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindBadRequest, "identity.handler_delivery_login_mode_invalid", nil, nil)
 		}
-		userID, err := stableIdentityUserID(e.workspace.ID, e.identity.ExecutionID)
+		userID, err := stableIdentityUserID(e.tenant.ID, e.identity.ExecutionID)
 		if err != nil {
 			return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindInternal, "identity.handler_delivery_user_identity_invalid", err, nil)
 		}
@@ -74,7 +74,7 @@ func (e *businessActionExecution) DeliverIdentity(ctx context.Context, request r
 			if request.User.Operation != runtimeext.IdentityHandlerCreate || request.ProfileBinding.ProfileID != "" || request.ProfileBinding.ExpectedVersion != 0 {
 				return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindBadRequest, "identity.handler_delivery_profile_create_invalid", nil, nil)
 			}
-			profileID, err := stableIdentityProfileID(e.workspace.ID, e.identity.ExecutionID, request.ProfileBinding.ObjectKey)
+			profileID, err := stableIdentityProfileID(e.tenant.ID, e.identity.ExecutionID, request.ProfileBinding.ObjectKey)
 			if err != nil {
 				return runtimeext.IdentityHandlerDeliveryResult{}, apperror.New(apperror.KindInternal, "identity.handler_delivery_profile_identity_invalid", err, nil)
 			}
@@ -148,7 +148,7 @@ func (e *businessActionExecution) DeliverIdentity(ctx context.Context, request r
 	}
 	e.identityDeliveryCalls++
 	operation := identitysdk.HandlerUserOperation(request.User.Operation)
-	if workspaceCreate {
+	if tenantCreate {
 		operation = identitysdk.HandlerUserCreate
 	}
 	sdkRequest := identitysdk.HandlerDeliveryRequest{
@@ -338,7 +338,7 @@ func (e *businessActionExecution) identityHandlerDeliveryAuthority() (string, *i
 	accessToken := strings.TrimSpace(e.requestIdentity.AccessToken)
 	if accessToken != "" {
 		if !e.requestIdentity.Principal.Known ||
-			strings.TrimSpace(e.requestIdentity.Principal.WorkspaceID) != strings.TrimSpace(e.invocation.Principal.WorkspaceID) ||
+			strings.TrimSpace(e.requestIdentity.Principal.TenantID) != strings.TrimSpace(e.invocation.Principal.TenantID) ||
 			strings.TrimSpace(e.requestIdentity.Principal.UserID) != strings.TrimSpace(e.invocation.Principal.UserID) {
 			return "", nil, apperror.New(apperror.KindForbidden, "identity.handler_delivery_request_identity_required", nil, nil)
 		}
@@ -351,14 +351,14 @@ func (e *businessActionExecution) identityHandlerDeliveryAuthority() (string, *i
 		workflowKey = strings.TrimSpace(workload.WorkflowKey)
 	}
 	if !principal.Known || principal.AccessBundle == nil || workload == nil || workflowKey == "" ||
-		strings.TrimSpace(principal.WorkspaceID) != strings.TrimSpace(e.workspace.ID) ||
+		strings.TrimSpace(principal.TenantID) != strings.TrimSpace(e.tenant.ID) ||
 		strings.TrimSpace(principal.UserID) != string(identitysdk.WorkflowWorkloadSubjectID(workflowKey)) ||
 		strings.TrimSpace(principal.RoleKey) == "" || strings.TrimSpace(workload.DefinitionVersionID) == "" || workload.DefinitionVersion <= 0 ||
 		strings.TrimSpace(workload.ReleaseID) == "" || strings.TrimSpace(workload.ReleaseDigest) == "" {
 		return "", nil, apperror.New(apperror.KindForbidden, "identity.handler_delivery_request_identity_required", nil, nil)
 	}
 	return "", &identitysdk.HandlerWorkloadAuthority{
-		WorkspaceID: identitysdk.WorkspaceID(strings.TrimSpace(principal.WorkspaceID)), SubjectID: identitysdk.SubjectID(strings.TrimSpace(principal.UserID)), RoleKey: strings.TrimSpace(principal.RoleKey),
+		TenantID: identitysdk.TenantID(strings.TrimSpace(principal.TenantID)), SubjectID: identitysdk.SubjectID(strings.TrimSpace(principal.UserID)), RoleKey: strings.TrimSpace(principal.RoleKey),
 		WorkflowKey: workflowKey, DefinitionVersionID: strings.TrimSpace(workload.DefinitionVersionID), DefinitionVersion: workload.DefinitionVersion,
 		ReleaseID: strings.TrimSpace(workload.ReleaseID), ReleaseDigest: strings.TrimSpace(workload.ReleaseDigest), TaskID: strings.TrimSpace(workload.TaskID),
 		SourceEventID: strings.TrimSpace(workload.SourceEventID), InitiatorSubjectID: workload.InitiatorSubjectID,
@@ -386,12 +386,12 @@ func (e *businessActionExecution) identityProfileBindingGranted(bindingKey, obje
 	return false
 }
 
-func stableIdentityProfileID(workspaceID, executionID, objectKey string) (string, error) {
-	return entityid.Derive("profile", "runtime.action.identity-profile", workspaceID, executionID, objectKey)
+func stableIdentityProfileID(tenantID, executionID, objectKey string) (string, error) {
+	return entityid.Derive("profile", "runtime.action.identity-profile", tenantID, executionID, objectKey)
 }
 
-func stableIdentityUserID(workspaceID, executionID string) (string, error) {
-	return entityid.Derive("user", "runtime.action.identity-user", workspaceID, executionID)
+func stableIdentityUserID(tenantID, executionID string) (string, error) {
+	return entityid.Derive("user", "runtime.action.identity-user", tenantID, executionID)
 }
 
 func toStringOrEmpty(value any) string {

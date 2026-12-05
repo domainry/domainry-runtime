@@ -131,7 +131,7 @@ func (s *RuntimeStore) EnsureRuntimeSchemaFor(ctx context.Context, capabilities 
 	if err := s.ensureManagedDatabaseCohortMarker(ctx); err != nil {
 		return err
 	}
-	if err := runtimeschema.EnsureWorkspaceProvisioningSchema(ctx, s); err != nil {
+	if err := runtimeschema.EnsureTenantProvisioningSchema(ctx, s); err != nil {
 		return err
 	}
 	if err := s.EnsureApplicationSchemaFor(ctx, capabilities); err != nil {
@@ -504,16 +504,16 @@ func (s *RuntimeStore) verifyManagedDatabaseCohortMarkerWith(ctx context.Context
 }
 
 // InstallationIdentity returns a stable identity for the host-owned database
-// installation. It is neither a Workspace identifier nor legacy tenant
+// installation. It is neither a Tenant identifier nor legacy tenant
 // registry state. Managed server databases use their persisted random cohort
-// marker; initialized SQLite installations retain the initial Workspace's
+// marker; initialized SQLite installations retain the initial Tenant's
 // persisted host identity. The database location seeds only a fresh installation.
 func (s *RuntimeStore) InstallationIdentity(ctx context.Context) (string, error) {
 	if s == nil {
 		return "", fmt.Errorf("Runtime installation identity store is required")
 	}
 	if !s.sqlBase().RuntimeEngine.ManagedDatabaseMarkerEnabled() {
-		statement, arguments, err := query.NewSelectBuilder(s.RuntimeRenderer(), "_workspaces").
+		statement, arguments, err := query.NewSelectBuilder(s.RuntimeRenderer(), "_tenants").
 			Columns("initial_installation_identity").
 			Where(query.IsNotNull("initial_installation_identity")).Limit(2).Build()
 		if err != nil {
@@ -527,7 +527,7 @@ func (s *RuntimeStore) InstallationIdentity(ctx context.Context) (string, error)
 		identity := ""
 		for rows.Next() {
 			if identity != "" {
-				return "", fmt.Errorf("SQLite installation has multiple initial Workspace authorities")
+				return "", fmt.Errorf("SQLite installation has multiple initial Tenant authorities")
 			}
 			if err := rows.Scan(&identity); err != nil {
 				return "", fmt.Errorf("read SQLite installation identity: %w", err)

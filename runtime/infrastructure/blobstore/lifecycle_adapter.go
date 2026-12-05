@@ -18,31 +18,31 @@ import (
 // byte contract consumed by Lifecycle retention and subject erasure.
 type LifecycleContentStore struct{ Blobs runtimefile.BlobStore }
 
-func (s LifecycleContentStore) Open(ctx context.Context, workspaceID, blobKey string) (io.ReadCloser, error) {
-	reader, err := s.Blobs.Open(ctx, workspaceID, blobKey)
+func (s LifecycleContentStore) Open(ctx context.Context, tenantID, blobKey string) (io.ReadCloser, error) {
+	reader, err := s.Blobs.Open(ctx, tenantID, blobKey)
 	return reader, lifecycleContentError(err)
 }
 
-func (s LifecycleContentStore) Stat(ctx context.Context, workspaceID, blobKey string) (lifecyclecontract.ArtifactContentInfo, error) {
-	info, err := s.Blobs.Stat(ctx, workspaceID, blobKey)
+func (s LifecycleContentStore) Stat(ctx context.Context, tenantID, blobKey string) (lifecyclecontract.ArtifactContentInfo, error) {
+	info, err := s.Blobs.Stat(ctx, tenantID, blobKey)
 	if err != nil {
 		return lifecyclecontract.ArtifactContentInfo{}, lifecycleContentError(err)
 	}
 	return lifecyclecontract.ArtifactContentInfo{Reference: info.BlobKey, SHA256: info.ContentSHA256, Size: info.Size}, nil
 }
 
-func (s LifecycleContentStore) PutImmutable(ctx context.Context, workspaceID, identity string, content []byte) (lifecyclecontract.ArtifactContentInfo, error) {
-	if s.Blobs == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(identity) == "" {
+func (s LifecycleContentStore) PutImmutable(ctx context.Context, tenantID, identity string, content []byte) (lifecyclecontract.ArtifactContentInfo, error) {
+	if s.Blobs == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(identity) == "" {
 		return lifecyclecontract.ArtifactContentInfo{}, errors.New("lifecycle artifact content writer is unavailable")
 	}
 	digest := sha256.Sum256(content)
 	digestText := hex.EncodeToString(digest[:])
-	stage, err := s.Blobs.Stage(ctx, runtimefile.BlobStageRequest{WorkspaceID: workspaceID, StageID: identity + ":" + requestcontext.NewRequestID(), Content: bytes.NewReader(content), MaxBytes: int64(len(content)) + 1})
+	stage, err := s.Blobs.Stage(ctx, runtimefile.BlobStageRequest{TenantID: tenantID, StageID: identity + ":" + requestcontext.NewRequestID(), Content: bytes.NewReader(content), MaxBytes: int64(len(content)) + 1})
 	if err != nil {
 		return lifecyclecontract.ArtifactContentInfo{}, err
 	}
 	key := lifecycleBlobKey(identity, digestText)
-	info, err := s.Blobs.Commit(ctx, runtimefile.BlobCommitRequest{WorkspaceID: workspaceID, StageKey: stage.BlobKey, BlobKey: key, ContentSHA256: stage.ContentSHA256, Size: stage.Size})
+	info, err := s.Blobs.Commit(ctx, runtimefile.BlobCommitRequest{TenantID: tenantID, StageKey: stage.BlobKey, BlobKey: key, ContentSHA256: stage.ContentSHA256, Size: stage.Size})
 	if err != nil {
 		return lifecyclecontract.ArtifactContentInfo{}, lifecycleContentError(err)
 	}
@@ -54,8 +54,8 @@ func lifecycleBlobKey(identity, digest string) string {
 	return "lifecycle-" + hex.EncodeToString(identityDigest[:8]) + "-" + strings.ToLower(strings.TrimSpace(digest))
 }
 
-func (s LifecycleContentStore) Delete(ctx context.Context, workspaceID, blobKey string) error {
-	return lifecycleContentError(s.Blobs.Delete(ctx, workspaceID, blobKey))
+func (s LifecycleContentStore) Delete(ctx context.Context, tenantID, blobKey string) error {
+	return lifecycleContentError(s.Blobs.Delete(ctx, tenantID, blobKey))
 }
 
 func lifecycleContentError(err error) error {

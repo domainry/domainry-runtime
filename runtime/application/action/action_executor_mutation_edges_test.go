@@ -19,7 +19,7 @@ import (
 func actionMutationEdgePlan(t *testing.T, operation, objectKey, recordID string) transactionmodel.MutationPlan {
 	t.Helper()
 	mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-		WorkspaceID: "workspace", Source: transactionmodel.MutationSourceAction,
+		TenantID: "tenant", Source: transactionmodel.MutationSourceAction,
 		ActionKey: "action", ApplicationSchemaRevision: "metadata",
 	})
 	if err != nil {
@@ -104,7 +104,7 @@ func TestBusinessActionMutationValidationAndMissingPorts(t *testing.T) {
 	newExecution := func() *businessActionExecution {
 		return &businessActionExecution{
 			action:     definitionmodel.ActionSchema{Key: "booking.change", EffectSet: &definitionmodel.ActionEffectSet{Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "booking"}}}},
-			invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}},
+			invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}},
 			unitOfWork: newActionTestUnitOfWork(),
 		}
 	}

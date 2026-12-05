@@ -47,7 +47,7 @@ func planRouteDecision(ctx context.Context, records *WorkflowProcessRuntime, pro
 	if records.dependencies.Routes == nil {
 		return plan, internalError("read workflow route", fmt.Errorf("workflow route store is required"))
 	}
-	steps, err := records.dependencies.Routes.ListRouteSteps(ctx, process.WorkspaceID, process.ProcessID)
+	steps, err := records.dependencies.Routes.ListRouteSteps(ctx, process.TenantID, process.ProcessID)
 	if err != nil {
 		return plan, internalError("list workflow route steps", err)
 	}
@@ -173,7 +173,7 @@ func applyRouteDecision(ctx context.Context, records *WorkflowProcessRuntime, co
 		}
 	}
 	next.AssigneeSnapshot = assignees
-	instance := records.processEngine.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "waiting", process.Variables, nil)
+	instance := records.processEngine.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "waiting", process.Variables, nil)
 	instance.Iteration = next.StepNo
 	commit.InsertNodes = append(commit.InsertNodes, instance)
 	contract := workflowpolicy.WorkflowApprovalNodeContract(node)

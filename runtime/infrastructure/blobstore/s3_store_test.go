@@ -97,14 +97,14 @@ func TestS3StoreStageCommitOpenStatDelete(t *testing.T) {
 	store, client := newFakeS3Store(t)
 	content := []byte("immutable-runtime-content")
 	staged, err := store.Stage(t.Context(), runtimefile.BlobStageRequest{
-		WorkspaceID: "workspace-a", StageID: "upload-1", Content: bytes.NewReader(content), MaxBytes: int64(len(content)),
+		TenantID: "tenant-a", StageID: "upload-1", Content: bytes.NewReader(content), MaxBytes: int64(len(content)),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := staged.ContentSHA256 + "-upload-1.bin"
 	committed, err := store.Commit(t.Context(), runtimefile.BlobCommitRequest{
-		WorkspaceID: "workspace-a", StageKey: staged.BlobKey, BlobKey: key,
+		TenantID: "tenant-a", StageKey: staged.BlobKey, BlobKey: key,
 		ContentSHA256: staged.ContentSHA256, Size: staged.Size,
 	})
 	if err != nil {
@@ -113,7 +113,7 @@ func TestS3StoreStageCommitOpenStatDelete(t *testing.T) {
 	if committed.BlobKey != key || committed.ContentSHA256 != staged.ContentSHA256 || committed.Size != int64(len(content)) {
 		t.Fatalf("committed=%+v staged=%+v", committed, staged)
 	}
-	reader, err := store.Open(t.Context(), "workspace-a", key)
+	reader, err := store.Open(t.Context(), "tenant-a", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,23 +122,23 @@ func TestS3StoreStageCommitOpenStatDelete(t *testing.T) {
 	if readErr != nil || !bytes.Equal(loaded, content) {
 		t.Fatalf("loaded=%q err=%v", loaded, readErr)
 	}
-	if _, err = store.Stat(t.Context(), "workspace-b", key); !errors.Is(err, runtimefile.ErrBlobNotFound) {
-		t.Fatalf("cross-workspace stat err=%v", err)
+	if _, err = store.Stat(t.Context(), "tenant-b", key); !errors.Is(err, runtimefile.ErrBlobNotFound) {
+		t.Fatalf("cross-tenant stat err=%v", err)
 	}
 	client.mu.Lock()
 	for objectKey := range client.objects {
-		if strings.Contains(objectKey, "workspace-a") {
-			t.Fatalf("raw workspace identity leaked into object key %q", objectKey)
+		if strings.Contains(objectKey, "tenant-a") {
+			t.Fatalf("raw tenant identity leaked into object key %q", objectKey)
 		}
 	}
 	client.mu.Unlock()
-	if err = store.Delete(t.Context(), "workspace-a", key); err != nil {
+	if err = store.Delete(t.Context(), "tenant-a", key); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Delete(t.Context(), "workspace-a", key); err != nil {
+	if err = store.Delete(t.Context(), "tenant-a", key); err != nil {
 		t.Fatalf("idempotent delete err=%v", err)
 	}
-	if _, err = store.Open(t.Context(), "workspace-a", key); !errors.Is(err, runtimefile.ErrBlobNotFound) {
+	if _, err = store.Open(t.Context(), "tenant-a", key); !errors.Is(err, runtimefile.ErrBlobNotFound) {
 		t.Fatalf("deleted open err=%v", err)
 	}
 }
@@ -148,7 +148,7 @@ func TestS3StoreCommitIsIdempotentAndRejectsDifferentIdentity(t *testing.T) {
 	first := stageS3ForTest(t, store, "stage-1", "same")
 	key := first.ContentSHA256 + "-same.bin"
 	request := runtimefile.BlobCommitRequest{
-		WorkspaceID: "workspace-a", StageKey: first.BlobKey, BlobKey: key,
+		TenantID: "tenant-a", StageKey: first.BlobKey, BlobKey: key,
 		ContentSHA256: first.ContentSHA256, Size: first.Size,
 	}
 	if _, err := store.Commit(t.Context(), request); err != nil {
@@ -163,7 +163,7 @@ func TestS3StoreCommitIsIdempotentAndRejectsDifferentIdentity(t *testing.T) {
 		t.Fatalf("identical destination commit err=%v", err)
 	}
 	client.mu.Lock()
-	destinationKey := store.blobObjectKey("workspace-a", key)
+	destinationKey := store.blobObjectKey("tenant-a", key)
 	client.objects[destinationKey] = fakeS3BlobObject{
 		content:  []byte("tampered"),
 		metadata: s3BlobMetadata(strings.Repeat("f", 64), int64(len("tampered"))),
@@ -190,7 +190,7 @@ func TestS3StoreRejectsOversizeStageAndUnsafeConfiguration(t *testing.T) {
 		t.Fatalf("default server-side encryption=%q", store.serverSideEncryption)
 	}
 	if _, err := store.Stage(t.Context(), runtimefile.BlobStageRequest{
-		WorkspaceID: "workspace-a", StageID: "oversize", Content: strings.NewReader("12345"), MaxBytes: 4,
+		TenantID: "tenant-a", StageID: "oversize", Content: strings.NewReader("12345"), MaxBytes: 4,
 	}); !errors.Is(err, runtimefile.ErrBlobTooLarge) {
 		t.Fatalf("oversize err=%v", err)
 	}
@@ -213,7 +213,7 @@ func TestS3StoreRejectsOversizeStageAndUnsafeConfiguration(t *testing.T) {
 func stageS3ForTest(t *testing.T, store *S3Store, stageID, content string) runtimefile.BlobInfo {
 	t.Helper()
 	staged, err := store.Stage(t.Context(), runtimefile.BlobStageRequest{
-		WorkspaceID: "workspace-a", StageID: stageID, Content: strings.NewReader(content), MaxBytes: 64,
+		TenantID: "tenant-a", StageID: stageID, Content: strings.NewReader(content), MaxBytes: 64,
 	})
 	if err != nil {
 		t.Fatal(err)

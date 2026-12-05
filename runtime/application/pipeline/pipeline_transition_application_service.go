@@ -80,7 +80,7 @@ func (s *PipelineTransitionApplicationService) Plan(ctx context.Context, objectK
 		s.audit(ctx, "action_denied", objectKey, recordID, principal, "Action data scope denied: "+action.Key, nil, map[string]any{"action_key": action.Key, "decision": "denied", "reason": "data_scope"})
 		return actionmodel.ActionResult{}, nil, err
 	}
-	record, ok, err := s.dependencies.GetRecord(ctx, principal.WorkspaceID, object, recordID)
+	record, ok, err := s.dependencies.GetRecord(ctx, principal.TenantID, object, recordID)
 	if err != nil {
 		return actionmodel.ActionResult{}, nil, pipelineTransitionInternal("get pipeline item", err)
 	}
@@ -112,7 +112,7 @@ func (s *PipelineTransitionApplicationService) planAdvance(ctx context.Context, 
 		return actionmodel.ActionResult{}, nil, pipelineTransitionError(apperror.KindBadRequest, "backend.pipeline.current_stage_required", nil)
 	}
 	pipelineID := pipelineTransitionClean(record.Data["pipeline"])
-	toStage, err := s.destinationStage(ctx, principal.WorkspaceID, pipelineID, currentStageID, data)
+	toStage, err := s.destinationStage(ctx, principal.TenantID, pipelineID, currentStageID, data)
 	if err != nil {
 		return actionmodel.ActionResult{}, nil, err
 	}
@@ -148,7 +148,7 @@ func (s *PipelineTransitionApplicationService) planReopen(ctx context.Context, o
 	currentStageID, pipelineID := pipelineTransitionClean(record.Data["current_stage"]), pipelineTransitionClean(record.Data["pipeline"])
 	toStageID := strings.TrimSpace(actionpolicy.ActionFirstString(data, "to_stage", "next_stage", "stage"))
 	if toStageID == "" {
-		toStage, err := s.dependencies.Pipeline.FirstStage(ctx, principal.WorkspaceID, pipelineID)
+		toStage, err := s.dependencies.Pipeline.FirstStage(ctx, principal.TenantID, pipelineID)
 		if err != nil {
 			return actionmodel.ActionResult{}, nil, err
 		}
@@ -157,7 +157,7 @@ func (s *PipelineTransitionApplicationService) planReopen(ctx context.Context, o
 	if toStageID == "" {
 		return actionmodel.ActionResult{}, nil, pipelineTransitionError(apperror.KindBadRequest, "backend.pipeline.next_stage_not_found", nil)
 	}
-	toStage, err := s.dependencies.Pipeline.GetStage(ctx, principal.WorkspaceID, toStageID)
+	toStage, err := s.dependencies.Pipeline.GetStage(ctx, principal.TenantID, toStageID)
 	if err != nil {
 		return actionmodel.ActionResult{}, nil, err
 	}
@@ -181,14 +181,14 @@ func (s *PipelineTransitionApplicationService) reopen(ctx context.Context, objec
 	return result, nil
 }
 
-func (s *PipelineTransitionApplicationService) destinationStage(ctx context.Context, workspaceID, pipelineID, currentStageID string, data map[string]any) (recordmodel.Record, error) {
+func (s *PipelineTransitionApplicationService) destinationStage(ctx context.Context, tenantID, pipelineID, currentStageID string, data map[string]any) (recordmodel.Record, error) {
 	if toStageID := strings.TrimSpace(actionpolicy.ActionFirstString(data, "to_stage", "next_stage", "stage", "current_stage")); toStageID != "" {
-		toStage, err := s.dependencies.Pipeline.GetStage(ctx, workspaceID, toStageID)
+		toStage, err := s.dependencies.Pipeline.GetStage(ctx, tenantID, toStageID)
 		if err != nil {
 			return recordmodel.Record{}, err
 		}
 		if pipelineID == "" && currentStageID != "" {
-			current, err := s.dependencies.Pipeline.GetStage(ctx, workspaceID, currentStageID)
+			current, err := s.dependencies.Pipeline.GetStage(ctx, tenantID, currentStageID)
 			if err != nil {
 				return recordmodel.Record{}, err
 			}
@@ -199,14 +199,14 @@ func (s *PipelineTransitionApplicationService) destinationStage(ctx context.Cont
 		}
 		return toStage, nil
 	}
-	current, err := s.dependencies.Pipeline.GetStage(ctx, workspaceID, currentStageID)
+	current, err := s.dependencies.Pipeline.GetStage(ctx, tenantID, currentStageID)
 	if err != nil {
 		return recordmodel.Record{}, err
 	}
 	if pipelineID == "" {
 		pipelineID = pipelineTransitionClean(current.Data["pipeline"])
 	}
-	return s.dependencies.Pipeline.NextStage(ctx, workspaceID, pipelineID, current)
+	return s.dependencies.Pipeline.NextStage(ctx, tenantID, pipelineID, current)
 }
 
 func (s *PipelineTransitionApplicationService) Persist(ctx context.Context, object definitionmodel.ObjectSchema, record recordmodel.Record, before map[string]any, action definitionmodel.ActionSchema, data map[string]any, fromStageID, toStageID string, principal principalmodel.Principal) (actionmodel.ActionResult, error) {
@@ -224,7 +224,7 @@ func (s *PipelineTransitionApplicationService) PlanPersist(ctx context.Context, 
 	if s.dependencies.PlanUpdate == nil || s.dependencies.PlanCreate == nil {
 		return actionmodel.ActionResult{}, nil, pipelineTransitionInternal("canonical mutation dependencies", nil)
 	}
-	toStage, err := s.dependencies.Pipeline.GetStage(ctx, principal.WorkspaceID, toStageID)
+	toStage, err := s.dependencies.Pipeline.GetStage(ctx, principal.TenantID, toStageID)
 	if err != nil {
 		return actionmodel.ActionResult{}, nil, err
 	}

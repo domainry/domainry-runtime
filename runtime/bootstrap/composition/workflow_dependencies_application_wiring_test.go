@@ -9,7 +9,7 @@ import (
 )
 
 func TestWorkflowBusinessActionInvocationOwnsSynchronousEffectsDurably(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "owner-a", RoleKey: "sales"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "owner-a", RoleKey: "sales"}}
 	invocation := workflowBusinessActionInvocation(workflowapplication.WorkflowBusinessActionInvocation{
 		ActionKey: "email.send", ObjectKey: "email", RecordID: "email-1", Input: map[string]any{"confirmed": true},
 		Principal: principal, Actor: principal, ProcessID: "process-1", NodeID: "send", IdempotencyKey: "process-1:send:1",

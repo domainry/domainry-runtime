@@ -123,7 +123,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 			InspectUploadedFile: records.inspectUploadedFile,
 			ReadKnowledgeFile:   records.readKnowledgeFile,
 			BindKnowledgeFile:   records.bindKnowledgeFile,
-			StageBusinessJob: func(ctx context.Context, workspaceID string, principal principalmodel.Principal, request runtimeext.BusinessJobRequest) (transactionmodel.RecordMutationCommit, runtimeext.BusinessJobReceipt, error) {
+			StageBusinessJob: func(ctx context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.BusinessJobRequest) (transactionmodel.RecordMutationCommit, runtimeext.BusinessJobReceipt, error) {
 				if records.recordTimerService == nil {
 					return transactionmodel.RecordMutationCommit{}, runtimeext.BusinessJobReceipt{}, apperror.New(apperror.KindInternal, "backend.business_job.unavailable", nil, nil)
 				}
@@ -153,7 +153,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				}
 				if workload := principal.Workload; workload != nil {
 					workflowKey := strings.TrimSpace(workload.WorkflowKey)
-					if !principal.Known || principal.AccessBundle == nil || strings.TrimSpace(principal.WorkspaceID) != strings.TrimSpace(workspaceID) ||
+					if !principal.Known || principal.AccessBundle == nil || strings.TrimSpace(principal.TenantID) != strings.TrimSpace(tenantID) ||
 						workflowKey == "" || strings.TrimSpace(principal.UserID) != string(identitysdk.WorkflowWorkloadSubjectID(workflowKey)) || strings.TrimSpace(principal.RoleKey) == "" ||
 						strings.TrimSpace(workload.DefinitionVersionID) == "" || workload.DefinitionVersion <= 0 || strings.TrimSpace(workload.ReleaseID) == "" || strings.TrimSpace(workload.ReleaseDigest) == "" {
 						return transactionmodel.RecordMutationCommit{}, runtimeext.BusinessJobReceipt{}, apperror.New(apperror.KindForbidden, "backend.business_job.workload_invalid", nil, nil)
@@ -162,7 +162,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 					schedule.WorkloadDefinitionVersion, schedule.WorkloadRoleKey = workload.DefinitionVersion, strings.TrimSpace(principal.RoleKey)
 					schedule.WorkloadInitiatorSubjectID = strings.TrimSpace(string(workload.InitiatorSubjectID))
 				}
-				commit, err := records.recordTimerService.BuildRecordTimerMutation(ctx, workspaceID, schedule, records.workerDependencies.Clock.Now())
+				commit, err := records.recordTimerService.BuildRecordTimerMutation(ctx, tenantID, schedule, records.workerDependencies.Clock.Now())
 				if err != nil {
 					return transactionmodel.RecordMutationCommit{}, runtimeext.BusinessJobReceipt{}, err
 				}
@@ -175,25 +175,25 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 			NormalizeAggregateQuery: func(object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, principal principalmodel.Principal) recordmodel.RecordListQuery {
 				return records.RecordQueryPolicyDomainService.NormalizeListQueryForAction(object, query, principal, "read")
 			},
-			WorkspaceAggregateCatalog:    records.workspaceAggregateCatalog,
-			WorkspaceActiveResolver:      records.workspaceActiveResolver,
-			WorkspaceUsageResolver:       records.workspaceUsageResolver,
-			WorkspaceAggregateRepository: records.workspaceAggregateRepository,
-			AuditWorkspaceAggregate: func(ctx context.Context, value actionapplication.WorkspaceAggregateAudit) error {
+			TenantAggregateCatalog:    records.tenantAggregateCatalog,
+			TenantActiveResolver:      records.tenantActiveResolver,
+			TenantUsageResolver:       records.tenantUsageResolver,
+			TenantAggregateRepository: records.tenantAggregateRepository,
+			AuditTenantAggregate: func(ctx context.Context, value actionapplication.TenantAggregateAudit) error {
 				return records.auditApplicationService.AppendAudit(ctx, auditapplication.AuditAppendRequest{
-					Family: auditmodel.EventFamilyBusinessAction, Event: "action_cross_workspace_aggregate", ObjectKey: value.ObjectKey, Principal: value.Principal, Summary: "Executed controlled cross-Workspace aggregate",
+					Family: auditmodel.EventFamilyBusinessAction, Event: "action_cross_tenant_aggregate", ObjectKey: value.ObjectKey, Principal: value.Principal, Summary: "Executed controlled cross-Tenant aggregate",
 					Metadata: map[string]any{
 						"action_key": value.ActionKey, "capability_key": value.CapabilityKey, "outcome": value.Outcome, "error_code": value.ErrorCode,
-						"scope_sha256": value.ScopeSHA256, "workspace_count": value.WorkspaceCount, "source_row_count": value.SourceRowCount, "result_row_count": value.ResultRowCount,
+						"scope_sha256": value.ScopeSHA256, "tenant_count": value.TenantCount, "source_row_count": value.SourceRowCount, "result_row_count": value.ResultRowCount,
 					},
 				})
 			},
-			AuditWorkspaceIdentityUsage: func(ctx context.Context, value actionapplication.WorkspaceIdentityUsageAudit) error {
+			AuditTenantIdentityUsage: func(ctx context.Context, value actionapplication.TenantIdentityUsageAudit) error {
 				return records.auditApplicationService.AppendAudit(ctx, auditapplication.AuditAppendRequest{
-					Family: auditmodel.EventFamilyBusinessAction, Event: "action_workspace_identity_usage", Principal: value.Principal, Summary: "Read controlled Workspace identity usage aggregates",
+					Family: auditmodel.EventFamilyBusinessAction, Event: "action_tenant_identity_usage", Principal: value.Principal, Summary: "Read controlled Tenant identity usage aggregates",
 					Metadata: map[string]any{
 						"action_key": value.ActionKey, "outcome": value.Outcome, "error_code": value.ErrorCode,
-						"scope_sha256": value.ScopeSHA256, "workspace_count": value.WorkspaceCount,
+						"scope_sha256": value.ScopeSHA256, "tenant_count": value.TenantCount,
 					},
 				})
 			},
@@ -207,7 +207,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				if records.workflowApplicationService == nil {
 					return runtimeext.WorkflowAgentTaskEvidence{}, apperror.New(apperror.KindUnavailable, runtimeext.WorkflowAgentTaskEvidenceUnavailableErrorCode, nil, nil)
 				}
-				return records.workflowApplicationService.ReadActionAgentTaskEvidence(ctx, request, workflowapplication.WorkflowActionAgentEvidenceScope{WorkspaceID: invocation.Principal.WorkspaceID, ProcessID: invocation.ProcessID, CurrentNodeID: invocation.NodeID, CurrentActionKey: invocation.ActionKey, ObjectKey: invocation.ObjectKey, RecordID: invocation.RecordID})
+				return records.workflowApplicationService.ReadActionAgentTaskEvidence(ctx, request, workflowapplication.WorkflowActionAgentEvidenceScope{TenantID: invocation.Principal.TenantID, ProcessID: invocation.ProcessID, CurrentNodeID: invocation.NodeID, CurrentActionKey: invocation.ActionKey, ObjectKey: invocation.ObjectKey, RecordID: invocation.RecordID})
 			},
 			StageWorkflowStart: func(ctx context.Context, request workflowmodel.WorkflowRouteStartRequest, principal principalmodel.Principal) (transactionmodel.WorkflowStartCommit, error) {
 				if records.workflowApplicationService == nil {
@@ -215,12 +215,12 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				}
 				return records.workflowApplicationService.StageWorkflowRouteStart(ctx, request, principal)
 			},
-			WorkspaceIdentityUsageCursor: records.workspaceIdentityUsageCursor,
-			AuthorizeWorkspaceIdentityUsage: func(ctx context.Context, accessToken string) (identitysdk.WorkspaceIdentityUsageAuthorization, error) {
-				if records.workspaceIdentityUsageBinder == nil {
-					return identitysdk.WorkspaceIdentityUsageAuthorization{}, apperror.New(apperror.KindInternal, "identity.workspace_usage_authority_required", nil, nil)
+			TenantIdentityUsageCursor: records.tenantIdentityUsageCursor,
+			AuthorizeTenantIdentityUsage: func(ctx context.Context, accessToken string) (identitysdk.TenantIdentityUsageAuthorization, error) {
+				if records.tenantIdentityUsageBinder == nil {
+					return identitysdk.TenantIdentityUsageAuthorization{}, apperror.New(apperror.KindInternal, "identity.tenant_usage_authority_required", nil, nil)
 				}
-				return records.workspaceIdentityUsageBinder.AuthorizeWorkspaceIdentityUsage(ctx, identitysdk.WorkspaceIdentityUsageAuthorizationRequest{AccessToken: accessToken})
+				return records.tenantIdentityUsageBinder.AuthorizeTenantIdentityUsage(ctx, identitysdk.TenantIdentityUsageAuthorizationRequest{AccessToken: accessToken})
 			},
 			ResolveRecordTargetOrganization: func(ctx context.Context, action definitionmodel.ActionSchema, invocation actionmodel.ActionInvocation) (string, error) {
 				object, ok := records.schema[strings.TrimSpace(action.ObjectKey)]
@@ -235,7 +235,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 					Page: 1, PageSize: 1, Filters: map[string]any{"record_id__in": []any{strings.TrimSpace(invocation.RecordID)}},
 					LockIntent: recordmodel.RecordQueryLockForUpdate,
 				}, invocation.Principal, operation)
-				page, err := records.recordRepo.ListRecords(ctx, invocation.Principal.WorkspaceID, object, query)
+				page, err := records.recordRepo.ListRecords(ctx, invocation.Principal.TenantID, object, query)
 				if err != nil {
 					return "", err
 				}
@@ -269,7 +269,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				if records.accountErasures == nil || executor == nil {
 					return lifecyclemodel.SubjectRequest{}, apperror.New(apperror.KindInternal, "backend.account_erasure.transaction_required", nil, nil)
 				}
-				ctx = lifecyclehost.WithExecutor(requestcontext.WithWorkspaceID(ctx, approval.WorkspaceID), executor)
+				ctx = lifecyclehost.WithExecutor(requestcontext.WithTenantID(ctx, approval.TenantID), executor)
 				return records.accountErasures.StageApprovedAccountErasure(ctx, approval, lifecycleaccess.NewSystemScope(lifecycleaccess.SystemScopeGlobal, "stage approved project account erasure"))
 			},
 			GetAccountErasure: func(ctx context.Context, reference lifecyclecontract.AccountErasureReference) (lifecyclemodel.SubjectRequest, error) {
@@ -280,18 +280,18 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				if executor == nil {
 					return lifecyclemodel.SubjectRequest{}, apperror.New(apperror.KindInternal, "backend.account_erasure.transaction_required", nil, nil)
 				}
-				ctx = lifecyclehost.WithExecutor(requestcontext.WithWorkspaceID(ctx, reference.WorkspaceID), executor)
+				ctx = lifecyclehost.WithExecutor(requestcontext.WithTenantID(ctx, reference.TenantID), executor)
 				return records.accountErasures.GetAccountErasure(ctx, reference, lifecycleaccess.NewSystemScope(lifecycleaccess.SystemScopeGlobal, "read project account erasure receipt"))
 			},
-			BindWorkspaceIdentityUsage: func(ctx context.Context) (identitysdk.WorkspaceIdentityUsageAggregate, error) {
-				if records.workspaceIdentityUsageBinder == nil {
-					return nil, apperror.New(apperror.KindInternal, "identity.workspace_usage_transaction_required", nil, nil)
+			BindTenantIdentityUsage: func(ctx context.Context) (identitysdk.TenantIdentityUsageAggregate, error) {
+				if records.tenantIdentityUsageBinder == nil {
+					return nil, apperror.New(apperror.KindInternal, "identity.tenant_usage_transaction_required", nil, nil)
 				}
 				executor := database.ActionExecutionTransaction(ctx)
 				if executor == nil {
-					return nil, apperror.New(apperror.KindInternal, "identity.workspace_usage_transaction_required", nil, nil)
+					return nil, apperror.New(apperror.KindInternal, "identity.tenant_usage_transaction_required", nil, nil)
 				}
-				return records.workspaceIdentityUsageBinder.BindWorkspaceIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: executor})
+				return records.tenantIdentityUsageBinder.BindTenantIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: executor})
 			},
 			ResolveProfileBindingField: func(bindingKey, objectKey string) (string, bool) {
 				for _, extension := range records.identityProfileExtensions {
@@ -357,7 +357,7 @@ func compileActionNotification(records *runtimeAssembly) func(context.Context, r
 			variables[strings.TrimSpace(variable.Key)] = variable.Value()
 		}
 		return records.recordNotificationCompiler(notificationmodel.NotificationIntent{
-			WorkspaceID: principal.WorkspaceID, SourceEventID: strings.TrimSpace(intent.SourceEventID), EventType: strings.TrimSpace(intent.EventType),
+			TenantID: principal.TenantID, SourceEventID: strings.TrimSpace(intent.SourceEventID), EventType: strings.TrimSpace(intent.EventType),
 			RecipientUserIDs: append([]string(nil), intent.RecipientUserIDs...), SubjectType: strings.TrimSpace(intent.SubjectObjectKey), SubjectID: strings.TrimSpace(intent.SubjectRecordID), SubjectVersion: strings.TrimSpace(intent.SubjectVersion),
 			DedupeKey: strings.TrimSpace(intent.DedupeKey), GroupKey: strings.TrimSpace(intent.GroupKey), ActionState: strings.ToLower(strings.TrimSpace(intent.ActionState)), AlertState: func() string {
 				if state := strings.ToLower(strings.TrimSpace(intent.AlertState)); state != "" {
@@ -395,7 +395,7 @@ func actionAssuranceValidator(records *runtimeAssembly, assurance *actionservice
 			audit(ctx, "action_assurance_denied", invocation.ObjectKey, invocation.RecordID, invocation.Principal, "Action assurance required", map[string]any{"action_key": action.Key, "required_methods": action.AssurancePolicy.RequiredMethods, "error_code": apperror.CodeOf(appErr)})
 			return nil, appErr
 		}
-		evidence, err := assurance.ValidateAndConsume(ctx, action, invocation.Principal.WorkspaceID, invocation.Principal.UserID, invocation.ObjectKey, invocation.RecordID, invocation.Input, invocation.AssuranceToken)
+		evidence, err := assurance.ValidateAndConsume(ctx, action, invocation.Principal.TenantID, invocation.Principal.UserID, invocation.ObjectKey, invocation.RecordID, invocation.Input, invocation.AssuranceToken)
 		if err != nil {
 			appErr := apperror.FromError(apperror.KindForbidden, err)
 			audit(ctx, "action_assurance_denied", invocation.ObjectKey, invocation.RecordID, invocation.Principal, "Action assurance denied", map[string]any{"action_key": action.Key, "error_code": apperror.CodeOf(appErr)})
@@ -403,7 +403,7 @@ func actionAssuranceValidator(records *runtimeAssembly, assurance *actionservice
 		}
 		if actionAssuranceContains(action.AssurancePolicy.RequiredMethods, definitionmodel.ActionAssuranceWorkflowApproval) {
 			object := records.schema[invocation.ObjectKey]
-			record, found, getErr := records.recordRepo.GetRecord(ctx, invocation.Principal.WorkspaceID, object, invocation.RecordID)
+			record, found, getErr := records.recordRepo.GetRecord(ctx, invocation.Principal.TenantID, object, invocation.RecordID)
 			if getErr != nil {
 				return nil, getErr
 			}

@@ -53,7 +53,7 @@ func (service *ActionAssuranceApplicationService) Begin(ctx context.Context, req
 	if service.identity == nil {
 		return identitysdk.ProviderChallenge{}, actionAssuranceApplicationError(apperror.KindUnavailable, "backend.action.assurance_identity_unavailable")
 	}
-	return service.identity.BeginActionAssurance(ctx, identitysdk.BeginActionAssuranceRequest{WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), AccessToken: strings.TrimSpace(accessToken)})
+	return service.identity.BeginActionAssurance(ctx, identitysdk.BeginActionAssuranceRequest{TenantID: identitysdk.TenantID(principal.TenantID), AccessToken: strings.TrimSpace(accessToken)})
 }
 
 func (service *ActionAssuranceApplicationService) Verify(ctx context.Context, request ActionAssuranceVerificationRequest, accessToken string, principal principalmodel.Principal) (ActionAssuranceGrantResult, error) {
@@ -65,17 +65,17 @@ func (service *ActionAssuranceApplicationService) Verify(ctx context.Context, re
 		return ActionAssuranceGrantResult{}, actionAssuranceApplicationError(apperror.KindUnavailable, "backend.action.assurance_identity_unavailable")
 	}
 	receipt, err := service.identity.VerifyActionAssurance(ctx, identitysdk.VerifyActionAssuranceRequest{
-		WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), AccessToken: strings.TrimSpace(accessToken),
+		TenantID: identitysdk.TenantID(principal.TenantID), AccessToken: strings.TrimSpace(accessToken),
 		Provider: strings.TrimSpace(request.Provider), State: strings.TrimSpace(request.State), Code: strings.TrimSpace(request.Code),
 	})
 	if err != nil {
 		return ActionAssuranceGrantResult{}, err
 	}
-	verified, err := service.identity.ValidateActionAssuranceReceipt(ctx, identitysdk.ValidateActionAssuranceReceiptRequest{Token: receipt.Token, WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), SubjectID: identitysdk.SubjectID(principal.UserID), AccessToken: strings.TrimSpace(accessToken)})
+	verified, err := service.identity.ValidateActionAssuranceReceipt(ctx, identitysdk.ValidateActionAssuranceReceiptRequest{Token: receipt.Token, TenantID: identitysdk.TenantID(principal.TenantID), SubjectID: identitysdk.SubjectID(principal.UserID), AccessToken: strings.TrimSpace(accessToken)})
 	if err != nil {
 		return ActionAssuranceGrantResult{}, err
 	}
-	if verified.WorkspaceID != identitysdk.WorkspaceID(principal.WorkspaceID) || verified.SubjectID != identitysdk.SubjectID(principal.UserID) || !containsAssuranceMethod(verified.Methods, definitionmodel.ActionAssuranceOTP) {
+	if verified.TenantID != identitysdk.TenantID(principal.TenantID) || verified.SubjectID != identitysdk.SubjectID(principal.UserID) || !containsAssuranceMethod(verified.Methods, definitionmodel.ActionAssuranceOTP) {
 		return ActionAssuranceGrantResult{}, actionAssuranceApplicationError(apperror.KindForbidden, "backend.action.assurance_receipt_invalid")
 	}
 	grantTTL, err := actionAssuranceGrantTTL(verified.ExpiresAt, time.Now().UTC())
@@ -87,7 +87,7 @@ func (service *ActionAssuranceApplicationService) Verify(ctx context.Context, re
 		methods = append(methods, definitionmodel.ActionAssuranceRecentReauth)
 	}
 	token, grant, err := service.grants.IssueVerifiedGrant(ctx, actionmodel.ActionAssuranceIssueRequest{
-		WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, ActionKey: action.Key, ObjectKey: action.ObjectKey,
+		TenantID: principal.TenantID, UserID: principal.UserID, ActionKey: action.Key, ObjectKey: action.ObjectKey,
 		RecordID: strings.TrimSpace(request.RecordID), Payload: payload, VerifiedMethods: methods,
 	}, grantTTL)
 	if err != nil {

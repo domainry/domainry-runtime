@@ -34,14 +34,14 @@ func TestSignedRequestAuthenticationReachesExactRuntimeActionWithoutSession(t *t
 	router.signedRequestAuth = signedRequestAuthenticatorStub{
 		presented: true,
 		principal: principalmodel.Principal{
-			Principal:                     identitysdk.Principal{ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, WorkspaceID: "workspace-a", UserID: "service-a"},
+			Principal:                     identitysdk.Principal{ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, TenantID: "tenant-a", UserID: "service-a"},
 			BusinessAuthorizationRevision: "auth-7",
 		},
 	}
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /uploads/{fileID}", func(response http.ResponseWriter, request *http.Request) {
 		principal := router.principalFromRequest(request)
-		if !principal.Known || principal.WorkspaceID != "workspace-a" || principal.UserID != "service-a" || principal.EffectiveAuthorizationRevision() != "auth-7" || !signedRequestPrincipal(request) {
+		if !principal.Known || principal.TenantID != "tenant-a" || principal.UserID != "service-a" || principal.EffectiveAuthorizationRevision() != "auth-7" || !signedRequestPrincipal(request) {
 			t.Fatalf("signed request principal was not preserved: %#v", principal)
 		}
 		response.WriteHeader(http.StatusNoContent)

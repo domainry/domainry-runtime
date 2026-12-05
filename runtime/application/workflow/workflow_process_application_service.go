@@ -30,7 +30,7 @@ type WorkflowProcessDetail struct {
 func (s *WorkflowApplicationService) enrichWorkflowProcessSummary(ctx context.Context, process workflowmodel.WorkflowProcessInstance) workflowmodel.WorkflowProcessInstance {
 	var nodes []workflowmodel.WorkflowNodeInstance
 	if process.Status == "failed" || process.Status == "configuration_error" {
-		nodes, _ = s.processRepo.ListNodes(ctx, process.WorkspaceID, process.ProcessID)
+		nodes, _ = s.processRepo.ListNodes(ctx, process.TenantID, process.ProcessID)
 	}
 	return enrichWorkflowProcessSummaryWithNodes(process, nodes)
 }
@@ -91,7 +91,7 @@ func (s *WorkflowApplicationService) workflowProcessVisible(ctx context.Context,
 	if process.InitiatorID == principal.UserID {
 		return true
 	}
-	tasks, err := s.processRepo.ListTasks(ctx, principal.WorkspaceID, process.ProcessID, principal.UserID, "", 1)
+	tasks, err := s.processRepo.ListTasks(ctx, principal.TenantID, process.ProcessID, principal.UserID, "", 1)
 	if err == nil && len(tasks) > 0 {
 		return true
 	}
@@ -117,13 +117,13 @@ func (s *WorkflowApplicationService) workflowProcesses(ctx context.Context, prin
 	if restrictToPrincipal {
 		filter.VisibleToUserID = principal.UserID
 	}
-	processes, err := s.processRepo.ListProcesses(ctx, principal.WorkspaceID, filter)
+	processes, err := s.processRepo.ListProcesses(ctx, principal.TenantID, filter)
 	if err != nil {
 		return nil, internalError("list workflow processes", err)
 	}
 	visible := make([]workflowmodel.WorkflowProcessInstance, 0, len(processes))
 	actions := s.workflowProjectionActions(ctx, principal)
-	nodesByProcess, batchLoaded := s.loadWorkflowProcessSummaryNodes(ctx, principal.WorkspaceID, processes)
+	nodesByProcess, batchLoaded := s.loadWorkflowProcessSummaryNodes(ctx, principal.TenantID, processes)
 	for _, process := range processes {
 		if batchLoaded {
 			process = enrichWorkflowProcessSummaryWithNodes(process, nodesByProcess[process.ProcessID])
@@ -162,7 +162,7 @@ func (s *WorkflowApplicationService) MyWorkflowTasks(ctx context.Context, princi
 	if status == "" {
 		status = "open"
 	}
-	tasks, err := s.processRepo.ListTasks(ctx, principal.WorkspaceID, "", principal.UserID, status, limit)
+	tasks, err := s.processRepo.ListTasks(ctx, principal.TenantID, "", principal.UserID, status, limit)
 	if err != nil {
 		return nil, internalError("list my workflow tasks", err)
 	}
@@ -181,7 +181,7 @@ func (s *WorkflowApplicationService) workflowProcess(ctx context.Context, proces
 	if err := workflowAuthorizeQuery(principal); err != nil {
 		return WorkflowProcessDetail{}, err
 	}
-	process, ok, err := s.processRepo.GetProcess(ctx, principal.WorkspaceID, strings.TrimSpace(processID))
+	process, ok, err := s.processRepo.GetProcess(ctx, principal.TenantID, strings.TrimSpace(processID))
 	if err != nil {
 		return WorkflowProcessDetail{}, internalError("get workflow process", err)
 	}
@@ -191,15 +191,15 @@ func (s *WorkflowApplicationService) workflowProcess(ctx context.Context, proces
 	if requireVisible && !s.workflowProcessVisible(ctx, process, principal) {
 		return WorkflowProcessDetail{}, forbidden("backend.workflow.process_access_denied")
 	}
-	nodes, err := s.processRepo.ListNodes(ctx, principal.WorkspaceID, process.ProcessID)
+	nodes, err := s.processRepo.ListNodes(ctx, principal.TenantID, process.ProcessID)
 	if err != nil {
 		return WorkflowProcessDetail{}, internalError("list workflow process nodes", err)
 	}
-	tasks, err := s.processRepo.ListTasks(ctx, principal.WorkspaceID, process.ProcessID, "", "", 500)
+	tasks, err := s.processRepo.ListTasks(ctx, principal.TenantID, process.ProcessID, "", "", 500)
 	if err != nil {
 		return WorkflowProcessDetail{}, internalError("list workflow process tasks", err)
 	}
-	events, err := s.processRepo.ListEvents(ctx, principal.WorkspaceID, process.ProcessID, 1000)
+	events, err := s.processRepo.ListEvents(ctx, principal.TenantID, process.ProcessID, 1000)
 	if err != nil {
 		return WorkflowProcessDetail{}, internalError("list workflow process events", err)
 	}
@@ -227,7 +227,7 @@ func (s *WorkflowApplicationService) CancelWorkflowProcessWithKey(ctx context.Co
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, err
 	}
-	process, ok, err := s.processRepo.GetProcess(ctx, principal.WorkspaceID, strings.TrimSpace(processID))
+	process, ok, err := s.processRepo.GetProcess(ctx, principal.TenantID, strings.TrimSpace(processID))
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("get workflow process", err)
 	}
@@ -273,7 +273,7 @@ func (s *WorkflowApplicationService) RetryWorkflowProcessWithKey(ctx context.Con
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, err
 	}
-	process, ok, err := s.processRepo.GetProcess(ctx, principal.WorkspaceID, strings.TrimSpace(processID))
+	process, ok, err := s.processRepo.GetProcess(ctx, principal.TenantID, strings.TrimSpace(processID))
 	if err != nil {
 		return process, internalError("get retry workflow process", err)
 	}
@@ -287,7 +287,7 @@ func (s *WorkflowApplicationService) RetryWorkflowProcessWithKey(ctx context.Con
 	if process.Status != "configuration_error" && process.Status != "failed" {
 		return process, conflict("backend.workflow.process_not_retryable")
 	}
-	nodes, err := s.processRepo.ListNodes(ctx, principal.WorkspaceID, process.ProcessID)
+	nodes, err := s.processRepo.ListNodes(ctx, principal.TenantID, process.ProcessID)
 	if err != nil {
 		return process, internalError("list retry workflow nodes", err)
 	}
@@ -314,10 +314,10 @@ func (s *WorkflowApplicationService) RetryWorkflowProcessWithKey(ctx context.Con
 	process.Status, process.ErrorCode, process.CompletedAt = "running", "", ""
 	process.CurrentNodeIDs = []string{failedNodeID}
 	process.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	if err := s.processRepo.UpdateProcess(ctx, principal.WorkspaceID, process); err != nil {
+	if err := s.processRepo.UpdateProcess(ctx, principal.TenantID, process); err != nil {
 		return process, internalError("prepare workflow process retry", err)
 	}
-	s.processEngine.appendEvent(ctx, process.WorkspaceID, process.ProcessID, failedNodeID, "", "process_retry_started", principal.UserID, "workflow.event.process.retryStarted", map[string]any{"retry_count": process.Result["retry_count"], "execution_user_id": executionPrincipal.UserID, "execution_role_key": executionPrincipal.RoleKey})
+	s.processEngine.appendEvent(ctx, process.TenantID, process.ProcessID, failedNodeID, "", "process_retry_started", principal.UserID, "workflow.event.process.retryStarted", map[string]any{"retry_count": process.Result["retry_count"], "execution_user_id": executionPrincipal.UserID, "execution_role_key": executionPrincipal.RoleKey})
 	retried, retryErr := s.processEngine.RunWithContext(ctx, process, []string{failedNodeID}, nil, executionPrincipal)
 	if continuation != nil {
 		if syncErr := s.syncRecoveredAgentContinuation(ctx, *continuation, retried, retryErr); syncErr != nil {
@@ -334,7 +334,7 @@ func (s *WorkflowApplicationService) ResolveWorkflowProcessFailure(ctx context.C
 	if strings.TrimSpace(note) == "" {
 		return workflowmodel.WorkflowProcessInstance{}, badRequest("backend.workflow.process_resolution_note_required")
 	}
-	process, ok, err := s.processRepo.GetProcess(ctx, principal.WorkspaceID, strings.TrimSpace(processID))
+	process, ok, err := s.processRepo.GetProcess(ctx, principal.TenantID, strings.TrimSpace(processID))
 	if err != nil {
 		return process, internalError("get workflow process resolution", err)
 	}
@@ -355,7 +355,7 @@ func (s *WorkflowApplicationService) ResolveWorkflowProcessFailure(ctx context.C
 		return process, internalError("resolve workflow process", errors.New("workflow state store unavailable"))
 	}
 	event := workflowDecisionEvent(ctx, process.ProcessID, "", "", "process_failure_resolved", principal.UserID, "workflow.event.process.failureResolved", map[string]any{"note": strings.TrimSpace(note), "error_code": process.ErrorCode}, process.UpdatedAt)
-	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{WorkspaceID: principal.WorkspaceID, Process: &process, Events: []workflowmodel.WorkflowProcessEvent{event}}); err != nil {
+	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{TenantID: principal.TenantID, Process: &process, Events: []workflowmodel.WorkflowProcessEvent{event}}); err != nil {
 		return process, internalError("resolve workflow process", err)
 	}
 	return workflowprojection.WorkflowProcessForPrincipal(process, false, s.workflowProjectionActions(ctx, principal)), nil
@@ -369,7 +369,7 @@ func (s *WorkflowApplicationService) DecideTask(ctx context.Context, taskID stri
 		return workflowmodel.WorkflowProcessInstance{}, err
 	}
 	if strings.TrimSpace(req.IdempotencyKey) != "" {
-		task, found, err := s.processRepo.GetTask(ctx, principal.WorkspaceID, strings.TrimSpace(taskID))
+		task, found, err := s.processRepo.GetTask(ctx, principal.TenantID, strings.TrimSpace(taskID))
 		if err != nil {
 			return workflowmodel.WorkflowProcessInstance{}, internalError("get workflow task idempotency state", err)
 		}
@@ -380,7 +380,7 @@ func (s *WorkflowApplicationService) DecideTask(ctx context.Context, taskID stri
 			if err := workflowAuthorizeTaskDecision(principal, req.Decision); err != nil {
 				return workflowmodel.WorkflowProcessInstance{}, err
 			}
-			process, processFound, getErr := s.processRepo.GetProcess(ctx, principal.WorkspaceID, task.ProcessID)
+			process, processFound, getErr := s.processRepo.GetProcess(ctx, principal.TenantID, task.ProcessID)
 			if getErr != nil {
 				return workflowmodel.WorkflowProcessInstance{}, internalError("get workflow decision idempotency state", getErr)
 			}

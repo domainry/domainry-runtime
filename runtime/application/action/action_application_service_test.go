@@ -49,7 +49,7 @@ func TestActionApplicationUsesCatalogAndOneInvoke(t *testing.T) {
 		}},
 		Audit: ActionAudit{BuildSuccess: func(context.Context, definitionmodel.ActionSchema, actionmodel.ActionInvocation, actionmodel.ActionInvocationResult) auditmodel.AuditEvent {
 			called["audit"] = true
-			return auditmodel.AuditEvent{AuditEventID: "action-audit", Event: "action.executed", Family: auditmodel.EventFamilyBusinessEntity, WorkspaceID: "workspace-a", CreatedAt: "2026-07-22T00:00:00Z"}
+			return auditmodel.AuditEvent{AuditEventID: "action-audit", Event: "action.executed", Family: auditmodel.EventFamilyBusinessEntity, TenantID: "tenant-a", CreatedAt: "2026-07-22T00:00:00Z"}
 		}},
 	})
 	principal := actionTestPrincipal("order.approve", "order.create")
@@ -89,5 +89,5 @@ func TestActionApplicationPropagatesExecutorErrors(t *testing.T) {
 }
 
 func actionTestPrincipal(permissions ...string) principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Key: "operator", Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Key: "operator", Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
 }

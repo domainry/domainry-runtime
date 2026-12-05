@@ -68,7 +68,7 @@ func TestTriggeredWorkflowsAuthorizationFilteringPrincipalProjectionSortingAndFa
 	unmatched.TriggerContract.ObjectKey = "other"
 	service := workflowRecordExecutionService(worker, z, disabled, unmatched, a)
 	record := recordmodel.Record{RecordID: "record", Data: map[string]any{"value": true}}
-	if _, err := service.TriggeredWorkflows(t.Context(), "order", record, principalmodel.Principal{}, "record_updated:order"); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.TriggeredWorkflows(t.Context(), "order", record, principalmodel.Principal{}, "record_updated:order"); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	principal := workflowExecutionPrincipal()
@@ -77,7 +77,7 @@ func TestTriggeredWorkflowsAuthorizationFilteringPrincipalProjectionSortingAndFa
 	if err != nil || len(summaries) != 2 || summaries[0].WorkflowKey != "a" {
 		t.Fatalf("summaries=%v err=%v", summaries, err)
 	}
-	if summaries, err := service.triggeredWorkflowsWithChange(t.Context(), "order", record, nil, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}}, "record_updated:order"); err != nil || len(summaries) != 2 {
+	if summaries, err := service.triggeredWorkflowsWithChange(t.Context(), "order", record, nil, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}}, "record_updated:order"); err != nil || len(summaries) != 2 {
 		t.Fatalf("minimal summaries=%v err=%v", summaries, err)
 	}
 	invalid := workflowRecordTriggerSchema("invalid")
@@ -134,7 +134,7 @@ func TestExecuteWorkflowAuthorizationGraphValidationAndSuccess(t *testing.T) {
 	worker := &workflowCommittedIntentWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, updateWhereResult: true}
 	service := workflowRecordExecutionService(worker)
 	valid := workflowRecordTriggerSchema("valid")
-	if _, err := service.ExecuteWorkflow(t.Context(), valid, nil, principalmodel.Principal{}, "manual"); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ExecuteWorkflow(t.Context(), valid, nil, principalmodel.Principal{}, "manual"); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	invalid := valid

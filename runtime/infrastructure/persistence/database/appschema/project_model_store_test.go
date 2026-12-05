@@ -62,7 +62,7 @@ func TestProjectModelInitializationAppliesIncrementalSourceAndPreservesRecords(t
 	changed.ContentHash = strings.Repeat("b", 64)
 	changed.ProjectName = "CRM Inventory"
 	statement, args, err := query.NewInsertBuilder(store.store.SQLRenderer, "customer").
-		Columns("workspace_id", "customer_id", "name").Values(principalmodel.InstallationWorkspaceID, "retained-customer", "Retained customer").Build()
+		Columns("tenant_id", "customer_id", "name").Values(principalmodel.InstallationTenantID, "retained-customer", "Retained customer").Build()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func TestRegisterAfterCommitRejectsMissingRegistryAndInvalidHooks(t *testing.T) 
 
 func TestTransactionRetryIdentityHandlesNilAndIncompleteContexts(t *testing.T) {
 	complete := TransactionRetryIdentity{
-		IdempotencyScope: TransactionIdempotencyScope{WorkspaceID: "workspace", UseCase: "record.update", ResourceType: "record", Key: "key"},
+		IdempotencyScope: TransactionIdempotencyScope{TenantID: "tenant", UseCase: "record.update", ResourceType: "record", Key: "key"},
 	}
 	if ctx := WithTransactionRetryIdentity(nil, complete); ctx != nil {
 		t.Fatalf("nil context became %#v", ctx)

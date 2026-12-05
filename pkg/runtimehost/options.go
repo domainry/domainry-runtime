@@ -76,7 +76,7 @@ type Options struct {
 	// a Runtime sibling of Agent; Agent never owns or opens this module.
 	KnowledgeFactory knowledgemodulehost.Factory
 	// KnowledgeOptionsFactory assembles deployment-selected storage and provider
-	// ports after Runtime has resolved its durable Runtime and Workspace IDs.
+	// ports after Runtime has resolved its durable Runtime and Tenant IDs.
 	// Runtime supplies Identity and record authorization ports itself.
 	// With no KnowledgeFactory, only Options.Knowledge is accepted and it must
 	// implement contract.LibraryKnowledge. This installs scoped retrieval for
@@ -119,7 +119,7 @@ type Options struct {
 	ConversationToolsFactory toolsdk.ConversationToolFactory
 	ProjectExtensions        ProjectExtensionFactory
 	// ProjectHTTP mounts a project-owned router below /api/. Runtime injects a
-	// governed in-process Engine and keeps authentication and workspace policy
+	// governed in-process Engine and keeps authentication and tenant policy
 	// outside the project transport implementation.
 	ProjectHTTP runtimeengine.HTTPFactory
 	// ProjectHTTPAdapters contributes project-owned non-browser routes to the
@@ -134,28 +134,28 @@ type Options struct {
 	// No sample row is described in model.json or SQL.
 	DevelopmentData *DevelopmentDataOptions
 	// DevelopmentIdentity enables explicitly authored evaluation users while
-	// creating the first embedded Workspace. Runtime accepts it only in the
+	// creating the first embedded Tenant. Runtime accepts it only in the
 	// development environment and provisions the users in the same transaction
-	// as the Workspace. Production startup rejects it.
+	// as the Tenant. Production startup rejects it.
 	DevelopmentIdentity *DevelopmentIdentityOptions
 	Connectors          connector.ProviderSetFactory
 	// ConnectorProcesses is an explicit host policy for optional Provider
 	// subprocesses. The zero value denies every executable.
 	ConnectorProcesses ConnectorProcessPolicy
-	// AgentCodingWorkspace explicitly enables the local coding execution world.
+	// AgentCodingTenant explicitly enables the local coding execution world.
 	// Nil leaves filesystem, terminal, process and LSP tools unpublished. A
 	// non-Darwin deployment must explicitly select codingruntime.outer_sandbox
 	// only when its whole process is already inside a task container or VM.
-	AgentCodingWorkspace *codingruntime.Options
+	AgentCodingTenant *codingruntime.Options
 	// BlobStore and FileScanner are deployment-owned infrastructure adapters.
 	// They do not participate in project extension identity or receive business
 	// repositories. Nil selects Runtime's local filesystem and built-in scanner.
 	BlobStore   runtimefile.BlobStore
 	FileScanner runtimefile.FileScanner
-	// InitialWorkspaceCredentialDelivery is the process-local, one-shot sink
-	// used only while creating the first Workspace. It never becomes a Runtime
+	// InitialTenantCredentialDelivery is the process-local, one-shot sink
+	// used only while creating the first Tenant. It never becomes a Runtime
 	// HTTP, project model, audit, receipt, or logging surface.
-	InitialWorkspaceCredentialDelivery InitialWorkspaceCredentialDelivery
+	InitialTenantCredentialDelivery InitialTenantCredentialDelivery
 	// InstallationAdministratorCredentialDelivery is a startup-only seam for
 	// private acceptance environments. Production normally selects the
 	// create-only file sink through explicit process configuration.
@@ -198,33 +198,33 @@ type DevelopmentIdentityActor struct {
 	InitialPassword string
 }
 
-type InitialWorkspaceCredential struct {
-	WorkspaceID        string `json:"-"`
+type InitialTenantCredential struct {
+	TenantID           string `json:"-"`
 	CanonicalCode      string `json:"-"`
 	LoginID            string `json:"-"`
 	InitialPassword    string `json:"-"`
 	MustChangePassword bool   `json:"-"`
 }
 
-type InitialWorkspaceCredentialDeliveryAcknowledgment struct{ Accepted bool }
+type InitialTenantCredentialDeliveryAcknowledgment struct{ Accepted bool }
 
-type InitialWorkspaceCredentialDelivery interface {
-	DeliverInitialWorkspaceCredential(context.Context, InitialWorkspaceCredential) (InitialWorkspaceCredentialDeliveryAcknowledgment, error)
+type InitialTenantCredentialDelivery interface {
+	DeliverInitialTenantCredential(context.Context, InitialTenantCredential) (InitialTenantCredentialDeliveryAcknowledgment, error)
 }
 
-// InitialWorkspaceCredentialStager is an optional capability on the startup
+// InitialTenantCredentialStager is an optional capability on the startup
 // delivery sink. Stage must persist to a private store before returning nil.
-// A staged credential is usable only after its Workspace ID is observed in
+// A staged credential is usable only after its Tenant ID is observed in
 // the committed database. If initialization rolls back, a retry can replace it.
-type InitialWorkspaceCredentialStager interface {
-	StageInitialWorkspaceCredential(context.Context, InitialWorkspaceCredential) error
+type InitialTenantCredentialStager interface {
+	StageInitialTenantCredential(context.Context, InitialTenantCredential) error
 }
 
 type InstallationAdministratorCredential struct {
-	CanonicalWorkspaceCode string `json:"-"`
-	LoginID                string `json:"-"`
-	InitialPassword        string `json:"-"`
-	MustChangePassword     bool   `json:"-"`
+	CanonicalTenantCode string `json:"-"`
+	LoginID             string `json:"-"`
+	InitialPassword     string `json:"-"`
+	MustChangePassword  bool   `json:"-"`
 }
 
 type InstallationAdministratorCredentialDeliveryAcknowledgment struct{ Accepted bool }

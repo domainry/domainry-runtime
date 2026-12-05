@@ -27,12 +27,12 @@ type Principal struct {
 	ActiveBusinessProfile *BusinessProfileReference
 }
 
-// Workspace identifies the tenant boundary of one Action execution.
-type Workspace struct {
+// Tenant identifies the tenant boundary of one Action execution.
+type Tenant struct {
 	ID string
 }
 
-func (w Workspace) Valid() bool { return strings.TrimSpace(w.ID) != "" }
+func (w Tenant) Valid() bool { return strings.TrimSpace(w.ID) != "" }
 
 // ExecutionIdentity is the immutable trace and contract identity for one
 // Action invocation.

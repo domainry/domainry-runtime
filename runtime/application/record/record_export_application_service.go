@@ -93,7 +93,7 @@ func (s *RecordExportApplicationService) countPrepared(ctx context.Context, prep
 	if s.dependencies.NormalizeQuery != nil {
 		query = s.dependencies.NormalizeQuery(prepared.object, query, prepared.principal)
 	}
-	page, err := s.dependencies.Repository.ListRecords(ctx, prepared.principal.WorkspaceID, prepared.object, query)
+	page, err := s.dependencies.Repository.ListRecords(ctx, prepared.principal.TenantID, prepared.object, query)
 	if err != nil {
 		return 0, recordExportInternalError("count export records", err)
 	}
@@ -184,7 +184,7 @@ func (s *RecordExportApplicationService) prepareExport(ctx context.Context, obje
 	if !found {
 		return definitionmodel.ObjectSchema{}, nil, nil, recordExportError(apperror.KindNotFound, "backend.object.not_found", nil)
 	}
-	// recordAuthorizeQuery already rejects principals without a resolved workspace identity.
+	// recordAuthorizeQuery already rejects principals without a resolved tenant identity.
 	if !recordpolicy.RecordAllowsObjectAction(principal, objectKey, "export") {
 		s.audit(ctx, "record_export_denied", objectKey, principal, "Export permission denied", nil, nil, nil)
 		return definitionmodel.ObjectSchema{}, nil, nil, recordExportError(apperror.KindForbidden, "backend.permission.denied", nil)

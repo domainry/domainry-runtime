@@ -35,13 +35,13 @@ func scopedReferenceList(repository recordrepository.RecordRepository, allow fun
 	return func(ctx context.Context, objectKey string, query recordmodel.RecordListQuery, principal principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 		object := definitionmodel.ObjectSchema{Key: objectKey}
 		if raw, ok := query.Filters["record_id__in"].([]any); ok && len(raw) == 1 {
-			record, found, err := repository.GetRecord(ctx, principal.WorkspaceID, object, raw[0].(string))
+			record, found, err := repository.GetRecord(ctx, principal.TenantID, object, raw[0].(string))
 			if err != nil || !found || (allow != nil && !allow(principal, object, record)) {
 				return recordmodel.RecordPageResult{}, err
 			}
 			return recordmodel.RecordPageResult{Items: []recordmodel.Record{record}, Total: 1, Page: 1, PageSize: 1}, nil
 		}
-		page, err := repository.ListRecords(ctx, principal.WorkspaceID, object, query)
+		page, err := repository.ListRecords(ctx, principal.TenantID, object, query)
 		if err != nil {
 			return recordmodel.RecordPageResult{}, err
 		}

@@ -7,7 +7,7 @@ gateway, Knowledge SDK service or a repository.
 
 The request selects one library and an SDK `KnowledgeDocumentSnapshot`: exact
 document ID, content version, index generation, SHA256 and optional page/version.
-Runtime derives the current Runtime/Workspace/user/role from `ActionExecution`
+Runtime derives the current Runtime/Tenant/user/role from `ActionExecution`
 and permits the operation only during prewrite. No authority or source secret
 is accepted from the request. Runtime invokes the optional Knowledge Owner
 snapshot capability, then verifies the returned identity, versions and ready,

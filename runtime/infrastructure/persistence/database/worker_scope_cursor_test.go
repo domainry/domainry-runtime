@@ -27,7 +27,7 @@ func TestWorkerScopeOwnersRequireRegisteredRecoveryPolicy(t *testing.T) {
 		t.Fatal("unregistered worker scope owner accepted")
 	}
 	store := openMigrationEdgeStore(t)
-	if err := store.RegisterWorkerQueueScope(t.Context(), store.DB(), "unregistered", "workspace-a", "now"); err == nil {
+	if err := store.RegisterWorkerQueueScope(t.Context(), store.DB(), "unregistered", "tenant-a", "now"); err == nil {
 		t.Fatal("unregistered worker scope owner wrote durable state")
 	}
 }
@@ -38,25 +38,25 @@ func TestWorkerQueueScopePageRotatesThroughBoundedWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	for index := 0; index < 70; index++ {
-		key := fmt.Sprintf("workspace-%03d", index)
+		key := fmt.Sprintf("tenant-%03d", index)
 		if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _worker_scopes (id, owner, scope_key, updated_at) VALUES (?, ?, ?, ?)`, key, WorkerScopeOwnerNotificationInbox, key, int64(index)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	first, err := store.WorkerQueueScopePage(t.Context(), store.DB(), WorkerScopeOwnerNotificationInbox, 32)
-	if err != nil || len(first) != 32 || first[0] != "workspace-000" || first[31] != "workspace-031" {
+	if err != nil || len(first) != 32 || first[0] != "tenant-000" || first[31] != "tenant-031" {
 		t.Fatalf("first=%v err=%v", first, err)
 	}
 	second, err := store.WorkerQueueScopePage(t.Context(), store.DB(), WorkerScopeOwnerNotificationInbox, 32)
-	if err != nil || len(second) != 32 || second[0] != "workspace-032" || second[31] != "workspace-063" {
+	if err != nil || len(second) != 32 || second[0] != "tenant-032" || second[31] != "tenant-063" {
 		t.Fatalf("second=%v err=%v", second, err)
 	}
 	third, err := store.WorkerQueueScopePage(t.Context(), store.DB(), WorkerScopeOwnerNotificationInbox, 32)
-	if err != nil || len(third) != 6 || third[0] != "workspace-064" || third[5] != "workspace-069" {
+	if err != nil || len(third) != 6 || third[0] != "tenant-064" || third[5] != "tenant-069" {
 		t.Fatalf("third=%v err=%v", third, err)
 	}
 	wrapped, err := store.WorkerQueueScopePage(t.Context(), store.DB(), WorkerScopeOwnerNotificationInbox, 32)
-	if err != nil || len(wrapped) != 32 || wrapped[0] != "workspace-000" {
+	if err != nil || len(wrapped) != 32 || wrapped[0] != "tenant-000" {
 		t.Fatalf("wrapped=%v err=%v", wrapped, err)
 	}
 }
@@ -67,7 +67,7 @@ func TestWorkerQueueScopePageWrapsWithoutEmptyPollAtExactWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for index := 0; index < 32; index++ {
-		key := fmt.Sprintf("workspace-%03d", index)
+		key := fmt.Sprintf("tenant-%03d", index)
 		if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _worker_scopes (id, owner, scope_key, updated_at) VALUES (?, ?, ?, ?)`, key, WorkerScopeOwnerNotificationInbox, key, int64(index)); err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestWorkerQueueScopePageWrapsWithoutEmptyPollAtExactWindow(t *testing.T) {
 		t.Fatalf("first=%v err=%v", first, err)
 	}
 	wrapped, err := store.WorkerQueueScopePage(t.Context(), store.DB(), WorkerScopeOwnerNotificationInbox, 32)
-	if err != nil || len(wrapped) != 32 || wrapped[0] != "workspace-000" {
+	if err != nil || len(wrapped) != 32 || wrapped[0] != "tenant-000" {
 		t.Fatalf("wrapped=%v err=%v", wrapped, err)
 	}
 }

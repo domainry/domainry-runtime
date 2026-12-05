@@ -95,16 +95,16 @@ func classifyHTTP(method, path string) (string, string) {
 	}
 	if (strings.HasPrefix(path, "/notification/inbox") || strings.HasPrefix(path, "/notification/inbox")) &&
 		(strings.HasSuffix(path, "/read") || strings.HasSuffix(path, "/unread") || strings.HasSuffix(path, "/archive") || strings.HasSuffix(path, "/restore") || strings.HasSuffix(path, "/read-all") || method == "DELETE") {
-		return "natural_key", "workspace plus current user, notification or saved-view identity, and target mailbox state"
+		return "natural_key", "tenant plus current user, notification or saved-view identity, and target mailbox state"
 	}
 	if method == "PUT" {
-		return "natural_key", "workspace plus stable path resource"
+		return "natural_key", "tenant plus stable path resource"
 	}
 	if strings.HasPrefix(path, "/records/") && strings.Contains(path, "/") && (method == "PATCH" || method == "DELETE") {
 		return "caller_key_required", "Idempotency-Key header"
 	}
 	if method == "PATCH" || method == "DELETE" {
-		return "optimistic_only", "workspace plus resource identity and expected version"
+		return "optimistic_only", "tenant plus resource identity and expected version"
 	}
 	return "caller_key_required", "Idempotency-Key header"
 }
@@ -185,7 +185,7 @@ func isMutationMethod(name string) bool {
 
 func classifyApplicationCommand(owner, name string) (string, string) {
 	if owner == "report" && name == "PrepareResolvedExport" {
-		return "caller_key_required", "Report prepare caller key scoped by workspace, requester, report object, and audit"
+		return "caller_key_required", "Report prepare caller key scoped by tenant, requester, report object, and audit"
 	}
 	if owner == "dispatch" && name == "Execute" {
 		return "system_key_required", "upstream operation and resolved target identity"
@@ -200,7 +200,7 @@ func classifyApplicationCommand(owner, name string) (string, string) {
 	}
 	for _, prefix := range []string{"Set", "Update", "Upsert", "Delete", "Disable", "Enable", "Save"} {
 		if strings.HasPrefix(name, prefix) {
-			return "optimistic_only", "workspace plus aggregate identity and expected version"
+			return "optimistic_only", "tenant plus aggregate identity and expected version"
 		}
 	}
 	return "caller_key_required", "use-case key propagated from transport or parent execution"
@@ -210,14 +210,14 @@ func workerEntries() []inventoryEntry {
 	return []inventoryEntry{
 		{kind: "worker", owner: "workflow", entrypoint: "StartWorkflowWorker", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "workflow execution/process/node attempt identity"},
 		{kind: "worker", owner: "scheduler", entrypoint: "SchedulerBinding.Start", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Scheduler-owned definition/window/run identity"},
-		{kind: "worker", owner: "recordtimer", entrypoint: "startRecordTimerWorker -> RecordTimers.ProcessDueForAllWorkspaces", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Record Timer identity plus fencing token"},
-		{kind: "worker", owner: "integration", entrypoint: "StartIntegrationEventWorker -> LocalWorkers.ProcessDueEvents", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Integration-owned workspace/provider/external event identity"},
+		{kind: "worker", owner: "recordtimer", entrypoint: "startRecordTimerWorker -> RecordTimers.ProcessDueForAllTenants", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Record Timer identity plus fencing token"},
+		{kind: "worker", owner: "integration", entrypoint: "StartIntegrationEventWorker -> LocalWorkers.ProcessDueEvents", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Integration-owned tenant/provider/external event identity"},
 		{kind: "worker", owner: "runtime", entrypoint: "StartPublicationHandoffWorker", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Runtime publication message and deduplication identity"},
 		{kind: "worker", owner: "notification", entrypoint: "StartNotificationPublicationWorker", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "publication request identity"},
-		{kind: "worker", owner: "notification", entrypoint: "startNotificationInboxWorker", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "workspace plus source and source_event_id materialization identity"},
+		{kind: "worker", owner: "notification", entrypoint: "startNotificationInboxWorker", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "tenant plus source and source_event_id materialization identity"},
 		{kind: "worker", owner: "integration", entrypoint: "startConnectorProviderBackgroundWorker -> LocalWorkers.ProcessDueProviderTasks", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Integration-owned Provider task and fencing identity"},
 		{kind: "worker", owner: "integration", entrypoint: "startIntegrationInvocationReconciliationWorker -> LocalWorkers.ProcessDueReconciliations", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "system_key_required", keySource: "Integration-owned invocation and reconciliation attempt identity"},
-		{kind: "worker", owner: "integration", entrypoint: "startIntegrationCredentialExpiryWorker -> LocalWorkers.ProcessDueCredentialExpirations", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "natural_key", keySource: "Integration-owned workspace and secret identity"},
+		{kind: "worker", owner: "integration", entrypoint: "startIntegrationCredentialExpiryWorker -> LocalWorkers.ProcessDueCredentialExpirations", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "natural_key", keySource: "Integration-owned tenant and secret identity"},
 		{kind: "worker", owner: "metadata", entrypoint: "startMetadataSnapshotWatcher", source: "runtime/bootstrap/runtime/worker_lifecycle.go", decision: "natural_key", keySource: "latest durable metadata revision"},
 	}
 }

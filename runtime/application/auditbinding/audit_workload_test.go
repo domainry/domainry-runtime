@@ -10,7 +10,7 @@ import (
 
 func TestAuditBuildEventPreservesWorkflowWorkloadLineage(t *testing.T) {
 	principal := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace", UserID: "workflow:customer_sync", RoleKey: "customer_sync_service",
+		Known: true, TenantID: "tenant", UserID: "workflow:customer_sync", RoleKey: "customer_sync_service",
 		Workload: &identitysdk.WorkflowWorkloadPrincipalContext{
 			WorkflowKey: "customer_sync", DefinitionVersionID: "version-2", DefinitionVersion: 2,
 			ReleaseID: "release-2", ReleaseDigest: "digest-2", TaskID: "task-2", SourceEventID: "event-2", InitiatorSubjectID: "member-2",
@@ -39,7 +39,7 @@ func TestAuditBuildEventPreservesWorkflowWorkloadLineage(t *testing.T) {
 
 func TestAuditBuildEventUsesTrustedActorOrganization(t *testing.T) {
 	principal := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace", UserID: "member-1", OrgID: "team-1",
+		Known: true, TenantID: "tenant", UserID: "member-1", OrgID: "team-1",
 	}, "request-1")
 	metadata := map[string]any{"actor_org_id": "other-team", "source": "crm"}
 	event := AuditBuildEvent(t.Context(), "record_created", "crm_note", "note-1", principal, "Created note", nil, nil, metadata)

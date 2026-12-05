@@ -34,64 +34,64 @@ func TestWorkflowProcessStoreSQLFailures(t *testing.T) {
 		state workflowSQLState
 		run   func(WorkflowProcessStore) error
 	}{
-		{"update process exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateProcess(t.Context(), "workspace", process) }},
-		{"update process rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateProcess(t.Context(), "workspace", process) }},
+		{"update process exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateProcess(t.Context(), "tenant", process) }},
+		{"update process rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateProcess(t.Context(), "tenant", process) }},
 		{"list process query", queryError, func(store WorkflowProcessStore) error {
-			_, err := store.ListProcesses(t.Context(), "workspace", workflowmodel.WorkflowProcessFilter{})
+			_, err := store.ListProcesses(t.Context(), "tenant", workflowmodel.WorkflowProcessFilter{})
 			return err
 		}},
 		{"list process scan", rowError, func(store WorkflowProcessStore) error {
-			_, err := store.ListProcesses(t.Context(), "workspace", workflowmodel.WorkflowProcessFilter{})
+			_, err := store.ListProcesses(t.Context(), "tenant", workflowmodel.WorkflowProcessFilter{})
 			return err
 		}},
 		{"list process rows", terminalError, func(store WorkflowProcessStore) error {
-			_, err := store.ListProcesses(t.Context(), "workspace", workflowmodel.WorkflowProcessFilter{})
+			_, err := store.ListProcesses(t.Context(), "tenant", workflowmodel.WorkflowProcessFilter{})
 			return err
 		}},
 		{"list node query", queryError, func(store WorkflowProcessStore) error {
-			_, err := store.ListNodes(t.Context(), "workspace", process.ProcessID)
+			_, err := store.ListNodes(t.Context(), "tenant", process.ProcessID)
 			return err
 		}},
 		{"list node scan", rowError, func(store WorkflowProcessStore) error {
-			_, err := store.ListNodes(t.Context(), "workspace", process.ProcessID)
+			_, err := store.ListNodes(t.Context(), "tenant", process.ProcessID)
 			return err
 		}},
 		{"list node rows", terminalError, func(store WorkflowProcessStore) error {
-			_, err := store.ListNodes(t.Context(), "workspace", process.ProcessID)
+			_, err := store.ListNodes(t.Context(), "tenant", process.ProcessID)
 			return err
 		}},
-		{"update node rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateNode(t.Context(), "workspace", node) }},
+		{"update node rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateNode(t.Context(), "tenant", node) }},
 		{"list task query", queryError, func(store WorkflowProcessStore) error {
-			_, err := store.ListTasks(t.Context(), "workspace", process.ProcessID, "", "", 10)
+			_, err := store.ListTasks(t.Context(), "tenant", process.ProcessID, "", "", 10)
 			return err
 		}},
 		{"list task scan", rowError, func(store WorkflowProcessStore) error {
-			_, err := store.ListTasks(t.Context(), "workspace", process.ProcessID, "", "", 10)
+			_, err := store.ListTasks(t.Context(), "tenant", process.ProcessID, "", "", 10)
 			return err
 		}},
 		{"list task rows", terminalError, func(store WorkflowProcessStore) error {
-			_, err := store.ListTasks(t.Context(), "workspace", process.ProcessID, "", "", 10)
+			_, err := store.ListTasks(t.Context(), "tenant", process.ProcessID, "", "", 10)
 			return err
 		}},
-		{"update task rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateTask(t.Context(), "workspace", task) }},
+		{"update task rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error { return store.UpdateTask(t.Context(), "tenant", task) }},
 		{"decide exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowProcessStore) error {
-			_, _, err := store.DecideTask(t.Context(), "workspace", task.TaskID, "user", "approve", "", "now")
+			_, _, err := store.DecideTask(t.Context(), "tenant", task.TaskID, "user", "approve", "", "now")
 			return err
 		}},
 		{"decide rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowProcessStore) error {
-			_, _, err := store.DecideTask(t.Context(), "workspace", task.TaskID, "user", "approve", "", "now")
+			_, _, err := store.DecideTask(t.Context(), "tenant", task.TaskID, "user", "approve", "", "now")
 			return err
 		}},
 		{"list event query", queryError, func(store WorkflowProcessStore) error {
-			_, err := store.ListEvents(t.Context(), "workspace", process.ProcessID, 10)
+			_, err := store.ListEvents(t.Context(), "tenant", process.ProcessID, 10)
 			return err
 		}},
 		{"list event scan", rowError, func(store WorkflowProcessStore) error {
-			_, err := store.ListEvents(t.Context(), "workspace", process.ProcessID, 10)
+			_, err := store.ListEvents(t.Context(), "tenant", process.ProcessID, 10)
 			return err
 		}},
 		{"list event rows", terminalError, func(store WorkflowProcessStore) error {
-			_, err := store.ListEvents(t.Context(), "workspace", process.ProcessID, 10)
+			_, err := store.ListEvents(t.Context(), "tenant", process.ProcessID, 10)
 			return err
 		}},
 	}
@@ -107,7 +107,7 @@ func TestWorkflowProcessStoreSQLFailures(t *testing.T) {
 func TestWorkflowProcessStatusFilterFinalConditions(t *testing.T) {
 	store := workflowProcessFailureStore(t, &workflowSQLState{})
 	for _, statuses := range [][]string{{"", "open"}, {""}} {
-		if _, err := store.ListProcesses(t.Context(), "workspace", workflowmodel.WorkflowProcessFilter{Statuses: statuses}); err != nil {
+		if _, err := store.ListProcesses(t.Context(), "tenant", workflowmodel.WorkflowProcessFilter{Statuses: statuses}); err != nil {
 			t.Fatalf("statuses=%v error=%v", statuses, err)
 		}
 	}
@@ -125,54 +125,54 @@ func TestWorkflowWorkerStoreSQLFailures(t *testing.T) {
 		run   func(WorkflowWorkerStore) error
 	}{
 		{"list execution query", queryError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListExecutions(t.Context(), "workspace", 10)
+			_, err := store.ListExecutions(t.Context(), "tenant", 10)
 			return err
 		}},
 		{"list execution scan", rowError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListExecutions(t.Context(), "workspace", 10)
+			_, err := store.ListExecutions(t.Context(), "tenant", 10)
 			return err
 		}},
 		{"list execution rows", terminalError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListExecutions(t.Context(), "workspace", 10)
+			_, err := store.ListExecutions(t.Context(), "tenant", 10)
 			return err
 		}},
 		{"conditional exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error {
-			_, err := store.UpdateExecutionWhere(t.Context(), "workspace", execution, nil)
+			_, err := store.UpdateExecutionWhere(t.Context(), "tenant", execution, nil)
 			return err
 		}},
 		{"conditional rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error {
-			_, err := store.UpdateExecutionWhere(t.Context(), "workspace", execution, nil)
+			_, err := store.UpdateExecutionWhere(t.Context(), "tenant", execution, nil)
 			return err
 		}},
 		{"list task query", queryError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListTasks(t.Context(), "workspace", "", "", "", 10)
+			_, err := store.ListTasks(t.Context(), "tenant", "", "", "", 10)
 			return err
 		}},
 		{"list task scan", rowError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListTasks(t.Context(), "workspace", "", "", "", 10)
+			_, err := store.ListTasks(t.Context(), "tenant", "", "", "", 10)
 			return err
 		}},
 		{"list task rows", terminalError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListTasks(t.Context(), "workspace", "", "", "", 10)
+			_, err := store.ListTasks(t.Context(), "tenant", "", "", "", 10)
 			return err
 		}},
 		{"list event query", queryError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListProcessEvents(t.Context(), "workspace", "process", 10)
+			_, err := store.ListProcessEvents(t.Context(), "tenant", "process", 10)
 			return err
 		}},
 		{"list event scan", rowError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListProcessEvents(t.Context(), "workspace", "process", 10)
+			_, err := store.ListProcessEvents(t.Context(), "tenant", "process", 10)
 			return err
 		}},
 		{"list event rows", terminalError, func(store WorkflowWorkerStore) error {
-			_, err := store.ListProcessEvents(t.Context(), "workspace", "process", 10)
+			_, err := store.ListProcessEvents(t.Context(), "tenant", "process", 10)
 			return err
 		}},
 		{"insert event", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error {
-			return store.InsertProcessEvent(t.Context(), "workspace", workflowmodel.WorkflowProcessEvent{})
+			return store.InsertProcessEvent(t.Context(), "tenant", workflowmodel.WorkflowProcessEvent{})
 		}},
-		{"update row exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error { return store.UpdateTask(t.Context(), "workspace", task) }},
-		{"update row rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error { return store.UpdateTask(t.Context(), "workspace", task) }},
+		{"update row exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error { return store.UpdateTask(t.Context(), "tenant", task) }},
+		{"update row rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowWorkerStore) error { return store.UpdateTask(t.Context(), "tenant", task) }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -192,30 +192,30 @@ func TestWorkflowDecisionStoreTransactionFailures(t *testing.T) {
 		run   func(WorkflowDecisionStore) error
 	}{
 		{"decision begin", workflowSQLState{beginErr: errWorkflowSQL}, func(store WorkflowDecisionStore) error {
-			_, err := store.CommitWorkflowDecision(t.Context(), transactionmodel.WorkflowDecisionCommit{WorkspaceID: "workspace"})
+			_, err := store.CommitWorkflowDecision(t.Context(), transactionmodel.WorkflowDecisionCommit{TenantID: "tenant"})
 			return err
 		}},
 		{"decision commit", workflowSQLState{commitErr: errWorkflowSQL, execSteps: []workflowSQLExecStep{{rows: 1}}}, func(store WorkflowDecisionStore) error {
-			_, err := store.CommitWorkflowDecision(t.Context(), transactionmodel.WorkflowDecisionCommit{WorkspaceID: "workspace", DecidedTask: workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "user"}})
+			_, err := store.CommitWorkflowDecision(t.Context(), transactionmodel.WorkflowDecisionCommit{TenantID: "tenant", DecidedTask: workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "user"}})
 			return err
 		}},
 		{"state begin", workflowSQLState{beginErr: errWorkflowSQL}, func(store WorkflowDecisionStore) error {
-			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace"})
+			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant"})
 		}},
 		{"state update exec", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowDecisionStore) error {
-			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace", UpdateNodes: []workflowmodel.WorkflowNodeInstance{{NodeInstanceID: "node"}}})
+			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant", UpdateNodes: []workflowmodel.WorkflowNodeInstance{{NodeInstanceID: "node"}}})
 		}},
 		{"state update rows", workflowSQLState{execSteps: []workflowSQLExecStep{{rowsErr: errWorkflowSQL}}}, func(store WorkflowDecisionStore) error {
-			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace", UpdateNodes: []workflowmodel.WorkflowNodeInstance{{NodeInstanceID: "node"}}})
+			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant", UpdateNodes: []workflowmodel.WorkflowNodeInstance{{NodeInstanceID: "node"}}})
 		}},
 		{"state insert node", workflowSQLState{execSteps: []workflowSQLExecStep{{err: errWorkflowSQL}}}, func(store WorkflowDecisionStore) error {
-			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace", InsertNodes: []workflowmodel.WorkflowNodeInstance{{NodeInstanceID: "node"}}})
+			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant", InsertNodes: []workflowmodel.WorkflowNodeInstance{{NodeInstanceID: "node"}}})
 		}},
 		{"state insert execution encoding", workflowSQLState{}, func(store WorkflowDecisionStore) error {
-			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace", InsertExecutions: []workflowmodel.WorkflowExecution{{ExecutionID: "execution", Action: map[string]any{"bad": make(chan int)}}}})
+			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant", InsertExecutions: []workflowmodel.WorkflowExecution{{ExecutionID: "execution", Action: map[string]any{"bad": make(chan int)}}}})
 		}},
 		{"state commit", workflowSQLState{commitErr: errWorkflowSQL}, func(store WorkflowDecisionStore) error {
-			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace"})
+			return store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant"})
 		}},
 	}
 	for _, test := range tests {
@@ -247,7 +247,7 @@ func TestWorkflowStateCommitSuccessfulOptionalWrites(t *testing.T) {
 	store.db = db
 	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution"}
 	if err := store.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{
-		WorkspaceID:       "workspace",
+		TenantID:          "tenant",
 		Events:            []workflowmodel.WorkflowProcessEvent{{EventID: "event"}},
 		WorkflowExecution: &execution,
 	}); err != nil {
@@ -257,11 +257,11 @@ func TestWorkflowStateCommitSuccessfulOptionalWrites(t *testing.T) {
 
 func TestWorkflowProcessStoreLimitExtremes(t *testing.T) {
 	taskStore := workflowProcessFailureStore(t, &workflowSQLState{})
-	if _, err := taskStore.ListTasks(t.Context(), "workspace", "", "", "", 501); err != nil {
+	if _, err := taskStore.ListTasks(t.Context(), "tenant", "", "", "", 501); err != nil {
 		t.Fatal(err)
 	}
 	eventStore := workflowProcessFailureStore(t, &workflowSQLState{})
-	if _, err := eventStore.ListEvents(t.Context(), "workspace", "process", 0); err != nil {
+	if _, err := eventStore.ListEvents(t.Context(), "tenant", "process", 0); err != nil {
 		t.Fatal(err)
 	}
 }

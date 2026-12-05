@@ -119,7 +119,7 @@ func openCompositionIdentity(t *testing.T, store *RuntimeStore) {
 		AuditFactory:    auditmodule.NewFactory(auditmodule.Options{}),
 		MetadataFactory: metadatamodule.NewFactory(),
 	}).OpenWithDatabase(
-		t.Context(), identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"},
+		t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"},
 		identitysdk.DatabaseHandle{Pool: store.DB(), Driver: store.Driver(), Schema: store.DatabaseSchema(), Migrations: store, ModuleMigrations: store},
 	)
 	if err != nil {

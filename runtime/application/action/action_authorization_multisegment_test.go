@@ -22,7 +22,7 @@ func TestActionAuthorizationMultiSegmentPermissionKeyConsistent(t *testing.T) {
 		ObjectKey: "ticket",
 		Kind:      "transition_state",
 	}
-	granted := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{UserID: "agent_wang", WorkspaceID: "ws1", Known: true}}, accessfixture.Bundle{
+	granted := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{UserID: "agent_wang", TenantID: "ws1", Known: true}}, accessfixture.Bundle{
 		Key:         "support_agent",
 		Permissions: []string{"ticket.read", "ticket.transition.start"},
 		FunctionGrants: []accessfixture.FunctionGrantFixture{{

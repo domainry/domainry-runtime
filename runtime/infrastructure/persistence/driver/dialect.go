@@ -29,7 +29,7 @@ type EngineProfile interface {
 	ManagedDatabaseMarkerEnabled() bool
 	ColumnDefinition(string) string
 	ApplicationTablesQuery(ormdialect.Renderer, string) SchemaQuery
-	WorkspaceTablesQuery(ormdialect.Renderer, string) SchemaQuery
+	TenantTablesQuery(ormdialect.Renderer, string) SchemaQuery
 	TableExistsQuery(ormdialect.Renderer, string, string) SchemaQuery
 	IndexesQuery(ormdialect.Renderer, string, string) SchemaQuery
 	InspectModuleSchemaTable(context.Context, SchemaDatabase, ormdialect.Renderer, string, string) (ModuleSchemaTable, bool, error)
@@ -84,7 +84,7 @@ type SchemaProfile interface {
 	ManagedDatabaseMarkerEnabled() bool
 	ColumnDefinition(string) string
 	ApplicationTablesQuery(ormdialect.Renderer, string) SchemaQuery
-	WorkspaceTablesQuery(ormdialect.Renderer, string) SchemaQuery
+	TenantTablesQuery(ormdialect.Renderer, string) SchemaQuery
 	TableExistsQuery(ormdialect.Renderer, string, string) SchemaQuery
 	IndexesQuery(ormdialect.Renderer, string, string) SchemaQuery
 	InspectModuleSchemaTable(context.Context, SchemaDatabase, ormdialect.Renderer, string, string) (ModuleSchemaTable, bool, error)

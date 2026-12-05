@@ -52,7 +52,7 @@ func AutomationFindBeforeCreateReplay(ctx context.Context, rules []automationmod
 			query.RootObjectKey = object.Key
 			query.ScopeExpression = scope
 		}
-		page, err := repository.ListRecords(ctx, principal.WorkspaceID, object, query)
+		page, err := repository.ListRecords(ctx, principal.TenantID, object, query)
 		if err != nil {
 			return recordmodel.Record{}, false, automationError(apperror.KindInternal, "backend.internal", err, "operation", "find automation create replay")
 		}
@@ -71,7 +71,7 @@ func AutomationFindBeforeCreateReplay(ctx context.Context, rules []automationmod
 	return recordmodel.Record{}, false, nil
 }
 
-func AutomationAfterOutbox(rules []automationmodel.AutomationRuleSchema, objectKey, operation string, before map[string]any, record recordmodel.Record, principal principalmodel.Principal, workspaceID string) []publicationmodel.Message {
+func AutomationAfterOutbox(rules []automationmodel.AutomationRuleSchema, objectKey, operation string, before map[string]any, record recordmodel.Record, principal principalmodel.Principal, tenantID string) []publicationmodel.Message {
 	matched := automationdomain.MatchingRules(rules, objectKey, "after", operation, before, record.Data)
 	messages := make([]publicationmodel.Message, 0, len(matched))
 	for _, rule := range matched {
@@ -84,17 +84,17 @@ func AutomationAfterOutbox(rules []automationmodel.AutomationRuleSchema, objectK
 			CausationID: causationID, IdentityPolicy: "revalidate_initiator",
 			AutomationDepth: principal.AutomationDepth, VisitedRuleKeys: append([]string(nil), principal.VisitedRuleKeys...), OccurredAt: time.Now().UTC().Format(time.RFC3339),
 		}
-		messages = append(messages, publicationmodel.Message{MessageID: eventID, WorkspaceID: workspaceID, ConnectorKey: "__automation__", Operation: rule.Key, Status: "queued", EventID: eventID, RequestRef: principal.RequestID, DedupKey: eventID, CreatedBy: principal.UserID, Payload: automationdomain.LifecycleEventPayload(event)})
+		messages = append(messages, publicationmodel.Message{MessageID: eventID, TenantID: tenantID, ConnectorKey: "__automation__", Operation: rule.Key, Status: "queued", EventID: eventID, RequestRef: principal.RequestID, DedupKey: eventID, CreatedBy: principal.UserID, Payload: automationdomain.LifecycleEventPayload(event)})
 	}
 	return messages
 }
 
 func (s *AutomationApplicationService) ExecuteOutboxMessage(ctx context.Context, message publicationmodel.Message) error {
-	workspaceID, err := principalmodel.NewWorkspaceID(message.WorkspaceID)
+	tenantID, err := principalmodel.NewTenantID(message.TenantID)
 	if err != nil {
-		return automationError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return automationError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID.String())
+	ctx = requestcontext.WithTenantID(ctx, tenantID.String())
 	event := automationdomain.LifecycleEventFromPayload(message.Payload)
 	rule := event.Rule
 	if strings.TrimSpace(rule.Key) == "" || rule.Key != event.RuleKey || !rule.Enabled || rule.Trigger.Phase != "after" {
@@ -103,7 +103,7 @@ func (s *AutomationApplicationService) ExecuteOutboxMessage(ctx context.Context,
 	record := event.Record
 	automationruntime.AutomationBindRecordVersion(&record, event.RecordVersion)
 	principal := s.principal(ctx, event.ActorUserID, event.ActorRoleKey, "")
-	principal.WorkspaceID = workspaceID.String()
+	principal.TenantID = tenantID.String()
 	if automationAuthorizeCommand(principal) != nil || strings.TrimSpace(principal.RoleKey) != strings.TrimSpace(event.ActorRoleKey) {
 		return automationError(apperror.KindForbidden, "backend.automation.identity_revoked", nil, "rule", event.RuleKey, "actor", event.ActorUserID)
 	}
@@ -142,7 +142,7 @@ func (s *AutomationApplicationService) ExecuteOutboxMessage(ctx context.Context,
 	} else if s.commitNotification != nil {
 		err = s.commitNotification.CommitAutomationExecution(ctx, execution)
 	} else if s.executionRepo != nil {
-		_, err = s.executionRepo.InsertExecution(ctx, execution.WorkspaceID, execution)
+		_, err = s.executionRepo.InsertExecution(ctx, execution.TenantID, execution)
 	}
 	if err != nil {
 		return automationError(apperror.KindInternal, "backend.automation.execution_commit_failed", err, "rule", rule.Key)
@@ -162,7 +162,7 @@ func (s *AutomationApplicationService) terminalResultNotification(rule automatio
 	}
 	sourceID := "automation:" + trace.ExecutionID + ":" + status
 	intent := notificationmodel.NotificationIntent{
-		WorkspaceID: principal.WorkspaceID, SourceEventID: sourceID, EventType: "automation.execution." + status,
+		TenantID: principal.TenantID, SourceEventID: sourceID, EventType: "automation.execution." + status,
 		RecipientUserIDs: []string{principal.UserID}, SubjectType: "automation_rule", SubjectID: rule.Key, DedupeKey: sourceID,
 		OccurredAt: time.Now().UTC().Format(time.RFC3339Nano), Variables: map[string]any{"rule_key": rule.Key, "object_key": rule.ObjectKey, "execution_id": trace.ExecutionID, "status": trace.Status, "error_code": trace.ErrorCode},
 	}

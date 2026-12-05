@@ -7,7 +7,7 @@ import (
 	publicresourcemodel "github.com/domainry/domainry-runtime/runtime/domain/publicresource/model"
 )
 
-// Repository performs only the exact cross-workspace capability-key lookup
+// Repository performs only the exact cross-tenant capability-key lookup
 // declared by a code-owned public resource. It is intentionally not a generic
 // anonymous Record repository.
 type Repository interface {

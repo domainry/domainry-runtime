@@ -20,7 +20,7 @@ func TestRuntimeStatusSkipsUnselectedNativeReceiptTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := NewRuntimeStatusStore(store)
-	if _, err := status.IdempotencyOperationalStatus(t.Context(), "workspace-minimal", time.Now()); err != nil {
+	if _, err := status.IdempotencyOperationalStatus(t.Context(), "tenant-minimal", time.Now()); err != nil {
 		t.Fatalf("minimal Runtime status queried an unselected receipt table: %v", err)
 	}
 	if _, err := status.RunIdempotencyCleanup(t.Context(), deploymentmodel.IdempotencyCleanupRequest{LeaseOwner: "runtime-minimal", Now: time.Now()}); err != nil {

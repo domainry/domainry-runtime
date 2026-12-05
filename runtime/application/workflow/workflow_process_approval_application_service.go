@@ -19,7 +19,7 @@ import (
 )
 
 func (e *WorkflowProcessEngine) createApprovalTasks(ctx context.Context, process workflowmodel.WorkflowProcessInstance, node definitionmodel.WorkflowGraphNode, nodeInstance workflowmodel.WorkflowNodeInstance, principal principalmodel.Principal) (int, error) {
-	ctx = requestcontext.WithWorkspaceID(ctx, process.WorkspaceID)
+	ctx = requestcontext.WithTenantID(ctx, process.TenantID)
 	assignees, err := e.resolveApprovalAssignees(ctx, process, node, principal)
 	if err != nil {
 		return 0, err
@@ -73,7 +73,7 @@ func (e *WorkflowProcessEngine) createApprovalTasks(ctx context.Context, process
 		if err := e.scheduleApprovalDeadlineTimers(ctx, process, task, contract, nowTime); err != nil {
 			return 0, err
 		}
-		e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, task.TaskID, "task_created", "system", task.Title, map[string]any{"assignee_user_id": assignee.UserID, "assignee_role_key": assignee.RoleKey, "resolver_key": assignee.ResolverKey, "assignee_evidence": assignee.Evidence, "mode": mode, "sequence": task.Sequence})
+		e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, task.TaskID, "task_created", "system", task.Title, map[string]any{"assignee_user_id": assignee.UserID, "assignee_role_key": assignee.RoleKey, "resolver_key": assignee.ResolverKey, "assignee_evidence": assignee.Evidence, "mode": mode, "sequence": task.Sequence})
 	}
 	return len(assignees), nil
 }
@@ -91,7 +91,7 @@ func (e *WorkflowProcessEngine) scheduleApprovalDeadlineTimers(ctx context.Conte
 	}
 	schedule := func(phase string, at time.Time) error {
 		_, scheduleErr := e.runtime.dependencies.ApprovalDeadlineTimers.ScheduleWorkflowApprovalDeadlineTimer(ctx, WorkflowApprovalDeadlineTimerRequest{
-			WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, NodeID: task.NodeID, TaskID: task.TaskID,
+			TenantID: process.TenantID, ProcessID: process.ProcessID, NodeID: task.NodeID, TaskID: task.TaskID,
 			Phase: phase, DueAt: at, CreatedAt: createdAt,
 		})
 		if scheduleErr != nil {
@@ -123,7 +123,7 @@ type ResolvedAssignee struct {
 }
 
 func (e *WorkflowProcessEngine) resolveApprovalAssignees(ctx context.Context, process workflowmodel.WorkflowProcessInstance, node definitionmodel.WorkflowGraphNode, principal principalmodel.Principal) ([]ResolvedAssignee, error) {
-	ctx = requestcontext.WithWorkspaceID(ctx, process.WorkspaceID)
+	ctx = requestcontext.WithTenantID(ctx, process.TenantID)
 	if e.runtime.dependencies.Identity == nil {
 		return nil, badRequest("backend.workflow.approval_identity_unavailable")
 	}
@@ -353,7 +353,7 @@ func (e *WorkflowProcessEngine) followWorkflowAssigneeRelations(ctx context.Cont
 	if e.runtime.dependencies.RecordReader == nil || e.runtime.dependencies.ObjectMap == nil {
 		return nil, internalError("resolve workflow assignee relation", fmt.Errorf("workflow record reader is required"))
 	}
-	root, err := e.workflowAssigneeRecord(ctx, process.WorkspaceID, strings.TrimSpace(process.ObjectKey), strings.TrimSpace(process.RecordID), principal)
+	root, err := e.workflowAssigneeRecord(ctx, process.TenantID, strings.TrimSpace(process.ObjectKey), strings.TrimSpace(process.RecordID), principal)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ func (e *WorkflowProcessEngine) followWorkflowAssigneeRelations(ctx context.Cont
 				return nil, badRequest("backend.workflow.resolver_field_type_invalid", "field", record.ObjectKey+"."+fieldKey)
 			}
 			for _, recordID := range workflowAssigneeUserIDs(record.Data[fieldKey]) {
-				target, readErr := e.workflowAssigneeRecord(ctx, process.WorkspaceID, targetObjectKey, recordID, principal)
+				target, readErr := e.workflowAssigneeRecord(ctx, process.TenantID, targetObjectKey, recordID, principal)
 				if readErr != nil {
 					return nil, readErr
 				}
@@ -386,12 +386,12 @@ func (e *WorkflowProcessEngine) followWorkflowAssigneeRelations(ctx context.Cont
 	return records, nil
 }
 
-func (e *WorkflowProcessEngine) workflowAssigneeRecord(ctx context.Context, workspaceID, objectKey, recordID string, principal principalmodel.Principal) (workflowAssigneeRelatedRecord, error) {
+func (e *WorkflowProcessEngine) workflowAssigneeRecord(ctx context.Context, tenantID, objectKey, recordID string, principal principalmodel.Principal) (workflowAssigneeRelatedRecord, error) {
 	object, exists := e.runtime.dependencies.ObjectMap(ctx)[objectKey]
 	if !exists || objectKey == "" || recordID == "" {
 		return workflowAssigneeRelatedRecord{}, badRequest("backend.workflow.resolver_record_not_found", "object", objectKey, "record", recordID)
 	}
-	record, found, err := e.runtime.dependencies.RecordReader.GetWorkflowRecord(ctx, workspaceID, object, recordID, principal)
+	record, found, err := e.runtime.dependencies.RecordReader.GetWorkflowRecord(ctx, tenantID, object, recordID, principal)
 	if err != nil {
 		return workflowAssigneeRelatedRecord{}, err
 	}
@@ -462,7 +462,7 @@ func (e *WorkflowProcessEngine) resolveRecordUserField(ctx context.Context, proc
 	if objectKey == "" || recordID == "" || !exists {
 		return nil, badRequest("backend.workflow.resolver_record_not_found", "object", objectKey, "record", recordID)
 	}
-	record, found, err := e.runtime.dependencies.RecordReader.GetWorkflowRecord(ctx, process.WorkspaceID, object, recordID, principal)
+	record, found, err := e.runtime.dependencies.RecordReader.GetWorkflowRecord(ctx, process.TenantID, object, recordID, principal)
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +563,7 @@ func (e *WorkflowProcessEngine) usersForApprovalRole(ctx context.Context, roleKe
 }
 
 func (e *WorkflowProcessEngine) aggregateApproval(ctx context.Context, process workflowmodel.WorkflowProcessInstance, nodeID string, principal principalmodel.Principal) (string, bool, error) {
-	tasks, err := e.runtime.dependencies.Processes.ListTasks(ctx, process.WorkspaceID, process.ProcessID, "", "", 500)
+	tasks, err := e.runtime.dependencies.Processes.ListTasks(ctx, process.TenantID, process.ProcessID, "", "", 500)
 	if err != nil {
 		return "", false, internalError("list approval tasks", err)
 	}
@@ -619,7 +619,7 @@ func (e *WorkflowProcessEngine) aggregateApproval(ctx context.Context, process w
 				if err := e.openSequentialApprovalTask(ctx, process, task); err != nil {
 					return "", false, internalError("open sequential approval task", err)
 				}
-				e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, nodeID, task.TaskID, "task_opened", "system", task.Title, nil)
+				e.appendEvent(ctx, process.TenantID, process.ProcessID, nodeID, task.TaskID, "task_opened", "system", task.Title, nil)
 				break
 			}
 		}
@@ -627,8 +627,8 @@ func (e *WorkflowProcessEngine) aggregateApproval(ctx context.Context, process w
 	return "", false, nil
 }
 
-func (e *WorkflowProcessEngine) completeApprovalNode(ctx context.Context, workspaceID, processID, nodeID, outcome, actorID string) error {
-	nodes, err := e.runtime.dependencies.Processes.ListNodes(ctx, workspaceID, processID)
+func (e *WorkflowProcessEngine) completeApprovalNode(ctx context.Context, tenantID, processID, nodeID, outcome, actorID string) error {
+	nodes, err := e.runtime.dependencies.Processes.ListNodes(ctx, tenantID, processID)
 	if err != nil {
 		return internalError("list workflow nodes", err)
 	}
@@ -639,10 +639,10 @@ func (e *WorkflowProcessEngine) completeApprovalNode(ctx context.Context, worksp
 		node.Status = outcome
 		node.Output = map[string]any{"decision": outcome}
 		node.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		if err := e.runtime.dependencies.Processes.UpdateNode(ctx, workspaceID, node); err != nil {
+		if err := e.runtime.dependencies.Processes.UpdateNode(ctx, tenantID, node); err != nil {
 			return internalError("complete approval node", err)
 		}
-		e.appendEvent(ctx, workspaceID, processID, nodeID, "", "approval_"+outcome, actorID, "workflow.event.approval."+outcome, nil)
+		e.appendEvent(ctx, tenantID, processID, nodeID, "", "approval_"+outcome, actorID, "workflow.event.approval."+outcome, nil)
 		return nil
 	}
 	return notFound("backend.workflow.approval_node_instance_not_found")
@@ -651,14 +651,14 @@ func (e *WorkflowProcessEngine) completeApprovalNode(ctx context.Context, worksp
 func runCommittedWorkflowContinuation(ctx context.Context, records *WorkflowProcessRuntime, execution workflowmodel.WorkflowExecution, principal principalmodel.Principal, processSnapshot workflowmodel.WorkflowProcessInstance, nodeSnapshots []workflowmodel.WorkflowNodeInstance, taskSnapshots []workflowmodel.WorkflowTask, decidedTask workflowmodel.WorkflowTask) (workflowmodel.WorkflowProcessInstance, bool, error) {
 	claimed := execution
 	claimed.Status, claimed.UpdatedAt = "running", time.Now().UTC().Format(time.RFC3339Nano)
-	updated, err := records.dependencies.Workers.UpdateExecutionWhere(ctx, execution.WorkspaceID, claimed, map[string]any{"status": "pending", "updated_at": execution.UpdatedAt})
+	updated, err := records.dependencies.Workers.UpdateExecutionWhere(ctx, execution.TenantID, claimed, map[string]any{"status": "pending", "updated_at": execution.UpdatedAt})
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, false, internalError("claim workflow continuation", err)
 	}
 	if !updated {
 		return workflowmodel.WorkflowProcessInstance{}, false, nil
 	}
-	process, found, err := records.dependencies.Workers.GetProcess(ctx, execution.WorkspaceID, execution.ProcessID)
+	process, found, err := records.dependencies.Workers.GetProcess(ctx, execution.TenantID, execution.ProcessID)
 	if err != nil || !found {
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("load workflow continuation process", err)
 	}
@@ -689,7 +689,7 @@ func runCommittedWorkflowContinuation(ctx context.Context, records *WorkflowProc
 	}
 	claimed.Result["process_status"], claimed.Result["current_node_ids"] = continued.Status, continued.CurrentNodeIDs
 	delete(claimed.Result, "resume_node_ids")
-	if err := records.dependencies.Workers.UpdateExecution(ctx, execution.WorkspaceID, claimed); err != nil {
+	if err := records.dependencies.Workers.UpdateExecution(ctx, execution.TenantID, claimed); err != nil {
 		return continued, true, internalError("complete workflow continuation", err)
 	}
 	return continued, true, nil

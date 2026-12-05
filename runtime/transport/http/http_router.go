@@ -36,61 +36,61 @@ type httpRouteRegistrar interface {
 }
 
 type HTTPRouter struct {
-	recordHTTP                      httpRouteRegistrar
-	uploadHTTP                      httpRouteRegistrar
-	discoveryHTTP                   httpRouteRegistrar
-	operationsHTTP                  httpRouteRegistrar
-	lifecycleHTTP                   httpRouteRegistrar
-	workflowHTTP                    httpRouteRegistrar
-	automationHTTP                  httpRouteRegistrar
-	dispatchHTTP                    httpRouteRegistrar
-	publicationHandoffHTTP          httpRouteRegistrar
-	applicationSchemaHTTP           httpRouteRegistrar
-	notificationHTTP                httpRouteRegistrar
-	authorizationActions            func() *actioncontract.Registry
-	identityAuthorization           identitysdk.PrincipalResolver
-	businessPrincipal               BusinessPrincipalResolver
-	workspaceAdmission              WorkspaceAdmission
-	identityAuthentication          IdentityRequestMiddleware
-	identityPrincipal               IdentityPrincipalProjection
-	integrationAuth                 IntegrationAuthenticationPrincipalProvider
-	signedRequestAuth               SignedRequestAuthenticator
-	securityAudit                   SecurityAuditAppender
-	runtimeHealth                   DeploymentRuntimeHealthProvider
-	runtimeReadiness                DeploymentRuntimeReadinessProvider
-	corsAllowedOrigins              []string
-	listenerGroupPolicies           map[ListenerRouteGroup]ListenerRouteGroupPolicy
-	listenerGroupCapacity           map[ListenerRouteGroup]*capacityplatform.Controller
-	rateLimiter                     ratelimit.Limiter
-	allowDevAuthHeaders             bool
-	technicalMetrics                TechnicalMetricsProvider
-	httpMetrics                     HTTPMetricsCollector
-	healthRegistry                  *runtimeHealthRegistry
-	healthCheckTimeout              time.Duration
-	maxJSONBodyBytes                int64
-	capacityController              *capacityplatform.Controller
-	requestTimeout                  time.Duration
-	backpressure                    func(context.Context) bool
-	operationsControlState          OperationsControlStateProvider
-	runtimeReleaseAdmission         RuntimeReleaseAdmissionProvider
-	runtimeReleaseIntegrity         RuntimeReleaseIntegrityProvider
-	runtimeInstanceID               string
-	workspaceProvisionClientID      string
-	workspaceProvisionSigningSecret []byte
-	businessEvents                  *businesseventapplication.BusinessEventApplicationService
-	businessEventHTTP               *businesseventhttp.BusinessEventsHandler
-	workspaceProvisionHTTP          httpRouteRegistrar
-	serviceKind                     string
-	productBrandName                string
-	runtimeVersion                  string
-	apiContractVersion              string
-	apiContractHash                 string
-	projectKey                      string
-	projectModelHash                string
-	releaseIdentity                 RuntimeReleaseIdentity
-	moduleHTTPRoutes                map[string]moduleHTTPRoute
-	projectHTTP                     http.Handler
-	longLivedProjectHTTP            runtimeengine.LongLivedHTTPHandler
+	recordHTTP                   httpRouteRegistrar
+	uploadHTTP                   httpRouteRegistrar
+	discoveryHTTP                httpRouteRegistrar
+	operationsHTTP               httpRouteRegistrar
+	lifecycleHTTP                httpRouteRegistrar
+	workflowHTTP                 httpRouteRegistrar
+	automationHTTP               httpRouteRegistrar
+	dispatchHTTP                 httpRouteRegistrar
+	publicationHandoffHTTP       httpRouteRegistrar
+	applicationSchemaHTTP        httpRouteRegistrar
+	notificationHTTP             httpRouteRegistrar
+	authorizationActions         func() *actioncontract.Registry
+	identityAuthorization        identitysdk.PrincipalResolver
+	businessPrincipal            BusinessPrincipalResolver
+	tenantAdmission              TenantAdmission
+	identityAuthentication       IdentityRequestMiddleware
+	identityPrincipal            IdentityPrincipalProjection
+	integrationAuth              IntegrationAuthenticationPrincipalProvider
+	signedRequestAuth            SignedRequestAuthenticator
+	securityAudit                SecurityAuditAppender
+	runtimeHealth                DeploymentRuntimeHealthProvider
+	runtimeReadiness             DeploymentRuntimeReadinessProvider
+	corsAllowedOrigins           []string
+	listenerGroupPolicies        map[ListenerRouteGroup]ListenerRouteGroupPolicy
+	listenerGroupCapacity        map[ListenerRouteGroup]*capacityplatform.Controller
+	rateLimiter                  ratelimit.Limiter
+	allowDevAuthHeaders          bool
+	technicalMetrics             TechnicalMetricsProvider
+	httpMetrics                  HTTPMetricsCollector
+	healthRegistry               *runtimeHealthRegistry
+	healthCheckTimeout           time.Duration
+	maxJSONBodyBytes             int64
+	capacityController           *capacityplatform.Controller
+	requestTimeout               time.Duration
+	backpressure                 func(context.Context) bool
+	operationsControlState       OperationsControlStateProvider
+	runtimeReleaseAdmission      RuntimeReleaseAdmissionProvider
+	runtimeReleaseIntegrity      RuntimeReleaseIntegrityProvider
+	runtimeInstanceID            string
+	tenantProvisionClientID      string
+	tenantProvisionSigningSecret []byte
+	businessEvents               *businesseventapplication.BusinessEventApplicationService
+	businessEventHTTP            *businesseventhttp.BusinessEventsHandler
+	tenantProvisionHTTP          httpRouteRegistrar
+	serviceKind                  string
+	productBrandName             string
+	runtimeVersion               string
+	apiContractVersion           string
+	apiContractHash              string
+	projectKey                   string
+	projectModelHash             string
+	releaseIdentity              RuntimeReleaseIdentity
+	moduleHTTPRoutes             map[string]moduleHTTPRoute
+	projectHTTP                  http.Handler
+	longLivedProjectHTTP         runtimeengine.LongLivedHTTPHandler
 }
 
 func NewHTTPRouter(config HTTPRouterConfig, deps HTTPRouterDependencies) *HTTPRouter {
@@ -118,13 +118,13 @@ func NewHTTPRouter(config HTTPRouterConfig, deps HTTPRouterDependencies) *HTTPRo
 		authorizationActions = func() *actioncontract.Registry { return registry }
 	}
 	router := &HTTPRouter{
-		identityAuthorization: deps.IdentityAuthorization, businessPrincipal: deps.BusinessPrincipal, workspaceAdmission: deps.WorkspaceAdmission,
+		identityAuthorization: deps.IdentityAuthorization, businessPrincipal: deps.BusinessPrincipal, tenantAdmission: deps.TenantAdmission,
 		authorizationActions:   authorizationActions,
 		identityAuthentication: deps.IdentityAuthentication, identityPrincipal: deps.IdentityPrincipal, integrationAuth: deps.IntegrationAuthentication,
 		securityAudit: deps.SecurityAudit, runtimeHealth: deps.RuntimeHealth, runtimeReadiness: deps.RuntimeReadiness,
-		workspaceProvisionClientID:      config.WorkspaceProvisionClientID,
-		workspaceProvisionSigningSecret: []byte(config.WorkspaceProvisionSigningSecret),
-		corsAllowedOrigins:              normalizeCORSOrigins(config.CORSAllowedOrigins), allowDevAuthHeaders: config.AllowDevAuthHeaders,
+		tenantProvisionClientID:      config.TenantProvisionClientID,
+		tenantProvisionSigningSecret: []byte(config.TenantProvisionSigningSecret),
+		corsAllowedOrigins:           normalizeCORSOrigins(config.CORSAllowedOrigins), allowDevAuthHeaders: config.AllowDevAuthHeaders,
 		listenerGroupPolicies: config.ListenerGroupPolicies,
 		listenerGroupCapacity: map[ListenerRouteGroup]*capacityplatform.Controller{}, rateLimiter: deps.RateLimiter,
 		technicalMetrics: deps.TechnicalMetrics,
@@ -180,7 +180,7 @@ func UseHTTPMetricsCollector(server *HTTPRouter, collector HTTPMetricsCollector)
 }
 
 // UseProjectHTTP mounts a project-owned router under /api/. The router still
-// runs inside Runtime authentication, workspace admission and observability.
+// runs inside Runtime authentication, tenant admission and observability.
 func UseProjectHTTP(server *HTTPRouter, handler http.Handler) *HTTPRouter {
 	if server != nil {
 		server.projectHTTP = handler
@@ -237,7 +237,7 @@ func (s *HTTPRouter) Routes() http.Handler {
 	s.dispatchHTTP.RegisterRoutes(mux)
 	s.operationsHTTP.RegisterRoutes(mux)
 	runOptionalRouteRegistrar(s.lifecycleHTTP != nil, func() { s.lifecycleHTTP.RegisterRoutes(mux) })
-	runOptionalRouteRegistrar(s.workspaceProvisionHTTP != nil, func() { s.workspaceProvisionHTTP.RegisterRoutes(mux) })
+	runOptionalRouteRegistrar(s.tenantProvisionHTTP != nil, func() { s.tenantProvisionHTTP.RegisterRoutes(mux) })
 	s.registerModuleHTTPRoutes(mux)
 	if s.projectHTTP != nil {
 		registerProjectHTTPRoutes(mux, s.projectHTTP)

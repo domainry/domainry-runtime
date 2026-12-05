@@ -24,7 +24,7 @@ func (recordDeleteEmptyCodeError) ErrorParams() map[string]string { return nil }
 func TestRecordDeleteAuthorizationSchedulerAndSoftValidationEdges(t *testing.T) {
 	principal := recordUpdateFinalPrincipal()
 	service := NewRecordDeleteApplicationService(RecordDeleteDependencies{})
-	if err := service.Delete(t.Context(), "customer", "customer-1", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err := service.Delete(t.Context(), "customer", "customer-1", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization error = %v", err)
 	}
 	repository := &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "run-1", Data: map[string]any{}}}

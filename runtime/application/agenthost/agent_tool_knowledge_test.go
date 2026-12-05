@@ -66,13 +66,13 @@ func knowledgeGatewayFixture(t *testing.T) (*AgentToolGateway, *knowledgeGateway
 	schema.full.AgentTasks[0].AllowedActions = nil
 	schema.full.AgentTasks[0].ExecutionLimits = agentsdk.AgentExecutionLimits{MaxToolCalls: 4, TimeoutSeconds: 1, MaxInputBytes: 1024, MaxOutputBytes: 4096}
 	credentials := NewAgentTaskCredentialApplicationService([]byte(strings.Repeat("k", 32)), nil, nil)
-	token, err := credentials.Issue(t.Context(), AgentTaskCredentialClaims{WorkspaceID: initiator.WorkspaceID, ProcessID: "process-a", TaskRunID: "task-a", AllowedTools: tools, Principal: agentsdk.PrincipalReference{UserID: initiator.UserID, RoleKey: initiator.RoleKey, WorkspaceID: initiator.WorkspaceID}}, time.Minute)
+	token, err := credentials.Issue(t.Context(), AgentTaskCredentialClaims{TenantID: initiator.TenantID, ProcessID: "process-a", TaskRunID: "task-a", AllowedTools: tools, Principal: agentsdk.PrincipalReference{UserID: initiator.UserID, RoleKey: initiator.RoleKey, TenantID: initiator.TenantID}}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	probe := &knowledgeGatewayProbe{}
 	gateway := NewAgentToolGateway(AgentToolGatewayDependencies{Authorization: auth, Credentials: credentials, Knowledge: probe})
-	request := AgentToolInvocationRequest{Credential: token, WorkspaceID: initiator.WorkspaceID, ProcessID: "process-a", TaskRunID: "task-a", Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}, TaskKey: "customer.review", TaskVersion: "1.0.0", Tool: agentsdk.AgentToolKnowledgeSearch, Input: map[string]any{"library_id": " library-a ", "query": " Eco "}}
+	request := AgentToolInvocationRequest{Credential: token, TenantID: initiator.TenantID, ProcessID: "process-a", TaskRunID: "task-a", Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}, TaskKey: "customer.review", TaskVersion: "1.0.0", Tool: agentsdk.AgentToolKnowledgeSearch, Input: map[string]any{"library_id": " library-a ", "query": " Eco "}}
 	return gateway, probe, request, schema, directory
 }
 
@@ -102,7 +102,7 @@ func TestKnowledgeTaskGatewayReauthorizesEveryCallAndKeepsIdentityServerOwned(t 
 func TestKnowledgeTaskGatewayRejectsAuthorityInjectionAndMalformedArguments(t *testing.T) {
 	for _, input := range []map[string]any{
 		{"library_id": "library-a", "query": "Eco", "permission_ids": []any{"admin"}},
-		{"library_id": "library-a", "query": "Eco", "workspace_id": "foreign"},
+		{"library_id": "library-a", "query": "Eco", "tenant_id": "foreign"},
 		{"library_id": "library-a", "query": "Eco", "object_key": "customer"},
 		{"library_id": 7, "query": "Eco"}, {"library_id": "library-a", "query": 7},
 		{"library_id": "", "query": "Eco"}, {"library_id": "library-a", "query": " "},
@@ -118,7 +118,7 @@ func TestKnowledgeTaskGatewayRejectsAuthorityInjectionAndMalformedArguments(t *t
 
 func TestKnowledgeTaskGatewayRejectsOtherCredentialScopeBeforeReading(t *testing.T) {
 	for _, change := range []func(*AgentToolInvocationRequest){
-		func(r *AgentToolInvocationRequest) { r.WorkspaceID = "foreign" }, func(r *AgentToolInvocationRequest) { r.TaskRunID = "other-task" },
+		func(r *AgentToolInvocationRequest) { r.TenantID = "foreign" }, func(r *AgentToolInvocationRequest) { r.TaskRunID = "other-task" },
 		func(r *AgentToolInvocationRequest) { r.ProcessID = "other-process" }, func(r *AgentToolInvocationRequest) { r.Credential = "invalid" },
 	} {
 		g, p, request, _, _ := knowledgeGatewayFixture(t)

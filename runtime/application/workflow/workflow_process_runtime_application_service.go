@@ -62,7 +62,7 @@ func (e *WorkflowProcessEngine) executeAgentTaskNode(ctx context.Context, proces
 		return "", false, badRequest("backend.workflow.agent_task_contract_required", "node", node.ID)
 	}
 	contract := *node.Contract.AgentTask
-	instance := e.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "waiting", workflowpolicy.WorkflowCloneMap(process.Variables), nil)
+	instance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "waiting", workflowpolicy.WorkflowCloneMap(process.Variables), nil)
 	nodeInstanceID, runID := workflowAgentTaskIdentity(process.ProcessID, node.ID, instance.Iteration)
 	instance.NodeInstanceID = nodeInstanceID
 	input := renderWorkflowRecordData(ctx, contract.Input, process.Variables, principal)
@@ -74,12 +74,12 @@ func (e *WorkflowProcessEngine) executeAgentTaskNode(ctx context.Context, proces
 	// the waiting node is inserted afterwards, its terminal callback cannot be
 	// matched to its node and the workflow is stranded even though the task succeeded.
 	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{
-		WorkspaceID: process.WorkspaceID, InsertNodes: []workflowmodel.WorkflowNodeInstance{instance},
+		TenantID: process.TenantID, InsertNodes: []workflowmodel.WorkflowNodeInstance{instance},
 	}); err != nil {
 		return "", false, internalError("prepare Agent Task", err)
 	}
 	result, err := e.runtime.dependencies.StartAgentTask(ctx, WorkflowAgentTaskPreparation{
-		RunID: runID, WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, NodeInstanceID: instance.NodeInstanceID,
+		RunID: runID, TenantID: process.TenantID, ProcessID: process.ProcessID, NodeInstanceID: instance.NodeInstanceID,
 		NodeID: node.ID, Iteration: instance.Iteration, DefinitionVersionID: process.DefinitionVersionID, DefinitionSnapshotHash: process.DefinitionHash,
 		Contract: contract, Input: input, Initiator: principal,
 	})
@@ -102,8 +102,8 @@ func (e *WorkflowProcessEngine) executeAgentTaskNode(ctx context.Context, proces
 		return "", false, internalError("start Agent Task", fmt.Errorf("Agent capability returned status %q", result.Status))
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	event := workflowmodel.WorkflowProcessEvent{WorkspaceID: process.WorkspaceID, EventID: workflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: node.ID, Event: "agent_task_waiting", ActorID: valueOrDefault(principal.UserID, "system"), Summary: node.Name, Metadata: map[string]any{"task_run_id": runID, "task_key": contract.TaskKey, "task_version": contract.TaskVersion, "agent_external_run_id": result.ExternalRunID}, CreatedAt: now}
-	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{WorkspaceID: process.WorkspaceID, Events: []workflowmodel.WorkflowProcessEvent{event}}); err != nil {
+	event := workflowmodel.WorkflowProcessEvent{TenantID: process.TenantID, EventID: workflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: node.ID, Event: "agent_task_waiting", ActorID: valueOrDefault(principal.UserID, "system"), Summary: node.Name, Metadata: map[string]any{"task_run_id": runID, "task_key": contract.TaskKey, "task_version": contract.TaskVersion, "agent_external_run_id": result.ExternalRunID}, CreatedAt: now}
+	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{TenantID: process.TenantID, Events: []workflowmodel.WorkflowProcessEvent{event}}); err != nil {
 		return "", false, internalError("record Agent Task dispatch", err)
 	}
 	if strings.TrimSpace(contract.OutputVariable) != "" {
@@ -119,7 +119,7 @@ func (e *WorkflowProcessEngine) failPreparedAgentTaskNode(ctx context.Context, i
 	instance.Status = "configuration_error"
 	instance.ErrorCode = strings.TrimSpace(code)
 	instance.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	if err := e.runtime.dependencies.Processes.UpdateNode(ctx, instance.WorkspaceID, instance); err != nil {
+	if err := e.runtime.dependencies.Processes.UpdateNode(ctx, instance.TenantID, instance); err != nil {
 		return internalError("save Agent Task preparation failure", err)
 	}
 	return nil
@@ -158,7 +158,7 @@ func (e *WorkflowProcessEngine) executeActionNode(ctx context.Context, process *
 	// key, but advance the key after a durable failed node is recorded. This
 	// allows an operator to retry a recovered approval after fixing the cause
 	// of a terminal Action failure without replaying that failed receipt.
-	nodeIteration := e.nextNodeIteration(ctx, process.WorkspaceID, process.ProcessID, node.ID)
+	nodeIteration := e.nextNodeIteration(ctx, process.TenantID, process.ProcessID, node.ID)
 	actionIdempotencyKey := fmt.Sprintf("%s:%s:%d:%s", process.ProcessID, node.ID, nodeIteration, valueOrDefault(process.DefinitionHash, fmt.Sprint(process.DefinitionVersion)))
 	var invocation WorkflowBusinessActionInvocationResult
 	for attempt := 1; ; attempt++ {
@@ -181,7 +181,7 @@ func (e *WorkflowProcessEngine) executeActionNode(ctx context.Context, process *
 		if err == nil || !invocation.Retryable || attempt == maxAttempts {
 			break
 		}
-		e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "business_action_retry_scheduled", actionPrincipal.UserID, node.Name, map[string]any{"attempt": attempt, "max_attempts": maxAttempts, "error_code": invocation.ErrorCode})
+		e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "business_action_retry_scheduled", actionPrincipal.UserID, node.Name, map[string]any{"attempt": attempt, "max_attempts": maxAttempts, "error_code": invocation.ErrorCode})
 	}
 	if err != nil {
 		return nil, err
@@ -212,8 +212,8 @@ func (e *WorkflowProcessEngine) executeActionNode(ctx context.Context, process *
 	return output, nil
 }
 
-func (e *WorkflowProcessEngine) appendEvent(ctx context.Context, workspaceID, processID, nodeID, taskID, event, actorID, summary string, metadata map[string]any) {
-	_ = e.runtime.dependencies.Processes.InsertEvent(ctx, workspaceID, workflowmodel.WorkflowProcessEvent{WorkspaceID: workspaceID, EventID: workflowProcessID(ctx, "event"), ProcessID: processID, NodeID: nodeID, TaskID: taskID, Event: event, ActorID: valueOrDefault(actorID, "system"), Summary: summary, Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+func (e *WorkflowProcessEngine) appendEvent(ctx context.Context, tenantID, processID, nodeID, taskID, event, actorID, summary string, metadata map[string]any) {
+	_ = e.runtime.dependencies.Processes.InsertEvent(ctx, tenantID, workflowmodel.WorkflowProcessEvent{TenantID: tenantID, EventID: workflowProcessID(ctx, "event"), ProcessID: processID, NodeID: nodeID, TaskID: taskID, Event: event, ActorID: valueOrDefault(actorID, "system"), Summary: summary, Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 func (e *WorkflowProcessEngine) failProcess(ctx context.Context, process workflowmodel.WorkflowProcessInstance, code, actorID string) (workflowmodel.WorkflowProcessInstance, error) {
@@ -222,8 +222,8 @@ func (e *WorkflowProcessEngine) failProcess(ctx context.Context, process workflo
 	process.ErrorCode = valueOrDefault(strings.TrimSpace(code), "backend.workflow.process_failed")
 	process.UpdatedAt = now
 	process.CompletedAt = now
-	_ = e.runtime.dependencies.Processes.UpdateProcess(ctx, process.WorkspaceID, process)
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, "", "", "process_failed", actorID, process.ErrorCode, nil)
+	_ = e.runtime.dependencies.Processes.UpdateProcess(ctx, process.TenantID, process)
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, "", "", "process_failed", actorID, process.ErrorCode, nil)
 	return process, badRequest(process.ErrorCode)
 }
 
@@ -246,19 +246,19 @@ func (engine *WorkflowProcessEngine) DecisionRuntime() workflowcontract.Workflow
 	return engine.runtime
 }
 
-func (e *WorkflowProcessEngine) ResumeTimerNode(ctx context.Context, workspaceID, processID, nodeID string, principal principalmodel.Principal) (workflowmodel.WorkflowProcessInstance, error) {
+func (e *WorkflowProcessEngine) ResumeTimerNode(ctx context.Context, tenantID, processID, nodeID string, principal principalmodel.Principal) (workflowmodel.WorkflowProcessInstance, error) {
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
-	process, found, err := e.runtime.dependencies.Processes.GetProcess(ctx, workspaceID, strings.TrimSpace(processID))
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
+	process, found, err := e.runtime.dependencies.Processes.GetProcess(ctx, tenantID, strings.TrimSpace(processID))
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("get timer workflow process", err)
 	}
 	if !found {
 		return workflowmodel.WorkflowProcessInstance{}, notFound("backend.workflow.process_not_found")
 	}
-	nodes, err := e.runtime.dependencies.Processes.ListNodes(ctx, workspaceID, process.ProcessID)
+	nodes, err := e.runtime.dependencies.Processes.ListNodes(ctx, tenantID, process.ProcessID)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("list timer workflow nodes", err)
 	}
@@ -301,14 +301,14 @@ func (e *WorkflowProcessEngine) ResumeTimerNode(ctx context.Context, workspaceID
 	}
 	expectedUpdatedAt := process.UpdatedAt
 	process.Status, process.UpdatedAt = "running", time.Now().UTC().Format(time.RFC3339Nano)
-	claimed, err := revisionStore.ClaimWorkflowTimer(ctx, workspaceID, process, *waiting, expectedUpdatedAt)
+	claimed, err := revisionStore.ClaimWorkflowTimer(ctx, tenantID, process, *waiting, expectedUpdatedAt)
 	if err != nil {
 		return process, internalError("claim workflow timer process", err)
 	}
 	if !claimed {
 		return process, conflict("backend.workflow.timer_node_not_waiting")
 	}
-	e.appendEvent(ctx, workspaceID, process.ProcessID, nodeID, "", "timer_fired", continuationPrincipal.UserID, "workflow.event.timer.fired", nil)
+	e.appendEvent(ctx, tenantID, process.ProcessID, nodeID, "", "timer_fired", continuationPrincipal.UserID, "workflow.event.timer.fired", nil)
 	waitingNodes := workflowpolicy.WorkflowRemoveString(process.CurrentNodeIDs, nodeID)
 	next := e.nextNodeIDs(process.DefinitionSnapshot.Graph, nodeID, "success")
 	return e.runWithContext(ctx, process, next, waitingNodes, continuationPrincipal)
@@ -333,13 +333,13 @@ func (e *WorkflowProcessEngine) timerContinuationPrincipal(ctx context.Context, 
 	if e == nil || e.runtime == nil || e.runtime.dependencies.Principals == nil {
 		return principalmodel.Principal{}, apperror.New(apperror.KindUnavailable, "backend.workflow.execution_principal_unavailable", nil, nil)
 	}
-	resolution, err := e.runtime.dependencies.Principals.Resolve(requestcontext.WithWorkspaceID(ctx, process.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID), RoleKey: roleKey})
+	resolution, err := e.runtime.dependencies.Principals.Resolve(requestcontext.WithTenantID(ctx, process.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID), RoleKey: roleKey})
 	if err != nil {
 		return principalmodel.Principal{}, err
 	}
 	resolution.Principal.AccessBundle = &resolution.AccessBundle
 	principal := principalmodel.NewPrincipalFromIdentity(resolution.Principal, "")
-	if !principal.Known || principal.AccessBundle == nil || strings.TrimSpace(principal.WorkspaceID) != strings.TrimSpace(process.WorkspaceID) || strings.TrimSpace(principal.UserID) != userID || strings.TrimSpace(principal.RoleKey) != roleKey {
+	if !principal.Known || principal.AccessBundle == nil || strings.TrimSpace(principal.TenantID) != strings.TrimSpace(process.TenantID) || strings.TrimSpace(principal.UserID) != userID || strings.TrimSpace(principal.RoleKey) != roleKey {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.initiator_identity_revoked", nil, nil)
 	}
 	principal.RequestID = requestcontext.RequestIDOrNew(requestcontext.WithRequestID(ctx, worker.RequestID))
@@ -357,7 +357,7 @@ func containsWorkflowString(values []string, expected string) bool {
 }
 
 func workflowDecisionExecution(process workflowmodel.WorkflowProcessInstance, principal principalmodel.Principal, now string) workflowmodel.WorkflowExecution {
-	return workflowmodel.WorkflowExecution{WorkspaceID: process.WorkspaceID, ExecutionID: workflowProcessID(context.Background(), "execution"), OperationID: process.OperationID, WorkflowKey: process.WorkflowKey, Name: process.WorkflowName, Trigger: "workflow_decision_continuation", Status: process.Status, ActionType: "workflow_graph", Action: workflowpolicy.WorkflowCloneMap(process.DefinitionSnapshot.Action), Payload: workflowpolicy.WorkflowCloneMap(process.Variables), Result: map[string]any{}, ProcessID: process.ProcessID, ObjectKey: process.ObjectKey, RecordID: process.RecordID, ActorID: principal.UserID, RunAs: workflowpolicy.WorkflowRunAs(process.DefinitionSnapshot), MaxAttempts: workflowpolicy.WorkflowMaxAttempts(process.DefinitionSnapshot), Message: "workflow.message.decisionCommitted", CreatedAt: process.CreatedAt, UpdatedAt: now}
+	return workflowmodel.WorkflowExecution{TenantID: process.TenantID, ExecutionID: workflowProcessID(context.Background(), "execution"), OperationID: process.OperationID, WorkflowKey: process.WorkflowKey, Name: process.WorkflowName, Trigger: "workflow_decision_continuation", Status: process.Status, ActionType: "workflow_graph", Action: workflowpolicy.WorkflowCloneMap(process.DefinitionSnapshot.Action), Payload: workflowpolicy.WorkflowCloneMap(process.Variables), Result: map[string]any{}, ProcessID: process.ProcessID, ObjectKey: process.ObjectKey, RecordID: process.RecordID, ActorID: principal.UserID, RunAs: workflowpolicy.WorkflowRunAs(process.DefinitionSnapshot), MaxAttempts: workflowpolicy.WorkflowMaxAttempts(process.DefinitionSnapshot), Message: "workflow.message.decisionCommitted", CreatedAt: process.CreatedAt, UpdatedAt: now}
 }
 
 func workflowDecisionEvent(ctx context.Context, processID, nodeID, taskID, event, actorID, summary string, metadata map[string]any, createdAt string) workflowmodel.WorkflowProcessEvent {
@@ -391,11 +391,11 @@ func WorkflowProcessID(ctx context.Context, prefix string) string {
 }
 
 func (e *WorkflowProcessEngine) recordFailedNode(ctx context.Context, process workflowmodel.WorkflowProcessInstance, node definitionmodel.WorkflowGraphNode, input map[string]any, nodeErr error, actorID string) {
-	instance := e.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "failed", input, nil)
+	instance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "failed", input, nil)
 	instance.ErrorCode = serviceErrorCode(nodeErr)
 	instance.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.WorkspaceID, instance); err != nil {
+	if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.TenantID, instance); err != nil {
 		return
 	}
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "node_failed", actorID, instance.ErrorCode, map[string]any{"node_type": node.Type})
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "node_failed", actorID, instance.ErrorCode, map[string]any{"node_type": node.Type})
 }

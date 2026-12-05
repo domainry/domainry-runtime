@@ -13,7 +13,7 @@ import (
 // through Identity's typed, in-process publication port. Remote and older
 // bindings may omit the optional capability; Identity will then continue to
 // use its source-owned metadata only.
-func publishRuntimeProjectProfileExtensions(ctx context.Context, binding identitysdk.Binding, workspaceID string, extensions []profilebindingmodel.Binding) error {
+func publishRuntimeProjectProfileExtensions(ctx context.Context, binding identitysdk.Binding, tenantID string, extensions []profilebindingmodel.Binding) error {
 	provider, ok := binding.(identitysdk.EmbeddedProjectProfileExtensionBinding)
 	if !ok {
 		return nil
@@ -22,7 +22,7 @@ func publishRuntimeProjectProfileExtensions(ctx context.Context, binding identit
 	if publisher == nil {
 		return nil
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(workspaceID))
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(tenantID))
 	return publisher.PublishProjectProfileExtensions(ctx, runtimeProjectProfileExtensions(extensions))
 }
 

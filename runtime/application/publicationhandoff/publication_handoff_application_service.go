@@ -30,8 +30,8 @@ const queueKind = "runtime_publication_outbox"
 const maxHandoffAttempts = 10
 
 type Locator struct {
-	WorkspaceID string
-	MessageID   string
+	TenantID  string
+	MessageID string
 }
 
 type PublicationHandoffApplicationService struct {
@@ -69,15 +69,15 @@ func (s *PublicationHandoffApplicationService) Accept(ctx context.Context, reque
 		return integrationsdk.DeliveryReceipt{}, err
 	}
 	fingerprint := sha256.Sum256(request.Payload)
-	message, err := s.repository.InsertOutbox(ctx, request.WorkspaceID, publicationmodel.Message{
-		MessageID: request.MessageID, WorkspaceID: request.WorkspaceID, ConnectorKey: request.ConnectorKey,
+	message, err := s.repository.InsertOutbox(ctx, request.TenantID, publicationmodel.Message{
+		MessageID: request.MessageID, TenantID: request.TenantID, ConnectorKey: request.ConnectorKey,
 		ConnectionKey: request.ConnectionKey, Operation: request.Operation, Status: "queued", Payload: payload,
 		DedupKey: request.DeduplicationKey, RequestFingerprint: fmt.Sprintf("%x", fingerprint[:]), CreatedBy: strings.TrimSpace(createdBy),
 	})
 	if err != nil {
 		return integrationsdk.DeliveryReceipt{}, err
 	}
-	s.Wake(ctx, Locator{WorkspaceID: message.WorkspaceID, MessageID: message.MessageID})
+	s.Wake(ctx, Locator{TenantID: message.TenantID, MessageID: message.MessageID})
 	return integrationsdk.DeliveryReceipt{MessageID: message.MessageID, Status: integrationsdk.DeliveryStatusAccepted}, nil
 }
 
@@ -100,14 +100,14 @@ func (s *PublicationHandoffApplicationService) ListPublicationMessages(ctx conte
 	if s == nil || s.repository == nil {
 		return nil, apperror.New(apperror.KindUnavailable, "backend.runtime.publication.repository_unavailable", nil, nil)
 	}
-	workspaceID := strings.TrimSpace(principal.WorkspaceID)
-	if workspaceID == "" {
-		return nil, apperror.New(apperror.KindBadRequest, "backend.workspace_scope_required", nil, nil)
+	tenantID := strings.TrimSpace(principal.TenantID)
+	if tenantID == "" {
+		return nil, apperror.New(apperror.KindBadRequest, "backend.tenant_scope_required", nil, nil)
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	return s.repository.ListOutbox(ctx, workspaceID, strings.TrimSpace(connectorKey), strings.TrimSpace(status), limit)
+	return s.repository.ListOutbox(ctx, tenantID, strings.TrimSpace(connectorKey), strings.TrimSpace(status), limit)
 }
 
 func (s *PublicationHandoffApplicationService) InspectPublicationMessage(ctx context.Context, messageID string, principal principalmodel.Principal) (publicationmodel.Message, error) {
@@ -115,7 +115,7 @@ func (s *PublicationHandoffApplicationService) InspectPublicationMessage(ctx con
 	if !ok {
 		return publicationmodel.Message{}, apperror.New(apperror.KindUnavailable, "backend.runtime.publication.reader_unavailable", nil, nil)
 	}
-	message, found, err := reader.GetOutbox(ctx, strings.TrimSpace(principal.WorkspaceID), strings.TrimSpace(messageID))
+	message, found, err := reader.GetOutbox(ctx, strings.TrimSpace(principal.TenantID), strings.TrimSpace(messageID))
 	if err != nil {
 		return message, err
 	}
@@ -129,15 +129,15 @@ func (s *PublicationHandoffApplicationService) InspectPublicationMessage(ctx con
 // Provider execution evidence remains Integration-owned and is referenced by
 // response_ref rather than joined through owner tables.
 func (s *PublicationHandoffApplicationService) GetBusinessPublicationHandoff(ctx context.Context, messageID string, principal principalmodel.Principal) (publicationmodel.Handoff, error) {
-	workspaceID, userID := strings.TrimSpace(principal.WorkspaceID), strings.TrimSpace(principal.UserID)
-	if workspaceID == "" || userID == "" {
-		return publicationmodel.Handoff{}, apperror.New(apperror.KindBadRequest, "backend.workspace_scope_required", nil, nil)
+	tenantID, userID := strings.TrimSpace(principal.TenantID), strings.TrimSpace(principal.UserID)
+	if tenantID == "" || userID == "" {
+		return publicationmodel.Handoff{}, apperror.New(apperror.KindBadRequest, "backend.tenant_scope_required", nil, nil)
 	}
 	reader, ok := s.repository.(publicationrepository.Reader)
 	if !ok {
 		return publicationmodel.Handoff{}, apperror.New(apperror.KindUnavailable, "backend.runtime.publication.reader_unavailable", nil, nil)
 	}
-	message, found, err := reader.GetOutbox(ctx, workspaceID, strings.TrimSpace(messageID))
+	message, found, err := reader.GetOutbox(ctx, tenantID, strings.TrimSpace(messageID))
 	if err != nil {
 		return publicationmodel.Handoff{}, err
 	}
@@ -156,7 +156,7 @@ func (s *PublicationHandoffApplicationService) UpdatePublicationStatus(ctx conte
 	if status != "cancelled" && status != "queued" && status != "accepted" && status != "failed" && status != "dead_letter" {
 		return publicationmodel.Message{}, apperror.New(apperror.KindBadRequest, "backend.runtime.publication.invalid_status", nil, nil)
 	}
-	return s.repository.UpdateOutboxStatus(ctx, strings.TrimSpace(principal.WorkspaceID), strings.TrimSpace(messageID), status, strings.TrimSpace(request.ResponseRef), strings.TrimSpace(request.Error))
+	return s.repository.UpdateOutboxStatus(ctx, strings.TrimSpace(principal.TenantID), strings.TrimSpace(messageID), status, strings.TrimSpace(request.ResponseRef), strings.TrimSpace(request.Error))
 }
 
 func (s *PublicationHandoffApplicationService) SchedulePublicationRetry(ctx context.Context, messageID string, request publicationmodel.RetryRequest, principal principalmodel.Principal) (publicationmodel.Message, error) {
@@ -167,18 +167,18 @@ func (s *PublicationHandoffApplicationService) SchedulePublicationRetry(ctx cont
 	if message.Status != "failed" && message.Status != "dead_letter" && message.Status != "cancelled" {
 		return message, apperror.New(apperror.KindBadRequest, "backend.runtime.publication.not_retryable", nil, nil)
 	}
-	return s.repository.ScheduleOutboxRetry(ctx, message.WorkspaceID, message.MessageID, 0, strings.TrimSpace(request.Error))
+	return s.repository.ScheduleOutboxRetry(ctx, message.TenantID, message.MessageID, 0, strings.TrimSpace(request.Error))
 }
 
 func (s *PublicationHandoffApplicationService) Wake(_ context.Context, locator Locator) {
 	if s == nil || s.publish == nil || strings.TrimSpace(locator.MessageID) == "" {
 		return
 	}
-	workspace, err := principalmodel.NewWorkspaceID(locator.WorkspaceID)
+	tenant, err := principalmodel.NewTenantID(locator.TenantID)
 	if err != nil {
 		return
 	}
-	s.publish(workerplatform.DurableTaskLocator{QueueKind: queueKind, WorkspaceID: workspace.String(), TaskID: strings.TrimSpace(locator.MessageID)})
+	s.publish(workerplatform.DurableTaskLocator{QueueKind: queueKind, TenantID: tenant.String(), TaskID: strings.TrimSpace(locator.MessageID)})
 }
 
 func (s *PublicationHandoffApplicationService) StartWorker(ctx context.Context, interval time.Duration, limit int) <-chan struct{} {
@@ -195,7 +195,7 @@ func (s *PublicationHandoffApplicationService) StartWorker(ctx context.Context, 
 		result := workerplatform.TickResult{}
 		var executeErr error
 		if !s.worker.Control.RunIfAccepting(func() {
-			_, executeErr = s.process(executeCtx, Locator{WorkspaceID: locator.WorkspaceID, MessageID: locator.TaskID})
+			_, executeErr = s.process(executeCtx, Locator{TenantID: locator.TenantID, MessageID: locator.TaskID})
 			result = workerplatform.TickResult{Worked: executeErr == nil, ProcessedCount: 1}
 		}) {
 			return workerplatform.TickResult{}, nil
@@ -216,7 +216,7 @@ func (s *PublicationHandoffApplicationService) recoverLocators(ctx context.Conte
 	workerplatform.SetQueueMetrics(queueKind, len(due), oldestPublicationLag(due, s.worker.Clock.Now()))
 	result := make([]workerplatform.DurableTaskLocator, 0, len(due))
 	for _, message := range due {
-		result = append(result, workerplatform.DurableTaskLocator{QueueKind: queueKind, WorkspaceID: message.WorkspaceID, TaskID: message.MessageID})
+		result = append(result, workerplatform.DurableTaskLocator{QueueKind: queueKind, TenantID: message.TenantID, TaskID: message.MessageID})
 	}
 	return result, nil
 }
@@ -226,7 +226,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 	if !ok {
 		return publicationmodel.Message{}, errors.New("Runtime publication reader unavailable")
 	}
-	message, found, err := reader.GetOutbox(ctx, locator.WorkspaceID, locator.MessageID)
+	message, found, err := reader.GetOutbox(ctx, locator.TenantID, locator.MessageID)
 	if err != nil || !found {
 		return message, err
 	}
@@ -234,7 +234,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 		return message, err
 	}
 	now := s.worker.Clock.Now()
-	claimed, claimedOK, err := s.workerRepo.ClaimOutbox(ctx, message.WorkspaceID, message.MessageID, s.worker.WorkerID.String(), now.Format(time.RFC3339))
+	claimed, claimedOK, err := s.workerRepo.ClaimOutbox(ctx, message.TenantID, message.MessageID, s.worker.WorkerID.String(), now.Format(time.RFC3339))
 	if err != nil || !claimedOK {
 		if err != nil {
 			workerplatform.ObserveOutcome(queueKind, "failed")
@@ -256,7 +256,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 		if heartbeatErr := workerplatform.CheckFault(heartbeatCtx, s.worker.Faults, workerplatform.FaultWorkerHeartbeat); heartbeatErr != nil {
 			return heartbeatErr
 		}
-		_, heartbeatErr := s.workerRepo.HeartbeatOutbox(heartbeatCtx, claimed.WorkspaceID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, s.worker.Clock.Now().Format(time.RFC3339))
+		_, heartbeatErr := s.workerRepo.HeartbeatOutbox(heartbeatCtx, claimed.TenantID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, s.worker.Clock.Now().Format(time.RFC3339))
 		return heartbeatErr
 	})
 	prepared := claimed.Payload
@@ -276,7 +276,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 			dedup = claimed.MessageID
 		}
 		var receipt integrationsdk.DeliveryReceipt
-		receipt, err = s.delivery.Accept(workCtx, integrationsdk.DeliveryRequest{MessageID: claimed.MessageID, DeduplicationKey: dedup, WorkspaceID: claimed.WorkspaceID, ConnectorKey: claimed.ConnectorKey, ConnectionKey: claimed.ConnectionKey, Operation: claimed.Operation, Payload: payload})
+		receipt, err = s.delivery.Accept(workCtx, integrationsdk.DeliveryRequest{MessageID: claimed.MessageID, DeduplicationKey: dedup, TenantID: claimed.TenantID, ConnectorKey: claimed.ConnectorKey, ConnectionKey: claimed.ConnectionKey, Operation: claimed.Operation, Payload: payload})
 		if err == nil {
 			err = workerplatform.CheckFault(workCtx, s.worker.Faults, workerplatform.FaultProviderAfterSend)
 		}
@@ -285,7 +285,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 			if err == nil {
 				if err = workerplatform.CheckFault(ctx, s.worker.Faults, workerplatform.FaultWorkerBeforeComplete); err == nil {
 					var completed publicationmodel.Message
-					completed, err = s.workerRepo.UpdateOutboxStatus(ctx, claimed.WorkspaceID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "accepted", strings.TrimSpace(receipt.InvocationID), "", s.worker.Clock.Now().Format(time.RFC3339))
+					completed, err = s.workerRepo.UpdateOutboxStatus(ctx, claimed.TenantID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "accepted", strings.TrimSpace(receipt.InvocationID), "", s.worker.Clock.Now().Format(time.RFC3339))
 					if err == nil {
 						err = workerplatform.CheckFault(ctx, s.worker.Faults, workerplatform.FaultWorkerAfterComplete)
 					}
@@ -306,13 +306,13 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 	if ctx.Err() != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		queued, updateErr := s.workerRepo.UpdateOutboxStatus(cleanupCtx, claimed.WorkspaceID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "queued", "", "", s.worker.Clock.Now().Format(time.RFC3339))
+		queued, updateErr := s.workerRepo.UpdateOutboxStatus(cleanupCtx, claimed.TenantID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "queued", "", "", s.worker.Clock.Now().Format(time.RFC3339))
 		workerplatform.ObserveOutcome(queueKind, "cancelled")
 		outcome = "cancelled"
 		return queued, updateErr
 	}
 	if claimed.AttemptCount >= maxHandoffAttempts {
-		dead, updateErr := s.workerRepo.UpdateOutboxStatus(ctx, claimed.WorkspaceID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "dead_letter", "", stableError(err), s.worker.Clock.Now().Format(time.RFC3339))
+		dead, updateErr := s.workerRepo.UpdateOutboxStatus(ctx, claimed.TenantID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, "dead_letter", "", stableError(err), s.worker.Clock.Now().Format(time.RFC3339))
 		if updateErr == nil {
 			workerplatform.ObserveOutcome(queueKind, "dead_letter")
 			logPublicationTransition(ctx, err, claimed, "dead_letter", false)
@@ -325,7 +325,7 @@ func (s *PublicationHandoffApplicationService) process(ctx context.Context, loca
 	}
 	// Delivery.Accept is idempotent by message/deduplication key, so an unknown
 	// transport outcome is safely retried without Runtime interpreting provider state.
-	retry, retryErr := s.workerRepo.ScheduleOutboxRetry(ctx, claimed.WorkspaceID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, retryDelay(claimed.AttemptCount), stableError(err), s.worker.Clock.Now().Format(time.RFC3339))
+	retry, retryErr := s.workerRepo.ScheduleOutboxRetry(ctx, claimed.TenantID, claimed.MessageID, claimed.LeaseOwner, claimed.FencingToken, retryDelay(claimed.AttemptCount), stableError(err), s.worker.Clock.Now().Format(time.RFC3339))
 	if retryErr != nil {
 		workerplatform.ObserveOutcome(queueKind, "failed")
 		return claimed, retryErr

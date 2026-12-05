@@ -14,7 +14,7 @@ import (
 
 type AgentTaskDispatchRequest struct {
 	RunID                  string
-	WorkspaceID            string
+	TenantID               string
 	ProcessID              string
 	NodeInstanceID         string
 	NodeID                 string
@@ -59,8 +59,8 @@ func (s *AgentTaskDispatchApplicationService) PrepareRequest(ctx context.Context
 	if s == nil || s.authorization == nil {
 		return agentsdk.TaskRequest{}, apperror.New(apperror.KindUnavailable, "agent.task.dispatch_unavailable", nil, nil)
 	}
-	workspace, err := principalmodel.NewWorkspaceID(request.WorkspaceID)
-	if err != nil || workspace.String() != strings.TrimSpace(request.Initiator.WorkspaceID) || strings.TrimSpace(request.ProcessID) == "" || strings.TrimSpace(request.NodeInstanceID) == "" || request.Iteration < 1 {
+	tenant, err := principalmodel.NewTenantID(request.TenantID)
+	if err != nil || tenant.String() != strings.TrimSpace(request.Initiator.TenantID) || strings.TrimSpace(request.ProcessID) == "" || strings.TrimSpace(request.NodeInstanceID) == "" || request.Iteration < 1 {
 		return agentsdk.TaskRequest{}, apperror.New(apperror.KindBadRequest, "agent.task.dispatch_invalid", err, nil)
 	}
 	authorization, err := s.authorization.AuthorizeTask(ctx, AgentTaskAuthorizationRequest{
@@ -83,7 +83,7 @@ func (s *AgentTaskDispatchApplicationService) PrepareRequest(ctx context.Context
 		timeoutSeconds = authorization.Task.ExecutionLimits.TimeoutSeconds
 	}
 	command := agentsdk.TaskRequest{
-		TaskRunID: runID, WorkspaceID: workspace.String(), ProcessID: strings.TrimSpace(request.ProcessID), NodeInstanceID: strings.TrimSpace(request.NodeInstanceID),
+		TaskRunID: runID, TenantID: tenant.String(), ProcessID: strings.TrimSpace(request.ProcessID), NodeInstanceID: strings.TrimSpace(request.NodeInstanceID),
 		Task: authorization.Task, Identity: authorization.Identity, Input: cloneAgentHostMap(request.Input),
 		AllowedObjects: append([]string(nil), authorization.AllowedObjects...), AllowedActions: append([]string(nil), authorization.AllowedActions...),
 		AllowedOutcomes: append([]string(nil), authorization.AllowedOutcomes...), AllowedTools: append([]string(nil), authorization.AllowedTools...),

@@ -69,7 +69,7 @@ func (h *BusinessEventsHandler) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	subscription, err := h.service.Open(r.Context(), principal, lastEventID)
 	if err != nil {
-		if code := apperror.CodeOf(err); code == "backend.event_stream.identity_required" || code == "backend.event_stream.workspace_required" {
+		if code := apperror.CodeOf(err); code == "backend.event_stream.identity_required" || code == "backend.event_stream.tenant_required" {
 			h.auditEvent(r, principal, "business_event_stream_rejected", "Business event stream rejected", map[string]any{"reason": code})
 		}
 		h.writeServiceError(w, r, err)

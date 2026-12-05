@@ -57,8 +57,8 @@ func (r *WorkflowPrincipalResolver) ResolveWorkflowPrincipalForExecution(ctx con
 		if !found {
 			return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.workload_release_not_active", nil, map[string]string{"workflow": strings.TrimSpace(workflow.Key), "role": runAs})
 		}
-		if r.releases.ensureWorkspace != nil {
-			if err := r.releases.ensureWorkspace(ctx, strings.TrimSpace(initiator.WorkspaceID)); err != nil {
+		if r.releases.ensureTenant != nil {
+			if err := r.releases.ensureTenant(ctx, strings.TrimSpace(initiator.TenantID)); err != nil {
 				return principalmodel.Principal{}, err
 			}
 		}
@@ -72,7 +72,7 @@ func (r *WorkflowPrincipalResolver) ResolveWorkflowPrincipalForExecution(ctx con
 		request.Workload = &workload
 		expectedWorkload = &workload
 	}
-	resolution, err := r.principals.Resolve(requestcontext.WithWorkspaceID(ctx, initiator.WorkspaceID), request)
+	resolution, err := r.principals.Resolve(requestcontext.WithTenantID(ctx, initiator.TenantID), request)
 	if err != nil {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.execution_principal_denied", err, map[string]string{"workflow": strings.TrimSpace(workflow.Key), "role": runAs})
 	}
@@ -84,8 +84,8 @@ func (r *WorkflowPrincipalResolver) ResolveWorkflowPrincipalForExecution(ctx con
 	if expectedWorkload != nil && (resolved.UserID != subjectID || resolved.RoleKey != runAs || resolved.Workload == nil || resolved.Workload.WorkflowKey != expectedWorkload.WorkflowKey || resolved.Workload.DefinitionVersionID != expectedWorkload.DefinitionVersionID || resolved.Workload.DefinitionVersion != expectedWorkload.DefinitionVersion || resolved.Workload.ReleaseID != expectedWorkload.ReleaseID || resolved.Workload.ReleaseDigest != expectedWorkload.ReleaseDigest || resolved.Workload.TaskID != expectedWorkload.TaskID || resolved.Workload.SourceEventID != expectedWorkload.SourceEventID || resolved.Workload.InitiatorSubjectID != expectedWorkload.InitiatorSubjectID) {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.execution_principal_mismatch", nil, map[string]string{"workflow": strings.TrimSpace(workflow.Key), "role": runAs})
 	}
-	if workspaceID := strings.TrimSpace(initiator.WorkspaceID); workspaceID != "" && strings.TrimSpace(resolved.WorkspaceID) != workspaceID {
-		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.execution_principal_workspace_mismatch", nil, nil)
+	if tenantID := strings.TrimSpace(initiator.TenantID); tenantID != "" && strings.TrimSpace(resolved.TenantID) != tenantID {
+		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.execution_principal_tenant_mismatch", nil, nil)
 	}
 	resolved.RequestID = requestcontext.RequestIDOrNew(requestcontext.WithRequestID(ctx, initiator.RequestID))
 	resolved.CausationID = initiator.CausationID

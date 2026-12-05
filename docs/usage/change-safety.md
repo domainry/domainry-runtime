@@ -40,7 +40,7 @@ Before removing `sales_order.legacy_status`, first call `business_system.snapsho
 
 ## Permissions and scope
 
-The caller needs `runtime.businesssystem.business_system_snapshot` for the snapshot and `runtime.businessreferences.business_reference_impact` for reference analysis. Both operations are read-only, but their results can expose system structure and must remain within the authorized Workspace.
+The caller needs `runtime.businesssystem.business_system_snapshot` for the snapshot and `runtime.businessreferences.business_reference_impact` for reference analysis. Both operations are read-only, but their results can expose system structure and must remain within the authorized Tenant.
 
 ## Boundaries
 

@@ -25,7 +25,7 @@ type managementExecutionRepository struct {
 	items []automationmodel.AutomationRuleExecution
 }
 
-func TestAutomationApplicationAuthorizesWorkspaceBeforeRepositoryAccess(t *testing.T) {
+func TestAutomationApplicationAuthorizesTenantBeforeRepositoryAccess(t *testing.T) {
 	calls := 0
 	service := NewAutomationManagementApplicationService(AutomationManagementDependencies{
 		Rules: managementRuleRegistry{},
@@ -46,17 +46,17 @@ func TestAutomationApplicationAuthorizesWorkspaceBeforeRepositoryAccess(t *testi
 		"runtime.automation.get_execution_catalog",
 		"runtime.automation.list_automation_executions",
 	}})
-	if _, err := service.ExecutionCatalog(t.Context(), principal); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ExecutionCatalog(t.Context(), principal); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("capabilities error=%v", err)
 	}
-	if _, err := service.ExecutionHistory(t.Context(), automationmodel.AutomationExecutionFilter{}, principal); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ExecutionHistory(t.Context(), automationmodel.AutomationExecutionFilter{}, principal); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("history error=%v", err)
 	}
-	if _, err := NewAutomationInstructionExecutionApplicationService(nil).Execute(t.Context(), AutomationInstructionExecutionRequest{Phase: "after"}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := NewAutomationInstructionExecutionApplicationService(nil).Execute(t.Context(), AutomationInstructionExecutionRequest{Phase: "after"}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("instruction error=%v", err)
 	}
 	if calls != 0 {
-		t.Fatalf("automation ports called before workspace authorization: %d", calls)
+		t.Fatalf("automation ports called before tenant authorization: %d", calls)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestManagementServiceOwnsSortedRulesCapabilitiesAndHistory(t *testing.T) {
 			return []connectormodel.ConnectorSchema{{Key: "crm"}}
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}}, accessfixture.Bundle{Permissions: []string{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}}, accessfixture.Bundle{Permissions: []string{
 		"runtime.automation.list_automation_rules",
 		"runtime.automation.get_execution_catalog",
 		"runtime.automation.list_automation_executions",
@@ -132,7 +132,7 @@ func TestManagementServiceOwnsSimulationResultProjection(t *testing.T) {
 			return automationprojection.AutomationRuleTrace{Status: "succeeded", Matched: true, NodeTraces: []automationprojection.AutomationNodeTrace{{NodeID: "save", Status: "success"}}}, nil
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}}, accessfixture.Bundle{Permissions: []string{"runtime.automation.simulate_rule"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}}, accessfixture.Bundle{Permissions: []string{"runtime.automation.simulate_rule"}})
 	result, err := service.SimulateRule(t.Context(), rule, automationcontract.AutomationSimulationRequest{Input: map[string]any{"name": "test"}}, principal)
 	if err != nil || !result.WouldSave || !result.NodePassed || result.Candidate["normalized"] != true {
 		t.Fatalf("result=%#v err=%v", result, err)

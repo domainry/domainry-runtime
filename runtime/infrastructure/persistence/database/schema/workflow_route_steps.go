@@ -17,7 +17,7 @@ const WorkflowRouteStepsTable = "_workflow_route_steps"
 func EnsureWorkflowRouteStepsSchema(ctx context.Context, store Store) error {
 	statement, args, err := ormschema.NewTable(store.RuntimeRenderer(), WorkflowRouteStepsTable).IfNotExists().Columns(
 		ormschema.Column("id", ormschema.BigInt()).NotNull().AutoIncrement(),
-		ormschema.Column("workspace_id", ormschema.TextKey(128)).NotNull(),
+		ormschema.Column("tenant_id", ormschema.TextKey(128)).NotNull(),
 		ormschema.Column("route_step_id", ormschema.TextKey(128)).NotNull(),
 		ormschema.Column("process_id", ormschema.TextKey(128)).NotNull(),
 		ormschema.Column("node_id", ormschema.TextKey(128)).NotNull(),
@@ -41,10 +41,10 @@ func EnsureWorkflowRouteStepsSchema(ctx context.Context, store Store) error {
 	if _, err := store.SchemaDB().ExecContext(ctx, statement, args...); err != nil {
 		return fmt.Errorf("create %s: %w", WorkflowRouteStepsTable, err)
 	}
-	if err := store.CreateIndexIfMissing(ctx, WorkflowRouteStepsTable, "uniq_workflow_route_step_no", true, "workspace_id", "process_id", "step_no"); err != nil {
+	if err := store.CreateIndexIfMissing(ctx, WorkflowRouteStepsTable, "uniq_workflow_route_step_no", true, "tenant_id", "process_id", "step_no"); err != nil {
 		return fmt.Errorf("create uniq_workflow_route_step_no: %w", err)
 	}
-	if err := store.CreateIndexIfMissing(ctx, WorkflowRouteStepsTable, "idx_workflow_route_step_status", false, "workspace_id", "process_id", "status"); err != nil {
+	if err := store.CreateIndexIfMissing(ctx, WorkflowRouteStepsTable, "idx_workflow_route_step_status", false, "tenant_id", "process_id", "status"); err != nil {
 		return fmt.Errorf("create idx_workflow_route_step_status: %w", err)
 	}
 	return nil

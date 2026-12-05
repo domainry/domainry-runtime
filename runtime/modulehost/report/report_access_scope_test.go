@@ -12,7 +12,7 @@ import (
 
 func TestReportSubjectRoundTripCanonicalizesEmptyClaimsAndPreservesNonemptyClaims(t *testing.T) {
 	for _, claims := range []map[string]profilebindingmodel.ClaimValue{nil, {}, {"store": {Type: "text", Value: "a"}}} {
-		principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "member", RoleKey: "member", AuthorizationRevision: "identity-1"}, BusinessAuthorizationRevision: "business-1", BusinessClaims: claims}
+		principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "member", RoleKey: "member", AuthorizationRevision: "identity-1"}, BusinessAuthorizationRevision: "business-1", BusinessClaims: claims}
 		hash, err := ReportAccessScopeHash(principal)
 		if err != nil {
 			t.Fatal(err)
@@ -36,7 +36,7 @@ func TestReportSubjectRoundTripCanonicalizesEmptyClaimsAndPreservesNonemptyClaim
 }
 
 func TestReportSubjectRoundTripPreservesBothAuthorizationRevisions(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "admin", AuthorizationRevision: "identity-1"}, BusinessAuthorizationRevision: "business-1"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "admin", AuthorizationRevision: "identity-1"}, BusinessAuthorizationRevision: "business-1"}
 	hash, err := ReportAccessScopeHash(principal)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestReportSubjectRoundTripPreservesBothAuthorizationRevisions(t *testing.T)
 }
 
 func TestReportAccessScopeHashCanonicalizesSetOrderingWithoutWeakeningFacts(t *testing.T) {
-	left := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "demo-user", AuthorizationRevision: "revision-1",
+	left := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary", UserID: "demo-user", AuthorizationRevision: "revision-1",
 		OrgID: "store-a", OrgScopeIDs: []string{"store-a", "region-a"}, ReportingScopeUserIDs: []string{"demo-user", "seller-a"}},
 		BusinessProfiles: []profilebindingmodel.Reference{{BindingKey: "member-b", ObjectKey: "member", RecordID: "two"}, {BindingKey: "member-a", ObjectKey: "member", RecordID: "one"}},
 	}, accessfixture.Bundle{Key: "group_admin", Permissions: []string{"sales.export", "sales.read"}})
@@ -105,7 +105,7 @@ func TestReportSubjectRoundTripPreservesTrustedProcessAuthority(t *testing.T) {
 		"report.snapshots.refresh",
 		"opportunity.read",
 	)
-	principal.WorkspaceID = "workspace-primary"
+	principal.TenantID = "tenant-primary"
 	hash, err := ReportAccessScopeHash(principal)
 	if err != nil {
 		t.Fatal(err)

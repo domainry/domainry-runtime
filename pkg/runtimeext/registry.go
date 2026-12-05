@@ -25,19 +25,19 @@ var (
 )
 
 const (
-	ProjectExtensionKindBusinessHandler    = "business_handler"
-	ProjectExtensionKindAssigneeResolver   = "workflow_assignee_resolver"
-	ProjectExtensionKindWorkspaceBootstrap = "workspace_bootstrap"
-	ProjectExtensionKindProjectDefinition  = "project_definition"
+	ProjectExtensionKindBusinessHandler   = "business_handler"
+	ProjectExtensionKindAssigneeResolver  = "workflow_assignee_resolver"
+	ProjectExtensionKindTenantBootstrap   = "tenant_bootstrap"
+	ProjectExtensionKindProjectDefinition = "project_definition"
 )
 
 // ProjectExtensions is the complete project-owned composition input.
 // Runtime validates and freezes every extension before accepting traffic.
 type ProjectExtensions struct {
-	BusinessHandlers              []BusinessHandler
-	AssigneeResolvers             []AssigneeResolver
-	WorkspaceBootstrapParticipant WorkspaceBootstrapParticipant
-	Definitions                   ProjectDefinitions
+	BusinessHandlers           []BusinessHandler
+	AssigneeResolvers          []AssigneeResolver
+	TenantBootstrapParticipant TenantBootstrapParticipant
+	Definitions                ProjectDefinitions
 }
 
 // ProjectDefinitions is the sole code-owned source for executable product
@@ -110,12 +110,12 @@ type ProjectDefinitionIdentity struct {
 // one executable project extension. Exactly one typed descriptor is populated
 // according to Kind; generic payloads are deliberately unsupported.
 type ProjectExtensionDescriptor struct {
-	Kind               string
-	Key                string
-	BusinessHandler    *HandlerDescriptor
-	AssigneeResolver   *AssigneeResolverDescriptor
-	WorkspaceBootstrap *WorkspaceBootstrapDescriptor
-	ProjectDefinition  *ProjectDefinitionIdentity
+	Kind              string
+	Key               string
+	BusinessHandler   *HandlerDescriptor
+	AssigneeResolver  *AssigneeResolverDescriptor
+	TenantBootstrap   *TenantBootstrapDescriptor
+	ProjectDefinition *ProjectDefinitionIdentity
 }
 
 // BusinessHandlerBinding is the immutable registration-time association
@@ -128,13 +128,13 @@ type BusinessHandlerBinding struct {
 // ProjectExtensionRegistry owns startup-time project extension registration.
 // It intentionally has no runtime replacement or unregister operation.
 type ProjectExtensionRegistry struct {
-	mu                           sync.RWMutex
-	frozen                       bool
-	businessHandlerBindings      map[string]BusinessHandlerBinding
-	assigneeResolverBindings     map[string]AssigneeResolverBinding
-	workspaceBootstrap           WorkspaceBootstrapParticipant
-	workspaceBootstrapDescriptor *WorkspaceBootstrapDescriptor
-	definitions                  frozenProjectDefinitions
+	mu                        sync.RWMutex
+	frozen                    bool
+	businessHandlerBindings   map[string]BusinessHandlerBinding
+	assigneeResolverBindings  map[string]AssigneeResolverBinding
+	tenantBootstrap           TenantBootstrapParticipant
+	tenantBootstrapDescriptor *TenantBootstrapDescriptor
+	definitions               frozenProjectDefinitions
 }
 
 func NewProjectExtensionRegistry() *ProjectExtensionRegistry {
@@ -174,13 +174,13 @@ func (r *ProjectExtensionRegistry) RegisterProjectExtensions(set ProjectExtensio
 	if err != nil {
 		return err
 	}
-	var workspaceBootstrapDescriptor *WorkspaceBootstrapDescriptor
-	if set.WorkspaceBootstrapParticipant != nil {
-		descriptor := normalizeWorkspaceBootstrapDescriptor(set.WorkspaceBootstrapParticipant.Descriptor())
+	var tenantBootstrapDescriptor *TenantBootstrapDescriptor
+	if set.TenantBootstrapParticipant != nil {
+		descriptor := normalizeTenantBootstrapDescriptor(set.TenantBootstrapParticipant.Descriptor())
 		if err := descriptor.Validate(); err != nil {
 			return err
 		}
-		workspaceBootstrapDescriptor = &descriptor
+		tenantBootstrapDescriptor = &descriptor
 	}
 	type registration struct {
 		key     string
@@ -229,8 +229,8 @@ func (r *ProjectExtensionRegistry) RegisterProjectExtensions(set ProjectExtensio
 	if r.frozen {
 		return ErrProjectExtensionRegistryFrozen
 	}
-	if set.WorkspaceBootstrapParticipant != nil && r.workspaceBootstrap != nil {
-		return ErrWorkspaceBootstrapParticipantDuplicate
+	if set.TenantBootstrapParticipant != nil && r.tenantBootstrap != nil {
+		return ErrTenantBootstrapParticipantDuplicate
 	}
 	if err := r.definitions.rejectDuplicates(definitions); err != nil {
 		return err
@@ -257,9 +257,9 @@ func (r *ProjectExtensionRegistry) RegisterProjectExtensions(set ProjectExtensio
 	for _, current := range resolverRegistrations {
 		r.assigneeResolverBindings[current.key] = current.binding
 	}
-	if set.WorkspaceBootstrapParticipant != nil {
-		r.workspaceBootstrap = set.WorkspaceBootstrapParticipant
-		r.workspaceBootstrapDescriptor = workspaceBootstrapDescriptor
+	if set.TenantBootstrapParticipant != nil {
+		r.tenantBootstrap = set.TenantBootstrapParticipant
+		r.tenantBootstrapDescriptor = tenantBootstrapDescriptor
 	}
 	r.definitions.merge(definitions)
 	return nil
@@ -344,10 +344,10 @@ func (r *ProjectExtensionRegistry) Descriptors() []ProjectExtensionDescriptor {
 			Kind: ProjectExtensionKindAssigneeResolver, Key: descriptor.ResolverKey, AssigneeResolver: &descriptor,
 		})
 	}
-	if r.workspaceBootstrapDescriptor != nil {
-		descriptor := cloneWorkspaceBootstrapDescriptor(*r.workspaceBootstrapDescriptor)
+	if r.tenantBootstrapDescriptor != nil {
+		descriptor := cloneTenantBootstrapDescriptor(*r.tenantBootstrapDescriptor)
 		result = append(result, ProjectExtensionDescriptor{
-			Kind: ProjectExtensionKindWorkspaceBootstrap, Key: descriptor.Key, WorkspaceBootstrap: &descriptor,
+			Kind: ProjectExtensionKindTenantBootstrap, Key: descriptor.Key, TenantBootstrap: &descriptor,
 		})
 	}
 	for _, identity := range r.definitions.identityList() {
@@ -360,13 +360,13 @@ func (r *ProjectExtensionRegistry) Descriptors() []ProjectExtensionDescriptor {
 	return result
 }
 
-func (r *ProjectExtensionRegistry) WorkspaceBootstrapParticipant() WorkspaceBootstrapParticipant {
+func (r *ProjectExtensionRegistry) TenantBootstrapParticipant() TenantBootstrapParticipant {
 	if r == nil {
 		return nil
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.workspaceBootstrap
+	return r.tenantBootstrap
 }
 
 func normalizeAssigneeResolverDescriptor(descriptor AssigneeResolverDescriptor) AssigneeResolverDescriptor {
@@ -439,8 +439,8 @@ func cloneAssigneeResolverDescriptor(descriptor AssigneeResolverDescriptor) Assi
 	return result
 }
 
-func normalizeWorkspaceBootstrapDescriptor(descriptor WorkspaceBootstrapDescriptor) WorkspaceBootstrapDescriptor {
-	result := cloneWorkspaceBootstrapDescriptor(descriptor)
+func normalizeTenantBootstrapDescriptor(descriptor TenantBootstrapDescriptor) TenantBootstrapDescriptor {
+	result := cloneTenantBootstrapDescriptor(descriptor)
 	result.Key = strings.TrimSpace(result.Key)
 	result.InputType = strings.TrimSpace(result.InputType)
 	result.InputContractSHA256 = strings.TrimSpace(result.InputContractSHA256)
@@ -466,9 +466,9 @@ func normalizeWorkspaceBootstrapDescriptor(descriptor WorkspaceBootstrapDescript
 	return result
 }
 
-func cloneWorkspaceBootstrapDescriptor(descriptor WorkspaceBootstrapDescriptor) WorkspaceBootstrapDescriptor {
+func cloneTenantBootstrapDescriptor(descriptor TenantBootstrapDescriptor) TenantBootstrapDescriptor {
 	result := descriptor
-	result.InputFields = make([]WorkspaceBootstrapInputField, len(descriptor.InputFields))
+	result.InputFields = make([]TenantBootstrapInputField, len(descriptor.InputFields))
 	for index, field := range descriptor.InputFields {
 		result.InputFields[index] = field
 		result.InputFields[index].Enum = append([]string(nil), field.Enum...)
@@ -489,7 +489,7 @@ func cloneWorkspaceBootstrapDescriptor(descriptor WorkspaceBootstrapDescriptor) 
 			result.InputFields[index].MaxLength = &value
 		}
 	}
-	result.Records = make([]WorkspaceBootstrapRecordCapability, len(descriptor.Records))
+	result.Records = make([]TenantBootstrapRecordCapability, len(descriptor.Records))
 	for index, record := range descriptor.Records {
 		result.Records[index] = record
 		result.Records[index].Fields = append([]string(nil), record.Fields...)
@@ -540,8 +540,8 @@ func normalizeHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor 
 		result.FileCapabilities[index] = strings.TrimSpace(result.FileCapabilities[index])
 	}
 	sort.Strings(result.FileCapabilities)
-	for index := range result.CrossWorkspaceAggregates {
-		capability := &result.CrossWorkspaceAggregates[index]
+	for index := range result.CrossTenantAggregates {
+		capability := &result.CrossTenantAggregates[index]
 		capability.Key = strings.TrimSpace(capability.Key)
 		capability.ObjectKey = strings.TrimSpace(capability.ObjectKey)
 		for dimensionIndex := range capability.Dimensions {
@@ -573,8 +573,8 @@ func normalizeHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor 
 		}
 		sort.Slice(capability.Filters, func(i, j int) bool { return capability.Filters[i].Field < capability.Filters[j].Field })
 	}
-	sort.Slice(result.CrossWorkspaceAggregates, func(i, j int) bool {
-		return result.CrossWorkspaceAggregates[i].Key < result.CrossWorkspaceAggregates[j].Key
+	sort.Slice(result.CrossTenantAggregates, func(i, j int) bool {
+		return result.CrossTenantAggregates[i].Key < result.CrossTenantAggregates[j].Key
 	})
 	if result.TargetOrganization != nil {
 		capability := *result.TargetOrganization
@@ -628,9 +628,9 @@ func normalizeHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor 
 		capability.NodeType = OrganizationUnitNodeType(strings.TrimSpace(string(capability.NodeType)))
 		result.OrganizationUnitCatalog = &capability
 	}
-	if result.WorkspaceIdentityUsage != nil {
-		capability := *result.WorkspaceIdentityUsage
-		result.WorkspaceIdentityUsage = &capability
+	if result.TenantIdentityUsage != nil {
+		capability := *result.TenantIdentityUsage
+		result.TenantIdentityUsage = &capability
 	}
 	return result
 }
@@ -652,13 +652,13 @@ func cloneHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor {
 	result.ConnectorCapabilities = append([]ActionConnectorCapability(nil), descriptor.ConnectorCapabilities...)
 	result.NotificationEventTypes = append([]string(nil), descriptor.NotificationEventTypes...)
 	result.FileCapabilities = append([]string(nil), descriptor.FileCapabilities...)
-	if descriptor.CrossWorkspaceAggregates != nil {
-		result.CrossWorkspaceAggregates = make([]CrossWorkspaceAggregateCapability, len(descriptor.CrossWorkspaceAggregates))
-		for index, capability := range descriptor.CrossWorkspaceAggregates {
-			result.CrossWorkspaceAggregates[index] = capability
-			result.CrossWorkspaceAggregates[index].Dimensions = append([]CrossWorkspaceAggregateDimension(nil), capability.Dimensions...)
-			for dimensionIndex := range result.CrossWorkspaceAggregates[index].Dimensions {
-				dimension := &result.CrossWorkspaceAggregates[index].Dimensions[dimensionIndex]
+	if descriptor.CrossTenantAggregates != nil {
+		result.CrossTenantAggregates = make([]CrossTenantAggregateCapability, len(descriptor.CrossTenantAggregates))
+		for index, capability := range descriptor.CrossTenantAggregates {
+			result.CrossTenantAggregates[index] = capability
+			result.CrossTenantAggregates[index].Dimensions = append([]CrossTenantAggregateDimension(nil), capability.Dimensions...)
+			for dimensionIndex := range result.CrossTenantAggregates[index].Dimensions {
+				dimension := &result.CrossTenantAggregates[index].Dimensions[dimensionIndex]
 				if dimension.Transform != nil {
 					transform := *dimension.Transform
 					if transform.DateBucket != nil {
@@ -668,10 +668,10 @@ func cloneHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor {
 					dimension.Transform = &transform
 				}
 			}
-			result.CrossWorkspaceAggregates[index].Measures = append([]CrossWorkspaceAggregateMeasure(nil), capability.Measures...)
-			result.CrossWorkspaceAggregates[index].Filters = make([]CrossWorkspaceAggregateFilterCapability, len(capability.Filters))
+			result.CrossTenantAggregates[index].Measures = append([]CrossTenantAggregateMeasure(nil), capability.Measures...)
+			result.CrossTenantAggregates[index].Filters = make([]CrossTenantAggregateFilterCapability, len(capability.Filters))
 			for filterIndex, filter := range capability.Filters {
-				result.CrossWorkspaceAggregates[index].Filters[filterIndex] = CrossWorkspaceAggregateFilterCapability{Field: filter.Field, Operators: append([]string(nil), filter.Operators...)}
+				result.CrossTenantAggregates[index].Filters[filterIndex] = CrossTenantAggregateFilterCapability{Field: filter.Field, Operators: append([]string(nil), filter.Operators...)}
 			}
 		}
 	}
@@ -700,9 +700,9 @@ func cloneHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor {
 		capability := *descriptor.OrganizationUnitCatalog
 		result.OrganizationUnitCatalog = &capability
 	}
-	if descriptor.WorkspaceIdentityUsage != nil {
-		capability := *descriptor.WorkspaceIdentityUsage
-		result.WorkspaceIdentityUsage = &capability
+	if descriptor.TenantIdentityUsage != nil {
+		capability := *descriptor.TenantIdentityUsage
+		result.TenantIdentityUsage = &capability
 	}
 	return result
 }

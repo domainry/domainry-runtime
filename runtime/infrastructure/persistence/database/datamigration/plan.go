@@ -11,7 +11,7 @@ func BuildPlan(source, target Inventory) Plan {
 	plan := Plan{
 		Source: source, Target: target, GeneratedAt: time.Now().UTC(),
 		RequiresStopWriteCutover: true, RequiresIsolatedRollback: true,
-		ForbidsWorkspaceFallback: true, HighCostIndexesAfterCopy: true, ConstraintsAfterCopy: true,
+		ForbidsTenantFallback: true, HighCostIndexesAfterCopy: true, ConstraintsAfterCopy: true,
 	}
 	groups := map[string]*PreviewGroup{}
 	for _, phase := range []string{"create", "alter", "backfill", "disable", "drop"} {
@@ -26,7 +26,7 @@ func BuildPlan(source, target Inventory) Plan {
 	for _, table := range source.Tables {
 		plan.EstimatedTargetBytes += max64(table.EstimatedBytes, estimateTableBytes(source, table)) * 13 / 10
 		targetTable, found := findTable(target.Tables, table.Name)
-		tablePlan := TablePlan{Name: table.Name, Rows: table.Rows, CheckpointKey: append([]string(nil), table.PrimaryKey...), MissingTarget: !found, WorkspaceScoped: table.WorkspaceScoped}
+		tablePlan := TablePlan{Name: table.Name, Rows: table.Rows, CheckpointKey: append([]string(nil), table.PrimaryKey...), MissingTarget: !found, TenantScoped: table.TenantScoped}
 		groups["backfill"].Operations = append(groups["backfill"].Operations, "copy "+table.Name+" by checkpoint key")
 		if len(table.PrimaryKey) == 1 {
 			tablePlan.BatchCopyEligible = true
@@ -35,8 +35,8 @@ func BuildPlan(source, target Inventory) Plan {
 		} else {
 			plan.Blockers = append(plan.Blockers, fmt.Sprintf("table %s has a composite primary key; explicit checkpoint ordering is required", table.Name))
 		}
-		if table.InvalidWorkspaceRows > 0 {
-			plan.Blockers = append(plan.Blockers, fmt.Sprintf("table %s contains %d rows with missing workspace_id", table.Name, table.InvalidWorkspaceRows))
+		if table.InvalidTenantRows > 0 {
+			plan.Blockers = append(plan.Blockers, fmt.Sprintf("table %s contains %d rows with missing tenant_id", table.Name, table.InvalidTenantRows))
 		}
 		if !found {
 			groups["create"].Operations = append(groups["create"].Operations, "create target table "+table.Name)

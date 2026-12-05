@@ -46,7 +46,7 @@ func (p *businessActionPortProbe) InspectInvocation(_ context.Context, in action
 func TestConversationBusinessActionValidatesContractConfirmationAndReconciliation(t *testing.T) {
 	host, resolver, reads, a := newConversationBusinessFixture(t)
 	permissions := []string{"customer.read", "customer.rename"}
-	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, WorkspaceID: a.WorkspaceID}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOwner), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "name", Read: true}}})
+	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, TenantID: a.TenantID}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOwner), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "name", Read: true}}})
 	action := definitionmodel.ActionSchema{Key: "customer.rename", ObjectKey: "customer", Kind: "record_update", OptimisticConcurrency: true, PayloadFields: []definitionmodel.ActionPayloadField{{Key: "name", Type: "text", Required: true}}}
 	port := &businessActionPortProbe{definitions: []definitionmodel.ActionSchema{action}}
 	if err := WithConversationBusinessActions(port)(host); err != nil {
@@ -121,7 +121,7 @@ func TestConversationBusinessActionValidatesContractConfirmationAndReconciliatio
 		t.Fatal(result, err)
 	}
 	raw, _ = json.Marshal(result)
-	e := agentsdk.ConversationBusinessEvidence{Version: 1, Source: host.source, ScopeSHA256: conversationBusinessDigest([]string{host.source, a.RuntimeID, a.WorkspaceID, a.UserID}), Operation: "invoke_action", Input: json.RawMessage(request.Arguments), Data: raw}
+	e := agentsdk.ConversationBusinessEvidence{Version: 1, Source: host.source, ScopeSHA256: conversationBusinessDigest([]string{host.source, a.RuntimeID, a.TenantID, a.UserID}), Operation: "invoke_action", Input: json.RawMessage(request.Arguments), Data: raw}
 	if err := host.RevalidateBusinessAction(t.Context(), e, a); err != nil || port.invokes != 1 {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestConversationBusinessActionValidatesContractConfirmationAndReconciliatio
 func TestConversationResolvedBusinessActionBindsSpecializedToolConfirmation(t *testing.T) {
 	host, resolver, reads, authority := newConversationBusinessFixture(t)
 	permissions := []string{"customer.read", "customer.rename"}
-	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: authority.UserID, WorkspaceID: authority.WorkspaceID}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOwner), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "name", Read: true}}})
+	resolver.principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: authority.UserID, TenantID: authority.TenantID}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOwner), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "name", Read: true}}})
 	definition := definitionmodel.ActionSchema{Key: "customer.rename", ObjectKey: "customer", Kind: "record_update", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "name", Type: "text", Required: true}}}
 	port := &businessActionPortProbe{definitions: []definitionmodel.ActionSchema{definition}}
 	if err := WithConversationBusinessActions(port)(host); err != nil {

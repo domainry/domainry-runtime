@@ -45,7 +45,7 @@ func endpointVisibleOnListener(contract endpointmodel.RuntimeEndpointContractV1,
 	if exposure == endpointmodel.ListenerExposurePublic &&
 		len(contract.ProtocolAudiences) == 0 &&
 		len(contract.RequiredPermissions) > 0 &&
-		contract.SourceOwner != "workspaceprovision" &&
+		contract.SourceOwner != "tenantprovision" &&
 		contract.HighRiskPolicy != endpointmodel.HighRiskActionBreakGlass &&
 		strings.HasPrefix(contract.PermissionPolicyRef, "static_permission:") {
 		for _, candidate := range contract.ListenerExposures {

@@ -41,12 +41,12 @@ func TestWorkflowApplicationServiceAtomicallyRejectsTerminalApproval(t *testing.
 	execution := workflowmodel.WorkflowExecution{ExecutionID: process.ProcessID, WorkflowKey: workflow.Key, Name: workflow.Name, Trigger: "manual", Status: "waiting", ActionType: "workflow_graph", Action: map[string]any{}, Payload: map[string]any{}, Result: map[string]any{}, ProcessID: process.ProcessID, ActorID: "requester", Attempt: 1, MaxAttempts: 3, Message: "waiting", CreatedAt: "2026-09-24T00:00:00Z", UpdatedAt: "2026-09-24T00:00:00Z"}
 	for _, insert := range []func() error{
 		func() error {
-			return workflowProcessStore(store).InsertProcess(t.Context(), "workspace-primary", process)
+			return workflowProcessStore(store).InsertProcess(t.Context(), "tenant-primary", process)
 		},
-		func() error { return workflowProcessStore(store).InsertNode(t.Context(), "workspace-primary", node) },
-		func() error { return workflowProcessStore(store).InsertTask(t.Context(), "workspace-primary", task) },
+		func() error { return workflowProcessStore(store).InsertNode(t.Context(), "tenant-primary", node) },
+		func() error { return workflowProcessStore(store).InsertTask(t.Context(), "tenant-primary", task) },
 		func() error {
-			return workflowWorkerStore(store).InsertExecution(t.Context(), "workspace-primary", execution)
+			return workflowWorkerStore(store).InsertExecution(t.Context(), "tenant-primary", execution)
 		},
 	} {
 		if err := insert(); err != nil {
@@ -54,18 +54,18 @@ func TestWorkflowApplicationServiceAtomicallyRejectsTerminalApproval(t *testing.
 		}
 	}
 
-	result, err := records.Applications().Workflows.DecideTask(t.Context(), task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "rejected", Comment: "Not approved"}, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "manager", WorkspaceID: "workspace-primary"}}, role))
+	result, err := records.Applications().Workflows.DecideTask(t.Context(), task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "rejected", Comment: "Not approved"}, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "manager", TenantID: "tenant-primary"}}, role))
 	if err != nil {
 		t.Fatalf("reject task: %v", err)
 	}
 	if result.Status != "rejected" {
 		t.Fatalf("expected rejected process, got %#v", result)
 	}
-	persistedExecution, ok, err := workflowWorkerStore(store).GetExecution(t.Context(), "workspace-primary", process.ProcessID)
+	persistedExecution, ok, err := workflowWorkerStore(store).GetExecution(t.Context(), "tenant-primary", process.ProcessID)
 	if err != nil || !ok || persistedExecution.Status != "rejected" {
 		t.Fatalf("execution not committed with decision: %#v ok=%v err=%v", persistedExecution, ok, err)
 	}
-	events, err := workflowProcessStore(store).ListEvents(t.Context(), "workspace-primary", process.ProcessID, 20)
+	events, err := workflowProcessStore(store).ListEvents(t.Context(), "tenant-primary", process.ProcessID, 20)
 	if err != nil || len(events) != 3 {
 		t.Fatalf("expected task, approval, and process events in commit, events=%#v err=%v", events, err)
 	}
@@ -88,17 +88,17 @@ func TestWorkflowDecisionQueuesAndWorkerResumesGraphContinuation(t *testing.T) {
 	node := workflowmodel.WorkflowNodeInstance{NodeInstanceID: "node_continued", ProcessID: process.ProcessID, NodeID: "approve", NodeType: "approval", Iteration: 1, Status: "waiting", Input: map[string]any{}, Output: map[string]any{}, StartedAt: "v1"}
 	task := workflowmodel.WorkflowTask{TaskID: "task_continued", ProcessID: process.ProcessID, NodeInstanceID: node.NodeInstanceID, NodeID: node.NodeID, Title: "Approve", AssigneeUserID: "manager", Sequence: 1, Status: "open", CreatedAt: "v1", UpdatedAt: "v1"}
 	for _, insert := range []func() error{func() error {
-		return workflowProcessStore(store).InsertProcess(t.Context(), "workspace-primary", process)
-	}, func() error { return workflowProcessStore(store).InsertNode(t.Context(), "workspace-primary", node) }, func() error { return workflowProcessStore(store).InsertTask(t.Context(), "workspace-primary", task) }} {
+		return workflowProcessStore(store).InsertProcess(t.Context(), "tenant-primary", process)
+	}, func() error { return workflowProcessStore(store).InsertNode(t.Context(), "tenant-primary", node) }, func() error { return workflowProcessStore(store).InsertTask(t.Context(), "tenant-primary", task) }} {
 		if err := insert(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	completed, err := records.Applications().Workflows.DecideTask(t.Context(), task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "manager", WorkspaceID: "workspace-primary"}}, role))
+	completed, err := records.Applications().Workflows.DecideTask(t.Context(), task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "manager", TenantID: "tenant-primary"}}, role))
 	if err != nil || completed.Status != "completed" {
 		t.Fatalf("expected request-owned continuation to complete, process=%#v err=%v", completed, err)
 	}
-	intent, ok, err := workflowWorkerStore(store).GetExecutionByProcessID(t.Context(), "workspace-primary", process.ProcessID)
+	intent, ok, err := workflowWorkerStore(store).GetExecutionByProcessID(t.Context(), "tenant-primary", process.ProcessID)
 	if err != nil || !ok || intent.Status != "completed" || intent.Result["resume_process_id"] != process.ProcessID {
 		t.Fatalf("expected committed and claimed continuation intent, execution=%#v ok=%v err=%v", intent, ok, err)
 	}
@@ -123,17 +123,17 @@ func TestWorkflowDecisionCreatesNextApprovalTasksInSameCommit(t *testing.T) {
 	node := workflowmodel.WorkflowNodeInstance{NodeInstanceID: "node_first", ProcessID: process.ProcessID, NodeID: "first", NodeType: "approval", Iteration: 1, Status: "waiting", Input: map[string]any{}, Output: map[string]any{}, StartedAt: "v1"}
 	task := workflowmodel.WorkflowTask{TaskID: "task_first", ProcessID: process.ProcessID, NodeInstanceID: node.NodeInstanceID, NodeID: node.NodeID, Title: "First", AssigneeUserID: "manager_1", Sequence: 1, Status: "open", CreatedAt: "v1", UpdatedAt: "v1"}
 	for _, insert := range []func() error{func() error {
-		return workflowProcessStore(store).InsertProcess(t.Context(), "workspace-primary", process)
-	}, func() error { return workflowProcessStore(store).InsertNode(t.Context(), "workspace-primary", node) }, func() error { return workflowProcessStore(store).InsertTask(t.Context(), "workspace-primary", task) }} {
+		return workflowProcessStore(store).InsertProcess(t.Context(), "tenant-primary", process)
+	}, func() error { return workflowProcessStore(store).InsertNode(t.Context(), "tenant-primary", node) }, func() error { return workflowProcessStore(store).InsertTask(t.Context(), "tenant-primary", task) }} {
 		if err := insert(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	result, err := records.Applications().Workflows.DecideTask(t.Context(), task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "manager_1", WorkspaceID: "workspace-primary"}}, role))
+	result, err := records.Applications().Workflows.DecideTask(t.Context(), task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "manager_1", TenantID: "tenant-primary"}}, role))
 	if err != nil || result.Status != "waiting" || len(result.CurrentNodeIDs) != 1 || result.CurrentNodeIDs[0] != "second" {
 		t.Fatalf("expected next approval waiting in committed process, result=%#v err=%v", result, err)
 	}
-	tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "workspace-primary", process.ProcessID, "manager_2", "open", 10)
+	tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "tenant-primary", process.ProcessID, "manager_2", "open", 10)
 	if err != nil || len(tasks) != 1 || tasks[0].NodeID != "second" {
 		t.Fatalf("expected next approval task in same commit, tasks=%#v err=%v", tasks, err)
 	}

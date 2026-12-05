@@ -20,22 +20,22 @@ import (
 // ProcessApprovalDeadlineTimer executes one durable approval reminder or
 // escalation. The Scheduler owns delivery and fencing; Workflow owns task
 // state, recipients, action invocation, and idempotent event evidence.
-func (s *WorkflowApplicationService) ProcessApprovalDeadlineTimer(ctx context.Context, workspaceID, taskID, phase string, principal principalmodel.Principal) error {
+func (s *WorkflowApplicationService) ProcessApprovalDeadlineTimer(ctx context.Context, tenantID, taskID, phase string, principal principalmodel.Principal) error {
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
 	if s.processRepo == nil || s.workerRepo == nil {
 		return internalError("process workflow approval deadline timer", nil)
 	}
-	task, found, err := s.processRepo.GetTask(ctx, workspaceID, strings.TrimSpace(taskID))
+	task, found, err := s.processRepo.GetTask(ctx, tenantID, strings.TrimSpace(taskID))
 	if err != nil {
 		return internalError("get workflow approval deadline task", err)
 	}
 	if !found || task.Status != "open" {
 		return nil
 	}
-	process, found, err := s.processRepo.GetProcess(ctx, workspaceID, task.ProcessID)
+	process, found, err := s.processRepo.GetProcess(ctx, tenantID, task.ProcessID)
 	if err != nil {
 		return internalError("get workflow approval deadline process", err)
 	}
@@ -47,7 +47,7 @@ func (s *WorkflowApplicationService) ProcessApprovalDeadlineTimer(ctx context.Co
 		return nil
 	}
 	contract := workflowpolicy.WorkflowApprovalNodeContract(node)
-	events, err := s.processRepo.ListEvents(ctx, workspaceID, process.ProcessID, 2000)
+	events, err := s.processRepo.ListEvents(ctx, tenantID, process.ProcessID, 2000)
 	if err != nil {
 		return internalError("list workflow approval deadline events", err)
 	}
@@ -98,14 +98,14 @@ func (s *WorkflowApplicationService) queueWorkflowTaskReminder(ctx context.Conte
 	metadata := map[string]any{"invocation_id": invocation.InvocationID, "outbox_ids": invocation.OutboxIDs, "recipient_user_id": task.AssigneeUserID}
 	compiler, committer := s.processEngine.runtime.dependencies.CompileNotification, s.processEngine.runtime.dependencies.TaskNotificationCommit
 	if compiler == nil && committer == nil {
-		return s.recordWorkflowTaskDeadlineEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, task.TaskID, "task_reminder_queued", "workflow.task.reminderQueued", actor.UserID, metadata)
+		return s.recordWorkflowTaskDeadlineEvent(ctx, process.TenantID, process.ProcessID, node.ID, task.TaskID, "task_reminder_queued", "workflow.task.reminderQueued", actor.UserID, metadata)
 	}
 	if compiler == nil || committer == nil {
 		return internalError("compile workflow reminder notification", nil)
 	}
 	now := s.worker.Clock.Now().Format(time.RFC3339Nano)
 	event, err := compiler(notificationmodel.NotificationIntent{
-		WorkspaceID: process.WorkspaceID, SourceEventID: task.TaskID + ":reminded:" + task.UpdatedAt,
+		TenantID: process.TenantID, SourceEventID: task.TaskID + ":reminded:" + task.UpdatedAt,
 		EventType: "workflow.task.reminded", RecipientUserIDs: []string{task.AssigneeUserID},
 		SubjectType: "workflow_task", SubjectID: task.TaskID, SubjectVersion: task.UpdatedAt, GroupKey: workflowTaskNotificationGroupKey(task.TaskID),
 		OccurredAt: now, ExpiresAt: task.DueAt, Variables: map[string]any{"task_title": task.Title, "workflow_name": process.WorkflowName, "decision": task.Decision},
@@ -113,8 +113,8 @@ func (s *WorkflowApplicationService) queueWorkflowTaskReminder(ctx context.Conte
 	if err != nil {
 		return err
 	}
-	processEvent := workflowmodel.WorkflowProcessEvent{WorkspaceID: process.WorkspaceID, EventID: WorkflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: node.ID, TaskID: task.TaskID, Event: "task_reminder_queued", ActorID: valueOrDefault(actor.UserID, "system"), Summary: "workflow.task.reminderQueued", Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: now}
-	return committer.CommitWorkflowTaskReminderNotification(ctx, process.WorkspaceID, processEvent, event)
+	processEvent := workflowmodel.WorkflowProcessEvent{TenantID: process.TenantID, EventID: WorkflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: node.ID, TaskID: task.TaskID, Event: "task_reminder_queued", ActorID: valueOrDefault(actor.UserID, "system"), Summary: "workflow.task.reminderQueued", Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: now}
+	return committer.CommitWorkflowTaskReminderNotification(ctx, process.TenantID, processEvent, event)
 }
 
 func (s *WorkflowApplicationService) escalateWorkflowTask(ctx context.Context, process workflowmodel.WorkflowProcessInstance, node definitionmodel.WorkflowGraphNode, task *workflowmodel.WorkflowTask, contract definitionmodel.WorkflowApprovalNodeContract, actor principalmodel.Principal) error {
@@ -122,7 +122,7 @@ func (s *WorkflowApplicationService) escalateWorkflowTask(ctx context.Context, p
 	if err != nil {
 		return err
 	}
-	return s.recordWorkflowTaskDeadlineEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, task.TaskID, "task_escalated", "workflow.task.escalated", actor.UserID, map[string]any{"previous_assignee_user_id": previousAssignee, "assignee_user_id": task.AssigneeUserID, "assignee_role_key": task.AssigneeRoleKey, "resolver_key": task.AssigneeResolverKey, "assignee_evidence": task.AssigneeEvidence})
+	return s.recordWorkflowTaskDeadlineEvent(ctx, process.TenantID, process.ProcessID, node.ID, task.TaskID, "task_escalated", "workflow.task.escalated", actor.UserID, map[string]any{"previous_assignee_user_id": previousAssignee, "assignee_user_id": task.AssigneeUserID, "assignee_role_key": task.AssigneeRoleKey, "resolver_key": task.AssigneeResolverKey, "assignee_evidence": task.AssigneeEvidence})
 }
 
 func (s *WorkflowApplicationService) prepareWorkflowTaskEscalation(ctx context.Context, process workflowmodel.WorkflowProcessInstance, task *workflowmodel.WorkflowTask, contract definitionmodel.WorkflowApprovalNodeContract, actor principalmodel.Principal) (string, error) {
@@ -152,10 +152,10 @@ func (s *WorkflowApplicationService) commitWorkflowTaskEscalation(ctx context.Co
 	metadata := map[string]any{"previous_assignee_user_id": previousAssignee, "assignee_user_id": task.AssigneeUserID, "assignee_role_key": task.AssigneeRoleKey, "resolver_key": task.AssigneeResolverKey, "assignee_evidence": task.AssigneeEvidence}
 	compiler, committer := s.processEngine.runtime.dependencies.CompileNotification, s.processEngine.runtime.dependencies.TaskNotificationCommit
 	if compiler == nil && committer == nil {
-		if err := s.recordWorkflowTaskDeadlineEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, task.TaskID, "task_escalated", "workflow.task.escalated", actor.UserID, metadata); err != nil {
+		if err := s.recordWorkflowTaskDeadlineEvent(ctx, process.TenantID, process.ProcessID, node.ID, task.TaskID, "task_escalated", "workflow.task.escalated", actor.UserID, metadata); err != nil {
 			return err
 		}
-		if err := s.processRepo.UpdateTask(ctx, process.WorkspaceID, task); err != nil {
+		if err := s.processRepo.UpdateTask(ctx, process.TenantID, task); err != nil {
 			return internalError("update escalated workflow task", err)
 		}
 		return nil
@@ -175,8 +175,8 @@ func (s *WorkflowApplicationService) commitWorkflowTaskEscalation(ctx context.Co
 		return err
 	}
 	newEvent.OccurredAt = now
-	processEvent := workflowmodel.WorkflowProcessEvent{WorkspaceID: process.WorkspaceID, EventID: WorkflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: node.ID, TaskID: task.TaskID, Event: "task_escalated", ActorID: valueOrDefault(actor.UserID, "system"), Summary: "workflow.task.escalated", Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: now}
-	return committer.CommitWorkflowTaskEscalationNotification(ctx, process.WorkspaceID, task, processEvent, []notificationmodel.NotificationEvent{oldEvent, newEvent})
+	processEvent := workflowmodel.WorkflowProcessEvent{TenantID: process.TenantID, EventID: WorkflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: node.ID, TaskID: task.TaskID, Event: "task_escalated", ActorID: valueOrDefault(actor.UserID, "system"), Summary: "workflow.task.escalated", Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: now}
+	return committer.CommitWorkflowTaskEscalationNotification(ctx, process.TenantID, task, processEvent, []notificationmodel.NotificationEvent{oldEvent, newEvent})
 }
 
 func workflowTaskEventExists(events []workflowmodel.WorkflowProcessEvent, taskID, eventName string) bool {
@@ -188,6 +188,6 @@ func workflowTaskEventExists(events []workflowmodel.WorkflowProcessEvent, taskID
 	return false
 }
 
-func (s *WorkflowApplicationService) recordWorkflowTaskDeadlineEvent(ctx context.Context, workspaceID, processID, nodeID, taskID, eventName, summaryKey, actorID string, metadata map[string]any) error {
-	return s.workerRepo.InsertProcessEvent(ctx, workspaceID, workflowmodel.WorkflowProcessEvent{WorkspaceID: workspaceID, EventID: WorkflowProcessID(ctx, "event"), ProcessID: processID, NodeID: nodeID, TaskID: taskID, Event: eventName, ActorID: valueOrDefault(actorID, "system"), Summary: summaryKey, Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: s.worker.Clock.Now().Format(time.RFC3339Nano)})
+func (s *WorkflowApplicationService) recordWorkflowTaskDeadlineEvent(ctx context.Context, tenantID, processID, nodeID, taskID, eventName, summaryKey, actorID string, metadata map[string]any) error {
+	return s.workerRepo.InsertProcessEvent(ctx, tenantID, workflowmodel.WorkflowProcessEvent{TenantID: tenantID, EventID: WorkflowProcessID(ctx, "event"), ProcessID: processID, NodeID: nodeID, TaskID: taskID, Event: eventName, ActorID: valueOrDefault(actorID, "system"), Summary: summaryKey, Metadata: workflowpolicy.WorkflowCloneMap(metadata), CreatedAt: s.worker.Clock.Now().Format(time.RFC3339Nano)})
 }

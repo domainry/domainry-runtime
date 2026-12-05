@@ -15,7 +15,7 @@ func (e OwnerExecutor) archiveCandidate(ctx context.Context, job lifecyclemodel.
 		return false, fmt.Errorf("Lifecycle archive store is unavailable")
 	}
 	resourceID := fmt.Sprint(key)
-	exists, err := e.archives.Archived(ctx, job.WorkspaceID, spec.table, resourceID, policy.Policy.Key)
+	exists, err := e.archives.Archived(ctx, job.TenantID, spec.table, resourceID, policy.Policy.Key)
 	if err != nil {
 		return false, err
 	}
@@ -25,7 +25,7 @@ func (e OwnerExecutor) archiveCandidate(ctx context.Context, job lifecyclemodel.
 	predicate := query.Predicate(query.Equal(spec.idColumn, key))
 	builder := query.NewSelectBuilder(e.renderer, spec.table).Projections(query.Project(query.Star()))
 	if spec.tenantColumn != "" {
-		builder = query.NewWorkspaceSelectBuilder(e.renderer, spec.table, job.WorkspaceID).Projections(query.Project(query.Star()))
+		builder = query.NewTenantSelectBuilder(e.renderer, spec.table, job.TenantID).Projections(query.Project(query.Star()))
 	}
 	queryValue, args, buildErr := builder.Where(predicate).Build()
 	if buildErr != nil {

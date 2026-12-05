@@ -12,7 +12,7 @@ The command is designed for an existing task container or VM. It selects
 `DOMAINRY_AGENT_OUTER_SANDBOX=1`. This value is an orchestration attestation,
 not a way to create isolation: the caller must already constrain filesystem,
 process and network access for the whole command. Without the explicit value,
-the command fails before reading the prompt or opening the workspace. Ordinary
+the command fails before reading the prompt or opening the tenant. Ordinary
 Runtime composition keeps the fail-closed default, which uses macOS
 `sandbox-exec` and rejects unsupported operating systems.
 
@@ -30,7 +30,7 @@ DOMAINRY_AGENT_OUTER_SANDBOX=1 \
 DOMAINRY_AGENT_MODEL_API_KEY='<managed secret>' \
 domainry-agent-headless \
   --prompt-file /scripts/task.txt \
-  --workdir /workspace \
+  --workdir /tenant \
   --session-id benchmark-case-001 \
   --model claude-sonnet-5 \
   --provider gateway \

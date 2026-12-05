@@ -28,7 +28,7 @@ func (s *WorkflowApplicationService) ParticipantWorkflowRoute(ctx context.Contex
 }
 
 func (s *WorkflowApplicationService) workflowRouteSnapshot(ctx context.Context, processID string, principal principalmodel.Principal) (workflowmodel.WorkflowProcessInstance, []workflowmodel.WorkflowRouteStep, []workflowmodel.WorkflowTask, error) {
-	process, ok, err := s.processRepo.GetProcess(ctx, principal.WorkspaceID, strings.TrimSpace(processID))
+	process, ok, err := s.processRepo.GetProcess(ctx, principal.TenantID, strings.TrimSpace(processID))
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, nil, nil, internalError("get workflow process", err)
 	}
@@ -38,14 +38,14 @@ func (s *WorkflowApplicationService) workflowRouteSnapshot(ctx context.Context, 
 	if s.routes == nil {
 		return process, nil, nil, nil
 	}
-	steps, err := s.routes.ListRouteSteps(ctx, principal.WorkspaceID, process.ProcessID)
+	steps, err := s.routes.ListRouteSteps(ctx, principal.TenantID, process.ProcessID)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, nil, nil, internalError("list workflow route steps", err)
 	}
 	if len(steps) == 0 {
 		return process, nil, nil, nil
 	}
-	tasks, err := s.processRepo.ListTasks(ctx, principal.WorkspaceID, process.ProcessID, "", "", 500)
+	tasks, err := s.processRepo.ListTasks(ctx, principal.TenantID, process.ProcessID, "", "", 500)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, nil, nil, internalError("list workflow process tasks", err)
 	}
@@ -58,7 +58,7 @@ func (s *WorkflowApplicationService) workflowProcessRouteView(ctx context.Contex
 	if s.routes == nil {
 		return nil
 	}
-	steps, err := s.routes.ListRouteSteps(ctx, principal.WorkspaceID, process.ProcessID)
+	steps, err := s.routes.ListRouteSteps(ctx, principal.TenantID, process.ProcessID)
 	if err != nil || len(steps) == 0 || !workflowprojection.WorkflowRouteVisibleTo(process, steps, principal.UserID) {
 		return nil
 	}

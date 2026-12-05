@@ -46,12 +46,12 @@ func TestTransactionalSideEffectsRequireStableIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repository.insertPublicationHandoffTx(t.Context(), tx, publicationmodel.Message{WorkspaceID: "workspace-a", ConnectorKey: "webhook", Operation: "notify"}); err == nil || !strings.Contains(err.Error(), "stable dedup key") {
+	if err := repository.insertPublicationHandoffTx(t.Context(), tx, publicationmodel.Message{TenantID: "tenant-a", ConnectorKey: "webhook", Operation: "notify"}); err == nil || !strings.Contains(err.Error(), "stable dedup key") {
 		t.Fatalf("missing outbox dedup identity error=%v", err)
 	}
 	_ = tx.Rollback()
 
-	message := publicationmodel.Message{WorkspaceID: "workspace-a", ConnectorKey: "webhook", ConnectionKey: "primary", Operation: "notify", DedupKey: "record:1", Payload: map[string]any{}}
+	message := publicationmodel.Message{TenantID: "tenant-a", ConnectorKey: "webhook", ConnectionKey: "primary", Operation: "notify", DedupKey: "record:1", Payload: map[string]any{}}
 	wakeups := store.WorkerWakeups().Subscribe("runtime_publication_outbox", 1)
 	operationContext, afterCommit := transactioncontract.WithAfterCommitRegistry(transactioncontract.WithActiveTransaction(t.Context()))
 	tx, err = store.DB().BeginTx(t.Context(), nil)
@@ -75,16 +75,16 @@ func TestTransactionalSideEffectsRequireStableIdentity(t *testing.T) {
 		}
 	}
 	var wantID string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT message_id FROM _publication_outbox WHERE workspace_id = ? AND dedup_key = ?`, message.WorkspaceID, message.DedupKey).Scan(&wantID); err != nil || !strings.HasPrefix(wantID, "pubmsg_") {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT message_id FROM _publication_outbox WHERE tenant_id = ? AND dedup_key = ?`, message.TenantID, message.DedupKey).Scan(&wantID); err != nil || !strings.HasPrefix(wantID, "pubmsg_") {
 		t.Fatalf("generated outbox message_id=%q err=%v", wantID, err)
 	}
 	var stored int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _worker_scopes WHERE owner = ? AND scope_key = ?`, "runtime_publication_outbox", message.WorkspaceID).Scan(&stored); err != nil || stored != 1 {
-		t.Fatalf("transactional outbox workspace recovery scope stored=%d err=%v", stored, err)
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _worker_scopes WHERE owner = ? AND scope_key = ?`, "runtime_publication_outbox", message.TenantID).Scan(&stored); err != nil || stored != 1 {
+		t.Fatalf("transactional outbox tenant recovery scope stored=%d err=%v", stored, err)
 	}
 	select {
 	case locator := <-wakeups:
-		if locator.WorkspaceID != message.WorkspaceID || locator.TaskID != wantID {
+		if locator.TenantID != message.TenantID || locator.TaskID != wantID {
 			t.Fatalf("outbox wake locator=%#v", locator)
 		}
 	default:

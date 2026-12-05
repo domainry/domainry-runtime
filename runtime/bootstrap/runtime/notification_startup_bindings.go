@@ -65,7 +65,7 @@ func newRecordExportNotificationActionAuthorizer(binding dataexchange.Binding) n
 		if binding == nil || jobID == "" {
 			return &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.notification.inbox_action_unavailable"}
 		}
-		if !principal.Known || strings.TrimSpace(principal.WorkspaceID) == "" || strings.TrimSpace(principal.UserID) == "" {
+		if !principal.Known || strings.TrimSpace(principal.TenantID) == "" || strings.TrimSpace(principal.UserID) == "" {
 			return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.notification.inbox_action_forbidden"}
 		}
 		job, err := binding.Job(ctx, dataexchange.JobRequest{Scope: recordDataExchangeNotificationScope(principal), JobID: jobID})
@@ -75,7 +75,7 @@ func newRecordExportNotificationActionAuthorizer(binding dataexchange.Binding) n
 			}
 			return err
 		}
-		if job.Provider != "records" || job.Operation != "export" || job.WorkspaceID != principal.WorkspaceID || job.ActorID != principal.UserID {
+		if job.Provider != "records" || job.Operation != "export" || job.TenantID != principal.TenantID || job.ActorID != principal.UserID {
 			return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.notification.inbox_action_forbidden"}
 		}
 		if job.Status != "completed" || strings.TrimSpace(job.ArtifactID) == "" {
@@ -86,7 +86,7 @@ func newRecordExportNotificationActionAuthorizer(binding dataexchange.Binding) n
 }
 
 func recordDataExchangeNotificationScope(principal principalmodel.Principal) dataexchange.Scope {
-	return dataexchange.Scope{WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, RoleKey: principal.RoleKey, RequestID: principal.RequestID}
+	return dataexchange.Scope{TenantID: principal.TenantID, ActorID: principal.UserID, RoleKey: principal.RoleKey, RequestID: principal.RequestID}
 }
 
 type workflowTaskLookup func(context.Context, string, string) (workflowmodel.WorkflowTask, bool, error)
@@ -103,8 +103,8 @@ func recordExportNotificationPublisher(store *persistence.RuntimeStore, compile 
 		writer := notificationpersistence.NewInboxEventWriter(store)
 		return func(ctx context.Context, intent notificationmodel.NotificationIntent) error {
 			// Data Exchange restores both identities from the claimed durable job.
-			workspaceID, actorID := requestcontext.WorkspaceID(ctx), requestcontext.ActorID(ctx)
-			if workspaceID == "" || workspaceID != intent.WorkspaceID || actorID == "" ||
+			tenantID, actorID := requestcontext.TenantID(ctx), requestcontext.ActorID(ctx)
+			if tenantID == "" || tenantID != intent.TenantID || actorID == "" ||
 				len(intent.RecipientUserIDs) != 1 || intent.RecipientUserIDs[0] != actorID {
 				return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.notification.application_scope_mismatch"}
 			}
@@ -153,8 +153,8 @@ func notificationEventPublisherCallback(publisher notificationIntentPublisher) f
 }
 
 func newNotificationRecipientLocaleResolver(lookup notificationRecipientLookup) func(context.Context, string, string) (string, error) {
-	return func(ctx context.Context, workspaceID, recipientID string) (string, error) {
-		user, found, err := lookup(requestcontext.WithWorkspaceID(ctx, workspaceID), recipientID)
+	return func(ctx context.Context, tenantID, recipientID string) (string, error) {
+		user, found, err := lookup(requestcontext.WithTenantID(ctx, tenantID), recipientID)
 		if err != nil || !found {
 			return "", err
 		}
@@ -171,7 +171,7 @@ func requireRuntimeSchemaRevision(revision string) error {
 
 func newWorkflowTaskNotificationActionAuthorizer(lookup workflowTaskLookup) func(context.Context, string, principalmodel.Principal) error {
 	return func(ctx context.Context, resourceID string, principal principalmodel.Principal) error {
-		task, found, err := lookup(ctx, principal.WorkspaceID, resourceID)
+		task, found, err := lookup(ctx, principal.TenantID, resourceID)
 		if err != nil {
 			return err
 		}

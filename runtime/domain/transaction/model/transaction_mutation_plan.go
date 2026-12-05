@@ -67,7 +67,7 @@ func NewMutationPlan(mutationContext MutationContext, commit RecordMutationCommi
 	if err := mutationValidatePredicates(commit.Object, commit.Predicates); err != nil {
 		return MutationPlan{}, err
 	}
-	if mutationContext.WorkspaceID() == "" {
+	if mutationContext.TenantID() == "" {
 		return MutationPlan{}, mutationPlanError("mutation_context")
 	}
 	fields := mutationPlanFields(operation, commit.Record.Data, before)

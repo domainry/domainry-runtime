@@ -23,7 +23,7 @@ func TestRateLimiterFixedWindowAndSharedClient(t *testing.T) {
 		if request%2 == 0 {
 			limiter = second
 		}
-		decision, err := limiter.Allow(t.Context(), "workspace:a", 2, time.Minute)
+		decision, err := limiter.Allow(t.Context(), "tenant:a", 2, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +35,7 @@ func TestRateLimiterFixedWindowAndSharedClient(t *testing.T) {
 		}
 	}
 	server.FastForward(time.Minute)
-	decision, err := first.Allow(t.Context(), "workspace:a", 2, time.Minute)
+	decision, err := first.Allow(t.Context(), "tenant:a", 2, time.Minute)
 	if err != nil || !decision.Allowed || decision.Count != 1 {
 		t.Fatalf("reset decision=%#v err=%v", decision, err)
 	}

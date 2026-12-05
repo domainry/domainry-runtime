@@ -28,7 +28,7 @@ func (p *actionAssuranceIdentityProbe) BeginActionAssurance(_ context.Context, r
 
 func (p *actionAssuranceIdentityProbe) VerifyActionAssurance(_ context.Context, request identitysdk.VerifyActionAssuranceRequest) (identitysdk.ActionAssuranceReceipt, error) {
 	p.verifyRequest = request
-	return identitysdk.ActionAssuranceReceipt{Token: "identity-signed-receipt", WorkspaceID: request.WorkspaceID, SubjectID: "user-a", Methods: []string{"otp"}, ExpiresAt: time.Now().Add(time.Minute).UTC().Format(time.RFC3339)}, nil
+	return identitysdk.ActionAssuranceReceipt{Token: "identity-signed-receipt", TenantID: request.TenantID, SubjectID: "user-a", Methods: []string{"otp"}, ExpiresAt: time.Now().Add(time.Minute).UTC().Format(time.RFC3339)}, nil
 }
 
 func (p *actionAssuranceIdentityProbe) ValidateActionAssuranceReceipt(_ context.Context, request identitysdk.ValidateActionAssuranceReceiptRequest) (identitysdk.ActionAssuranceReceipt, error) {
@@ -40,7 +40,7 @@ func (p *actionAssuranceIdentityProbe) ValidateActionAssuranceReceipt(_ context.
 	if expiresAt == "" {
 		expiresAt = time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
 	}
-	return identitysdk.ActionAssuranceReceipt{Token: request.Token, WorkspaceID: request.WorkspaceID, SubjectID: request.SubjectID, Methods: []string{"otp"}, ExpiresAt: expiresAt}, nil
+	return identitysdk.ActionAssuranceReceipt{Token: request.Token, TenantID: request.TenantID, SubjectID: request.SubjectID, Methods: []string{"otp"}, ExpiresAt: expiresAt}, nil
 }
 
 type actionAssuranceGrantStore struct {
@@ -62,9 +62,9 @@ func (s *actionAssuranceGrantStore) GetActionAssuranceGrant(_ context.Context, i
 	return grant, ok, nil
 }
 
-func (s *actionAssuranceGrantStore) ConsumeActionAssuranceGrant(_ context.Context, workspaceID, id string, now time.Time) (bool, error) {
+func (s *actionAssuranceGrantStore) ConsumeActionAssuranceGrant(_ context.Context, tenantID, id string, now time.Time) (bool, error) {
 	grant, ok := s.grants[id]
-	if !ok || grant.WorkspaceID != workspaceID || grant.ConsumedAt != "" {
+	if !ok || grant.TenantID != tenantID || grant.ConsumedAt != "" {
 		return false, nil
 	}
 	grant.ConsumedAt = now.UTC().Format(time.RFC3339Nano)
@@ -95,7 +95,7 @@ func TestActionAssuranceApplicationVerifiesIdentityReceiptAndIssuesBoundOneTimeG
 	request := ActionAssuranceChallengeRequest{ActionKey: "booking.reserve", ObjectKey: "booking", Payload: map[string]any{"amount": 12.5}}
 
 	challenge, err := service.Begin(t.Context(), request, "access-token-a", principal)
-	if err != nil || challenge.State == "" || identity.beginRequest.AccessToken != "access-token-a" || identity.beginRequest.WorkspaceID != "workspace-a" {
+	if err != nil || challenge.State == "" || identity.beginRequest.AccessToken != "access-token-a" || identity.beginRequest.TenantID != "tenant-a" {
 		t.Fatalf("challenge=%#v begin=%#v err=%v", challenge, identity.beginRequest, err)
 	}
 	grant, err := service.Verify(t.Context(), ActionAssuranceVerificationRequest{
@@ -115,7 +115,7 @@ func TestActionAssuranceApplicationVerifiesIdentityReceiptAndIssuesBoundOneTimeG
 
 	application.dependencies.Assurance.Validate = func(ctx context.Context, invocation actionmodel.ActionInvocation) (map[string]string, error) {
 		entry, _ := application.dependencies.Catalog.Entry(invocation.ActionKey)
-		evidence, err := grants.ValidateAndConsume(ctx, entry.Definition, invocation.Principal.WorkspaceID, invocation.Principal.UserID, invocation.ObjectKey, invocation.RecordID, invocation.Input, invocation.AssuranceToken)
+		evidence, err := grants.ValidateAndConsume(ctx, entry.Definition, invocation.Principal.TenantID, invocation.Principal.UserID, invocation.ObjectKey, invocation.RecordID, invocation.Input, invocation.AssuranceToken)
 		if err != nil {
 			return nil, err
 		}

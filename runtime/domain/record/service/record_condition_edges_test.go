@@ -68,7 +68,7 @@ func TestReferenceAndUniquenessRemainingConditionOperands(t *testing.T) {
 		t.Fatalf("empty relation target=%q", got)
 	}
 	validator := NewRecordUniquenessValidator(&uniquenessRepositoryProbe{})
-	if err := validator.ValidateDuplicateIdentity(t.Context(), "workspace", definitionmodel.ObjectSchema{Key: "document"}, "", map[string]any{"previous_version_id": ""}); err != nil {
+	if err := validator.ValidateDuplicateIdentity(t.Context(), "tenant", definitionmodel.ObjectSchema{Key: "document"}, "", map[string]any{"previous_version_id": ""}); err != nil {
 		t.Fatal(err)
 	}
 }

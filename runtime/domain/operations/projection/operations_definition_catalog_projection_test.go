@@ -27,7 +27,7 @@ func TestOperationsDefinitionCatalogDeclaresCompleteOperationContract(t *testing
 			t.Errorf("operation %q reuses Action %q from %q", definition.Kind, definition.ActionKey, previous)
 		}
 		actionKeys[definition.ActionKey] = definition.Kind
-		if definition.ExecutionScope != operationsmodel.OperationsExecutionWorkspace && definition.ExecutionScope != operationsmodel.OperationsExecutionSystem {
+		if definition.ExecutionScope != operationsmodel.OperationsExecutionTenant && definition.ExecutionScope != operationsmodel.OperationsExecutionSystem {
 			t.Errorf("invalid execution scope: %#v", definition)
 		}
 		if len(definition.FailureSemantics) != 3 {

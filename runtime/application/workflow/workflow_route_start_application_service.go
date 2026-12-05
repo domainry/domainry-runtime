@@ -84,7 +84,7 @@ func (s *WorkflowApplicationService) StageWorkflowRouteStart(ctx context.Context
 			return transactionmodel.WorkflowStartCommit{}, workflowRouteStartError("backend.workflow.route_step_key_duplicate", fmt.Sprintf("route.steps[%d].step_key", index), map[string]string{"step_key": step.StepKey})
 		}
 		stepKeys[step.StepKey] = true
-		step.WorkspaceID, step.ProcessID = principal.WorkspaceID, process.ProcessID
+		step.TenantID, step.ProcessID = principal.TenantID, process.ProcessID
 		step.RouteStepID = workflowProcessID(ctx, "step")
 		steps = append(steps, step)
 	}
@@ -325,7 +325,7 @@ func (s *WorkflowApplicationService) workflowRouteStartProcess(ctx context.Conte
 		variables["initiating_role_key"] = principal.RoleKey
 	}
 	return workflowmodel.WorkflowProcessInstance{
-		WorkspaceID: principal.WorkspaceID, ProcessID: workflowRouteStartProcessID(ctx, request),
+		TenantID: principal.TenantID, ProcessID: workflowRouteStartProcessID(ctx, request),
 		OperationID: requestcontext.OwnerExecutionID(ctx),
 		WorkflowKey: workflow.Key, WorkflowName: workflow.Name,
 		DefinitionVersionID: workflow.DefinitionVersionID, DefinitionVersion: workflowpolicy.WorkflowPublishedVersion(workflow),
@@ -344,7 +344,7 @@ func workflowRouteStartIntent(workflow definitionmodel.WorkflowSchema, process w
 	payload := workflowpolicy.WorkflowCloneMap(process.Variables)
 	payload["process_id"] = process.ProcessID
 	return workflowmodel.WorkflowExecution{
-		WorkspaceID: process.WorkspaceID, ExecutionID: workflowProcessID(context.Background(), "execution"), WorkflowKey: workflow.Key, Name: workflow.Name,
+		TenantID: process.TenantID, ExecutionID: workflowProcessID(context.Background(), "execution"), WorkflowKey: workflow.Key, Name: workflow.Name,
 		OperationID: process.OperationID,
 		Trigger:     WorkflowRouteStartTrigger, Status: "pending", ActionType: "workflow_graph",
 		Action: workflowpolicy.WorkflowCloneMap(workflow.Action), Payload: payload,

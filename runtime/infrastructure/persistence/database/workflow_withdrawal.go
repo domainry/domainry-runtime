@@ -15,9 +15,9 @@ import (
 // ApplyWorkflowWithdrawalTx is shared by Action and native Workflow storage.
 // The caller owns rollback: every child, event and business mutation commits
 // together. No task list limit can leave uncancelled children behind.
-func ApplyWorkflowWithdrawalTx(ctx context.Context, store *RuntimeStore, tx ActionExecutionExecutor, workspaceID string, commit transactionmodel.WorkflowWithdrawalCommit) error {
+func ApplyWorkflowWithdrawalTx(ctx context.Context, store *RuntimeStore, tx ActionExecutionExecutor, tenantID string, commit transactionmodel.WorkflowWithdrawalCommit) error {
 	p := commit.Process
-	if strings.TrimSpace(workspaceID) == "" || p.WorkspaceID != workspaceID || p.ProcessID == "" || p.InitiatorID != commit.ActorID || commit.ActorID == "" || commit.CommandID == "" || p.Status != "cancelled" || commit.ExpectedStatus != "waiting" || commit.ExpectedUpdatedAt == "" || p.UpdatedAt == commit.ExpectedUpdatedAt {
+	if strings.TrimSpace(tenantID) == "" || p.TenantID != tenantID || p.ProcessID == "" || p.InitiatorID != commit.ActorID || commit.ActorID == "" || commit.CommandID == "" || p.Status != "cancelled" || commit.ExpectedStatus != "waiting" || commit.ExpectedUpdatedAt == "" || p.UpdatedAt == commit.ExpectedUpdatedAt {
 		return fmt.Errorf("invalid workflow withdrawal commit")
 	}
 	variables, err := json.Marshal(NonNilMap(p.Variables))
@@ -28,7 +28,7 @@ func ApplyWorkflowWithdrawalTx(ctx context.Context, store *RuntimeStore, tx Acti
 	if err != nil {
 		return err
 	}
-	statement, args, err := query.NewWorkspaceUpdateBuilder(store.SQLRenderer, "_workflow_process_instances", workspaceID).
+	statement, args, err := query.NewTenantUpdateBuilder(store.SQLRenderer, "_workflow_process_instances", tenantID).
 		Set("status", p.Status).Set("current_node_ids_json", "[]").Set("variables_json", string(variables)).Set("result_json", string(result)).Set("updated_at", timevalue.Millis(p.UpdatedAt)).Set("completed_at", timevalue.Millis(p.CompletedAt)).
 		Where(query.And(query.Equal("process_id", p.ProcessID), query.Equal("workflow_key", p.WorkflowKey), query.Equal("initiator_id", commit.ActorID), query.Equal("status", commit.ExpectedStatus), query.Equal("updated_at", timevalue.Millis(commit.ExpectedUpdatedAt)))).Build()
 	if err != nil {
@@ -55,7 +55,7 @@ func ApplyWorkflowWithdrawalTx(ctx context.Context, store *RuntimeStore, tx Acti
 		{"_workflow_route_steps", []any{"active", "pending", "configurable"}, false},
 		{"_workflow_executions", []any{"pending", "running", "waiting", "retrying"}, false},
 	} {
-		builder := query.NewWorkspaceUpdateBuilder(store.SQLRenderer, item.table, workspaceID).Set("status", "cancelled")
+		builder := query.NewTenantUpdateBuilder(store.SQLRenderer, item.table, tenantID).Set("status", "cancelled")
 		if item.table == "_workflow_node_instances" {
 			builder.Set("completed_at", timevalue.Millis(p.CompletedAt))
 		} else {
@@ -81,7 +81,7 @@ func ApplyWorkflowWithdrawalTx(ctx context.Context, store *RuntimeStore, tx Acti
 		}
 	}
 	metadata, _ := json.Marshal(map[string]any{"command_id": commit.CommandID, "business_outcome": "withdrawn"})
-	statement, args, err = query.NewWorkspaceInsertBuilder(store.SQLRenderer, "_workflow_process_events", workspaceID).
+	statement, args, err = query.NewTenantInsertBuilder(store.SQLRenderer, "_workflow_process_events", tenantID).
 		Columns("event_id", "process_id", "node_id", "task_id", "event", "actor_id", "summary", "metadata_json", "created_at").
 		Values(commit.CommandID, p.ProcessID, "", "", "process_cancelled", commit.ActorID, "workflow.event.process.cancelled", string(metadata), timevalue.Millis(p.CompletedAt)).Build()
 	if err != nil {

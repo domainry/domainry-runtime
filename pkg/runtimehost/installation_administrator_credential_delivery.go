@@ -47,7 +47,7 @@ func (delivery *installationAdministratorCredentialFileDelivery) DeliverInstalla
 	default:
 	}
 	payload, err := json.Marshal(map[string]any{
-		"workspace_code": credential.CanonicalWorkspaceCode, "login_id": credential.LoginID,
+		"tenant_code": credential.CanonicalTenantCode, "login_id": credential.LoginID,
 		"initial_password": credential.InitialPassword, "must_change_password": credential.MustChangePassword,
 	})
 	if err != nil {

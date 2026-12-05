@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	actioncontract "github.com/domainry/domainry-foundation/action"
-	workspaceprovision "github.com/domainry/domainry-runtime/runtime/application/workspaceprovision"
+	tenantprovision "github.com/domainry/domainry-runtime/runtime/application/tenantprovision"
 	runtimeactioncontract "github.com/domainry/domainry-runtime/runtime/domain/action/contract"
 	workflowcontract "github.com/domainry/domainry-runtime/runtime/domain/workflow/contract"
 )
@@ -152,7 +152,7 @@ func (s *HTTPRouter) withActionAuthorization(routes *http.ServeMux, next http.Ha
 			serveAuthorized()
 			return
 		case actioncontract.AuthorizationAuthenticated:
-			if action.Key == workspaceprovision.ProvisionActionKey && workspaceprovision.SignedProvisionClient(r.Context(), "") != "" {
+			if action.Key == tenantprovision.ProvisionActionKey && tenantprovision.SignedProvisionClient(r.Context(), "") != "" {
 				serveAuthorized()
 				return
 			}

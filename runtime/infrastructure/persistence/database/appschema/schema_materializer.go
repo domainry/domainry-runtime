@@ -110,7 +110,7 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 		indexes[name] = true
 		return nil
 	}
-	for _, required := range []string{"id", "workspace_id", recordschema.EntityIDColumn(object.Key)} {
+	for _, required := range []string{"id", "tenant_id", recordschema.EntityIDColumn(object.Key)} {
 		if !existing[required] {
 			return fmt.Errorf("object %s is missing required Record system column %s", object.Key, required)
 		}
@@ -157,13 +157,13 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 			}
 		}
 	}
-	if err := ensureIndex(r.metadataFieldIndexName(object.Key, "workspace_id_id", false), false, "workspace_id", "id"); err != nil {
-		return fmt.Errorf("create workspace record page index for %s: %w", object.Key, err)
+	if err := ensureIndex(r.metadataFieldIndexName(object.Key, "tenant_id_id", false), false, "tenant_id", "id"); err != nil {
+		return fmt.Errorf("create tenant record page index for %s: %w", object.Key, err)
 	}
-	if err := ensureIndex(r.metadataFieldIndexName(object.Key, "owner_user_id", false), false, "workspace_id", "owner_user_id"); err != nil {
+	if err := ensureIndex(r.metadataFieldIndexName(object.Key, "owner_user_id", false), false, "tenant_id", "owner_user_id"); err != nil {
 		return fmt.Errorf("create owner user index for %s: %w", object.Key, err)
 	}
-	if err := ensureIndex(r.metadataFieldIndexName(object.Key, "owner_org_id", false), false, "workspace_id", "owner_org_id"); err != nil {
+	if err := ensureIndex(r.metadataFieldIndexName(object.Key, "owner_org_id", false), false, "tenant_id", "owner_org_id"); err != nil {
 		return fmt.Errorf("create owner organization index for %s: %w", object.Key, err)
 	}
 	for _, field := range object.Fields {
@@ -219,7 +219,7 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 				delete(indexes, indexName)
 			}
 			if !indexes[uniqueIndexName] {
-				if err := ensureIndex(uniqueIndexName, true, "workspace_id", fieldKey); err != nil {
+				if err := ensureIndex(uniqueIndexName, true, "tenant_id", fieldKey); err != nil {
 					return fmt.Errorf("create unique field index %s: %w", uniqueIndexName, err)
 				}
 				indexes[uniqueIndexName] = true
@@ -287,7 +287,7 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 		if len(fields) == 0 {
 			continue
 		}
-		fields = append([]string{"workspace_id"}, fields...)
+		fields = append([]string{"tenant_id"}, fields...)
 		if err := ensureIndex(indexName, true, fields...); err != nil {
 			return fmt.Errorf("create unique index %s: %w", indexName, err)
 		}
@@ -324,7 +324,7 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 		return err
 	}
 	for _, policy := range temporalPolicies {
-		fields := append([]string{"workspace_id"}, policy.ScopeFields...)
+		fields := append([]string{"tenant_id"}, policy.ScopeFields...)
 		fields = append(fields, policy.StartField, policy.EndField)
 		indexName := r.temporalExclusionIndexName(object.Key, policy.Key, fields)
 		if indexes[indexName] {
@@ -339,7 +339,7 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 		return err
 	}
 	for _, policy := range aggregatePolicies {
-		fields := []string{"workspace_id", policy.RelationField}
+		fields := []string{"tenant_id", policy.RelationField}
 		if policy.StatusField != "" {
 			fields = append(fields, policy.StatusField)
 		}

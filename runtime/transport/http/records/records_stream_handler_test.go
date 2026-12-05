@@ -21,7 +21,7 @@ import (
 
 func TestBusinessRecordStreamPublishesContentFreeCursor(t *testing.T) {
 	repository := &recordsAuditRepository{events: []auditmodel.AuditEvent{{
-		AuditEventID: "audit-1", WorkspaceID: "workspace", ObjectKey: "candidate_process",
+		AuditEventID: "audit-1", TenantID: "tenant", ObjectKey: "candidate_process",
 		RecordID: "candidate-secret", CreatedAt: "2026-08-08T00:00:00Z",
 	}}}
 	handler, _ := recordsHandlerForTest(recordsHTTPPrincipal())
@@ -44,13 +44,13 @@ func TestBusinessRecordStreamPublishesContentFreeCursor(t *testing.T) {
 
 func TestBusinessRecordStreamDoesNotRequireAuditPermission(t *testing.T) {
 	repository := &recordsAuditRepository{events: []auditmodel.AuditEvent{{
-		AuditEventID: "audit-1", WorkspaceID: "workspace", ObjectKey: "candidate_process",
+		AuditEventID: "audit-1", TenantID: "tenant", ObjectKey: "candidate_process",
 		RecordID: "candidate-secret", CreatedAt: "2026-08-08T00:00:00Z",
 	}}}
 	handler, _ := recordsHandlerForTest(recordsHTTPPrincipal())
 	handler.audit = auditapplication.NewAuditApplicationService(repository)
 	handler.principal = func(*http.Request) principalmodel.Principal {
-		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "hiring-manager"}}, accessfixture.Bundle{Key: "hiring_manager"})
+		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "hiring-manager"}}, accessfixture.Bundle{Key: "hiring_manager"})
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -124,7 +124,7 @@ func TestBusinessRecordStreamStateAndDefaultIntervalFailures(t *testing.T) {
 
 	handler, _ = recordsHandlerForTest(principalmodel.Principal{})
 	if _, err := handler.businessRecordSyncState(httptest.NewRequest(http.MethodGet, "/", nil)); err == nil {
-		t.Fatal("missing workspace scope accepted")
+		t.Fatal("missing tenant scope accepted")
 	}
 
 	handler, _ = recordsHandlerForTest(recordsHTTPPrincipal())
@@ -137,7 +137,7 @@ func TestBusinessRecordStreamStateAndDefaultIntervalFailures(t *testing.T) {
 
 	handler, _ = recordsHandlerForTest(principalmodel.Principal{Principal: identitysdk.Principal{Known: true}, SystemScope: principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "stream system principal")})
 	if _, err := handler.businessRecordSyncState(httptest.NewRequest(http.MethodGet, "/", nil)); err == nil {
-		t.Fatal("system principal without workspace accepted")
+		t.Fatal("system principal without tenant accepted")
 	}
 }
 

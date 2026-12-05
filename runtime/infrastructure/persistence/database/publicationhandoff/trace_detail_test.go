@@ -14,7 +14,7 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
 
-func TestRuntimePublicationTraceDetailUsesOpaqueWorkspaceScopedExecution(t *testing.T) {
+func TestRuntimePublicationTraceDetailUsesOpaqueTenantScopedExecution(t *testing.T) {
 	runtimeStore, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "runtime-publication-trace.db")})
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +24,7 @@ func TestRuntimePublicationTraceDetailUsesOpaqueWorkspaceScopedExecution(t *test
 		t.Fatal(err)
 	}
 	ledger := NewPublicationStore(runtimeStore)
-	message, err := ledger.InsertOutbox(t.Context(), "workspace-private", publicationmodel.Message{
+	message, err := ledger.InsertOutbox(t.Context(), "tenant-private", publicationmodel.Message{
 		MessageID: "customer-message-private", ConnectorKey: "connector-private", ConnectionKey: "connection-private", Operation: "operation-private",
 		DedupKey: "dedup-private", Payload: map[string]any{"credential": "payload-private"}, CreatedBy: "actor-private",
 	})
@@ -33,11 +33,11 @@ func TestRuntimePublicationTraceDetailUsesOpaqueWorkspaceScopedExecution(t *test
 	}
 	worker := NewWorkerStore(runtimeStore)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
-	claimed, changed, err := worker.ClaimOutbox(t.Context(), message.WorkspaceID, message.MessageID, "lease-private", now)
+	claimed, changed, err := worker.ClaimOutbox(t.Context(), message.TenantID, message.MessageID, "lease-private", now)
 	if err != nil || !changed || claimed.FencingToken != 1 {
 		t.Fatalf("claimed=%+v changed=%v err=%v", claimed, changed, err)
 	}
-	completed, err := worker.UpdateOutboxStatus(t.Context(), message.WorkspaceID, message.MessageID, claimed.LeaseOwner, claimed.FencingToken, "accepted", "downstream-receipt-private", "", now)
+	completed, err := worker.UpdateOutboxStatus(t.Context(), message.TenantID, message.MessageID, claimed.LeaseOwner, claimed.FencingToken, "accepted", "downstream-receipt-private", "", now)
 	if err != nil || completed.Status != "accepted" {
 		t.Fatalf("completed=%+v err=%v", completed, err)
 	}
@@ -46,14 +46,14 @@ func TestRuntimePublicationTraceDetailUsesOpaqueWorkspaceScopedExecution(t *test
 		OwnerExecutionID: message.TraceExecutionID, ContentReference: monitoringmodel.RuntimePublicationContentReference(message.TraceExecutionID),
 		SpanKind: monitoringmodel.RuntimePublicationSpanKind, OperationKey: monitoringmodel.RuntimePublicationExecuteOperation, Attempt: intPointer(1),
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: message.WorkspaceID, SubjectID: "operator-private", RequestID: strings.Repeat("1", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: message.TenantID, SubjectID: "operator-private", RequestID: strings.Repeat("1", 32)}
 	detail, err := ledger.RuntimeTraceDetail(t.Context(), request, principal)
 	if err != nil || detail.ValidateFor(request) != nil {
 		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 	encoded, _ := json.Marshal(detail)
 	text := string(encoded)
-	for _, forbidden := range []string{message.WorkspaceID, message.MessageID, "connector-private", "connection-private", "operation-private", "dedup-private", "payload-private", "actor-private", "lease-private", "downstream-receipt-private", principal.SubjectID} {
+	for _, forbidden := range []string{message.TenantID, message.MessageID, "connector-private", "connection-private", "operation-private", "dedup-private", "payload-private", "actor-private", "lease-private", "downstream-receipt-private", principal.SubjectID} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("private value %q escaped into detail: %s", forbidden, text)
 		}
@@ -69,11 +69,11 @@ func TestRuntimePublicationTraceDetailUsesOpaqueWorkspaceScopedExecution(t *test
 		t.Fatalf("forged reference err=%v", err)
 	}
 	request.ContentReference = monitoringmodel.RuntimePublicationContentReference(message.TraceExecutionID)
-	principal.WorkspaceID = "another-workspace"
+	principal.TenantID = "another-tenant"
 	if _, err = ledger.RuntimeTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
-		t.Fatalf("cross-workspace detail err=%v", err)
+		t.Fatalf("cross-tenant detail err=%v", err)
 	}
-	principal.WorkspaceID = message.WorkspaceID
+	principal.TenantID = message.TenantID
 	request.Attempt = intPointer(2)
 	if _, err = ledger.RuntimeTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
 		t.Fatalf("future attempt detail err=%v", err)

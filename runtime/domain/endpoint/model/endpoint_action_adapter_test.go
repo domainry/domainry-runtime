@@ -9,10 +9,10 @@ import (
 
 func endpointActionTestContract() RuntimeEndpointContractV1 {
 	return RuntimeEndpointContractV1{
-		ContractVersion: ContractVersion, EndpointIdentity: "POST /workspaces",
-		ActionKey: "runtime.workspaceprovision.provision_workspace", SourceOwner: "workspaceprovision", ApplicationUseCase: "provisionWorkspace",
+		ContractVersion: ContractVersion, EndpointIdentity: "POST /tenants",
+		ActionKey: "runtime.tenantprovision.provision_tenant", SourceOwner: "tenantprovision", ApplicationUseCase: "provisionTenant",
 		ListenerExposures:   []ListenerExposure{ListenerExposureManagement, ListenerExposureOps},
-		RequiredPermissions: []string{"runtime.workspaceprovision.provision_workspace"}, PermissionPolicyRef: "static_permission:runtime.workspaceprovision.provision_workspace",
+		RequiredPermissions: []string{"runtime.tenantprovision.provision_tenant"}, PermissionPolicyRef: "static_permission:runtime.tenantprovision.provision_tenant",
 		EffectClass: EndpointEffectWrite, HighRiskPolicy: HighRiskActionConfirmRequired,
 		IdempotencyDecision: "caller_key_required", AuditClass: "mutation_audit_required",
 	}
@@ -24,17 +24,17 @@ func TestAuthorizationActionDefinitionProjectsStaticEndpointAsSameKeyPermission(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if definition.Key != contract.ActionKey || definition.OperationLabel != "Provision workspace" || definition.Authorization.Strategy != actioncontract.AuthorizationAuthenticated || definition.Permission == nil || definition.Permission.Key != definition.Key {
+	if definition.Key != contract.ActionKey || definition.OperationLabel != "Provision tenant" || definition.Authorization.Strategy != actioncontract.AuthorizationAuthenticated || definition.Permission == nil || definition.Permission.Key != definition.Key {
 		t.Fatalf("definition=%#v", definition)
 	}
-	if definition.HTTP == nil || definition.HTTP.RouteTemplate != "/workspaces" || definition.ApprovalPolicies[0] != actioncontract.ApprovalConfirmation {
+	if definition.HTTP == nil || definition.HTTP.RouteTemplate != "/tenants" || definition.ApprovalPolicies[0] != actioncontract.ApprovalConfirmation {
 		t.Fatalf("binding/governance=%#v", definition)
 	}
 	if definition.Permission.GrantMode != actioncontract.PermissionGrantInternal {
-		t.Fatalf("workspace provisioning permission is directly grantable: %#v", definition.Permission)
+		t.Fatalf("tenant provisioning permission is directly grantable: %#v", definition.Permission)
 	}
-	if definition.Permission.ModuleKey != "runtime" || definition.Permission.GroupKey != "runtime.workspaceprovision" || definition.Permission.DefaultLocale != "en" || definition.Permission.I18n["zh-CN"].Label != "工作区 · 创建工作区" {
-		t.Fatalf("workspace provisioning permission presentation is incomplete: %#v", definition.Permission)
+	if definition.Permission.ModuleKey != "runtime" || definition.Permission.GroupKey != "runtime.tenantprovision" || definition.Permission.DefaultLocale != "en" || definition.Permission.I18n["zh-CN"].Label != "工作区 · 创建工作区" {
+		t.Fatalf("tenant provisioning permission presentation is incomplete: %#v", definition.Permission)
 	}
 }
 
@@ -61,14 +61,14 @@ func TestAuthorizationActionDefinitionClassifiesHumanAndBundledRuntimeEndpoints(
 func TestEndpointContractRejectsAnyRolePermissionShapeExceptExactSameKey(t *testing.T) {
 	for name, mutate := range map[string]func(*RuntimeEndpointContractV1){
 		"different permission": func(contract *RuntimeEndpointContractV1) {
-			contract.RequiredPermissions = []string{"runtime.workspaceprovision.other"}
-			contract.PermissionPolicyRef = "static_permission:runtime.workspaceprovision.other"
+			contract.RequiredPermissions = []string{"runtime.tenantprovision.other"}
+			contract.PermissionPolicyRef = "static_permission:runtime.tenantprovision.other"
 		},
 		"additional permission": func(contract *RuntimeEndpointContractV1) {
-			contract.RequiredPermissions = append(contract.RequiredPermissions, "runtime.workspaceprovision.other")
+			contract.RequiredPermissions = append(contract.RequiredPermissions, "runtime.tenantprovision.other")
 		},
 		"ambient permission on owner policy": func(contract *RuntimeEndpointContractV1) {
-			contract.PermissionPolicyRef = "owner_handler_policy:workspaceprovision.provisionWorkspace"
+			contract.PermissionPolicyRef = "owner_handler_policy:tenantprovision.provisionTenant"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

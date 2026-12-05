@@ -56,7 +56,7 @@ func recordUpdateEdgeDependencies(repository *updateEdgeRepository) RecordUpdate
 }
 
 func TestUpdateDependencyFailuresAndCandidateGuards(t *testing.T) {
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	stages := []string{
 		"cancelled", "object", "not found", "expected timestamp", "expected version invalid", "expected version mismatch",
 		"normalize patch", "pipeline validation", "pipeline defaults", "before", "cancelled after before",
@@ -198,7 +198,7 @@ func TestUpdateSelfEffectRevalidatesChangedCandidate(t *testing.T) {
 		validationCalls++
 		return nil
 	}
-	updated, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), "customer", "customer-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	updated, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), "customer", "customer-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil || updated.Data["name"] != "Self Effect" || validationCalls != 2 {
 		t.Fatalf("updated=%#v validationCalls=%d err=%v", updated, validationCalls, err)
 	}

@@ -20,7 +20,7 @@ func TestAutomationWorkerStoreImplementsContractAndCancelsSQL(t *testing.T) {
 	var _ automationcontract.AutomationWorkerStore = repository
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, err := repository.ClaimInstruction(ctx, "workspace-primary", automationmodel.AutomationInstructionExecution{IdempotencyKey: "cancelled"}, "worker-a", "", "")
+	_, _, err := repository.ClaimInstruction(ctx, "tenant-primary", automationmodel.AutomationInstructionExecution{IdempotencyKey: "cancelled"}, "worker-a", "", "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("claim error=%v, want context.Canceled", err)
 	}
@@ -33,7 +33,7 @@ func TestAutomationInstructionConcurrentClaimHasSingleWinner(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := NewAutomationWorkerStore(store)
-	request := automationmodel.AutomationInstructionExecution{WorkspaceID: "workspace-primary", IdempotencyKey: "concurrent-claim", RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", RecordVersion: "v1", Operation: "update", InstructionKey: "notify"}
+	request := automationmodel.AutomationInstructionExecution{TenantID: "tenant-primary", IdempotencyKey: "concurrent-claim", RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", RecordVersion: "v1", Operation: "update", InstructionKey: "notify"}
 	start := make(chan struct{})
 	results := make(chan bool, 100)
 	errorsFound := make(chan error, 100)
@@ -43,7 +43,7 @@ func TestAutomationInstructionConcurrentClaimHasSingleWinner(t *testing.T) {
 		go func() {
 			defer group.Done()
 			<-start
-			_, claimed, err := repository.ClaimInstruction(t.Context(), request.WorkspaceID, request, "worker-concurrent", "2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z")
+			_, claimed, err := repository.ClaimInstruction(t.Context(), request.TenantID, request, "worker-concurrent", "2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z")
 			if err != nil {
 				errorsFound <- err
 				return
@@ -76,26 +76,26 @@ func TestAutomationInstructionStaleLeaseCannotCompleteReclaimedWork(t *testing.T
 		t.Fatal(err)
 	}
 	repository := NewAutomationWorkerStore(store)
-	request := automationmodel.AutomationInstructionExecution{WorkspaceID: "workspace-primary", IdempotencyKey: "rule:record:instruction", RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", RecordVersion: "v1", Operation: "update", InstructionKey: "notify"}
-	first, claimed, err := repository.ClaimInstruction(t.Context(), request.WorkspaceID, request, "worker-a", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z")
+	request := automationmodel.AutomationInstructionExecution{TenantID: "tenant-primary", IdempotencyKey: "rule:record:instruction", RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", RecordVersion: "v1", Operation: "update", InstructionKey: "notify"}
+	first, claimed, err := repository.ClaimInstruction(t.Context(), request.TenantID, request, "worker-a", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z")
 	if err != nil || !claimed {
 		t.Fatalf("first claim: claimed=%v err=%v", claimed, err)
 	}
-	first, err = repository.HeartbeatInstruction(t.Context(), request.WorkspaceID, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "2026-01-01T00:02:30Z", "2026-01-01T00:01:00Z")
+	first, err = repository.HeartbeatInstruction(t.Context(), request.TenantID, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "2026-01-01T00:02:30Z", "2026-01-01T00:01:00Z")
 	if err != nil || first.LeaseExpiresAt != "2026-01-01T00:02:30Z" || first.LeaseOwner == "" {
 		t.Fatalf("heartbeat instruction: %#v err=%v", first, err)
 	}
-	second, claimed, err := repository.ClaimInstruction(t.Context(), request.WorkspaceID, request, "worker-b", "2026-01-01T00:03:00Z", "2026-01-01T00:04:00Z")
+	second, claimed, err := repository.ClaimInstruction(t.Context(), request.TenantID, request, "worker-b", "2026-01-01T00:03:00Z", "2026-01-01T00:04:00Z")
 	if err != nil || !claimed {
 		t.Fatalf("reclaim expired lease: claimed=%v err=%v", claimed, err)
 	}
 	if second.FencingToken != first.FencingToken+1 {
 		t.Fatalf("reclaim fencing token=%d want %d", second.FencingToken, first.FencingToken+1)
 	}
-	if _, err := repository.CompleteInstruction(t.Context(), request.WorkspaceID, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "succeeded", map[string]any{"worker": "stale"}, "", "2026-01-01T00:06:00Z"); err == nil {
+	if _, err := repository.CompleteInstruction(t.Context(), request.TenantID, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "succeeded", map[string]any{"worker": "stale"}, "", "2026-01-01T00:06:00Z"); err == nil {
 		t.Fatal("expected stale worker completion to lose lease")
 	}
-	completed, err := repository.CompleteInstruction(t.Context(), request.WorkspaceID, request.IdempotencyKey, second.LeaseOwner, second.FencingToken, "succeeded", map[string]any{"worker": "owner"}, "", "2026-01-01T00:06:00Z")
+	completed, err := repository.CompleteInstruction(t.Context(), request.TenantID, request.IdempotencyKey, second.LeaseOwner, second.FencingToken, "succeeded", map[string]any{"worker": "owner"}, "", "2026-01-01T00:06:00Z")
 	if err != nil {
 		t.Fatalf("complete current lease: %v", err)
 	}

@@ -17,19 +17,19 @@ import (
 func TestWorkflowProcessPagesTraverseBeyond500WithTiesAndLiveVisibility(t *testing.T) {
 	worker := openWorkflowWorkerEdgeStore(t)
 	repository := NewWorkflowProcessStore(worker.store)
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace-a", AuthorizationRevision: "revision-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant-a", AuthorizationRevision: "revision-1"}}
 	createdAt := "2026-09-14T00:00:00Z"
 	for i := 0; i < 550; i++ {
 		user := "user"
 		if i >= 501 {
 			user = "other"
 		}
-		process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace-a", ProcessID: fmt.Sprintf("process_%04d", i), WorkflowKey: "approval", ObjectKey: "application", InitiatorID: user, Status: "waiting", CreatedAt: createdAt, UpdatedAt: createdAt}
-		if err := repository.InsertProcess(t.Context(), "workspace-a", process); err != nil {
+		process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant-a", ProcessID: fmt.Sprintf("process_%04d", i), WorkflowKey: "approval", ObjectKey: "application", InitiatorID: user, Status: "waiting", CreatedAt: createdAt, UpdatedAt: createdAt}
+		if err := repository.InsertProcess(t.Context(), "tenant-a", process); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := repository.InsertProcess(t.Context(), "workspace-b", workflowmodel.WorkflowProcessInstance{ProcessID: "foreign", WorkflowKey: "approval", ObjectKey: "application", InitiatorID: "user", Status: "waiting", CreatedAt: createdAt, UpdatedAt: createdAt}); err != nil {
+	if err := repository.InsertProcess(t.Context(), "tenant-b", workflowmodel.WorkflowProcessInstance{ProcessID: "foreign", WorkflowKey: "approval", ObjectKey: "application", InitiatorID: "user", Status: "waiting", CreatedAt: createdAt, UpdatedAt: createdAt}); err != nil {
 		t.Fatal(err)
 	}
 	service := workflowapplication.NewWorkflowApplicationService(workflowapplication.WorkflowDependencies{Processes: repository})
@@ -61,7 +61,7 @@ func TestWorkflowProcessPagesTraverseBeyond500WithTiesAndLiveVisibility(t *testi
 		}
 		if number == 0 {
 			// New rows above the first page cannot shift the following keyset pages.
-			if err := repository.InsertProcess(t.Context(), "workspace-a", workflowmodel.WorkflowProcessInstance{ProcessID: "new_after_first_page", WorkflowKey: "approval", ObjectKey: "application", InitiatorID: "user", Status: "waiting", CreatedAt: "2026-09-15T00:00:00Z", UpdatedAt: createdAt}); err != nil {
+			if err := repository.InsertProcess(t.Context(), "tenant-a", workflowmodel.WorkflowProcessInstance{ProcessID: "new_after_first_page", WorkflowKey: "approval", ObjectKey: "application", InitiatorID: "user", Status: "waiting", CreatedAt: "2026-09-15T00:00:00Z", UpdatedAt: createdAt}); err != nil {
 				t.Fatal(err)
 			}
 			for _, filter := range []workflowmodel.WorkflowProcessFilter{{ObjectKey: "different", Cursor: page.NextCursor}, {ObjectKey: "application", Cursor: "invalid"}} {

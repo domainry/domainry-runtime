@@ -33,7 +33,7 @@ func TestDatabaseRetirementHTTPRejectsEarlyExecutionAndNeverAcceptsSQL(t *testin
 	}
 	repository := operationspersistence.NewOperationsStore(store)
 	service := operationsapplication.NewDatabaseRetirementApplicationService(repository, operationspersistence.NewDatabaseRetirementSQLExecutor(store, nil, nil), nil, func() string { return "http-fixed" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "operations"}}, accessfixture.Bundle{Permissions: []string{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "operations"}}, accessfixture.Bundle{Permissions: []string{
 		operationsapplication.ActionDiscoverDatabaseRetirement, operationsapplication.ActionListDatabaseRetirements,
 		operationsapplication.ActionGetDatabaseRetirement, operationsapplication.ActionPreviewDatabaseRetirement,
 		operationsapplication.ActionAdvanceDatabaseRetirement, operationsapplication.ActionExecuteDatabaseRetirement,

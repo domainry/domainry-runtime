@@ -48,7 +48,7 @@ func (r *updateRepositoryProbe) GetRecord(context.Context, string, definitionmod
 	return r.record, r.found, r.err
 }
 
-func TestRecordApplicationAuthorizesWorkspaceBeforeRepositoryAccess(t *testing.T) {
+func TestRecordApplicationAuthorizesTenantBeforeRepositoryAccess(t *testing.T) {
 	repository := &updateRepositoryProbe{}
 	objectCalls := 0
 	service := NewRecordUpdateApplicationService(RecordUpdateDependencies{
@@ -59,10 +59,10 @@ func TestRecordApplicationAuthorizesWorkspaceBeforeRepositoryAccess(t *testing.T
 		},
 	})
 	if _, err := service.Update(t.Context(), "case", "case-1", map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}); err == nil || apperror.KindOf(err) != apperror.KindForbidden {
-		t.Fatalf("missing workspace not rejected: %v", err)
+		t.Fatalf("missing tenant not rejected: %v", err)
 	}
 	if repository.getCalls != 0 || objectCalls != 0 {
-		t.Fatalf("record ports called before workspace authorization: repository=%d object=%d", repository.getCalls, objectCalls)
+		t.Fatalf("record ports called before tenant authorization: repository=%d object=%d", repository.getCalls, objectCalls)
 	}
 }
 
@@ -89,7 +89,7 @@ func TestUpdateValidatesOnlyChangedStructuredFileReferencesBeforeCommit(t *testi
 			return nil
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "uploader"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "uploader"}})
 	if _, err := service.Update(t.Context(), object.Key, repository.record.RecordID, map[string]any{"title": "New"}, principal); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestUpdateServiceOwnsCompleteUpdateTransaction(t *testing.T) {
 		Now: func() time.Time { return time.Date(2026, time.July, 17, 12, 0, 0, 0, time.UTC) },
 	})
 
-	updated, err := service.Update(t.Context(), "case", "case-1", map[string]any{"status": "closed", "expected_updated_at": "version-1", "expected_version": 7}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	updated, err := service.Update(t.Context(), "case", "case-1", map[string]any{"status": "closed", "expected_updated_at": "version-1", "expected_version": 7}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestUpdateIdempotentCommitsThroughReceiptAndReplaysWithoutSecondMutation(t 
 		Now: func() time.Time { return time.Date(2026, time.July, 25, 12, 0, 0, 0, time.UTC) },
 	})
 	patch := map[string]any{"status": "blacklisted", "expected_updated_at": "version-1"}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}, RequestID: "request-1"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}, RequestID: "request-1"})
 	updated, err := service.UpdateIdempotent(t.Context(), "member_profile", "member-1", patch, "blacklist-1", principal)
 	if err != nil {
 		t.Fatal(err)
@@ -271,7 +271,7 @@ func TestUpdateIdempotentRequiresExecutionRuntime(t *testing.T) {
 			return definitionmodel.ObjectSchema{Key: "member_profile"}, nil
 		},
 	})
-	_, err := service.UpdateIdempotent(t.Context(), "member_profile", "member-1", map[string]any{"status": "blacklisted"}, "blacklist-1", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	_, err := service.UpdateIdempotent(t.Context(), "member_profile", "member-1", map[string]any{"status": "blacklisted"}, "blacklist-1", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if apperror.CodeOf(err) != idempotency.ErrorCodeReceiptUnavailable || repository.getCalls != 0 {
 		t.Fatalf("err=%v gets=%d", err, repository.getCalls)
 	}
@@ -289,7 +289,7 @@ func TestUpdateIdempotentVersionConflictCompletesAndReplaysTerminalReceipt(t *te
 		CanWrite:         func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 		ExecutionRuntime: recordruntime.NewRecordMutationExecutionRuntime(executions),
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}, RequestID: "request-a"})
 	patch := map[string]any{"name": "Stale", "expected_updated_at": "stale-version"}
 	for attempt := 0; attempt < 2; attempt++ {
 		_, err := service.UpdateIdempotent(t.Context(), "floor_category", "category-1", patch, "stale-patch", principal)
@@ -314,7 +314,7 @@ func TestUpdateIdempotentCommitRaceCompletesTerminalVersionConflict(t *testing.T
 		CanWrite:         func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 		ExecutionRuntime: recordruntime.NewRecordMutationExecutionRuntime(executions),
 	})
-	_, err := service.UpdateIdempotent(t.Context(), "floor_category", "category-1", map[string]any{"name": "Raced"}, "racing-patch", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}, RequestID: "request-a"}))
+	_, err := service.UpdateIdempotent(t.Context(), "floor_category", "category-1", map[string]any{"name": "Raced"}, "racing-patch", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}, RequestID: "request-a"}))
 	if apperror.KindOf(err) != apperror.KindConflict || apperror.CodeOf(err) != "backend.record.version_conflict" {
 		t.Fatalf("err=%v", err)
 	}
@@ -334,7 +334,7 @@ func TestUpdateServiceRejectsVersionConflictWithoutMutatingCallerPatch(t *testin
 	})
 	patch := map[string]any{"name": "After", "expected_updated_at": "version-1"}
 
-	_, err := service.Update(t.Context(), "case", "case-1", patch, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err := service.Update(t.Context(), "case", "case-1", patch, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordUpdateApplicationError(t, err, apperror.KindConflict, "backend.record.version_conflict", map[string]string{"expected": "version-1", "actual": "version-2"})
 	if patch["expected_updated_at"] != "version-1" || repository.commit.Operation != "" {
 		t.Fatalf("patch=%#v commit=%#v", patch, repository.commit)
@@ -351,7 +351,7 @@ func TestUpdateServiceAlwaysCarriesReadRevisionIntoStorageCAS(t *testing.T) {
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	if _, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); err != nil {
+	if _, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); err != nil {
 		t.Fatal(err)
 	}
 	if repository.commit.Optimistic.ExpectedUpdatedAt != "revision-9" {
@@ -369,7 +369,7 @@ func TestUpdateServiceMapsStorageCASFailureToStableVersionConflict(t *testing.T)
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	_, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordUpdateApplicationError(t, err, apperror.KindConflict, "backend.record.version_conflict", nil)
 }
 
@@ -388,7 +388,7 @@ func TestUpdateServiceMapsIdempotencyCommitFailureToStableConflict(t *testing.T)
 		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
 
-	_, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordUpdateApplicationError(t, err, apperror.KindConflict, "backend.mutation.idempotency_conflict", map[string]string{"resource": "workflow_execution", "identifier": "workflow-1"})
 	if strings.Contains(strings.ToLower(err.Error()), "duplicate entry") {
 		t.Fatalf("application error leaked dialect detail: %v", err)
@@ -410,7 +410,7 @@ func TestUpdateServiceIgnoresFieldWritePolicyAfterObjectAndRowAuthorization(t *t
 			deniedReason = reason
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "employee_profile", FieldKey: "identity_user", Read: true, Write: false}}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "employee_profile", FieldKey: "identity_user", Read: true, Write: false}}})
 	_, err := service.Update(t.Context(), "employee_profile", "profile-1", map[string]any{"identity_user": "u2"}, principal)
 	if err != nil || deniedReason != "" || repository.commit.Operation != "update" || repository.commit.Record.Data["identity_user"] != "u2" {
 		t.Fatalf("err=%v deniedReason=%q commit=%#v", err, deniedReason, repository.commit)
@@ -431,7 +431,7 @@ func TestUpdateServiceAuditsScopeDenialAndWrapsCommitFailure(t *testing.T) {
 			deniedReason = reason
 		},
 	})
-	_, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err := service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordUpdateApplicationError(t, err, apperror.KindForbidden, "backend.record.outside_scope", nil)
 	if deniedReason != "data_scope" {
 		t.Fatalf("denied reason = %q", deniedReason)
@@ -446,7 +446,7 @@ func TestUpdateServiceAuditsScopeDenialAndWrapsCommitFailure(t *testing.T) {
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
-	_, err = service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err = service.Update(t.Context(), "case", "case-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordUpdateApplicationError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "get record"})
 }
 

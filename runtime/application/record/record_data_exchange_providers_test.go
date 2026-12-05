@@ -29,8 +29,8 @@ func TestRecordProviderProjectsLegacyJobShapeForSharedHTTPRoute(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	value, err := projector.ProjectDataExchangeJob(t.Context(), dataexchange.Job{
-		JobID: "job-1", Provider: "records", Operation: "import", WorkspaceID: "workspace", ActorID: "actor", Status: "running", CreatedAt: now, UpdatedAt: now,
-	}, dataexchange.Scope{WorkspaceID: "workspace", ActorID: "actor"})
+		JobID: "job-1", Provider: "records", Operation: "import", TenantID: "tenant", ActorID: "actor", Status: "running", CreatedAt: now, UpdatedAt: now,
+	}, dataexchange.Scope{TenantID: "tenant", ActorID: "actor"})
 	job, typed := value.(recordmodel.RecordBatchJob)
 	if err != nil || !typed || job.JobID != "job-1" || job.Kind != "import" || job.Status != "running" {
 		t.Fatalf("projection=%#v err=%v", value, err)
@@ -152,7 +152,7 @@ func TestRecordImportProviderResetsAndReleasesAttemptState(t *testing.T) {
 		CanWrite: func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	})
 	providers := NewDataExchangeProviders(func(context.Context, string, string) principalmodel.Principal {
-		return recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "actor"}})
+		return recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "actor"}})
 	})
 	providers.Bind(importer, nil)
 	provider, ok := providers.ImportProvider("records")
@@ -160,7 +160,7 @@ func TestRecordImportProviderResetsAndReleasesAttemptState(t *testing.T) {
 		t.Fatal("Record import provider is unavailable")
 	}
 	batch := dataexchange.ImportBatch{
-		Scope: dataexchange.Scope{WorkspaceID: "workspace", ActorID: "actor"}, ObjectKey: object.Key, JobID: "job", ChunkID: "job:1",
+		Scope: dataexchange.Scope{TenantID: "tenant", ActorID: "actor"}, ObjectKey: object.Key, JobID: "job", ChunkID: "job:1",
 		Attempt: 1, Headers: []string{"name"}, Rows: []dataexchange.ImportRow{{Number: 2, Values: []string{"Acme"}}},
 	}
 	first, err := provider.ValidateImportBatch(t.Context(), batch)

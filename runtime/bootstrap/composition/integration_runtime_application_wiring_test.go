@@ -36,7 +36,7 @@ func TestRuntimePublicationDeliveryKeepsExternalTrafficOnIntegrationOwner(t *tes
 	delivery := runtimePublicationDelivery{external: probe}
 	payload, _ := json.Marshal(map[string]any{"value": true})
 	receipt, err := delivery.Accept(t.Context(), integrationsdk.DeliveryRequest{
-		MessageID: "message", DeduplicationKey: "dedupe", WorkspaceID: "workspace", ConnectorKey: "google", Operation: "send", Payload: payload,
+		MessageID: "message", DeduplicationKey: "dedupe", TenantID: "tenant", ConnectorKey: "google", Operation: "send", Payload: payload,
 	})
 	if err != nil || receipt.InvocationID != "external" || probe.accepted != 1 {
 		t.Fatalf("receipt=%+v accepted=%d err=%v", receipt, probe.accepted, err)
@@ -51,7 +51,7 @@ func TestRuntimePublicationDeliveryFailsClosedWhenAutomationRuntimeUnavailable(t
 	delivery := runtimePublicationDelivery{external: probe}
 	payload, _ := json.Marshal(map[string]any{"rule_key": "rule"})
 	_, err := delivery.Accept(t.Context(), integrationsdk.DeliveryRequest{
-		MessageID: "message", DeduplicationKey: "dedupe", WorkspaceID: "workspace", ConnectorKey: runtimeAutomationConnectorKey, Operation: "rule", Payload: payload,
+		MessageID: "message", DeduplicationKey: "dedupe", TenantID: "tenant", ConnectorKey: runtimeAutomationConnectorKey, Operation: "rule", Payload: payload,
 	})
 	if err == nil || probe.accepted != 0 {
 		t.Fatalf("automation delivery did not fail closed: accepted=%d err=%v", probe.accepted, err)
@@ -94,7 +94,7 @@ func TestRuntimePublicationDeliveryExecutesAutomationLocally(t *testing.T) {
 		ActorUserID: "user-1", ActorRoleKey: "sales", IdentityPolicy: "revalidate_initiator",
 	}))
 	receipt, err := delivery.Accept(t.Context(), integrationsdk.DeliveryRequest{
-		MessageID: "message-1", DeduplicationKey: "event-1", WorkspaceID: "workspace-1",
+		MessageID: "message-1", DeduplicationKey: "event-1", TenantID: "tenant-1",
 		ConnectorKey: runtimeAutomationConnectorKey, Operation: rule.Key, Payload: payload,
 	})
 	if err != nil {
@@ -109,7 +109,7 @@ func TestRuntimePublicationDeliveryExecutesAutomationLocally(t *testing.T) {
 
 	invalidPayload, _ := json.Marshal(automationservice.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{RuleKey: "missing"}))
 	_, err = delivery.Accept(t.Context(), integrationsdk.DeliveryRequest{
-		MessageID: "message-2", DeduplicationKey: "event-2", WorkspaceID: "workspace-1",
+		MessageID: "message-2", DeduplicationKey: "event-2", TenantID: "tenant-1",
 		ConnectorKey: runtimeAutomationConnectorKey, Operation: "missing", Payload: invalidPayload,
 	})
 	if err == nil || probe.accepted != 0 {

@@ -19,7 +19,7 @@ func TestRecordAuthorizationDelegatesHumanDecisionsToSDKBundle(t *testing.T) {
 		{Key: "email", Type: "email"},
 	}}
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-a"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-a"}},
 		accessfixture.Bundle{
 			Key: "operator", Permissions: []string{"case.create", "case.read", "case.update", "case.export"},
 			DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "case", Scope: "all", Read: true, Write: true}},
@@ -64,7 +64,7 @@ func TestRecordAuthorizationDelegatesHumanDecisionsToSDKBundle(t *testing.T) {
 func TestRecordWriteActionScopeUsesTheExactAuthorizedAction(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "case"}
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "service-1", WorkspaceID: "workspace-a"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "service-1", TenantID: "tenant-a"}},
 		accessfixture.Bundle{Permissions: []string{"case.import"}},
 	)
 	data := map[string]any{RecordOwnerUserIDSystemField: "service-1"}
@@ -79,7 +79,7 @@ func TestRecordWriteActionScopeUsesTheExactAuthorizedAction(t *testing.T) {
 func TestRecordAuthorizationSuppliesCanonicalBusinessFactsToSDK(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "submitted_by", Type: "user"}}}
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-a"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-a"}},
 		accessfixture.Bundle{
 			Permissions:  []string{"case.read", "case.update"},
 			DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "case", Scope: "owner", Read: true, Write: true}},
@@ -106,7 +106,7 @@ func TestRecordAuthorizationAllowsOnlyExplicitRuntimeSystemAuthorityWithoutBundl
 
 func TestRecordStaticFieldEnvelopeDelegatesRulesAndGuardrailsToSDK(t *testing.T) {
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-a"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-a"}},
 		accessfixture.Bundle{
 			Permissions: []string{"case.read", "case.update", "case.export"},
 			FieldPolicies: []accessfixture.FieldPolicyFixture{
@@ -155,7 +155,7 @@ func TestSensitiveFieldIsClosedUnlessAnExplicitFieldPolicyNamesIt(t *testing.T) 
 	record := recordmodel.Record{RecordID: "staff-1", Data: map[string]any{"id": "staff-1", "display_name": "Doctor", "pin_fingerprint": "1bcd47"}}
 	bundle := func(fieldPolicies ...accessfixture.FieldPolicyFixture) principalmodel.Principal {
 		return accessfixture.Attach(
-			principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-a"}},
+			principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-a"}},
 			accessfixture.Bundle{
 				Key: "front_desk", Permissions: []string{"staff_account.read", "staff_account.update", "staff_account.export"},
 				DataPolicies:  []accessfixture.DataPolicyFixture{{ObjectKey: "staff_account", Scope: "all", Read: true, Write: true}},

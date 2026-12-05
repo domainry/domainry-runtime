@@ -65,7 +65,7 @@ func TestExportServiceOwnsCSVRelationDisplayAndAudit(t *testing.T) {
 			}
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
 
 	content, filename, err := exportRecordDirectForTest(t.Context(), service, "order", principal, RecordExportOptions{Reason: "analysis", Query: recordmodel.RecordListQuery{Search: "original", Locale: "zh-CN", FallbackLocale: "en-US"}})
 	if err != nil {
@@ -108,7 +108,7 @@ func TestExportServiceBindsAssuranceToCanonicalIntentAndAuditEvidence(t *testing
 			events[event] = metadata
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}})
 	options := RecordExportOptions{Fields: []string{"name"}, Reason: " month close ", FilterSummary: " active customers ", MaskingPolicy: "strict", Query: recordmodel.RecordListQuery{Search: "Acme"}, AssuranceToken: "verified-token"}
 	content, _, err := exportRecordDirectForTest(t.Context(), service, object.Key, principal, options)
 	if err != nil {
@@ -128,7 +128,7 @@ func TestExportServiceBindsAssuranceToCanonicalIntentAndAuditEvidence(t *testing
 
 func TestExportServiceKeepsCurrencyCanonicalAndRejectsBinaryFloat(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "invoice", Fields: []definitionmodel.FieldSchema{{Key: "amount", Type: "currency", Config: map[string]any{"precision": 12, "scale": 2, "currency_code": "USD"}}}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Permissions: []string{"invoice.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "invoice", Scope: "all", Read: true}},
 	})
 	repository := &exportRepositoryProbe{page: recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "invoice-1", Data: map[string]any{"amount": "0.3"}}}}}
@@ -161,7 +161,7 @@ func TestExportServiceResolvesIdentityLabelsWithinPrincipalScope(t *testing.T) {
 			return []identitysdk.User{{UserID: "u1", Name: "Alice"}, {UserID: "u2", Name: "Bob"}}, nil
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "u1"}}, accessfixture.Bundle{Permissions: []string{"task.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "task", Scope: "owner", Read: true}}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "u1"}}, accessfixture.Bundle{Permissions: []string{"task.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "task", Scope: "owner", Read: true}}})
 
 	content, _, err := exportRecordDirectForTest(t.Context(), service, "task", principal, RecordExportOptions{})
 	if err != nil {
@@ -184,9 +184,9 @@ func TestExportServiceAuditsUnknownPrincipalDenial(t *testing.T) {
 		},
 	})
 	_, _, err := exportRecordDirectForTest(t.Context(), service, "customer", principalmodel.Principal{}, RecordExportOptions{})
-	assertRecordApplicationError(t, err, apperror.KindForbidden, "backend.workspace_scope_required", nil)
+	assertRecordApplicationError(t, err, apperror.KindForbidden, "backend.tenant_scope_required", nil)
 	if event != "" {
-		t.Fatalf("audit was called before workspace authorization: %q", event)
+		t.Fatalf("audit was called before tenant authorization: %q", event)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestExportServiceBoundsOutputAndHonorsCancellation(t *testing.T) {
 			return map[string]definitionmodel.ObjectSchema{"customer": object}
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Permissions: []string{"customer.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer", Scope: "all", Read: true}},
 	})
 	ctx, cancel := context.WithCancel(t.Context())

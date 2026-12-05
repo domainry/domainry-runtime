@@ -24,7 +24,7 @@ type notificationHTTPResponse struct {
 
 func newNotificationHTTPHandler(_ *notificationHTTPRepository) (*NotificationsHandler, *notificationHTTPResponse, *principalmodel.Principal) {
 	response := &notificationHTTPResponse{}
-	principal := accessfixture.AttachPointer(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reviewer", WorkspaceID: "workspace-1"}}, accessfixture.Bundle{})
+	principal := accessfixture.AttachPointer(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reviewer", TenantID: "tenant-1"}}, accessfixture.Bundle{})
 	return NewNotificationsHandler(NotificationsDependencies{
 		Principal: func(*http.Request) principalmodel.Principal { return *principal },
 		WriteJSON: func(_ http.ResponseWriter, status int, value any) { response.status, response.value = status, value },
@@ -53,7 +53,7 @@ func (s *notificationDeliveryLedgerStub) ListPublicationMessages(_ context.Conte
 func TestNotificationDeliveryLedgerProjectsOnlyNotificationOutbox(t *testing.T) {
 	handler, response, _ := newNotificationHTTPHandler(&notificationHTTPRepository{})
 	ledger := &notificationDeliveryLedgerStub{values: []publicationmodel.Message{
-		{MessageID: "notification-1", WorkspaceID: "workspace-1", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send_email", Status: "delivered", Payload: map[string]any{"template_key": "account.welcome", "recipient": "person@example.com"}, ResponseRef: "provider-1", AttemptCount: 1},
+		{MessageID: "notification-1", TenantID: "tenant-1", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send_email", Status: "delivered", Payload: map[string]any{"template_key": "account.welcome", "recipient": "person@example.com"}, ResponseRef: "provider-1", AttemptCount: 1},
 		{MessageID: "automation-1", ConnectorKey: "__automation__", Operation: "record.after_create", Status: "queued", Payload: map[string]any{"rule_key": "rule-1"}},
 	}}
 	handler.deliveryLedger = ledger

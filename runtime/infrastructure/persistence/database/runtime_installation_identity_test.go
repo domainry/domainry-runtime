@@ -48,7 +48,7 @@ func TestRuntimeInstallationIdentityIsStableAcrossRestartAndDistinctAcrossDataba
 	}
 }
 
-func TestSQLiteInstallationRetainsWorkspaceAuthorityAfterDatabaseRelocation(t *testing.T) {
+func TestSQLiteInstallationRetainsTenantAuthorityAfterDatabaseRelocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "original.db")
 	store, err := OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: path})
 	if err != nil {
@@ -61,9 +61,9 @@ func TestSQLiteInstallationRetainsWorkspaceAuthorityAfterDatabaseRelocation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	statement, arguments, err := query.NewInsertBuilder(store.RuntimeRenderer(), "_workspaces").
-		Columns("workspace_id", "canonical_code", "name", "status", "initial_installation_identity", "created_at", "updated_at").
-		Values("workspace-restored", "restored", "Restored workspace", "active", identity, 1, 1).Build()
+	statement, arguments, err := query.NewInsertBuilder(store.RuntimeRenderer(), "_tenants").
+		Columns("tenant_id", "canonical_code", "name", "status", "initial_installation_identity", "created_at", "updated_at").
+		Values("tenant-restored", "restored", "Restored tenant", "active", identity, 1, 1).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +89,9 @@ func TestSQLiteInstallationRetainsWorkspaceAuthorityAfterDatabaseRelocation(t *t
 	if err != nil || observed != identity {
 		t.Fatalf("restored identity=%q expected=%q error=%v", observed, identity, err)
 	}
-	second, secondArgs, err := query.NewInsertBuilder(restored.RuntimeRenderer(), "_workspaces").
-		Columns("workspace_id", "canonical_code", "name", "status", "initial_installation_identity", "created_at", "updated_at").
-		Values("workspace-conflict", "conflict", "Conflicting authority", "active", strings.Repeat("a", 64), 1, 1).Build()
+	second, secondArgs, err := query.NewInsertBuilder(restored.RuntimeRenderer(), "_tenants").
+		Columns("tenant_id", "canonical_code", "name", "status", "initial_installation_identity", "created_at", "updated_at").
+		Values("tenant-conflict", "conflict", "Conflicting authority", "active", strings.Repeat("a", 64), 1, 1).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func TestOperationsHTTPExposesReceiptsButNotUnownedCommandSubmission(t *testing.
 	if err := runtimeStore.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
 		operationscontract.ActionEnableAutomationRule,
 		operationscontract.ActionListOperations,
 		operationscontract.ActionGetOperation,

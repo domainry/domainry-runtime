@@ -24,7 +24,7 @@ func TestRecordNormalizeListQueryIdentityEqualityFilter(t *testing.T) {
 func TestRecordValidateListFiltersRefusesUnknownKeys(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "lead", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
 	for _, accepted := range []map[string]any{
-		{"id": 1}, {"record_id": "lead_1"}, {"record_id__in": []any{"lead_1"}}, {"status": "open"}, {"status__in": []any{"open"}}, {"workspace_id": "ws"}, {"": "x"}, nil,
+		{"id": 1}, {"record_id": "lead_1"}, {"record_id__in": []any{"lead_1"}}, {"status": "open"}, {"status__in": []any{"open"}}, {"tenant_id": "ws"}, {"": "x"}, nil,
 	} {
 		if err := RecordValidateListFilters(object, accepted); err != nil {
 			t.Fatalf("filters %v must be accepted: %v", accepted, err)

@@ -54,7 +54,7 @@ func TestRecordExportDownloadIsOwnerScopedAndRequiresCompletedArtifact(t *testin
 	principal := recordExportPrincipal("customer")
 	principal.UserID = "actor"
 	binding.jobs = map[string]dataexchange.Job{
-		"job": {JobID: "job", Provider: "records", Operation: "export", Status: "completed", WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, ObjectKey: "customer", ArtifactID: "artifact"},
+		"job": {JobID: "job", Provider: "records", Operation: "export", Status: "completed", TenantID: principal.TenantID, ActorID: principal.UserID, ObjectKey: "customer", ArtifactID: "artifact"},
 	}
 	binding.artifact = dataexchange.Artifact{ArtifactID: "artifact", Filename: "customer.csv", ContentType: "text/csv", Size: 4}
 	binding.artifactContent = "data"
@@ -73,7 +73,7 @@ func TestRecordExportDownloadIsOwnerScopedAndRequiresCompletedArtifact(t *testin
 	if _, err = service.DownloadExport(t.Context(), "job", other); apperror.CodeOf(err) != "backend.export.job_not_found" {
 		t.Fatalf("cross-owner download error=%v", err)
 	}
-	binding.jobs["job"] = dataexchange.Job{JobID: "job", Provider: "records", Operation: "export", Status: "running", WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID}
+	binding.jobs["job"] = dataexchange.Job{JobID: "job", Provider: "records", Operation: "export", Status: "running", TenantID: principal.TenantID, ActorID: principal.UserID}
 	if _, err = service.DownloadExport(t.Context(), "job", principal); apperror.CodeOf(err) != "backend.export.download_not_ready" {
 		t.Fatalf("running download error=%v", err)
 	}

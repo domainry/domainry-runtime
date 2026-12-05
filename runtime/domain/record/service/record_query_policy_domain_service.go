@@ -80,7 +80,7 @@ func (s *RecordQueryPolicyDomainService) NormalizeListQuery(object definitionmod
 
 // NormalizeListQueryForAction compiles the exact permission's data predicate
 // into the repository query. An unrestricted (all) policy deliberately emits
-// no extra data-scope predicate; the persistence layer still owns workspace
+// no extra data-scope predicate; the persistence layer still owns tenant
 // isolation.
 func (s *RecordQueryPolicyDomainService) NormalizeListQueryForAction(object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, principal principalmodel.Principal, action string) recordmodel.RecordListQuery {
 	query = recordvalidation.RecordNormalizeListQuery(object, query)
@@ -213,7 +213,7 @@ func (s *RecordQueryPolicyDomainService) canAccessSDKRecordScope(ctx context.Con
 	if s.dependencies.CandidateScopeMatches == nil {
 		return false, &apperror.AppError{Kind: apperror.KindInternal, Code: "backend.policy.candidate_scope_evaluator_unavailable"}
 	}
-	return s.dependencies.CandidateScopeMatches(ctx, principal.WorkspaceID, record, *expression)
+	return s.dependencies.CandidateScopeMatches(ctx, principal.TenantID, record, *expression)
 }
 
 func recordAuthorizationEvaluationError(err error) error {

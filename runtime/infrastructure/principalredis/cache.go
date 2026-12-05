@@ -170,7 +170,7 @@ func (cache *Cache) Set(ctx context.Context, key identityprincipal.CacheKey, ent
 	if !entry.ExpiresAt.After(now) {
 		return cache.Delete(ctx, key)
 	}
-	if err := cache.writeMarker(ctx, cache.entryKey(key), cache.subjectKey(key.SubjectID, key.WorkspaceID), entry.ExpiresAt, now); err != nil {
+	if err := cache.writeMarker(ctx, cache.entryKey(key), cache.subjectKey(key.SubjectID, key.TenantID), entry.ExpiresAt, now); err != nil {
 		return err
 	}
 	return cache.local.Set(ctx, key, entry, now)
@@ -201,7 +201,7 @@ func (cache *Cache) Delete(ctx context.Context, key identityprincipal.CacheKey) 
 	entryKey := cache.entryKey(key)
 	pipe := cache.client.TxPipeline()
 	pipe.Del(ctx, entryKey)
-	pipe.SRem(ctx, cache.subjectKey(key.SubjectID, key.WorkspaceID), entryKey)
+	pipe.SRem(ctx, cache.subjectKey(key.SubjectID, key.TenantID), entryKey)
 	_, redisErr := pipe.Exec(ctx)
 	localErr := cache.local.Delete(ctx, key)
 	if redisErr != nil {
@@ -210,15 +210,15 @@ func (cache *Cache) Delete(ctx context.Context, key identityprincipal.CacheKey) 
 	return errors.Join(redisErr, localErr)
 }
 
-func (cache *Cache) Invalidate(ctx context.Context, subject identity.SubjectID, workspace identity.WorkspaceID) error {
+func (cache *Cache) Invalidate(ctx context.Context, subject identity.SubjectID, tenant identity.TenantID) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if cache == nil || cache.client == nil {
 		return errors.New("principal-cache Redis client is required")
 	}
-	redisErr := invalidateSubjectScript.Run(ctx, cache.client, []string{cache.subjectKey(subject, workspace)}).Err()
-	localErr := cache.local.Invalidate(ctx, subject, workspace)
+	redisErr := invalidateSubjectScript.Run(ctx, cache.client, []string{cache.subjectKey(subject, tenant)}).Err()
+	localErr := cache.local.Invalidate(ctx, subject, tenant)
 	if redisErr != nil {
 		redisErr = fmt.Errorf("invalidate Redis principal-cache markers: %w", redisErr)
 	}
@@ -277,17 +277,17 @@ func (cache *Cache) SetCredential(ctx context.Context, key identityprincipal.Cre
 	if entry.Principal.AccessBundle == nil {
 		return errors.New("principal-cache AccessBundle is required")
 	}
-	workspace := identity.WorkspaceID(entry.Principal.WorkspaceID)
+	tenant := identity.TenantID(entry.Principal.TenantID)
 	subject := identity.SubjectID(entry.Principal.UserID)
-	if !workspace.Valid() || !subject.Valid() {
+	if !tenant.Valid() || !subject.Valid() {
 		return errors.New("principal-cache credential subject is required")
 	}
 	ttl := entry.ExpiresAt.Sub(now)
 	if ttl <= 0 {
 		return cache.DeleteCredential(ctx, key)
 	}
-	entryKey := cache.credentialEntryKey(key, subject, workspace)
-	subjectKey := cache.subjectKey(subject, workspace)
+	entryKey := cache.credentialEntryKey(key, subject, tenant)
+	subjectKey := cache.subjectKey(subject, tenant)
 	if err := cache.writeMarker(ctx, entryKey, subjectKey, entry.ExpiresAt, now); err != nil {
 		return err
 	}
@@ -349,23 +349,23 @@ func (cache *Cache) decodeCredentialLookup(encoded []byte) (credentialLookup, er
 }
 
 func (cache *Cache) entryKey(key identityprincipal.CacheKey) string {
-	return cache.subjectPrefix(key.SubjectID, key.WorkspaceID) + "entry:" + digest(string(key.AuthorizationRevision), key.ScopeRevision, key.TokenID)
+	return cache.subjectPrefix(key.SubjectID, key.TenantID) + "entry:" + digest(string(key.AuthorizationRevision), key.ScopeRevision, key.TokenID)
 }
 
-func (cache *Cache) subjectKey(subject identity.SubjectID, workspace identity.WorkspaceID) string {
-	return cache.subjectPrefix(subject, workspace) + "subject"
+func (cache *Cache) subjectKey(subject identity.SubjectID, tenant identity.TenantID) string {
+	return cache.subjectPrefix(subject, tenant) + "subject"
 }
 
 func (cache *Cache) credentialLookupKey(key identityprincipal.CredentialCacheKey) string {
 	return cache.prefix + "credential-lookup:" + digest(string(key))
 }
 
-func (cache *Cache) credentialEntryKey(key identityprincipal.CredentialCacheKey, subject identity.SubjectID, workspace identity.WorkspaceID) string {
-	return cache.subjectPrefix(subject, workspace) + "credential:" + digest(string(key))
+func (cache *Cache) credentialEntryKey(key identityprincipal.CredentialCacheKey, subject identity.SubjectID, tenant identity.TenantID) string {
+	return cache.subjectPrefix(subject, tenant) + "credential:" + digest(string(key))
 }
 
-func (cache *Cache) subjectPrefix(subject identity.SubjectID, workspace identity.WorkspaceID) string {
-	tag := digest(string(workspace), string(subject))
+func (cache *Cache) subjectPrefix(subject identity.SubjectID, tenant identity.TenantID) string {
+	tag := digest(string(tenant), string(subject))
 	return cache.prefix + "{" + tag + "}:"
 }
 

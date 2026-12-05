@@ -9,7 +9,7 @@ import (
 type WorkflowExecutionReceipt struct {
 	ID                 int64
 	OperationID        string
-	WorkspaceID        string
+	TenantID           string
 	WorkflowKey        string
 	IdempotencyKey     string
 	RequestFingerprint string
@@ -40,7 +40,7 @@ type WorkflowExecutionClaimResult struct {
 }
 
 type WorkflowExecutionReceiptCompletion struct {
-	WorkspaceID  string
+	TenantID     string
 	OperationID  string
 	ExecutionID  string
 	LeaseOwner   string

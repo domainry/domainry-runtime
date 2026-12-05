@@ -47,24 +47,24 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 	object := definitionmodel.ObjectSchema{Key: "voucher", Fields: []definitionmodel.FieldSchema{{Key: "customer", Type: "text"}, {Key: "cast_names", Type: "long_text"}, {Key: "amount", Type: "integer"}}}
 	objects := map[string]reportquery.Object{"voucher": {Key: "voucher", Fields: []reportquery.Field{{Key: "customer", Type: "text"}, {Key: "cast_names", Type: "long_text"}, {Key: "amount", Type: "integer"}}}}
 	records := recordpersistence.NewRecordStore(store)
-	insert := func(workspace, owner, id string, customer any, cast string, amount int64) {
+	insert := func(tenant, owner, id string, customer any, cast string, amount int64) {
 		t.Helper()
-		if err := records.InsertRecord(t.Context(), workspace, object, recordmodel.Record{RecordID: id, OwnerOrgID: owner, CreatedAt: "2026-09-08T00:00:00Z", UpdatedAt: "2026-09-08T00:00:00Z",
+		if err := records.InsertRecord(t.Context(), tenant, object, recordmodel.Record{RecordID: id, OwnerOrgID: owner, CreatedAt: "2026-09-08T00:00:00Z", UpdatedAt: "2026-09-08T00:00:00Z",
 			Data: map[string]any{"customer": customer, "cast_names": cast, "amount": amount}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for index := range 160 {
-		insert("workspace-a", "store-a", fmt.Sprintf("noise-%03d", index), "guest 50XXoff~猫 end", "東京 花子", 99999)
+		insert("tenant-a", "store-a", fmt.Sprintf("noise-%03d", index), "guest 50XXoff~猫 end", "東京 花子", 99999)
 	}
 	for index := range 105 {
-		insert("workspace-a", "store-a", fmt.Sprintf("match-%03d", index), "guest 50%_off~猫 end", "東京 花子", int64(index+1))
+		insert("tenant-a", "store-a", fmt.Sprintf("match-%03d", index), "guest 50%_off~猫 end", "東京 花子", int64(index+1))
 	}
-	insert("workspace-b", "store-a", "foreign-workspace", "guest 50%_off~猫 end", "東京 花子", 99999)
-	insert("workspace-a", "store-b", "foreign-store", "guest 50%_off~猫 end", "東京 花子", 99999)
-	insert("workspace-a", "store-a", "wrong-cast", "guest 50%_off~猫 end", "大阪", 99999)
-	insert("workspace-a", "store-a", "null-customer", nil, "東京 花子", 99999)
-	insert("workspace-a", "store-a", "quoted-literal", "' OR 1=1 --", "東京 花子", 42)
+	insert("tenant-b", "store-a", "foreign-tenant", "guest 50%_off~猫 end", "東京 花子", 99999)
+	insert("tenant-a", "store-b", "foreign-store", "guest 50%_off~猫 end", "東京 花子", 99999)
+	insert("tenant-a", "store-a", "wrong-cast", "guest 50%_off~猫 end", "大阪", 99999)
+	insert("tenant-a", "store-a", "null-customer", nil, "東京 花子", 99999)
+	insert("tenant-a", "store-a", "quoted-literal", "' OR 1=1 --", "東京 花子", 42)
 	executor := NewReportSQLStore(store)
 	execute := func(predicate string, parameters map[string]any, mode recordmodel.RecordQueryAuthorizationMode) map[string]string {
 		t.Helper()
@@ -81,7 +81,7 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 			t.Fatal(err)
 		}
 		result, err := executor.ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{
-			WorkspaceID: "workspace-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"v": object}, Parameters: normalized, Timeout: 2 * time.Second,
+			TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"v": object}, Parameters: normalized, Timeout: 2 * time.Second,
 			Queries: map[string]recordmodel.RecordListQuery{"v": {AuthorizationMode: mode, OwnerOrganizationScopeID: "store-a", SelectFields: plan.Sources[0].Fields}},
 		})
 		if err != nil || len(result.Rows) != 1 {

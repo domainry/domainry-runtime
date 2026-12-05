@@ -13,14 +13,14 @@ import (
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	organizationunit "github.com/domainry/domainry-identity-sdk/organizationunit"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
-	workspaceprovisionapplication "github.com/domainry/domainry-runtime/runtime/application/workspaceprovision"
+	tenantprovisionapplication "github.com/domainry/domainry-runtime/runtime/application/tenantprovision"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
 )
 
 // publishRuntimeProjectRoles projects the complete application-owned global
 // role catalog through Identity's deployment-neutral port.
-func publishRuntimeProjectRoles(ctx context.Context, binding identitysdk.Binding, objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, workspaceID, applicationKey string, includeInstallationAdministrator bool, handlerDescriptors ...runtimeext.HandlerDescriptor) error {
+func publishRuntimeProjectRoles(ctx context.Context, binding identitysdk.Binding, objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, tenantID, applicationKey string, includeInstallationAdministrator bool, handlerDescriptors ...runtimeext.HandlerDescriptor) error {
 	if binding == nil {
 		return fmt.Errorf("Runtime Identity binding is unavailable for global role registration")
 	}
@@ -31,49 +31,49 @@ func publishRuntimeProjectRoles(ctx context.Context, binding identitysdk.Binding
 	var catalog identitysdk.ProjectRoleCatalog
 	var err error
 	if includeInstallationAdministrator {
-		catalog, err = RuntimeInstallationWorkspaceProjectRoleCatalog(objects, roles, workspaceID, applicationKey, handlerDescriptors...)
+		catalog, err = RuntimeInstallationTenantProjectRoleCatalog(objects, roles, tenantID, applicationKey, handlerDescriptors...)
 	} else {
-		catalog, err = RuntimeWorkspaceProjectRoleCatalog(objects, roles, workspaceID, applicationKey, handlerDescriptors...)
+		catalog, err = RuntimeTenantProjectRoleCatalog(objects, roles, tenantID, applicationKey, handlerDescriptors...)
 	}
 	if err != nil {
 		return err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(workspaceID))
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(tenantID))
 	_, err = publisher.PublishProjectRoles(ctx, catalog)
 	return err
 }
 
-// RuntimeInstallationWorkspaceBootstrapRoleCatalog adds the installation-only
-// administrator role to the first Workspace transaction. The role is manual
+// RuntimeInstallationTenantBootstrapRoleCatalog adds the installation-only
+// administrator role to the first Tenant transaction. The role is manual
 // only inside the closed bootstrap transaction because the Identity bootstrap
 // catalog deliberately excludes system-managed roles. Before Runtime opens
 // HTTP traffic, ordinary publication replaces this definition with the
-// system-managed variant returned by RuntimeInstallationWorkspaceProjectRoleCatalog.
-func RuntimeInstallationWorkspaceBootstrapRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, initialWorkspaceAdministratorRole, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
+// system-managed variant returned by RuntimeInstallationTenantProjectRoleCatalog.
+func RuntimeInstallationTenantBootstrapRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, initialTenantAdministratorRole, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
 	roles, err := runtimeRolesWithInstallationAdministrator(roles, "manual")
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
 	}
-	return RuntimeWorkspaceBootstrapRoleCatalog(objects, roles, initialWorkspaceAdministratorRole, applicationKey, handlerDescriptors...)
+	return RuntimeTenantBootstrapRoleCatalog(objects, roles, initialTenantAdministratorRole, applicationKey, handlerDescriptors...)
 }
 
-// RuntimeInstallationWorkspaceProjectRoleCatalog publishes the protected
-// Runtime-owned administrator only in the installation Workspace. It is
+// RuntimeInstallationTenantProjectRoleCatalog publishes the protected
+// Runtime-owned administrator only in the installation Tenant. It is
 // system-managed, cannot be granted through public Identity APIs, and is not
-// copied by the ordinary new-Workspace bootstrap catalog.
-func RuntimeInstallationWorkspaceProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, workspaceID, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
+// copied by the ordinary new-Tenant bootstrap catalog.
+func RuntimeInstallationTenantProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, tenantID, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
 	roles, err := runtimeRolesWithInstallationAdministrator(roles, "system_managed")
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
 	}
-	return RuntimeWorkspaceProjectRoleCatalog(objects, roles, workspaceID, applicationKey, handlerDescriptors...)
+	return RuntimeTenantProjectRoleCatalog(objects, roles, tenantID, applicationKey, handlerDescriptors...)
 }
 
 func runtimeRolesWithInstallationAdministrator(roles []projectmodel.Role, assignmentMode string) ([]projectmodel.Role, error) {
 	result := make([]projectmodel.Role, 0, len(roles)+1)
 	var extension *projectmodel.Role
 	for _, role := range roles {
-		if strings.TrimSpace(role.Key) == workspaceprovisionapplication.WorkspaceAdministratorRoleKey || role.PlatformRoleExtension {
+		if strings.TrimSpace(role.Key) == tenantprovisionapplication.TenantAdministratorRoleKey || role.PlatformRoleExtension {
 			if err := projectmodel.ValidatePlatformRoleExtension(role); err != nil {
 				return nil, err
 			}
@@ -87,17 +87,17 @@ func runtimeRolesWithInstallationAdministrator(roles []projectmodel.Role, assign
 		result = append(result, role)
 	}
 	permissions := []string{
-		workspaceprovisionapplication.ProvisionActionKey,
-		workspaceprovisionapplication.ListWorkspacesActionKey,
-		workspaceprovisionapplication.SuspendWorkspaceActionKey,
-		workspaceprovisionapplication.ReactivateWorkspaceActionKey,
+		tenantprovisionapplication.ProvisionActionKey,
+		tenantprovisionapplication.ListTenantsActionKey,
+		tenantprovisionapplication.SuspendTenantActionKey,
+		tenantprovisionapplication.ReactivateTenantActionKey,
 	}
 	grants := make([]projectmodel.RolePermission, 0, len(permissions))
 	for _, permission := range permissions {
 		grants = append(grants, projectmodel.RolePermission{PermissionKey: permission, DataScope: identitysdk.DataScopeAll, AuditDenial: true})
 	}
 	administrator := projectmodel.Role{
-		Key: workspaceprovisionapplication.WorkspaceAdministratorRoleKey, Name: "Installation administrator",
+		Key: tenantprovisionapplication.TenantAdministratorRoleKey, Name: "Installation administrator",
 		Permissions: grants, Audience: "user", AssignmentMode: assignmentMode, RiskLevel: "privileged",
 	}
 	if extension != nil {
@@ -124,10 +124,10 @@ func runtimeRolesWithInstallationAdministrator(roles []projectmodel.Role, assign
 
 // RuntimeProjectRoleCatalog converts Runtime-owned role metadata into
 // Identity's deployment-neutral role contract. Callers that publish a Runtime
-// manifest must first apply the Workspace role policy through
-// RuntimeWorkspaceProjectRoleCatalog or RuntimeWorkspaceBootstrapRoleCatalog.
-func RuntimeProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, workspaceID, sourceOwner string) identitysdk.ProjectRoleCatalog {
-	_ = workspaceID
+// manifest must first apply the Tenant role policy through
+// RuntimeTenantProjectRoleCatalog or RuntimeTenantBootstrapRoleCatalog.
+func RuntimeProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, tenantID, sourceOwner string) identitysdk.ProjectRoleCatalog {
+	_ = tenantID
 	catalog := identitysdk.ProjectRoleCatalog{
 		SourceOwner: runtimeRoleSourceOwner(sourceOwner),
 		Objects:     mustProjectRoleJSON(objects),
@@ -165,31 +165,31 @@ func RuntimeProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []p
 	return catalog
 }
 
-// RuntimeWorkspaceProjectRoleCatalog projects the complete project role
-// catalog for ordinary workspace-bound Identity publication. Workspace-login
+// RuntimeTenantProjectRoleCatalog projects the complete project role
+// catalog for ordinary tenant-bound Identity publication. Tenant-login
 // and internal roles are validated together; internal roles remain in this
 // catalog so service subjects can be authorized.
-func RuntimeWorkspaceProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, workspaceID, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
-	_, complete, err := runtimeWorkspaceRoleCatalogRoles(roles)
+func RuntimeTenantProjectRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, tenantID, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
+	_, complete, err := runtimeTenantRoleCatalogRoles(roles)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
 	}
-	return runtimeProjectRoleCatalogWithCapabilityClosure(objects, complete, workspaceID, applicationKey, handlerDescriptors)
+	return runtimeProjectRoleCatalogWithCapabilityClosure(objects, complete, tenantID, applicationKey, handlerDescriptors)
 }
 
-// RuntimeWorkspaceBootstrapRoleCatalog is the unbound Workspace-login subset
-// used only while the first Workspace is created. Roles are selected by their
+// RuntimeTenantBootstrapRoleCatalog is the unbound Tenant-login subset
+// used only while the first Tenant is created. Roles are selected by their
 // project-model facts rather than by product-specific keys. Roles omitted from the
-// subset are still validated and remain in RuntimeWorkspaceProjectRoleCatalog.
-func RuntimeWorkspaceBootstrapRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, initialWorkspaceAdministratorRole, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
-	bootstrap, _, err := runtimeWorkspaceRoleCatalogRoles(roles)
+// subset are still validated and remain in RuntimeTenantProjectRoleCatalog.
+func RuntimeTenantBootstrapRoleCatalog(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, initialTenantAdministratorRole, applicationKey string, handlerDescriptors ...runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
+	bootstrap, _, err := runtimeTenantRoleCatalogRoles(roles)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
 	}
 	if len(bootstrap) == 0 {
-		return identitysdk.ProjectRoleCatalog{}, fmt.Errorf("Runtime Workspace role catalog contains no provisioned human login role")
+		return identitysdk.ProjectRoleCatalog{}, fmt.Errorf("Runtime Tenant role catalog contains no provisioned human login role")
 	}
-	administratorRole, err := runtimeInitialWorkspaceAdministratorRole(roles, initialWorkspaceAdministratorRole)
+	administratorRole, err := runtimeInitialTenantAdministratorRole(roles, initialTenantAdministratorRole)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
 	}
@@ -197,7 +197,7 @@ func RuntimeWorkspaceBootstrapRoleCatalog(objects []definitionmodel.ObjectSchema
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
 	}
-	catalog.InitialWorkspaceAdministratorRoleKey = administratorRole
+	catalog.InitialTenantAdministratorRoleKey = administratorRole
 	return catalog, nil
 }
 
@@ -207,8 +207,8 @@ func RuntimeWorkspaceBootstrapRoleCatalog(objects []definitionmodel.ObjectSchema
 // Each internal permission inherits the source Action grant's exact data scope.
 // Multiple grants use only a least upper bound proven by Identity's filter
 // semantics; scopes whose union is not representable fail closed.
-func runtimeProjectRoleCatalogWithCapabilityClosure(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, workspaceID, sourceOwner string, handlerDescriptors []runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
-	_ = workspaceID
+func runtimeProjectRoleCatalogWithCapabilityClosure(objects []definitionmodel.ObjectSchema, roles []projectmodel.Role, tenantID, sourceOwner string, handlerDescriptors []runtimeext.HandlerDescriptor) (identitysdk.ProjectRoleCatalog, error) {
+	_ = tenantID
 	permissionsByAction, err := runtimeDownstreamCapabilityPermissions(handlerDescriptors)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalog{}, err
@@ -268,16 +268,16 @@ func runtimeProjectRoleDefinition(role projectmodel.Role, permissions []identity
 }
 
 var runtimeManagedDownstreamPermissions = map[string]bool{
-	organizationunit.DeliveryCreatePermission:             true,
-	organizationunit.DeliveryRenamePermission:             true,
-	organizationunit.DeliveryDisablePermission:            true,
-	organizationunit.DeliveryResolvePermission:            true,
-	organizationunit.DeliveryListPermission:               true,
-	identitysdk.HandlerDeliveryCreatePermission:           true,
-	identitysdk.HandlerDeliveryUpdatePermission:           true,
-	identitysdk.HandlerDeliveryDisablePermission:          true,
-	identitysdk.HandlerDeliveryResolvePermission:          true,
-	identitysdk.WorkspaceIdentityUsageAggregatePermission: true,
+	organizationunit.DeliveryCreatePermission:          true,
+	organizationunit.DeliveryRenamePermission:          true,
+	organizationunit.DeliveryDisablePermission:         true,
+	organizationunit.DeliveryResolvePermission:         true,
+	organizationunit.DeliveryListPermission:            true,
+	identitysdk.HandlerDeliveryCreatePermission:        true,
+	identitysdk.HandlerDeliveryUpdatePermission:        true,
+	identitysdk.HandlerDeliveryDisablePermission:       true,
+	identitysdk.HandlerDeliveryResolvePermission:       true,
+	identitysdk.TenantIdentityUsageAggregatePermission: true,
 }
 
 func runtimeDownstreamCapabilityPermissions(descriptors []runtimeext.HandlerDescriptor) (map[string][]string, error) {
@@ -322,7 +322,7 @@ func runtimeDownstreamCapabilityPermissions(descriptors []runtimeext.HandlerDesc
 		if descriptor.IdentityHandlerDelivery != nil {
 			for _, operation := range descriptor.IdentityHandlerDelivery.Operations {
 				switch operation {
-				case runtimeext.IdentityHandlerCreate, runtimeext.IdentityHandlerCreateWorkspace:
+				case runtimeext.IdentityHandlerCreate, runtimeext.IdentityHandlerCreateTenant:
 					add(identitysdk.HandlerDeliveryCreatePermission)
 				case runtimeext.IdentityHandlerUpdate:
 					add(identitysdk.HandlerDeliveryUpdatePermission)
@@ -341,8 +341,8 @@ func runtimeDownstreamCapabilityPermissions(descriptors []runtimeext.HandlerDesc
 				}
 			}
 		}
-		if descriptor.WorkspaceIdentityUsage != nil {
-			add(identitysdk.WorkspaceIdentityUsageAggregatePermission)
+		if descriptor.TenantIdentityUsage != nil {
+			add(identitysdk.TenantIdentityUsageAggregatePermission)
 		}
 		keys := make([]string, 0, len(permissions))
 		for permission := range permissions {
@@ -359,22 +359,22 @@ func runtimeRolePermissionsWithCapabilityClosure(roleKey string, source []projec
 	byKey := make(map[string]identitysdk.ProjectRolePermission, len(result))
 	for _, permission := range result {
 		if runtimeManagedDownstreamPermissions[permission.PermissionKey] {
-			return nil, fmt.Errorf("Runtime Workspace role %q declares a Runtime-managed downstream capability permission", strings.TrimSpace(roleKey))
+			return nil, fmt.Errorf("Runtime Tenant role %q declares a Runtime-managed downstream capability permission", strings.TrimSpace(roleKey))
 		}
 		byKey[permission.PermissionKey] = permission
 	}
 	for _, businessGrant := range result {
 		for _, capabilityPermission := range permissionsByAction[businessGrant.PermissionKey] {
 			if businessGrant.DataPolicy != nil {
-				return nil, fmt.Errorf("Runtime Workspace role %q cannot project relational data policy from Action %q onto downstream capability %q", strings.TrimSpace(roleKey), businessGrant.PermissionKey, capabilityPermission)
+				return nil, fmt.Errorf("Runtime Tenant role %q cannot project relational data policy from Action %q onto downstream capability %q", strings.TrimSpace(roleKey), businessGrant.PermissionKey, capabilityPermission)
 			}
 			if existing, found := byKey[capabilityPermission]; found {
 				if existing.DataPolicy != nil {
-					return nil, fmt.Errorf("Runtime Workspace role %q cannot merge relational data policy onto downstream capability %q", strings.TrimSpace(roleKey), capabilityPermission)
+					return nil, fmt.Errorf("Runtime Tenant role %q cannot merge relational data policy onto downstream capability %q", strings.TrimSpace(roleKey), capabilityPermission)
 				}
 				mergedScope, representable := runtimeCapabilityDataScopeJoin(existing.DataScope, businessGrant.DataScope)
 				if !representable {
-					return nil, fmt.Errorf("Runtime Workspace role %q grants Actions with incompatible data scopes for one downstream capability", strings.TrimSpace(roleKey))
+					return nil, fmt.Errorf("Runtime Tenant role %q grants Actions with incompatible data scopes for one downstream capability", strings.TrimSpace(roleKey))
 				}
 				existing.DataScope = mergedScope
 				existing.AuditDenial = existing.AuditDenial || businessGrant.AuditDenial
@@ -418,10 +418,10 @@ func runtimeCapabilityDataScopeJoin(left, right identitysdk.DataScope) (identity
 	return "", false
 }
 
-func runtimeInitialWorkspaceAdministratorRole(roles []projectmodel.Role, requested string) (string, error) {
+func runtimeInitialTenantAdministratorRole(roles []projectmodel.Role, requested string) (string, error) {
 	key := strings.TrimSpace(requested)
 	if key == "" {
-		return "", fmt.Errorf("project model initial_workspace_administrator_role is required")
+		return "", fmt.Errorf("project model initial_tenant_administrator_role is required")
 	}
 	for _, role := range roles {
 		if strings.TrimSpace(role.Key) != key {
@@ -436,24 +436,24 @@ func runtimeInitialWorkspaceAdministratorRole(roles []projectmodel.Role, request
 			assignmentMode = "manual"
 		}
 		if (audience != "any" && audience != "user") || assignmentMode != "manual" || strings.TrimSpace(role.RequiredBindingKey) != "" {
-			return "", fmt.Errorf("project model initial_workspace_administrator_role %q must reference an any/user manual role without required_binding_key", key)
+			return "", fmt.Errorf("project model initial_tenant_administrator_role %q must reference an any/user manual role without required_binding_key", key)
 		}
 		return key, nil
 	}
-	return "", fmt.Errorf("project model initial_workspace_administrator_role %q references an unknown role", key)
+	return "", fmt.Errorf("project model initial_tenant_administrator_role %q references an unknown role", key)
 }
 
-func runtimeWorkspaceRoleCatalogRoles(roles []projectmodel.Role) ([]projectmodel.Role, []projectmodel.Role, error) {
+func runtimeTenantRoleCatalogRoles(roles []projectmodel.Role) ([]projectmodel.Role, []projectmodel.Role, error) {
 	seen := make(map[string]bool, len(roles))
 	bootstrap := make([]projectmodel.Role, 0, len(roles))
 	complete := make([]projectmodel.Role, 0, len(roles))
 	for _, role := range roles {
 		key := strings.TrimSpace(role.Key)
 		if key == "" {
-			return nil, nil, fmt.Errorf("Runtime Workspace role catalog contains a role with an empty key")
+			return nil, nil, fmt.Errorf("Runtime Tenant role catalog contains a role with an empty key")
 		}
 		if seen[key] {
-			return nil, nil, fmt.Errorf("Runtime Workspace role catalog contains duplicate role %q", key)
+			return nil, nil, fmt.Errorf("Runtime Tenant role catalog contains duplicate role %q", key)
 		}
 		seen[key] = true
 		role.Key = key
@@ -461,11 +461,11 @@ func runtimeWorkspaceRoleCatalogRoles(roles []projectmodel.Role) ([]projectmodel
 			if err := projectmodel.ValidatePlatformRoleExtension(role); err != nil {
 				return nil, nil, err
 			}
-			// Ordinary Workspace publication must never distribute installation grants.
+			// Ordinary Tenant publication must never distribute installation grants.
 			continue
 		}
 		if strings.TrimSpace(role.Name) == "" {
-			return nil, nil, fmt.Errorf("Runtime Workspace role %q has an empty name", key)
+			return nil, nil, fmt.Errorf("Runtime Tenant role %q has an empty name", key)
 		}
 
 		audience := strings.TrimSpace(role.Audience)
@@ -475,7 +475,7 @@ func runtimeWorkspaceRoleCatalogRoles(roles []projectmodel.Role) ([]projectmodel
 		switch audience {
 		case "any", "user", "business_profile", "service":
 		default:
-			return nil, nil, fmt.Errorf("Runtime Workspace role %q has unsupported audience %q", key, audience)
+			return nil, nil, fmt.Errorf("Runtime Tenant role %q has unsupported audience %q", key, audience)
 		}
 		assignmentMode := strings.TrimSpace(role.AssignmentMode)
 		if assignmentMode == "" {
@@ -484,10 +484,10 @@ func runtimeWorkspaceRoleCatalogRoles(roles []projectmodel.Role) ([]projectmodel
 		switch assignmentMode {
 		case "manual", "request_only", "system_managed":
 		default:
-			return nil, nil, fmt.Errorf("Runtime Workspace role %q has unsupported assignment_mode %q", key, assignmentMode)
+			return nil, nil, fmt.Errorf("Runtime Tenant role %q has unsupported assignment_mode %q", key, assignmentMode)
 		}
 		if audience == "service" && assignmentMode == "request_only" {
-			return nil, nil, fmt.Errorf("Runtime Workspace service role %q cannot use assignment_mode request_only", key)
+			return nil, nil, fmt.Errorf("Runtime Tenant service role %q cannot use assignment_mode request_only", key)
 		}
 		bootstrap = append(bootstrap, role)
 		complete = append(complete, role)

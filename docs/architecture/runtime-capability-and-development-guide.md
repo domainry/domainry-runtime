@@ -38,7 +38,7 @@ Identity / Notification / Integration / Report / Agent 等专业模块
 | 待办与审批中心 | 查看我的待办和团队待办，批准、拒绝、退回、撤回，并看到流程进度、提醒和升级 | Workflow、Approval、Timer、Process/Task/Event 状态 |
 | 自动处理 | 当订单、客户或合同满足条件时，系统自动更新数据、创建后续任务或发送提醒 | Automation、生命周期事件、durable execution |
 | 定时执行 | 使用日结、月结、周期同步、报表刷新，并查看执行历史、失败和重试结果 | Scheduler、Run、Lease、Fencing、Retry、DLQ |
-| 按职责查看数据 | 普通员工只看自己的数据，主管看团队数据，敏感字段被隐藏或脱敏，高风险操作需要再次验证或审批 | Identity、Principal、Workspace、行级/字段级权限、Assurance |
+| 按职责查看数据 | 普通员工只看自己的数据，主管看团队数据，敏感字段被隐藏或脱敏，高风险操作需要再次验证或审批 | Identity、Principal、Tenant、行级/字段级权限、Assurance |
 | 消息与提醒 | 收到站内消息或外部渠道提醒，管理已读、归档、代理和通知偏好 | Notification、Inbox、Template、Preference、Delivery plan |
 | 报表与大文件 | 按权限查看分组统计和快照；大批量导入导出时能看进度、取消任务并下载结果 | Report、Data Exchange、稳定分页、Artifact、Job/Chunk |
 | 外部系统连接 | 连接 ERP、支付、短信或其他供应商，查看同步和调用结果，失败后可以安全重试 | Integration、Connection、Credential、Connector、Invocation、Receipt |
@@ -68,7 +68,7 @@ LIMIT 100
 | --- | --- |
 | SQL 能否访问任意内部表或未知字段 | SQL 先经过受限语法解析和语义绑定，只接受声明的数据源以及已发布、未禁用的 Object/Field；不支持的结构在定义发布前失败 |
 | 报表会不会绕过当前用户的数据权限 | Runtime 为每个数据源编译当前 Permission 的 data scope；`all` 不追加范围条件，其余 scope 在 join、filter、group 和 aggregate 之前下推 |
-| 多租户数据会不会在 JOIN 中串库 | 普通查询自动注入 Workspace predicate；特殊跨 Workspace 聚合要求明确执行模式、superadmin audience 和权限，并补充安全 join 条件 |
+| 多租户数据会不会在 JOIN 中串库 | 普通查询自动注入 Tenant predicate；特殊跨 Tenant 聚合要求明确执行模式、superadmin audience 和权限，并补充安全 join 条件 |
 | 敏感字段会不会通过聚合泄露 | 执行前逐字段检查 read policy；不可读、已禁用、masked 或需要逐记录上下文判断的字段直接拒绝进入 Object SQL |
 | 参数会不会造成 SQL 注入 | 作者声明 typed parameter，执行器使用方言参数绑定；参数内容不会拼接成 SQL 结构 |
 | 报表增长后会不会无序、重复或静默截断 | 非分组多行定义要求明确的 `ORDER BY`，所有多行定义要求字面量 `LIMIT`；分组计划按分组项形成稳定顺序，执行使用 keyset cursor 并校验 cursor 形状和类型 |
@@ -86,12 +86,12 @@ LIMIT 100
 
 | 使用者只需要表达 | Runtime 自动保证 | 最终用户得到 |
 | --- | --- | --- |
-| 声明 Object 字段、关系、校验和能力 | Schema 物化、通用 CRUD、输入校验、Workspace 隔离、权限投影和一致的错误合同 | 新业务对象天然具备列表、详情、编辑、过滤等统一行为 |
+| 声明 Object 字段、关系、校验和能力 | Schema 物化、通用 CRUD、输入校验、Tenant 隔离、权限投影和一致的错误合同 | 新业务对象天然具备列表、详情、编辑、过滤等统一行为 |
 | 调用 Record get/list/filter/sort/select | 查询规范化、分页边界、行级 scope、字段 read/mask、关联对象可见性和拒绝审计 | 同一用户在列表、详情和关联选择中看到一致的数据范围 |
 | 声明 `append_only`、`soft_delete_only` 或 `immutable_after_state` | 所有 Mutation 入口统一执行生命周期规则；账本对象可增加 SHA-256 chain/HMAC 完整性校验和 replay | 已入账或已完成的数据不会被其他入口悄悄改写 |
 | 为 Action 编写强类型 Handler 和业务判断 | 输入输出合同、Handler revision、精确 Object/Connector/File/Notification grant、Registry freeze、事务阶段和输出字段安全 | “批准、取消、结算”等业务动作有稳定边界，不能借业务代码越权 |
 | 提交 create/update/delete/restore/conditional update 意图 | 统一授权、验证、事务、乐观并发、条件谓词、原子算术、Audit、Event/Outbox 和幂等 Receipt | 重复点击、并发修改和后台执行得到相同的业务结果 |
-| 为高风险 Action 声明 assurance policy | Runtime 验证并消费与用户、Workspace、Action、Record 和 payload 绑定的 recent re-auth/OTP/maker-checker/workflow approval 证据 | 普通登录态不能直接完成敏感导出、审批或资金类动作 |
+| 为高风险 Action 声明 assurance policy | Runtime 验证并消费与用户、Tenant、Action、Record 和 payload 绑定的 recent re-auth/OTP/maker-checker/workflow approval 证据 | 普通登录态不能直接完成敏感导出、审批或资金类动作 |
 | 声明 Workflow 节点、边、审批人规则和超时 | 定义校验与快照、Process/Task/Event、any/all/sequential/quorum 审批、提醒升级、Timer、重试、幂等、Lease/Fencing 和人工恢复 | 用户能查看稳定的流程进度，即使定义升级或进程重启也不会丢失原流程语义 |
 | 声明 Automation trigger、condition 和 instruction | before/after 阶段、变更字段/状态匹配、durable lifecycle event、显式 event/causation identity、最大深度、幂等和失败处理 | 简单自动规则可靠执行，不会因为递归触发形成无限循环 |
 
@@ -106,7 +106,7 @@ LIMIT 100
 | 对外部 `reserve/write` 调用 stage durable intent | Runtime 事务内写 `_publication_outbox`；Worker、Integration 和 Provider 使用稳定 identity、Receipt、重试、DLQ 与 reconciliation | 外部系统超时或短暂不可用时，业务状态仍可解释、可恢复 |
 | 声明 Scheduler recurrence 和下游目标 | Scheduler 管理时区、preview、Run、misfire/catch-up、Lease/Fencing、重试、取消和 DLQ；下游仍走原 owner 用例 | 周期任务有下次运行时间、执行历史和恢复入口，不是不可见的 Cron 脚本 |
 | 声明 Agent/Skill/Task、允许的 Object/Action 和结果 | Agent 管理 Dialog/Task/Proposal/Provider Run/Tool ledger；Runtime 在每次真实 effect 前重新检查当前权限和风险策略 | AI 可以灵活推理和建议，但不能获得一次授权后永久越权执行 |
-| 上传一个声明为文件的业务字段，或在 Action 中请求 clean verification | Runtime 校验对象/字段/权限、Workspace 路径、大小和内容类型，登记内容 hash；业务使用前验证扫描 Receipt 与文件 identity | 用户可以上传和下载业务附件，受限文件不会仅凭文件名被信任 |
+| 上传一个声明为文件的业务字段，或在 Action 中请求 clean verification | Runtime 校验对象/字段/权限、Tenant 路径、大小和内容类型，登记内容 hash；业务使用前验证扫描 Receipt 与文件 identity | 用户可以上传和下载业务附件，受限文件不会仅凭文件名被信任 |
 
 #### 运行、扩展与交付
 
@@ -127,7 +127,7 @@ Domainry 的灵活性来自“变化点和保障点分离”：
 
 - Object 可以先使用通用 Record；业务复杂后，把某次更新提升为 Action，不需要替换数据权限和 Mutation 底座；
 - 同一个 Action 可以由页面、Workflow、Automation、Scheduler 或 Agent 触发，业务不变量只实现一次；
-- 同一份 Report SQL 会随 Principal 和 Workspace 自动得到不同的安全结果，作者不需要为每个角色复制报表；
+- 同一份 Report SQL 会随 Principal 和 Tenant 自动得到不同的安全结果，作者不需要为每个角色复制报表；
 - Connector Provider 可以替换，Action 仍引用稳定 Connector operation；
 - 模块可以从进程内切换到远程服务，业务调用方仍依赖相同 SDK Binding；
 - 前端、语言、数据库和部署单元可以变化，权限、审计、一致性和恢复规则仍由相同合同约束。
@@ -285,7 +285,7 @@ HTTP、Action、Workflow、Automation、Scheduler 和 Agent 触发的业务写�
 
 **Domainry 做法**
 
-Identity 管理登录主体、组织、角色、权限和 session；Runtime 解析当前 Principal、Workspace、行级范围、字段可见性、引用可见性和导出策略。Action 可以额外要求风险保障方法，并在 Agent 每次执行具体 tool effect 时重新授权。
+Identity 管理登录主体、组织、角色、权限和 session；Runtime 解析当前 Principal、Tenant、行级范围、字段可见性、引用可见性和导出策略。Action 可以额外要求风险保障方法，并在 Agent 每次执行具体 tool effect 时重新授权。
 
 **正例**
 
@@ -391,7 +391,7 @@ Runtime 和模块为长任务提供幂等 Receipt、Run/Event、Lease、Heartbea
 | Agent | 自然语言问答、分析建议、任务进度、提案确认和受控执行 | LLM 直接拿数据库和全部工具；对话状态只在内存 | 独立拥有 Dialog/Task/Proposal/Provider Run/Tool ledger，Runtime 每次重授具体 effect | 合同风险分析、自然语言业务操作、受控半自动执行 | 建设会话、Task/Proposal/Approval、Provider Run、Tool ledger、用量、结构化输出、Lease/Retry/Reconcile，并在每次工具调用重新授权和留证 | AI 越权、重复工具调用、过程不可审计 |
 | Data Exchange | 上传大文件、查看校验和处理进度、取消任务、下载结果 | HTTP 请求内一次性读写 CSV | 独立拥有 Job、Chunk、Artifact、进度、取消、Lease 和恢复 | 50 万行导入导出、大文件后台任务 | 建设流式 CSV、Job/Chunk/Artifact、完整校验后应用、进度、取消、TTL、下载授权、游标断点、Lease、重试和 DLQ | 超时、内存膨胀、部分导入和任务丢失 |
 | Integration | 管理外部系统连接，接收 Webhook，并查看同步或调用状态 | 业务 Service 保存 API Key 并直接调用供应商 | 独立拥有 Connection、Credential、Webhook、Provider Task、Invocation 和对账 | ERP、支付、短信、Webhook、Web Push | 建设连接和密钥生命周期、Webhook inbox/验签、映射、Provider task、幂等 invocation、Receipt、不确定结果对账、凭证轮换和管理面 | 密钥泄露、供应商状态渗入业务、网络失败难恢复 |
-| Metadata | 看到一致的多语言标签、字典选项和 Workspace 个性化配置 | 把字典、标签、定义版本复制到各业务表 | 独立拥有定义版本、本地化、字典、投影和 Workspace preference | 多语言字段标签、状态字典、定义发现 | 建设版本化定义仓、发布/恢复、语言覆盖、字典查询、Workspace preference/rule set、缓存失效和多实例 revision 一致性 | 元数据多份真相、定义版本和展示漂移 |
+| Metadata | 看到一致的多语言标签、字典选项和 Tenant 个性化配置 | 把字典、标签、定义版本复制到各业务表 | 独立拥有定义版本、本地化、字典、投影和 Tenant preference | 多语言字段标签、状态字典、定义发现 | 建设版本化定义仓、发布/恢复、语言覆盖、字典查询、Tenant preference/rule set、缓存失效和多实例 revision 一致性 | 元数据多份真相、定义版本和展示漂移 |
 | Lifecycle | 管理保留策略、法律冻结、主体数据访问/删除请求并查看执行证据 | 定时脚本直接 DELETE；隐私请求靠工单人工执行 | 独立拥有 retention、legal hold、subject request、cleanup 和删除证据 | GDPR/隐私删除、保留期、法律冻结 | 建设策略、Legal Hold、Subject Request、跨 owner export/erase、预览、分批清理、归档证据、外部删除对账、备份删除重放和审计 | 合规删除不可证明、误删、跨 owner 无恢复证据 |
 | Report | 筛选、分组和查看经营报表，刷新快照，发起受控导出 | Controller 中手写聚合 SQL 并直接导出 | 独立拥有报表定义、查询规划、聚合、快照和导出策略 | 经营分析、分组统计、受权限约束的快照 | 建设版本化报表定义、查询规划和方言、聚合计算、稳定分页、字段/数据权限、快照 Lease/Fencing、导出策略和结果复现 | 报表规则散落、权限绕过、结果不可复现 |
 | Audit | 查询某条业务数据由谁、在何时、经过什么动作变更，并按权限导出 | 打一行日志或在业务表存 `updated_by` | 独立追加不可变事件，并在 Module 形态支持与业务 Mutation 同事务提交 | 合规追踪、Actor 历史、审批证据 | 建设不可变事件模型、与业务写入原子提交、Actor/Subject 索引、字段投影权限、留存、导出、去重和生命周期证据 | 日志被覆盖或缺字段，无法形成可靠业务证据 |
@@ -462,7 +462,7 @@ Runtime 和模块为长任务提供幂等 Receipt、Run/Event、Lease、Heartbea
 ### 8.1 强适配
 
 - CRM、ERP、订单、合同、采购、财务、人事、客服等中后台业务系统；
-- 多角色、多组织、Workspace 隔离和复杂数据权限；
+- 多角色、多组织、Tenant 隔离和复杂数据权限；
 - 审批多、过程长、需要撤回、重试和人工处置；
 - 有审计、数据保留、主体删除和法律冻结要求；
 - 同时存在第三方集成、通知、调度和大批量数据交换；

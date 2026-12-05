@@ -23,7 +23,7 @@ func (s *ReportExportApplicationService) validateReportExportRetry(ctx context.C
 	if err != nil {
 		return err
 	}
-	if job.Status != "failed" || job.ArtifactID != "" || job.WorkspaceID != principal.WorkspaceID || job.ActorID != principal.UserID || job.Provider != reportexport.DataExchangeProviderKey || job.Operation != "export" || job.ReferenceID != strings.TrimSpace(request.AuditID) {
+	if job.Status != "failed" || job.ArtifactID != "" || job.TenantID != principal.TenantID || job.ActorID != principal.UserID || job.Provider != reportexport.DataExchangeProviderKey || job.Operation != "export" || job.ReferenceID != strings.TrimSpace(request.AuditID) {
 		return invalid()
 	}
 	var payload reportexport.ExportPayload
@@ -31,10 +31,10 @@ func (s *ReportExportApplicationService) validateReportExportRetry(ctx context.C
 		return invalid()
 	}
 	payload.AuditID = job.ReferenceID
-	if payload.WorkspaceID != principal.WorkspaceID || payload.RequesterUserID != principal.UserID || payload.ReportKey != strings.TrimSpace(request.ReportKey) || payload.ObjectKey != strings.TrimSpace(request.ObjectKey) || payload.PrepareOperationID == "" {
+	if payload.TenantID != principal.TenantID || payload.RequesterUserID != principal.UserID || payload.ReportKey != strings.TrimSpace(request.ReportKey) || payload.ObjectKey != strings.TrimSpace(request.ObjectKey) || payload.PrepareOperationID == "" {
 		return invalid()
 	}
-	receipt, found, err := s.prepareReceipts.GetReportExportPrepareReceipt(ctx, principal.WorkspaceID, payload.PrepareOperationID)
+	receipt, found, err := s.prepareReceipts.GetReportExportPrepareReceipt(ctx, principal.TenantID, payload.PrepareOperationID)
 	if err != nil {
 		return err
 	}

@@ -240,8 +240,8 @@ func TestCopyBatchAndConversionInputBoundaries(t *testing.T) {
 	if _, err := target.ExecContext(t.Context(), `ATTACH DATABASE ? AS runtime`, filepath.Join(t.TempDir(), "attached.db")); err != nil {
 		t.Fatal(err)
 	}
-	baseTable := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "id", Type: "text"}, {Name: "workspace_id", Type: "text"}}, PrimaryKey: []string{"id"}}
-	basePlan := TablePlan{Name: "records", CheckpointKey: []string{"id"}, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "workspace_id", Strategy: "identity"}}}
+	baseTable := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "id", Type: "text"}, {Name: "tenant_id", Type: "text"}}, PrimaryKey: []string{"id"}}
+	basePlan := TablePlan{Name: "records", CheckpointKey: []string{"id"}, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "tenant_id", Strategy: "identity"}}}
 	copier := Copier{Source: source, Target: target, SourceEngine: EngineSQLite, TargetSchema: "runtime", Plan: Plan{Source: Inventory{Tables: []TableInventory{baseTable}}}}
 	if _, _, err := copier.copyBatch(t.Context(), TablePlan{Name: "records"}, TableCheckpoint{}, 1); err == nil || !strings.Contains(err.Error(), "one checkpoint") {
 		t.Fatalf("checkpoint key error=%v", err)
@@ -253,29 +253,29 @@ func TestCopyBatchAndConversionInputBoundaries(t *testing.T) {
 	if _, _, err := copier.copyBatch(t.Context(), basePlan, TableCheckpoint{}, 1); err == nil || !strings.Contains(err.Error(), "unsafe source column") {
 		t.Fatalf("unsafe column error=%v", err)
 	}
-	baseTable.Columns = []ColumnInventory{{Name: "id", Type: "text"}, {Name: "workspace_id", Type: "text"}}
+	baseTable.Columns = []ColumnInventory{{Name: "id", Type: "text"}, {Name: "tenant_id", Type: "text"}}
 	copier.Plan.Source.Tables[0] = baseTable
 	if _, _, err := copier.copyBatch(t.Context(), basePlan, TableCheckpoint{LastKey: json.RawMessage("{")}, 1); err == nil || !strings.Contains(err.Error(), "decode checkpoint") {
 		t.Fatalf("checkpoint decode error=%v", err)
 	}
-	if _, err := source.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, workspace_id TEXT)`); err != nil {
+	if _, err := source.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, tenant_id TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target.ExecContext(t.Context(), `CREATE TABLE runtime.records (id TEXT PRIMARY KEY, workspace_id TEXT)`); err != nil {
+	if _, err := target.ExecContext(t.Context(), `CREATE TABLE runtime.records (id TEXT PRIMARY KEY, tenant_id TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := source.ExecContext(t.Context(), `INSERT INTO records VALUES ('1', '')`); err != nil {
 		t.Fatal(err)
 	}
-	workspacePlan := basePlan
-	workspacePlan.WorkspaceScoped = true
-	if _, _, err := copier.copyBatch(t.Context(), workspacePlan, TableCheckpoint{}, 1); err == nil || !strings.Contains(err.Error(), "without workspace_id") {
-		t.Fatalf("empty workspace error=%v", err)
+	tenantPlan := basePlan
+	tenantPlan.TenantScoped = true
+	if _, _, err := copier.copyBatch(t.Context(), tenantPlan, TableCheckpoint{}, 1); err == nil || !strings.Contains(err.Error(), "without tenant_id") {
+		t.Fatalf("empty tenant error=%v", err)
 	}
-	workspacePlan.CheckpointKey = []string{"id"}
+	tenantPlan.CheckpointKey = []string{"id"}
 	copier.Plan.Source.Tables[0].Columns = []ColumnInventory{{Name: "id", Type: "text"}}
-	if _, _, err := copier.copyBatch(t.Context(), workspacePlan, TableCheckpoint{}, 1); err == nil {
-		t.Fatal("workspace plan without workspace column accepted")
+	if _, _, err := copier.copyBatch(t.Context(), tenantPlan, TableCheckpoint{}, 1); err == nil {
+		t.Fatal("tenant plan without tenant column accepted")
 	}
 
 	columns := []string{"flag", "created_at", "payload", "blob", "nil", "unsupported"}

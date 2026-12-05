@@ -21,23 +21,23 @@ func TestDeleteRelationApplyRemainingErrorsAndOptionalCallbacks(t *testing.T) {
 			return map[string]definitionmodel.ObjectSchema{"order": object}
 		})
 	}
-	if err := serviceFor(&deleteRelationRepositoryProbe{err: errors.New("store")}).Apply(t.Context(), "workspace", "customer", "customer-1", RecordDeleteRelationCallbacks{}); err == nil {
+	if err := serviceFor(&deleteRelationRepositoryProbe{err: errors.New("store")}).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{}); err == nil {
 		t.Fatal("reference scan error was ignored")
 	}
 	repository := &deleteRelationRepositoryProbe{pages: map[string][]recordmodel.RecordPageResult{"order": {{Items: []recordmodel.Record{{RecordID: "order-1"}}}}}}
-	if err := serviceFor(repository).Apply(t.Context(), "workspace", "customer", "customer-1", RecordDeleteRelationCallbacks{}); err != nil {
+	if err := serviceFor(repository).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{}); err != nil {
 		t.Fatalf("nil callbacks failed: %v", err)
 	}
 	callbackErr := errors.New("callback failed")
-	if err := serviceFor(repository).Apply(t.Context(), "workspace", "customer", "customer-1", RecordDeleteRelationCallbacks{SetNull: func(context.Context, RecordDeleteReference) error { return callbackErr }}); !errors.Is(err, callbackErr) {
+	if err := serviceFor(repository).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{SetNull: func(context.Context, RecordDeleteReference) error { return callbackErr }}); !errors.Is(err, callbackErr) {
 		t.Fatalf("set-null error=%v", err)
 	}
-	if err := serviceFor(repository).Apply(t.Context(), "workspace", "customer", "customer-1", RecordDeleteRelationCallbacks{Cascade: func(context.Context, RecordDeleteReference) error { return callbackErr }}); !errors.Is(err, callbackErr) {
+	if err := serviceFor(repository).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{Cascade: func(context.Context, RecordDeleteReference) error { return callbackErr }}); !errors.Is(err, callbackErr) {
 		t.Fatalf("cascade error=%v", err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := serviceFor(repository).Apply(cancelled, "workspace", "customer", "customer-1", RecordDeleteRelationCallbacks{}); !errors.Is(err, context.Canceled) {
+	if err := serviceFor(repository).Apply(cancelled, "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel error=%v", err)
 	}
 }

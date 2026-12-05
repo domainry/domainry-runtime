@@ -32,11 +32,11 @@ func TestFindRequiresExactPublishedCapabilityAndFailsClosedOnCollision(t *testin
 	if _, err := runtimeStore.DB().ExecContext(t.Context(), statement, arguments...); err != nil {
 		t.Fatal(err)
 	}
-	insert := func(workspace, id, key, status string) {
+	insert := func(tenant, id, key, status string) {
 		t.Helper()
 		statement, arguments, err := query.NewInsertBuilder(runtimeStore.RuntimeRenderer(), "card").
-			Columns("workspace_id", "card_id", "created_at", "updated_at", "share_key", "publication_status", "full_name", "version", "portrait_file").
-			Values(workspace, id, "2026-09-18T00:00:00Z", "2026-09-18T00:00:00Z", key, status, "Yuki", int64(3), "source-1").Build()
+			Columns("tenant_id", "card_id", "created_at", "updated_at", "share_key", "publication_status", "full_name", "version", "portrait_file").
+			Values(tenant, id, "2026-09-18T00:00:00Z", "2026-09-18T00:00:00Z", key, status, "Yuki", int64(3), "source-1").Build()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,9 +50,9 @@ func TestFindRequiresExactPublishedCapabilityAndFailsClosedOnCollision(t *testin
 	resource := definitionmodel.ObjectPublicResource{Key: "digital_business_card", AccessKeyField: "share_key", StateField: "publication_status", ActiveState: "published", Fields: []string{"full_name", "version"}, Files: []definitionmodel.ObjectPublicResourceFile{{FieldKey: "portrait_file"}}}
 	store := NewStore(runtimeStore)
 	key := "abcdefghijklmnopqrstuvwx"
-	insert("workspace-a", "card-a", key, "published")
+	insert("tenant-a", "card-a", key, "published")
 	projection, found, err := store.Find(t.Context(), object, resource, key)
-	if err != nil || !found || projection.WorkspaceID != "workspace-a" || projection.RecordID != "card-a" || projection.Data["version"] != int64(3) || projection.FileRecords["portrait_file"] != "source-1" {
+	if err != nil || !found || projection.TenantID != "tenant-a" || projection.RecordID != "card-a" || projection.Data["version"] != int64(3) || projection.FileRecords["portrait_file"] != "source-1" {
 		t.Fatalf("projection=%#v found=%t err=%v", projection, found, err)
 	}
 	for _, forbidden := range []string{"share_key", "publication_status", "portrait_file"} {
@@ -60,11 +60,11 @@ func TestFindRequiresExactPublishedCapabilityAndFailsClosedOnCollision(t *testin
 			t.Fatalf("gate/internal field %s leaked in %#v", forbidden, projection.Data)
 		}
 	}
-	insert("workspace-b", "card-disabled", "zyxwvutsrqponmlkjihgfedc", "disabled")
+	insert("tenant-b", "card-disabled", "zyxwvutsrqponmlkjihgfedc", "disabled")
 	if _, found, err := store.Find(t.Context(), object, resource, "zyxwvutsrqponmlkjihgfedc"); err != nil || found {
 		t.Fatalf("disabled resource found=%t err=%v", found, err)
 	}
-	insert("workspace-b", "card-b", key, "published")
+	insert("tenant-b", "card-b", key, "published")
 	if _, found, err := store.Find(t.Context(), object, resource, key); err == nil || found || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatalf("collision found=%t err=%v", found, err)
 	}

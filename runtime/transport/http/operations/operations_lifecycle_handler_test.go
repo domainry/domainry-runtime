@@ -19,22 +19,22 @@ import (
 
 type cleanupGovernanceStub struct {
 	lifecyclesdk.Governance
-	workspaceID string
+	tenantID    string
 	jobID       string
 	batchSize   int
 	principal   lifecycleaccess.Principal
 	inspections int
 }
 
-func (s *cleanupGovernanceStub) ProcessCleanupJob(_ context.Context, workspaceID, jobID, _ string, _ time.Duration, batchSize int, _ time.Time, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
-	s.workspaceID, s.jobID, s.batchSize, s.principal = workspaceID, jobID, batchSize, principal
-	return lifecyclemodel.CleanupJob{JobID: jobID, WorkspaceID: workspaceID, RequestedBy: principal.UserID, Status: lifecyclemodel.CleanupStatusSucceeded}, nil
+func (s *cleanupGovernanceStub) ProcessCleanupJob(_ context.Context, tenantID, jobID, _ string, _ time.Duration, batchSize int, _ time.Time, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
+	s.tenantID, s.jobID, s.batchSize, s.principal = tenantID, jobID, batchSize, principal
+	return lifecyclemodel.CleanupJob{JobID: jobID, TenantID: tenantID, RequestedBy: principal.UserID, Status: lifecyclemodel.CleanupStatusSucceeded}, nil
 }
 
-func (s *cleanupGovernanceStub) InspectCleanupJob(_ context.Context, workspaceID, jobID string, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
+func (s *cleanupGovernanceStub) InspectCleanupJob(_ context.Context, tenantID, jobID string, principal lifecycleaccess.Principal) (lifecyclemodel.CleanupJob, error) {
 	s.inspections++
-	s.workspaceID, s.jobID, s.principal = workspaceID, jobID, principal
-	return lifecyclemodel.CleanupJob{JobID: jobID, WorkspaceID: workspaceID, Status: lifecyclemodel.CleanupStatusSucceeded}, nil
+	s.tenantID, s.jobID, s.principal = tenantID, jobID, principal
+	return lifecyclemodel.CleanupJob{JobID: jobID, TenantID: tenantID, Status: lifecyclemodel.CleanupStatusSucceeded}, nil
 }
 
 type cleanupOperationRunnerStub struct {
@@ -56,7 +56,7 @@ func TestRuntimeLifecycleHTTPKeepsOnlyDurableCleanupRunOrchestration(t *testing.
 		Service: governance, Operations: operations,
 		Principal: func(*http.Request) principalmodel.Principal {
 			principal := principalmodel.NewSystemPrincipal("operator-a", principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "test cleanup"))
-			principal.WorkspaceID = "workspace-a"
+			principal.TenantID = "tenant-a"
 			return principal
 		},
 		CleanupProcessorPrincipal: lifecycleaccess.NewSystemPrincipal("runtime-lifecycle-http", lifecycleaccess.NewSystemScope(lifecycleaccess.SystemScopeGlobal, "test cleanup processor")),
@@ -80,7 +80,7 @@ func TestRuntimeLifecycleHTTPKeepsOnlyDurableCleanupRunOrchestration(t *testing.
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
-	if governance.workspaceID != "workspace-a" || governance.jobID != "job-1" || governance.batchSize != 25 {
+	if governance.tenantID != "tenant-a" || governance.jobID != "job-1" || governance.batchSize != 25 {
 		t.Fatalf("cleanup call=%#v", governance)
 	}
 	if !governance.principal.Known || !governance.principal.SystemScope.Valid() || len(governance.principal.Permissions) != 0 {

@@ -232,7 +232,7 @@ func requireUniqueContractValues(t *testing.T, field string, values []string, mi
 func requireCaseAcceptanceAxes(t *testing.T, prefix string, actual []string) {
 	t.Helper()
 	required := map[string]bool{
-		"permission": false, "idempotency": false, "transaction": false, "workspace": false,
+		"permission": false, "idempotency": false, "transaction": false, "tenant": false,
 		"async_execution": false, "external_side_effect": false, "failure_recovery": false, "audit": false,
 	}
 	for _, axis := range actual {

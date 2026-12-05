@@ -8,7 +8,7 @@ action is not evidence that it already registers a shared durable operation.
 
 Every mutating operation must eventually register an
 `operationsmodel.OperationsCommand` before owner execution. The envelope
-requires an operation ID, owner kind, permission, explicit workspace or system
+requires an operation ID, owner kind, permission, explicit tenant or system
 scope, idempotency key, semantic request fingerprint, requester, reason,
 optional ticket/reference, and created/started/finished lifecycle timestamps.
 The stable `OperationsReceipt` carries a status URL, redacted result evidence,
@@ -22,8 +22,8 @@ disclosed.
 
 ## Unified control-plane endpoints
 
-- `GET /operations/{operationID}` returns a workspace-isolated receipt;
-- `GET /operations?status=...&limit=...` returns a bounded workspace list;
+- `GET /operations/{operationID}` returns a tenant-isolated receipt;
+- `GET /operations?status=...&limit=...` returns a bounded tenant list;
 - `GET /operations/catalog` exposes the machine-checked definition contract;
 - `PUT /operations/controls/{controlKind}/{owner}` applies a revision-fenced,
   system-scoped maintenance, worker-pause, or instance-drain control and returns
@@ -68,17 +68,17 @@ durable maintenance/drain state and the stable `RUNTIME_INSTANCE_ID`.
 | Owner | Production entrypoint | Current permission / scope | Current idempotency | Current audit / result | Unified job gap |
 | --- | --- | --- | --- | --- | --- |
 | Scheduler | owner service API (not mounted by Runtime) | Scheduler principal and owner policy; HMAC-signed Runtime callback | owner-defined caller key | Scheduler-owned run/dead-letter evidence | Scheduler is the only scheduling ingress; Runtime verifies the signature and starts the resolved target at `POST /dispatch/executions` |
-| Workflow | `POST /workflow/recovery/processes/{processID}/retry` | authenticated owner policy; workspace principal | required caller key | process/execution evidence and terminal shared receipt | wrapped by `workflow.process.retry` |
-| Workflow | `POST /workflow/recovery/processes/{processID}/resolve` | authenticated owner policy; workspace principal | required caller key | process/execution evidence and terminal shared receipt | wrapped by `workflow.process.resolve` |
-| Workflow | `POST /workflow/recovery/executions/{executionID}/retry` | authenticated owner policy; workspace principal | required caller key | execution evidence and terminal shared receipt | wrapped by `workflow.execution.retry` |
-| Workflow | `POST /workflow/recovery/executions/{executionID}/resolve` | authenticated owner policy; workspace principal | required caller key | execution evidence and terminal shared receipt | wrapped by `workflow.execution.resolve` |
-| Automation | rule enable/disable/delete HTTP commands and process-owned rule/instruction/outbox execution | authenticated owner policy; workspace or restored worker scope | caller key for operator commands; execution/outbox owner receipts | terminal shared receipt for operator commands; execution trace/outbox evidence for workers | enable/disable/delete are wrapped by `automation.rule.enable|disable`; worker pause is the shared owner control |
-| Integration | `POST /integration/events/{eventID}/replay` | `integration.admin`; workspace principal | owner event identity plus replay semantics | Integration-owned correlated event evidence | source-owned `integration.event.replay`; Runtime exposes no Integration recovery facade |
-| Runtime publication handoff | `POST /operations/dead-letters/runtime_publication_outbox/{messageID}/retry` | Runtime operator policy; workspace principal | required caller key plus publication identity | Runtime handoff evidence and terminal shared receipt | wrapped by `runtime.publication.retry`; retry ends at idempotent Integration acceptance and never owns Provider delivery outcome |
-| Metadata / Migration | `GET /application-schema/migration-plan`, manifest provision/apply, Runtime startup migration | provision/admin or process configuration; installation/system scope | migration checksum/lock | durable migration ledger, checksum, release identity and backup ID | process-owned migration receipt is the ordered ledger; it is not exposed as a workspace HTTP mutation |
+| Workflow | `POST /workflow/recovery/processes/{processID}/retry` | authenticated owner policy; tenant principal | required caller key | process/execution evidence and terminal shared receipt | wrapped by `workflow.process.retry` |
+| Workflow | `POST /workflow/recovery/processes/{processID}/resolve` | authenticated owner policy; tenant principal | required caller key | process/execution evidence and terminal shared receipt | wrapped by `workflow.process.resolve` |
+| Workflow | `POST /workflow/recovery/executions/{executionID}/retry` | authenticated owner policy; tenant principal | required caller key | execution evidence and terminal shared receipt | wrapped by `workflow.execution.retry` |
+| Workflow | `POST /workflow/recovery/executions/{executionID}/resolve` | authenticated owner policy; tenant principal | required caller key | execution evidence and terminal shared receipt | wrapped by `workflow.execution.resolve` |
+| Automation | rule enable/disable/delete HTTP commands and process-owned rule/instruction/outbox execution | authenticated owner policy; tenant or restored worker scope | caller key for operator commands; execution/outbox owner receipts | terminal shared receipt for operator commands; execution trace/outbox evidence for workers | enable/disable/delete are wrapped by `automation.rule.enable|disable`; worker pause is the shared owner control |
+| Integration | `POST /integration/events/{eventID}/replay` | `integration.admin`; tenant principal | owner event identity plus replay semantics | Integration-owned correlated event evidence | source-owned `integration.event.replay`; Runtime exposes no Integration recovery facade |
+| Runtime publication handoff | `POST /operations/dead-letters/runtime_publication_outbox/{messageID}/retry` | Runtime operator policy; tenant principal | required caller key plus publication identity | Runtime handoff evidence and terminal shared receipt | wrapped by `runtime.publication.retry`; retry ends at idempotent Integration acceptance and never owns Provider delivery outcome |
+| Metadata / Migration | `GET /application-schema/migration-plan`, manifest provision/apply, Runtime startup migration | provision/admin or process configuration; installation/system scope | migration checksum/lock | durable migration ledger, checksum, release identity and backup ID | process-owned migration receipt is the ordered ledger; it is not exposed as a tenant HTTP mutation |
 | Backup / Restore | infrastructure-owned executable passed as `RUNTIME_DRILL_DRIVER` | infrastructure operator boundary; Runtime does not own database backup credentials or storage | backup ID and immutable target guards are enforced by the driver | validated machine-readable backup/drill receipt with actual RPO/RTO and reconciliation | external receipt is intentionally stored outside the database being restored and uploaded by the release/drill gate |
 | Retention | lifecycle policy and cleanup workers | owner/system scope | caller key plus owner cleanup semantics | policy/cleanup evidence and terminal shared receipt | manual cleanup execution is wrapped by `retention.cleanup`; scheduled cleanup remains a fenced process-owned worker |
-| Idempotency receipt recovery | `/operations/idempotency/receipts/*` | admin; workspace principal | required caller key plus receipt identity | explicit security audit and terminal shared receipt | retry/reset delegate to Deployment owner through `idempotency.receipt.retry|reset`; replay does not duplicate owner mutation or audit |
+| Idempotency receipt recovery | `/operations/idempotency/receipts/*` | admin; tenant principal | required caller key plus receipt identity | explicit security audit and terminal shared receipt | retry/reset delegate to Deployment owner through `idempotency.receipt.retry|reset`; replay does not duplicate owner mutation or audit |
 
 ## Remaining migration work
 

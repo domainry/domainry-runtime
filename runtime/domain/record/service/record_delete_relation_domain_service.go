@@ -33,8 +33,8 @@ func NewRecordDeleteRelationDomainService(repository recordrepository.RecordRepo
 	return &RecordDeleteRelationDomainService{repository: repository, schemaMap: schemaMap}
 }
 
-func (s *RecordDeleteRelationDomainService) Apply(ctx context.Context, workspaceID, targetObjectKey, targetRecordID string, callbacks RecordDeleteRelationCallbacks) error {
-	references, err := s.References(ctx, workspaceID, targetObjectKey, targetRecordID)
+func (s *RecordDeleteRelationDomainService) Apply(ctx context.Context, tenantID, targetObjectKey, targetRecordID string, callbacks RecordDeleteRelationCallbacks) error {
+	references, err := s.References(ctx, tenantID, targetObjectKey, targetRecordID)
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (s *RecordDeleteRelationDomainService) Apply(ctx context.Context, workspace
 	return nil
 }
 
-func (s *RecordDeleteRelationDomainService) References(ctx context.Context, workspaceID, targetObjectKey, targetRecordID string) ([]RecordDeleteReference, error) {
+func (s *RecordDeleteRelationDomainService) References(ctx context.Context, tenantID, targetObjectKey, targetRecordID string) ([]RecordDeleteReference, error) {
 	schema := s.schemaMap()
 	keys := make([]string, 0, len(schema))
 	for key := range schema {
@@ -89,7 +89,7 @@ func (s *RecordDeleteRelationDomainService) References(ctx context.Context, work
 				continue
 			}
 			for pageNumber := 1; ; pageNumber++ {
-				page, err := s.repository.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{
+				page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{
 					Page:              pageNumber,
 					PageSize:          200,
 					AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,

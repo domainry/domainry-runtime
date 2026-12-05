@@ -74,7 +74,7 @@ func TestReportAnalysisRealOwnerFullSQLiteAggregationAndCurrentPermissions(t *te
 	for _, field := range object.Fields {
 		bundle.FieldPolicies = append(bundle.FieldPolicies, accessfixture.FieldPolicyFixture{ObjectKey: object.Key, FieldKey: field.Key, Read: true})
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}}, bundle)
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}, bundle)
 	sqlStore := reportstore.NewReportSQLStore(store)
 	host := reportadapter.NewReportModuleQueryHost(reportadapter.ReportModuleQueryHostDependencies{
 		Access: access, ObjectSQL: sqlStore, SnapshotSources: sqlStore, AnalysisObjectKeys: func() []string { return []string{object.Key} },
@@ -99,21 +99,21 @@ func TestReportAnalysisRealOwnerFullSQLiteAggregationAndCurrentPermissions(t *te
 	}
 	owner := open()
 	authority := model.ReportAuthority{AccessToken: "in-process-fixture"}
-	insert := func(workspace, id, user string, data map[string]any) recordmodel.Record {
+	insert := func(tenant, id, user string, data map[string]any) recordmodel.Record {
 		t.Helper()
 		record := recordmodel.Record{RecordID: id, OwnerUserID: user, CreatedAt: "2026-08-01T00:00:00Z", UpdatedAt: "2026-08-01T00:00:00Z", Data: data}
-		if err := repository.InsertRecord(t.Context(), workspace, object, record); err != nil {
+		if err := repository.InsertRecord(t.Context(), tenant, object, record); err != nil {
 			t.Fatal(err)
 		}
 		return record
 	}
 	for i := 0; i < 1201; i++ {
-		insert("workspace-a", fmt.Sprintf("sale-%04d", i), "user-a", map[string]any{"department": "sales", "amount": "0.01", "quantity": 1, "occurred_at": fmt.Sprintf("2026-08-%02dT01:00:00Z", i%2+1)})
+		insert("tenant-a", fmt.Sprintf("sale-%04d", i), "user-a", map[string]any{"department": "sales", "amount": "0.01", "quantity": 1, "occurred_at": fmt.Sprintf("2026-08-%02dT01:00:00Z", i%2+1)})
 	}
-	insert("workspace-a", "null", "user-a", map[string]any{"quantity": 0})
-	big := insert("workspace-a", "big", "user-a", map[string]any{"department": "big", "amount": "9007199254740993.01", "quantity": 3, "occurred_at": "2026-08-02T01:00:00Z"})
-	insert("workspace-a", "other-owner", "user-b", map[string]any{"department": "sales", "amount": "999.99", "quantity": 99, "occurred_at": "2026-08-03T01:00:00Z"})
-	foreign := insert("workspace-b", "foreign", "user-a", map[string]any{"department": "sales", "amount": "999.99", "quantity": 99, "occurred_at": "2026-08-03T01:00:00Z"})
+	insert("tenant-a", "null", "user-a", map[string]any{"quantity": 0})
+	big := insert("tenant-a", "big", "user-a", map[string]any{"department": "big", "amount": "9007199254740993.01", "quantity": 3, "occurred_at": "2026-08-02T01:00:00Z"})
+	insert("tenant-a", "other-owner", "user-b", map[string]any{"department": "sales", "amount": "999.99", "quantity": 99, "occurred_at": "2026-08-03T01:00:00Z"})
+	foreign := insert("tenant-b", "foreign", "user-a", map[string]any{"department": "sales", "amount": "999.99", "quantity": 99, "occurred_at": "2026-08-03T01:00:00Z"})
 	filter := func(department string) []model.AnalysisFilter {
 		return []model.AnalysisFilter{{Field: "department", Operator: "eq", Values: []any{department}}}
 	}
@@ -207,16 +207,16 @@ func TestReportAnalysisRealOwnerFullSQLiteAggregationAndCurrentPermissions(t *te
 		t.Fatal("owner reopen", err)
 	}
 	foreign.Data["amount"] = "777.77"
-	if err := repository.UpdateRecord(t.Context(), "workspace-b", object, foreign); err != nil {
+	if err := repository.UpdateRecord(t.Context(), "tenant-b", object, foreign); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.AuthorizeAnalysisResult(t.Context(), model.AnalysisResultAuthorization{Request: table, Result: calculated}, authority); err != nil {
-		t.Fatal("foreign workspace affected source proof", err)
+		t.Fatal("foreign tenant affected source proof", err)
 	}
 	// Same timestamp and row count, different content: the N02 content
 	// fingerprint must invalidate the old result, unlike a MAX watermark.
 	big.Data["amount"] = "9007199254740993.02"
-	if err := repository.UpdateRecord(t.Context(), "workspace-a", object, big); err != nil {
+	if err := repository.UpdateRecord(t.Context(), "tenant-a", object, big); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.AuthorizeAnalysisResult(t.Context(), model.AnalysisResultAuthorization{Request: table, Result: calculated}, authority); err == nil {
@@ -252,7 +252,7 @@ func TestReportAnalysisRealOwnerFullSQLiteAggregationAndCurrentPermissions(t *te
 	if err := owner.AuthorizeAnalysisResult(t.Context(), model.AnalysisResultAuthorization{Request: table, Result: fresh}, authority); err == nil {
 		t.Fatal("revoked result remained readable")
 	}
-	principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "nobody"}}, bundle)
+	principal = accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "nobody"}}, bundle)
 	emptyRequest := model.AnalysisRequest{DatasetKey: object.Key, Measures: []model.AnalysisMeasure{{Key: "rows", Function: "count"}, {Key: "mean", Field: "amount", Function: "avg"}}}
 	empty := run(emptyRequest)
 	cell(empty.Rows[0], "rows", "0")

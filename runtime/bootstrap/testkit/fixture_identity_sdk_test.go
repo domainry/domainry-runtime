@@ -10,10 +10,10 @@ import (
 func TestIdentityFixtureSeparatesExactFunctionGrantsFromBusinessDataEnvelope(t *testing.T) {
 	binding, err := NewIdentityFactory(IdentityFixtureConfig{
 		Roles: []IdentityFixtureRole{
-			{Key: "workspace_governor", AllowAllBusinessData: true},
+			{Key: "tenant_governor", AllowAllBusinessData: true},
 			{Key: "customer_editor", Permissions: []string{"customer.read", "customer.update"}, AllowAllBusinessData: true},
 		},
-	}).Open(context.Background(), identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"})
+	}).Open(context.Background(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,9 +25,9 @@ func TestIdentityFixtureSeparatesExactFunctionGrantsFromBusinessDataEnvelope(t *
 		},
 	}
 
-	governor := registry.accessBundle("governor", "workspace_governor")
+	governor := registry.accessBundle("governor", "tenant_governor")
 	if len(governor.FunctionGrants) != 0 {
-		t.Fatalf("workspace governor grants=%+v", governor.FunctionGrants)
+		t.Fatalf("tenant governor grants=%+v", governor.FunctionGrants)
 	}
 	if len(governor.DataPolicies) != 0 || len(governor.FieldPolicies) != 0 {
 		t.Fatalf("AllowAllBusinessData must not invent SDK policies: data=%+v fields=%+v", governor.DataPolicies, governor.FieldPolicies)
@@ -60,7 +60,7 @@ func TestIdentityFixtureKeepsExplicitModuleOwnerPolicyWithoutBroaderSyntheticSco
 				Predicate:  identitysdk.Predicate{Fact: "owner_user_id", Operator: identitysdk.OperatorEqual, Value: "$subject.id"},
 			}},
 		}},
-	}).Open(context.Background(), identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"})
+	}).Open(context.Background(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"})
 	if err != nil {
 		t.Fatal(err)
 	}

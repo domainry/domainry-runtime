@@ -61,27 +61,27 @@ func nonEmptyValues(raw any) []any {
 	return result
 }
 
-func BuildTenantPredicate(s Store, workspace string, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
-	workspaceID, err := principalmodel.NewWorkspaceID(workspace)
+func BuildTenantPredicate(s Store, tenant string, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
+	tenantID, err := principalmodel.NewTenantID(tenant)
 	if err != nil {
-		return nil, fmt.Errorf("tenant query workspace: %w", err)
+		return nil, fmt.Errorf("tenant query tenant: %w", err)
 	}
-	workspace = workspaceID.String()
-	return buildScopedPredicate(s, query.Equal("workspace_id", workspace), queryValue)
+	tenant = tenantID.String()
+	return buildScopedPredicate(s, query.Equal("tenant_id", tenant), queryValue)
 }
 
-// BuildWorkspaceSetPredicate is the only cross-Workspace record predicate.
+// BuildTenantSetPredicate is the only cross-Tenant record predicate.
 // Callers must supply an explicit, validated installation-owned set; an empty
 // set is always false and can never mean unrestricted database access.
-func BuildWorkspaceSetPredicate(s Store, workspaces []string, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
-	values := make([]any, 0, len(workspaces))
+func BuildTenantSetPredicate(s Store, tenants []string, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
+	values := make([]any, 0, len(tenants))
 	seen := map[string]bool{}
-	for _, workspace := range workspaces {
-		workspaceID, err := principalmodel.NewWorkspaceID(workspace)
+	for _, tenant := range tenants {
+		tenantID, err := principalmodel.NewTenantID(tenant)
 		if err != nil {
-			return nil, fmt.Errorf("aggregate query workspace: %w", err)
+			return nil, fmt.Errorf("aggregate query tenant: %w", err)
 		}
-		value := workspaceID.String()
+		value := tenantID.String()
 		if !seen[value] {
 			seen[value] = true
 			values = append(values, value)
@@ -90,7 +90,7 @@ func BuildWorkspaceSetPredicate(s Store, workspaces []string, queryValue recordm
 	if len(values) == 0 {
 		return query.AlwaysFalse(), nil
 	}
-	return buildScopedPredicate(s, query.In("workspace_id", values...), queryValue)
+	return buildScopedPredicate(s, query.In("tenant_id", values...), queryValue)
 }
 
 func buildScopedPredicate(s Store, scope query.Predicate, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
@@ -130,7 +130,7 @@ func buildScopedPredicate(s Store, scope query.Predicate, queryValue recordmodel
 	}
 	sort.Strings(filterKeys)
 	for _, key := range filterKeys {
-		if key == "workspace_id" {
+		if key == "tenant_id" {
 			continue
 		}
 		value := queryValue.Filters[key]
@@ -169,8 +169,8 @@ func buildScopedPredicate(s Store, scope query.Predicate, queryValue recordmodel
 	return query.And(predicates...), nil
 }
 
-func BuildTenantWhere(s Store, workspace string, queryValue recordmodel.RecordListQuery) (string, []any, error) {
-	predicate, err := BuildTenantPredicate(s, workspace, queryValue)
+func BuildTenantWhere(s Store, tenant string, queryValue recordmodel.RecordListQuery) (string, []any, error) {
+	predicate, err := BuildTenantPredicate(s, tenant, queryValue)
 	if err != nil {
 		return "", nil, err
 	}

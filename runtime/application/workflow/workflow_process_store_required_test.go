@@ -21,8 +21,8 @@ func TestWorkflowProcessEngineStartRequiresProcessStore(t *testing.T) {
 		},
 	}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true,
-		WorkspaceID: "workspace",
-		UserID:      "user"},
+		TenantID: "tenant",
+		UserID:   "user"},
 	}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}},
 	)
 

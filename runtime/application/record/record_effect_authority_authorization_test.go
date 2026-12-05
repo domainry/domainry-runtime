@@ -30,7 +30,7 @@ func recordTestHasWritableSDKField(principal principalmodel.Principal, objectKey
 }
 
 func TestRecordEffectAuthorizationPrincipalRequiresActionOwnedObjectAuthority(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "approver"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "approver"}}, accessfixture.Bundle{
 		Key: "approver", Permissions: []string{"order.approve"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.approve"}, identitysdk.DataScopeAll),
 		FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "order", FieldKey: "status", Write: false}},
 	})
@@ -78,7 +78,7 @@ func TestRecordEffectAuthorizationPrincipalRequiresActionOwnedObjectAuthority(t 
 }
 
 func TestRecordEffectAuthorizationPrincipalScopesCreateAndRejectsOtherVerbs(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "member"}}, accessfixture.Bundle{Key: "member", Permissions: []string{"application.register"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"application.register"}, identitysdk.DataScopeAll)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "member"}}, accessfixture.Bundle{Key: "member", Permissions: []string{"application.register"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"application.register"}, identitysdk.DataScopeAll)})
 	ctx := recordmutation.WithMutationInvocation(t.Context(), recordmutation.MutationInvocation{
 		Source: transactionmodel.MutationSourceAction, ActionKey: "application.register", ActionResource: "application", ActionOperation: "register", EffectAuthority: map[string][]string{"application": {"number", "status", "policy_value"}},
 	})
@@ -114,7 +114,7 @@ func TestActionEffectAuthorityAllowsInternalUpdateWithoutObjectUpdatePermission(
 		return principal.HasPermission("order.update")
 	}
 	service := NewRecordUpdateApplicationService(dependencies)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "approver"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "approver"}}, accessfixture.Bundle{
 		Key: "approver", Permissions: []string{"order.approve"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.approve"}, identitysdk.DataScopeAll),
 		FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "order", FieldKey: "status", Write: false}},
 	})
@@ -152,7 +152,7 @@ func TestActionEffectAuthorityAllowsGovernedConditionalUpdateWithoutObjectUpdate
 		return principal.HasPermission("order.update"), nil
 	}
 	service := NewRecordUpdateApplicationService(dependencies)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "approver"}}, accessfixture.Bundle{Key: "approver", Permissions: []string{"order.approve"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.approve"}, identitysdk.DataScopeAll)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "approver"}}, accessfixture.Bundle{Key: "approver", Permissions: []string{"order.approve"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.approve"}, identitysdk.DataScopeAll)})
 	ctx := recordmutation.WithMutationInvocation(t.Context(), recordmutation.MutationInvocation{
 		Source: transactionmodel.MutationSourceAction, ActionKey: "order.approve", ActionResource: "order", ActionOperation: "approve",
 		EffectAuthority: map[string][]string{"order": {"status"}},
@@ -170,7 +170,7 @@ func TestActionEffectAuthorityAllowsGovernedConditionalUpdateWithoutObjectUpdate
 
 func TestActionEffectAuthorityAllowsGovernedInternalCreateWithoutObjectCreatePermission(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "mobile", Type: "text"}, {Key: "status", Type: "text"}, {Key: "policy_value", Type: "number"}}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "member"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "member"}}, accessfixture.Bundle{
 		Key: "member", Permissions: []string{"customer.register"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"customer.register"}, identitysdk.DataScopeAll),
 		FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "status", Write: false}},
 	})

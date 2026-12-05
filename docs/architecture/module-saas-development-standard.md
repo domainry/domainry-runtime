@@ -152,15 +152,15 @@ runtimehost.Options{
 
 ### 6.3 Host 最小授权
 
-Host interface 只暴露该能力真实需要的端口，例如数据库 handle、Dialect、MigrationRegistrar、WorkspaceContext、回调或 provider registry。禁止传递完整 `Runtime`、service container、全局 config 或任意数据库访问器。
+Host interface 只暴露该能力真实需要的端口，例如数据库 handle、Dialect、MigrationRegistrar、TenantContext、回调或 provider registry。禁止传递完整 `Runtime`、service container、全局 config 或任意数据库访问器。
 
-新增 Host 方法必须回答：谁授权、用于哪个用例、Module 是否必需、SaaS 是否需要、如何测试 workspace/transaction 边界。
+新增 Host 方法必须回答：谁授权、用于哪个用例、Module 是否必需、SaaS 是否需要、如何测试 tenant/transaction 边界。
 
 ## 7. 数据、事务与迁移
 
 - 每张表只有一个 owner。借用 Runtime 数据库不改变表的所有权。
 - Module migration 必须经 Runtime `ApplyOwnedMigrations`，owner 名稳定，版本严格递增，checksum 不可漂移。
-- Module 表必须进入 workspace scope、RLS、备份、清理和容量清单；SaaS 表不得伪装成 Runtime 表。
+- Module 表必须进入 tenant scope、RLS、备份、清理和容量清单；SaaS 表不得伪装成 Runtime 表。
 - Runtime 与 Module 需要原子提交时，只能使用 SDK 明确定义的 transaction contract；不能传递裸 `*sql.Tx` 到业务层。Audit 的 prepared append 是当前特例的合同化实现。
 - Runtime 与 SaaS 默认不存在数据库事务。使用 outbox、幂等键、receipt、重试和 reconciliation 明确一致性。
 - 从 Module 切到 SaaS 必须有数据迁移、双写/停写策略、校验、切流和回滚证据；不能只替换 Factory。
@@ -171,7 +171,7 @@ Host interface 只暴露该能力真实需要的端口，例如数据库 handle�
 - Runtime Host 只校验并挂载 route、exposure、contract version、认证 guard 与重复 owner，不得复制能力产品 Handler。真正跨 Runtime 资源授权或宿主持久化的少量端点可以留在 Runtime，但必须逐条说明 owner。
 - Module worker 受 Runtime admission、context cancellation 和 shutdown 管理；SaaS worker 由 SaaS owner 管理。
 - 两种模式必须保留相同的业务幂等、重试上限、dead-letter 和取消语义，但 lease、heartbeat 和扩缩容实现可不同。
-- 日志、metric、trace 必须携带 capability、mode、workspace/application、operation 和稳定错误码；不得记录 credential 或敏感 payload。
+- 日志、metric、trace 必须携带 capability、mode、tenant/application、operation 和稳定错误码；不得记录 credential 或敏感 payload。
 - readiness 必须反映 Binding/协议/远端依赖状态，不能在能力不可用时静默降级。
 
 ## 9. 依赖规则
@@ -215,7 +215,7 @@ remote adapter -> module package
 - [ ] Module 与 SaaS 通过同一 contract test；Descriptor/mode/version 校验为 fail closed。
 - [ ] 项目组合根可分别编译 Module-only 和 SaaS-only 依赖闭包。
 - [ ] Runtime 仅依赖 SDK，除 composition/明确 adapter 外不 import 实现仓库。
-- [ ] owner 表、migration、workspace/RLS、retention、backup、erase 已登记。
+- [ ] owner 表、migration、tenant/RLS、retention、backup、erase 已登记。
 - [ ] transaction 或 outbox/idempotency/reconciliation 方案已验证。
 - [ ] worker 的 claim、lease、heartbeat、retry、DLQ、cancel、recovery 已登记。
 - [ ] startup、readiness、shutdown、Binding close 和故障路径有测试。

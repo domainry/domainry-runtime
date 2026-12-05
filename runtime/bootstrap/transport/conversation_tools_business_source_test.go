@@ -44,7 +44,7 @@ func (*conversationBusinessEvidenceSourceStub) SealBusinessEvidence(context.Cont
 func TestConversationToolsBusinessSourceOwnsRelatedReadEvidence(t *testing.T) {
 	stub := &conversationBusinessEvidenceSourceStub{}
 	source := conversationToolsBusinessSource{source: stub}
-	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", WorkspaceID: "workspace-1", UserID: "user-1"}
+	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", TenantID: "tenant-1", UserID: "user-1"}
 	evidence, err := source.ReadConversationBusiness(t.Context(), toolsdk.ConversationBusinessRead{
 		Operation: "query_related_records", Input: json.RawMessage(`{"object_key":"account","record_id":"account-1","relation_key":"reverse:contact:account","fields":["name"],"page_size":5}`),
 	}, authority)
@@ -63,7 +63,7 @@ func (s *conversationBusinessEvidenceSourceStub) RevalidateBusiness(_ context.Co
 func TestConversationToolsBusinessSourceOwnsReadEvidenceAndRevalidation(t *testing.T) {
 	stub := &conversationBusinessEvidenceSourceStub{}
 	source := conversationToolsBusinessSource{source: stub}
-	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", WorkspaceID: "workspace-1", UserID: "user-1"}
+	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", TenantID: "tenant-1", UserID: "user-1"}
 	evidence, err := source.ReadConversationBusiness(t.Context(), toolsdk.ConversationBusinessRead{
 		Operation: "query_records", Input: json.RawMessage(`{"object_key":"account","fields":["name"],"page_size":5}`),
 	}, authority)
@@ -81,7 +81,7 @@ func TestConversationToolsBusinessSourceOwnsReadEvidenceAndRevalidation(t *testi
 func TestConversationToolsBusinessSourceOwnsCatalogEvidence(t *testing.T) {
 	stub := &conversationBusinessEvidenceSourceStub{}
 	source := conversationToolsBusinessSource{source: stub}
-	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", WorkspaceID: "workspace-1", UserID: "user-1"}
+	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", TenantID: "tenant-1", UserID: "user-1"}
 	evidence, err := source.ReadConversationBusiness(t.Context(), toolsdk.ConversationBusinessRead{
 		Operation: "business_catalog", Input: json.RawMessage(`{"kind":"objects","limit":5}`),
 	}, authority)
@@ -95,7 +95,7 @@ func TestConversationToolsBusinessSourceOwnsCatalogEvidence(t *testing.T) {
 
 func TestConversationToolsBusinessSourceRejectsUnknownPayloadAndOperation(t *testing.T) {
 	source := conversationToolsBusinessSource{source: &conversationBusinessEvidenceSourceStub{}}
-	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", WorkspaceID: "workspace-1", UserID: "user-1"}
+	authority := toolsdk.Authority{Known: true, RuntimeID: "runtime-1", TenantID: "tenant-1", UserID: "user-1"}
 	for name, request := range map[string]toolsdk.ConversationBusinessRead{
 		"unknown field": {Operation: "query_records", Input: json.RawMessage(`{"object_key":"account","unexpected":true}`)},
 		"operation":     {Operation: "delete_records", Input: json.RawMessage(`{}`)},

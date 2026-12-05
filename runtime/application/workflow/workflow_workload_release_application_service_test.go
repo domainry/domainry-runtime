@@ -48,7 +48,7 @@ type workflowWorkloadPrincipalTestStub struct {
 func (s *workflowWorkloadPrincipalTestStub) Resolve(ctx context.Context, request identitysdk.PrincipalResolutionRequest) (identitysdk.PrincipalResolution, error) {
 	s.requests = append(s.requests, request)
 	principal := workflowPrincipalWithPermissions(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: requestcontext.WorkspaceID(ctx), UserID: string(request.SubjectID), RoleKey: request.RoleKey,
+		Known: true, TenantID: requestcontext.TenantID(ctx), UserID: string(request.SubjectID), RoleKey: request.RoleKey,
 	}}, s.permissions...)
 	resolution := workflowPrincipalResolution(principal)
 	if request.Workload != nil {
@@ -80,7 +80,7 @@ func TestWorkflowWorkloadReleaseSynchronizesAndCarriesExecutionLineage(t *testin
 	workload := &workflowWorkloadIdentityTestStub{}
 	principals := &workflowWorkloadPrincipalTestStub{permissions: []string{"payment.notify", "payment.remind", "payment.settle"}}
 	state := NewWorkflowWorkloadReleaseState()
-	application := identitysdk.ApplicationScope{WorkspaceID: "workspace-1", ApplicationKey: "runtime"}
+	application := identitysdk.ApplicationScope{TenantID: "tenant-1", ApplicationKey: "runtime"}
 	state.configure(application)
 	service := &WorkflowApplicationService{workloads: workload, workloadApplication: application, workloadReleases: state, principals: principals}
 	workflow := workflowWorkloadReleaseTestDefinition()
@@ -95,7 +95,7 @@ func TestWorkflowWorkloadReleaseSynchronizesAndCarriesExecutionLineage(t *testin
 		t.Fatalf("action keys=%v want=%v", got, want)
 	}
 	const initiatorTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
-	initiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user-7"}, RequestID: initiatorTraceID}
+	initiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "user-7"}, RequestID: initiatorTraceID}
 	resolved, err := NewWorkflowPrincipalResolver(principals, state).ResolveWorkflowPrincipalForExecution(t.Context(), workflow, initiator, WorkflowPrincipalExecutionContext{TaskID: "task-9", SourceEventID: "event-3"})
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestWorkflowWorkloadReleaseSynchronizesAndCarriesExecutionLineage(t *testin
 	if resolved.Workload == nil || resolved.Workload.TaskID != "task-9" || resolved.Workload.SourceEventID != "event-3" || resolved.Workload.InitiatorSubjectID != "user-7" || resolved.RequestID != initiatorTraceID {
 		t.Fatalf("resolved lineage=%+v", resolved)
 	}
-	workerInitiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "runtime-target-executor"}}
+	workerInitiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "runtime-target-executor"}}
 	const workerTraceID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	workerContext := requestcontext.WithRequestID(t.Context(), workerTraceID)
 	workerResolved, err := NewWorkflowPrincipalResolver(principals, state).ResolveWorkflowPrincipalForExecution(workerContext, workflow, workerInitiator, WorkflowPrincipalExecutionContext{TaskID: "process-4:settle", SourceEventID: "scheduler-run-4"})
@@ -130,38 +130,38 @@ func TestWorkflowWorkloadReleaseSynchronizesAndCarriesExecutionLineage(t *testin
 	}
 }
 
-func TestWorkflowWorkloadPublicationScopesExistingAndNewWorkspaces(t *testing.T) {
+func TestWorkflowWorkloadPublicationScopesExistingAndNewTenants(t *testing.T) {
 	workloads := &workflowWorkloadIdentityTestStub{}
 	principals := &workflowWorkloadPrincipalTestStub{permissions: []string{"payment.notify", "payment.remind", "payment.settle"}}
 	state := NewWorkflowWorkloadReleaseState()
-	application := identitysdk.ApplicationScope{WorkspaceID: "workspace-a", ApplicationKey: "runtime"}
+	application := identitysdk.ApplicationScope{TenantID: "tenant-a", ApplicationKey: "runtime"}
 	state.configure(application)
 	service := &WorkflowApplicationService{workloads: workloads, workloadApplication: application, workloadReleases: state, principals: principals}
-	workspaceIDs := []string{"workspace-a", "workspace-b"}
-	service.ConfigureWorkflowWorkspaceCatalog(func(context.Context) ([]string, error) { return workspaceIDs, nil })
+	tenantIDs := []string{"tenant-a", "tenant-b"}
+	service.ConfigureWorkflowTenantCatalog(func(context.Context) ([]string, error) { return tenantIDs, nil })
 	workflow := workflowWorkloadReleaseTestDefinition()
 	if err := service.synchronizeWorkflowWorkloadBindings(t.Context(), map[string]definitionmodel.WorkflowSchema{workflow.Key: workflow}); err != nil {
 		t.Fatal(err)
 	}
-	if len(workloads.requests) != 2 || workloads.requests[0].Application.WorkspaceID != "workspace-a" ||
-		workloads.requests[1].Application.WorkspaceID != "workspace-b" || workloads.requests[0].ReleaseDigest != workloads.requests[1].ReleaseDigest {
+	if len(workloads.requests) != 2 || workloads.requests[0].Application.TenantID != "tenant-a" ||
+		workloads.requests[1].Application.TenantID != "tenant-b" || workloads.requests[0].ReleaseDigest != workloads.requests[1].ReleaseDigest {
 		t.Fatalf("publication scopes=%+v", workloads.requests)
 	}
 
-	workspaceIDs = append(workspaceIDs, "workspace-c")
+	tenantIDs = append(tenantIDs, "tenant-c")
 	resolver := NewWorkflowPrincipalResolver(principals, state)
-	for _, id := range []string{"workspace-b", "workspace-c", "workspace-c"} {
-		initiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: id, UserID: "operator"}}
+	for _, id := range []string{"tenant-b", "tenant-c", "tenant-c"} {
+		initiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: id, UserID: "operator"}}
 		resolved, err := resolver.ResolveWorkflowPrincipal(t.Context(), workflow, initiator)
-		if err != nil || resolved.WorkspaceID != id {
-			t.Fatalf("workspace=%q resolved=%q error=%v", id, resolved.WorkspaceID, err)
+		if err != nil || resolved.TenantID != id {
+			t.Fatalf("tenant=%q resolved=%q error=%v", id, resolved.TenantID, err)
 		}
 	}
-	unknown := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "unknown", UserID: "operator"}}
-	if _, err := resolver.ResolveWorkflowPrincipal(t.Context(), workflow, unknown); apperror.CodeOf(err) != "backend.workflow.workload_workspace_inactive" {
+	unknown := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "unknown", UserID: "operator"}}
+	if _, err := resolver.ResolveWorkflowPrincipal(t.Context(), workflow, unknown); apperror.CodeOf(err) != "backend.workflow.workload_tenant_inactive" {
 		t.Fatalf("unknown scope resolved: %v", err)
 	}
-	if len(workloads.requests) != 3 || workloads.requests[2].Application.WorkspaceID != "workspace-c" {
+	if len(workloads.requests) != 3 || workloads.requests[2].Application.TenantID != "tenant-c" {
 		t.Fatalf("unexpected workload publications: %+v", workloads.requests)
 	}
 }
@@ -170,7 +170,7 @@ func TestManagedWorkloadSharesAtomicReleaseAndResolvesExactAuthorizationVersion(
 	workload := &workflowWorkloadIdentityTestStub{}
 	principals := &workflowWorkloadPrincipalTestStub{permissions: []string{"order.expire"}}
 	state := NewWorkflowWorkloadReleaseState()
-	application := identitysdk.ApplicationScope{WorkspaceID: "workspace-1", ApplicationKey: "runtime"}
+	application := identitysdk.ApplicationScope{TenantID: "tenant-1", ApplicationKey: "runtime"}
 	state.configure(application)
 	service := &WorkflowApplicationService{workloads: workload, workloadApplication: application, workloadReleases: state, principals: principals}
 	restore, err := service.ReplaceManagedWorkloadBindings([]ManagedWorkloadBinding{{
@@ -188,7 +188,7 @@ func TestManagedWorkloadSharesAtomicReleaseAndResolvesExactAuthorizationVersion(
 	}
 	const traceID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	principal, err := service.ResolveManagedWorkloadPrincipal(requestcontext.WithRequestID(t.Context(), traceID), ManagedWorkloadExecution{
-		WorkspaceID: "workspace-1", WorkloadKey: "scheduler:expire-orders", DefinitionVersionID: strings.Repeat("a", 64), DefinitionVersion: 1, RoleKey: "order_automation",
+		TenantID: "tenant-1", WorkloadKey: "scheduler:expire-orders", DefinitionVersionID: strings.Repeat("a", 64), DefinitionVersion: 1, RoleKey: "order_automation",
 		ExecutionID: "run-7", SourceEventID: "run-7", InitiatorSubjectID: "operator-1", IdempotencyKey: "window-7",
 	})
 	if err != nil || principal.UserID != "workflow:scheduler:expire-orders" || principal.RoleKey != "order_automation" || principal.RequestID != traceID || principal.Workload == nil || principal.Workload.TaskID != "run-7" || principal.Workload.InitiatorSubjectID != "operator-1" {
@@ -207,7 +207,7 @@ func TestWorkflowWorkloadReleaseRejectsIncompleteRolePermissionAndRestoresPrevio
 	workload := &workflowWorkloadIdentityTestStub{}
 	principals := &workflowWorkloadPrincipalTestStub{permissions: []string{"payment.settle"}}
 	state := NewWorkflowWorkloadReleaseState()
-	application := identitysdk.ApplicationScope{WorkspaceID: "workspace-1", ApplicationKey: "runtime"}
+	application := identitysdk.ApplicationScope{TenantID: "tenant-1", ApplicationKey: "runtime"}
 	state.configure(application)
 	service := &WorkflowApplicationService{workloads: workload, workloadApplication: application, workloadReleases: state, principals: principals}
 
@@ -230,7 +230,7 @@ func TestWorkflowWorkloadReleaseRejectsTamperedControlPlaneResultsBeforeWorkerSt
 	}{
 		{name: "missing binding", missingBinding: true, wantCode: "backend.workflow.workload_release_incomplete"},
 		{name: "wrong role", mutateBinding: func(binding *identitysdk.WorkflowWorkloadBinding) { binding.RoleKey = "other_service" }, wantCode: "backend.workflow.workload_release_mismatch"},
-		{name: "cross workspace", mutateBinding: func(binding *identitysdk.WorkflowWorkloadBinding) { binding.Application.WorkspaceID = "workspace-2" }, wantCode: "backend.workflow.workload_release_mismatch"},
+		{name: "cross tenant", mutateBinding: func(binding *identitysdk.WorkflowWorkloadBinding) { binding.Application.TenantID = "tenant-2" }, wantCode: "backend.workflow.workload_release_mismatch"},
 		{name: "tampered digest", mutateBinding: func(binding *identitysdk.WorkflowWorkloadBinding) { binding.ReleaseDigest = strings.Repeat("f", 64) }, wantCode: "backend.workflow.workload_release_mismatch"},
 		{name: "disabled role", mutatePrincipal: func(resolution *identitysdk.PrincipalResolution) { resolution.Principal.Known = false }, wantCode: "backend.workflow.workload_preflight_denied"},
 	} {
@@ -249,7 +249,7 @@ func TestWorkflowWorkloadReleaseRejectsTamperedControlPlaneResultsBeforeWorkerSt
 				mutate:      test.mutatePrincipal,
 			}
 			state := NewWorkflowWorkloadReleaseState()
-			application := identitysdk.ApplicationScope{WorkspaceID: "workspace-1", ApplicationKey: "runtime"}
+			application := identitysdk.ApplicationScope{TenantID: "tenant-1", ApplicationKey: "runtime"}
 			state.configure(application)
 			service := &WorkflowApplicationService{workloads: workload, workloadApplication: application, workloadReleases: state, principals: principals}
 

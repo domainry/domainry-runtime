@@ -25,24 +25,24 @@ func (s *WorkflowApplicationService) ProcessDueWorkflowExecutionsForScheduledWin
 
 func (s *WorkflowApplicationService) ProcessDueWorkflowExecutionsForScheduledWindowWithKey(ctx context.Context, targetKey string, scheduledFor time.Time, limit int, principal principalmodel.Principal, callbackIdempotencyKey string) (workflowmodel.WorkflowProcessResult, error) {
 	callbackIdempotencyKey = strings.TrimSpace(callbackIdempotencyKey)
-	if s.workloadWorkspaceCatalog == nil || principal.SystemScope.Kind != principalmodel.SystemScopeInstallation || !principal.SystemScope.Valid() || callbackIdempotencyKey == "" {
+	if s.workloadTenantCatalog == nil || principal.SystemScope.Kind != principalmodel.SystemScopeInstallation || !principal.SystemScope.Valid() || callbackIdempotencyKey == "" {
 		return s.processDueWorkflowExecutions(ctx, targetKey, scheduledFor.UTC(), limit, principal, true, "", callbackIdempotencyKey)
 	}
-	workspaces, err := s.workloadWorkspaceCatalog(ctx)
+	tenants, err := s.workloadTenantCatalog(ctx)
 	if err != nil {
-		return workflowmodel.WorkflowProcessResult{}, fmt.Errorf("list workspaces for scheduled workflow: %w", err)
+		return workflowmodel.WorkflowProcessResult{}, fmt.Errorf("list tenants for scheduled workflow: %w", err)
 	}
 	var combined workflowmodel.WorkflowProcessResult
 	var failures []error
-	for _, id := range workspaces {
+	for _, id := range tenants {
 		if err := ctx.Err(); err != nil {
 			return combined, errors.Join(append(failures, err)...)
 		}
 		scoped := principal
-		scoped.WorkspaceID = id
+		scoped.TenantID = id
 		result, err := s.processDueWorkflowExecutions(ctx, targetKey, scheduledFor.UTC(), limit, scoped, true, "", callbackIdempotencyKey)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("run scheduled workflow in workspace %q: %w", id, err))
+			failures = append(failures, fmt.Errorf("run scheduled workflow in tenant %q: %w", id, err))
 			continue
 		}
 		combined.Processed += result.Processed
@@ -109,7 +109,7 @@ func (s *WorkflowApplicationService) processScheduledWorkflowExecutionsForTarget
 			}
 			afterID := ""
 			for {
-				result, err := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.WorkspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 200, SkipTotal: true, AfterID: afterID, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
+				result, err := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.TenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 200, SkipTotal: true, AfterID: afterID, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
 				if err != nil {
 					return processed, internalError("list records for scheduled workflow", err)
 				}
@@ -199,7 +199,7 @@ func (s *WorkflowApplicationService) InspectWorkflowExecution(ctx context.Contex
 	if err := workflowAuthorizeQuery(principal); err != nil {
 		return workflowmodel.WorkflowExecution{}, err
 	}
-	execution, found, err := s.workerRepo.GetExecution(ctx, principal.WorkspaceID, strings.TrimSpace(executionID))
+	execution, found, err := s.workerRepo.GetExecution(ctx, principal.TenantID, strings.TrimSpace(executionID))
 	if err != nil {
 		return workflowmodel.WorkflowExecution{}, internalError("get workflow execution", err)
 	}
@@ -213,7 +213,7 @@ func (s *WorkflowApplicationService) RetryWorkflowExecutionWithKey(ctx context.C
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return workflowmodel.WorkflowRunResult{}, err
 	}
-	previous, ok, err := s.workerRepo.GetExecution(ctx, principal.WorkspaceID, strings.TrimSpace(executionID))
+	previous, ok, err := s.workerRepo.GetExecution(ctx, principal.TenantID, strings.TrimSpace(executionID))
 	if err != nil {
 		return workflowmodel.WorkflowRunResult{}, internalError("get workflow execution", err)
 	}
@@ -225,7 +225,7 @@ func (s *WorkflowApplicationService) RetryWorkflowExecutionWithKey(ctx context.C
 		storedKey := workflowStringValue(previous.Result[workflowCommandResultField("execution.retry")])
 		if storedKey == "" || storedKey == commandKey {
 			if retryID := workflowStringValue(previous.Result["manual_retry_execution_id"]); retryID != "" {
-				retryExecution, found, err := s.workerRepo.GetExecution(ctx, principal.WorkspaceID, retryID)
+				retryExecution, found, err := s.workerRepo.GetExecution(ctx, principal.TenantID, retryID)
 				if err != nil {
 					return workflowmodel.WorkflowRunResult{}, internalError("get workflow retry execution", err)
 				}
@@ -261,7 +261,7 @@ func (s *WorkflowApplicationService) RetryWorkflowExecutionWithKey(ctx context.C
 	if nextAttempt > maxAttempts {
 		return workflowmodel.WorkflowRunResult{}, badRequest("backend.workflow.max_attempts_reached")
 	}
-	payload := s.workflowRetryPayload(ctx, principal.WorkspaceID, previous, principal)
+	payload := s.workflowRetryPayload(ctx, principal.TenantID, previous, principal)
 	execution, err := s.executeWorkflowAttempt(ctx, workflow, payload, principal, "retry:"+previous.ExecutionID, nextAttempt, true)
 	if err != nil {
 		return workflowmodel.WorkflowRunResult{}, err
@@ -275,7 +275,7 @@ func (s *WorkflowApplicationService) RetryWorkflowExecutionWithKey(ctx context.C
 	previous.Result["manual_retry_execution_id"] = execution.ExecutionID
 	previous.Result["manual_retry_requested_by"] = principal.UserID
 	previous.Result[workflowCommandResultField("execution.retry")] = commandKey
-	if err := s.workerRepo.UpdateExecution(ctx, principal.WorkspaceID, previous); err != nil {
+	if err := s.workerRepo.UpdateExecution(ctx, principal.TenantID, previous); err != nil {
 		return workflowmodel.WorkflowRunResult{}, internalError("mark workflow retry continuation", err)
 	}
 	return workflowmodel.WorkflowRunResult{
@@ -292,7 +292,7 @@ func (s *WorkflowApplicationService) ResolveWorkflowExecution(ctx context.Contex
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return workflowmodel.WorkflowResolveResult{}, err
 	}
-	execution, ok, err := s.workerRepo.GetExecution(ctx, principal.WorkspaceID, strings.TrimSpace(executionID))
+	execution, ok, err := s.workerRepo.GetExecution(ctx, principal.TenantID, strings.TrimSpace(executionID))
 	if err != nil {
 		return workflowmodel.WorkflowResolveResult{}, internalError("get workflow execution", err)
 	}
@@ -324,7 +324,7 @@ func (s *WorkflowApplicationService) ResolveWorkflowExecution(ctx context.Contex
 	execution.Result["resolved_at"] = now
 	execution.Result["resolved_by"] = principal.UserID
 	execution.Result["resolve_reason"] = reason
-	if err := s.workerRepo.UpdateExecution(ctx, principal.WorkspaceID, execution); err != nil {
+	if err := s.workerRepo.UpdateExecution(ctx, principal.TenantID, execution); err != nil {
 		return workflowmodel.WorkflowResolveResult{}, internalError("resolve workflow execution", err)
 	}
 	s.auditMetadata(ctx, "workflow_dead_letter_resolved", execution.ObjectKey, execution.RecordID, principal, execution.Message, nil, nil, map[string]any{

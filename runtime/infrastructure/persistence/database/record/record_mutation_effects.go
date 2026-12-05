@@ -39,14 +39,14 @@ func (r RecordStore) insertWorkflowIntentTx(ctx context.Context, tx TransactionE
 	}
 	columns = append([]string{}, columns[1:]...)
 	values = append([]any{}, values[1:]...)
-	queryValue, args, buildErr := query.NewWorkspaceInsertBuilder(r.store.SQLRenderer, "_workflow_executions", intent.WorkspaceID).Columns(columns...).Values(values...).Build()
+	queryValue, args, buildErr := query.NewTenantInsertBuilder(r.store.SQLRenderer, "_workflow_executions", intent.TenantID).Columns(columns...).Values(values...).Build()
 	if buildErr != nil {
 		return buildErr
 	}
 	if _, err := tx.ExecContext(ctx, queryValue, args...); err != nil {
 		return fmt.Errorf("insert mutation workflow intent: %w", database.MutationConstraintError(err, "workflow_execution", intent.ExecutionID, mutation.MutationConflictIdempotency))
 	}
-	if err := r.store.RegisterWorkerQueueScope(ctx, tx, database.WorkerScopeOwnerWorkflowContinuation, intent.WorkspaceID, intent.UpdatedAt); err != nil {
+	if err := r.store.RegisterWorkerQueueScope(ctx, tx, database.WorkerScopeOwnerWorkflowContinuation, intent.TenantID, intent.UpdatedAt); err != nil {
 		return fmt.Errorf("register mutation workflow continuation scope: %w", err)
 	}
 	return nil
@@ -65,8 +65,8 @@ func workflowExecutionInsertValues(execution workflowmodel.WorkflowExecution) ([
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode workflow result: %w", err)
 	}
-	columns := []string{"workspace_id", "execution_id", "workflow_key", "name", "trigger", "status", "action_type", "action_json", "payload_json", "result_json", "process_id", "node_id", "object_key", "record_id", "actor_id", "run_as", "idempotency_key", "attempt", "max_attempts", "next_run_at", "last_error", "message", "created_at", "updated_at"}
-	values := []any{execution.WorkspaceID, execution.ExecutionID, execution.WorkflowKey, execution.Name, execution.Trigger, execution.Status, execution.ActionType, string(action), string(payload), string(result), execution.ProcessID, execution.NodeID, execution.ObjectKey, execution.RecordID, execution.ActorID, execution.RunAs, execution.IdempotencyKey, execution.Attempt, execution.MaxAttempts, timevalue.Millis(execution.NextRunAt), execution.LastError, execution.Message, timevalue.Millis(execution.CreatedAt), timevalue.Millis(execution.UpdatedAt)}
+	columns := []string{"tenant_id", "execution_id", "workflow_key", "name", "trigger", "status", "action_type", "action_json", "payload_json", "result_json", "process_id", "node_id", "object_key", "record_id", "actor_id", "run_as", "idempotency_key", "attempt", "max_attempts", "next_run_at", "last_error", "message", "created_at", "updated_at"}
+	values := []any{execution.TenantID, execution.ExecutionID, execution.WorkflowKey, execution.Name, execution.Trigger, execution.Status, execution.ActionType, string(action), string(payload), string(result), execution.ProcessID, execution.NodeID, execution.ObjectKey, execution.RecordID, execution.ActorID, execution.RunAs, execution.IdempotencyKey, execution.Attempt, execution.MaxAttempts, timevalue.Millis(execution.NextRunAt), execution.LastError, execution.Message, timevalue.Millis(execution.CreatedAt), timevalue.Millis(execution.UpdatedAt)}
 	return columns, values, nil
 }
 
@@ -85,7 +85,7 @@ func (r RecordStore) insertPublicationHandoffTx(ctx context.Context, tx Transact
 	s := r.store
 	message.Payload = telemetry.EnsureAsyncPayload(ctx, message.Payload)
 	now := time.Now().UTC().Format(time.RFC3339)
-	message.WorkspaceID = publicationhandoff.WorkspaceID(message.WorkspaceID)
+	message.TenantID = publicationhandoff.TenantID(message.TenantID)
 	message.DedupKey = strings.TrimSpace(message.DedupKey)
 	if message.DedupKey == "" {
 		return fmt.Errorf("mutation outbox requires stable dedup key")
@@ -100,7 +100,7 @@ func (r RecordStore) insertPublicationHandoffTx(ctx context.Context, tx Transact
 	if strings.TrimSpace(message.Status) == "" {
 		message.Status = "queued"
 	}
-	traceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID(message.WorkspaceID, message.MessageID)
+	traceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID(message.TenantID, message.MessageID)
 	if err != nil {
 		return fmt.Errorf("derive mutation outbox trace identity: %w", err)
 	}
@@ -110,18 +110,18 @@ func (r RecordStore) insertPublicationHandoffTx(ctx context.Context, tx Transact
 	if err != nil {
 		return fmt.Errorf("encode mutation outbox payload: %w", err)
 	}
-	queryValue, args, buildErr := query.NewWorkspaceInsertBuilder(s.SQLRenderer, "_publication_outbox", message.WorkspaceID).Columns("message_id", "trace_execution_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at").Values(message.MessageID, traceExecutionID, "integration.connector", "{}", message.OperationID, message.ConnectorKey, message.ConnectionKey, message.Operation, message.Status, string(payload), message.EventID, message.RequestRef, message.DedupKey, message.RequestFingerprint, message.ResponseRef, message.Error, "", message.AttemptCount, timevalue.Millis(message.NextAttemptAt), timevalue.Millis(message.LastAttemptAt), message.LeaseOwner, timevalue.Millis(message.LeaseExpiresAt), message.FencingToken, message.CreatedBy, timevalue.Millis(message.CreatedAt), timevalue.Millis(message.UpdatedAt)).Build()
+	queryValue, args, buildErr := query.NewTenantInsertBuilder(s.SQLRenderer, "_publication_outbox", message.TenantID).Columns("message_id", "trace_execution_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at").Values(message.MessageID, traceExecutionID, "integration.connector", "{}", message.OperationID, message.ConnectorKey, message.ConnectionKey, message.Operation, message.Status, string(payload), message.EventID, message.RequestRef, message.DedupKey, message.RequestFingerprint, message.ResponseRef, message.Error, "", message.AttemptCount, timevalue.Millis(message.NextAttemptAt), timevalue.Millis(message.LastAttemptAt), message.LeaseOwner, timevalue.Millis(message.LeaseExpiresAt), message.FencingToken, message.CreatedBy, timevalue.Millis(message.CreatedAt), timevalue.Millis(message.UpdatedAt)).Build()
 	if buildErr != nil {
 		return buildErr
 	}
 	if _, err := tx.ExecContext(ctx, queryValue, args...); err != nil {
 		return fmt.Errorf("insert mutation outbox: %w", database.MutationConstraintError(err, "runtime_publication_outbox", message.MessageID, mutation.MutationConflictIdempotency))
 	}
-	if err := publicationhandoff.RegisterWorkerScope(ctx, r.store, tx, message.WorkspaceID, now); err != nil {
+	if err := publicationhandoff.RegisterWorkerScope(ctx, r.store, tx, message.TenantID, now); err != nil {
 		return err
 	}
 	if transactioncontract.ActiveTransaction(ctx) {
-		locator := workerplatform.DurableTaskLocator{QueueKind: "runtime_publication_outbox", WorkspaceID: message.WorkspaceID, TaskID: message.MessageID}
+		locator := workerplatform.DurableTaskLocator{QueueKind: "runtime_publication_outbox", TenantID: message.TenantID, TaskID: message.MessageID}
 		if err := transactioncontract.RegisterAfterCommit(ctx, transactioncontract.AfterCommitHook{
 			Name: "wake integration outbox " + message.MessageID, Purpose: transactioncontract.AfterCommitDurableWorkWakeup, DurableRecovery: true,
 			Run: func(context.Context) error { r.store.WorkerWakeups().Publish(locator); return nil },
@@ -132,32 +132,32 @@ func (r RecordStore) insertPublicationHandoffTx(ctx context.Context, tx Transact
 	return nil
 }
 
-func (r RecordStore) PublishCommittedOutboxWakeups(_ context.Context, workspaceID string, commits []transactionmodel.RecordMutationCommit) {
+func (r RecordStore) PublishCommittedOutboxWakeups(_ context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) {
 	for _, commit := range commits {
 		for _, message := range commit.Outbox {
-			r.publishPublicationHandoffWakeup(workspaceID, message)
+			r.publishPublicationHandoffWakeup(tenantID, message)
 		}
 	}
 }
 
-func (r RecordStore) PublishCommittedNotificationWakeups(ctx context.Context, workspaceID string, commits []transactionmodel.RecordMutationCommit) {
+func (r RecordStore) PublishCommittedNotificationWakeups(ctx context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) {
 	notifications := notificationpersistence.NewInboxEventWriter(r.store)
 	for _, commit := range commits {
 		for _, event := range commit.NotificationEvents {
-			event.WorkspaceID = workspaceID
+			event.TenantID = tenantID
 			notifications.PublishCommittedEventWakeup(event)
 		}
 	}
 }
 
-func (r RecordStore) publishPublicationHandoffWakeup(workspaceID string, message publicationmodel.Message) {
-	resolvedWorkspace := strings.TrimSpace(message.WorkspaceID)
-	if len(resolvedWorkspace) == 0 {
-		resolvedWorkspace = workspaceID
+func (r RecordStore) publishPublicationHandoffWakeup(tenantID string, message publicationmodel.Message) {
+	resolvedTenant := strings.TrimSpace(message.TenantID)
+	if len(resolvedTenant) == 0 {
+		resolvedTenant = tenantID
 	}
-	message.WorkspaceID = publicationhandoff.WorkspaceID(resolvedWorkspace)
+	message.TenantID = publicationhandoff.TenantID(resolvedTenant)
 	if strings.TrimSpace(message.MessageID) == "" {
 		return
 	}
-	r.store.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{QueueKind: "runtime_publication_outbox", WorkspaceID: message.WorkspaceID, TaskID: message.MessageID})
+	r.store.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{QueueKind: "runtime_publication_outbox", TenantID: message.TenantID, TaskID: message.MessageID})
 }

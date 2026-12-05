@@ -18,7 +18,7 @@ import (
 func TestNewRecordApplicationServiceWiresOptionalCallbacks(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer"}
 	record := recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"name": "Acme"}}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	counts := map[string]int{}
 	service := NewRecordApplicationService(RecordApplicationDependencies{
 		Repository:  &recordQueryRepositoryProbe{},

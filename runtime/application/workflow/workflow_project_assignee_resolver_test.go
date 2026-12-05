@@ -72,8 +72,8 @@ func TestProjectAssigneeResolverRejectsUnassignedCandidateRole(t *testing.T) {
 	identity := engine.runtime.dependencies.Identity.(workflowApprovalIdentityStub)
 	identity.assignments = nil
 	engine.runtime.dependencies.Identity = identity
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", ProcessID: "process", WorkflowKey: "expense", DefinitionVersion: 3, ObjectKey: "order", RecordID: "record"}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "requester"}}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", ProcessID: "process", WorkflowKey: "expense", DefinitionVersion: 3, ObjectKey: "order", RecordID: "record"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "requester"}}
 	if _, err := engine.resolveProjectAssignees(t.Context(), process, "approval", definitionmodel.WorkflowAssigneeResolver{Type: "project", ResolverKey: descriptor.ResolverKey, Config: map[string]any{"threshold": float64(1000)}}, 0, principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("unassigned role error=%v", err)
 	}
@@ -98,8 +98,8 @@ func TestProjectAssigneeResolverUsesOnlyDeclaredCapabilitiesAndPersistsEvidence(
 		return []runtimeext.AssigneeResolverCandidate{{UserID: "approver", RoleKey: "finance", Evidence: []runtimeext.AssigneeEvidenceFact{{Key: "amount_band", Value: "high"}}}}, nil
 	}}
 	engine := workflowProjectResolverEngine(t, resolver)
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", ProcessID: "process", WorkflowKey: "expense", DefinitionVersion: 3, ObjectKey: "order", RecordID: "record"}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "requester"}}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", ProcessID: "process", WorkflowKey: "expense", DefinitionVersion: 3, ObjectKey: "order", RecordID: "record"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "requester"}}
 	resolved, err := engine.resolveProjectAssignees(t.Context(), process, "approval", definitionmodel.WorkflowAssigneeResolver{Type: "project", ResolverKey: "finance.approver", Config: map[string]any{"threshold": 1000}}, 0, principal)
 	if err != nil || len(resolved) != 1 || resolved[0].UserID != "approver" || resolved[0].RoleKey != "finance" || resolved[0].ResolverKey != "finance.approver" {
 		t.Fatalf("resolved=%+v err=%v", resolved, err)
@@ -112,8 +112,8 @@ func TestProjectAssigneeResolverUsesOnlyDeclaredCapabilitiesAndPersistsEvidence(
 
 func TestProjectAssigneeResolverFailsClosedOnRegistrationConfigBudgetAndResult(t *testing.T) {
 	descriptor := workflowProjectResolverDescriptor()
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "requester"}}
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", ObjectKey: "order", RecordID: "record"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "requester"}}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", ObjectKey: "order", RecordID: "record"}
 	missing := NewWorkflowProcessEngine(WorkflowDependencies{Identity: workflowApprovalIdentityStub{}})
 	if _, err := missing.resolveProjectAssignees(t.Context(), process, "node", definitionmodel.WorkflowAssigneeResolver{ResolverKey: "missing"}, 0, principal); apperror.CodeOf(err) != "backend.workflow.resolver_not_registered" {
 		t.Fatalf("missing resolver error=%v", err)

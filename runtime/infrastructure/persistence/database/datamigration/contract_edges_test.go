@@ -204,7 +204,7 @@ func TestPlanConversionOrderingAndDigestHelpers(t *testing.T) {
 		{Name: "blob", Type: "bytea"},
 		{Name: "explicit", Type: "uuid"},
 	}
-	source := Inventory{Engine: EngineSQLite, DatabaseBytes: 1000, Tables: []TableInventory{{Name: "child", Rows: 0, Columns: columns, PrimaryKey: []string{"a", "b"}, InvalidWorkspaceRows: 1, ForeignKeys: []ForeignInventory{{Columns: []string{"parent_id"}, ReferencedTable: "parent", ReferencedColumns: []string{"id"}}}}, {Name: "parent", Rows: 0, Columns: []ColumnInventory{{Name: "id", Type: "integer"}}}}}
+	source := Inventory{Engine: EngineSQLite, DatabaseBytes: 1000, Tables: []TableInventory{{Name: "child", Rows: 0, Columns: columns, PrimaryKey: []string{"a", "b"}, InvalidTenantRows: 1, ForeignKeys: []ForeignInventory{{Columns: []string{"parent_id"}, ReferencedTable: "parent", ReferencedColumns: []string{"id"}}}}, {Name: "parent", Rows: 0, Columns: []ColumnInventory{{Name: "id", Type: "integer"}}}}}
 	target := Inventory{Engine: EnginePostgres, Tables: []TableInventory{{Name: "child", Columns: targetColumns, Indexes: []IndexInventory{{Name: "same", Columns: []string{"flag"}}}, ForeignKeys: []ForeignInventory{{Columns: []string{"other"}, ReferencedTable: "parent", ReferencedColumns: []string{"id"}}}}}}
 	plan := BuildPlan(source, target)
 	if len(plan.Blockers) == 0 || len(plan.Warnings) < 5 || len(plan.Tables) != 2 || plan.Tables[0].Name != "parent" {
@@ -327,9 +327,9 @@ func TestRetirementInputAndCutoverEvidenceDecodeBoundaries(t *testing.T) {
 func TestRetirementAndCutoverEveryValidationOutcome(t *testing.T) {
 	now := time.Now().UTC()
 	validCheck := RetirementBusinessCheck{Name: "count", SourceValue: "1", ReplacementValue: "1", EvidenceRef: "query"}
-	validVerification := VerificationReport{Current: true, Tables: []TableVerification{{SourceDuplicateRows: 1, TargetDuplicateRows: 2, SourceInvalidWorkspaces: 3, TargetInvalidWorkspaces: 4, SourceInvalidReferences: 5, TargetInvalidReferences: 6}}}
+	validVerification := VerificationReport{Current: true, Tables: []TableVerification{{SourceDuplicateRows: 1, TargetDuplicateRows: 2, SourceInvalidTenants: 3, TargetInvalidTenants: 4, SourceInvalidReferences: 5, TargetInvalidReferences: 6}}}
 	validInput := RetirementEvidenceInput{Owner: "owner", Replacement: "replacement", Disposition: "migrate", RecordedAt: now, BusinessChecks: []RetirementBusinessCheck{validCheck}}
-	if report := BuildRetirementEvidence(validVerification, validInput, time.Time{}); !report.Ready || report.DuplicateRows != 3 || report.InvalidWorkspaceRows != 7 || report.InvalidReferenceRows != 11 || report.OrphanRows != 11 {
+	if report := BuildRetirementEvidence(validVerification, validInput, time.Time{}); !report.Ready || report.DuplicateRows != 3 || report.InvalidTenantRows != 7 || report.InvalidReferenceRows != 11 || report.OrphanRows != 11 {
 		t.Fatalf("valid report=%#v", report)
 	}
 	variants := []RetirementEvidenceInput{

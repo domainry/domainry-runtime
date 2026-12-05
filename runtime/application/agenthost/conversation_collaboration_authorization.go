@@ -32,7 +32,7 @@ func (h *ConversationBusinessHost) AuthorizeConversationCollaboration(ctx contex
 		if permission == nil {
 			continue
 		}
-		decision, err := evaluator.Evaluate(*p.AccessBundle, identity.AccessRequest{ObjectKey: permission.ResourceKey, Action: permission.OperationKey}, identity.ResourceFacts{"owner_user_id": in.OwnerUserID, "workspace_id": in.Authority.WorkspaceID, "delegation_id": in.DelegationID, "from_agent_id": in.FromAgentID, "to_agent_id": in.ToAgentID}, time.Now().UTC())
+		decision, err := evaluator.Evaluate(*p.AccessBundle, identity.AccessRequest{ObjectKey: permission.ResourceKey, Action: permission.OperationKey}, identity.ResourceFacts{"owner_user_id": in.OwnerUserID, "tenant_id": in.Authority.TenantID, "delegation_id": in.DelegationID, "from_agent_id": in.FromAgentID, "to_agent_id": in.ToAgentID}, time.Now().UTC())
 		if err != nil {
 			return agent.ConversationCollaborationAuthorization{}, conversationBusinessReadError(err)
 		}
@@ -53,7 +53,7 @@ func (h *ConversationBusinessHost) ValidateConversationAgentSubjects(ctx context
 	for _, user := range users {
 		// Membership resolution is not an operation authorization and its
 		// principal is never passed to the actual reader's tool/data calls.
-		subject := agent.ConversationAuthority{Known: true, RuntimeID: a.RuntimeID, WorkspaceID: a.WorkspaceID, UserID: user}
+		subject := agent.ConversationAuthority{Known: true, RuntimeID: a.RuntimeID, TenantID: a.TenantID, UserID: user}
 		if _, err := h.principal(ctx, subject); err != nil {
 			return err
 		}

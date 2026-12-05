@@ -15,7 +15,7 @@ package workflowmodel
 //	skipped      the step was never activated
 type WorkflowRouteStep struct {
 	ID                int64                   `json:"id"`
-	WorkspaceID       string                  `json:"workspace_id"`
+	TenantID          string                  `json:"tenant_id"`
 	RouteStepID       string                  `json:"route_step_id"`
 	ProcessID         string                  `json:"process_id"`
 	NodeID            string                  `json:"node_id"`

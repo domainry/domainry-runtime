@@ -51,7 +51,7 @@ func TestContextualFieldPolicyEndToEndKeepsReadExportAuditAndWriteAligned(t *tes
 		{ObjectKey: "member", FieldKey: "phone", Read: true, Export: true, Policies: []accessfixture.FieldRuleFixture{allowRelated, maskOther}},
 		{ObjectKey: "member", FieldKey: "health_note", Read: true, Export: true, Policies: []accessfixture.FieldRuleFixture{allowRelated, hideOther}},
 	}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "identity-coach-1"}, ActiveBusinessProfile: &profilebindingmodel.Reference{RecordID: "coach-1"}}, role)
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary", UserID: "identity-coach-1"}, ActiveBusinessProfile: &profilebindingmodel.Reference{RecordID: "coach-1"}}, role)
 	policy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{Objects: func() []definitionmodel.ObjectSchema { return objects }})
 	fieldPolicy := recordservice.NewRecordContextualFieldPolicyDomainService(recordservice.RecordContextualFieldPolicyDependencies{Repository: repository, Objects: func() []definitionmodel.ObjectSchema { return objects }})
 	auditDenials := []string{}
@@ -111,7 +111,7 @@ func TestContextualFieldPolicyEndToEndKeepsReadExportAuditAndWriteAligned(t *tes
 		{ObjectKey: "member", FieldKey: "phone", Read: true, Export: true, Policies: []accessfixture.FieldRuleFixture{selfAllow, maskOther}},
 		{ObjectKey: "member", FieldKey: "health_note", Read: true, Export: true, Policies: []accessfixture.FieldRuleFixture{selfAllow, hideOther}},
 	}}
-	memberPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "identity-member-1"}, ActiveBusinessProfile: &profilebindingmodel.Reference{RecordID: "member-1"}}, memberRole)
+	memberPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary", UserID: "identity-member-1"}, ActiveBusinessProfile: &profilebindingmodel.Reference{RecordID: "member-1"}}, memberRole)
 	scopeDenials := []string{}
 	memberReader := recordservice.NewRecordReadDomainService(recordservice.RecordReadDependencies{
 		Repository: repository, Policy: policy, ContextualFieldPolicy: fieldPolicy,
@@ -157,8 +157,8 @@ type contextualFieldReportRecords struct {
 	repository recordrepository.RecordRepository
 }
 
-func (r contextualFieldReportRecords) ListReportRecords(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	return r.repository.ListRecords(ctx, workspaceID, object, query)
+func (r contextualFieldReportRecords) ListReportRecords(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+	return r.repository.ListRecords(ctx, tenantID, object, query)
 }
 
 func containsText(values []string, expected string) bool {

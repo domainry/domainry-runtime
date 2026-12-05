@@ -50,7 +50,7 @@ func prepareNextApprovalNodes(ctx context.Context, records *WorkflowProcessRunti
 			}
 			return false, badRequest("backend.workflow.approval_assignee_not_found", "node", node.ID)
 		}
-		instance := records.processEngine.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "waiting", process.Variables, nil)
+		instance := records.processEngine.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "waiting", process.Variables, nil)
 		commit.InsertNodes = append(commit.InsertNodes, instance)
 		commit.Events = append(commit.Events, workflowDecisionEvent(ctx, process.ProcessID, node.ID, "", "approval_waiting", principal.UserID, node.Name, nil, now))
 		mode := valueOrDefault(strings.TrimSpace(contract.Mode), "any")
@@ -95,7 +95,7 @@ func (e *WorkflowProcessEngine) recoverWorkflowDecision(
 		return workflowmodel.WorkflowProcessInstance{}, internalError("restore workflow decision state", errors.New("workflow state store unavailable"))
 	}
 	event := workflowDecisionEvent(ctx, process.ProcessID, decidedTask.NodeID, decidedTask.TaskID, "task_decision_rolled_back", actorID, serviceErrorCode(decisionErr), nil, now)
-	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{WorkspaceID: process.WorkspaceID, Process: &process, UpdateNodes: nodes, UpdateTasks: tasks, Events: []workflowmodel.WorkflowProcessEvent{event}, WorkflowExecution: recoveryExecution}); err != nil {
+	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{TenantID: process.TenantID, Process: &process, UpdateNodes: nodes, UpdateTasks: tasks, Events: []workflowmodel.WorkflowProcessEvent{event}, WorkflowExecution: recoveryExecution}); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("restore workflow decision state", err)
 	}
 	return process, decisionErr
@@ -112,7 +112,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 	if !principal.Known {
 		return workflowmodel.WorkflowProcessInstance{}, true, forbidden("backend.role.unknown")
 	}
-	task, ok, err := records.dependencies.Processes.GetTask(ctx, principal.WorkspaceID, taskID)
+	task, ok, err := records.dependencies.Processes.GetTask(ctx, principal.TenantID, taskID)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow task", err)
 	}
@@ -127,13 +127,13 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 	}
 	if task.Status != "open" {
 		if req.IdempotencyKey != "" {
-			if replay, found := workflowDecisionReplay(ctx, principal.WorkspaceID, records.dependencies.Processes, task, req); found {
+			if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
 				return replay, true, nil
 			}
 		}
 		return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
 	}
-	process, ok, err := records.dependencies.Processes.GetProcess(ctx, principal.WorkspaceID, task.ProcessID)
+	process, ok, err := records.dependencies.Processes.GetProcess(ctx, principal.TenantID, task.ProcessID)
 	if err != nil || !ok {
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow process", err)
 	}
@@ -150,7 +150,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("list workflow tasks", err)
 	}
-	nodes, err := records.dependencies.Processes.ListNodes(ctx, principal.WorkspaceID, process.ProcessID)
+	nodes, err := records.dependencies.Processes.ListNodes(ctx, principal.TenantID, process.ProcessID)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("list workflow nodes", err)
 	}
@@ -221,7 +221,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 			return workflowmodel.WorkflowProcessInstance{}, true, internalError("commit workflow task decision", err)
 		}
 		if !committed {
-			if replay, found := workflowDecisionReplay(ctx, principal.WorkspaceID, records.dependencies.Processes, task, req); found {
+			if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
 				return replay, true, nil
 			}
 			return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
@@ -281,7 +281,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 			execution, found := workflowmodel.WorkflowExecution{}, false
 			if records.dependencies.Workers != nil {
 				var loadErr error
-				execution, found, loadErr = records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.WorkspaceID, process.ProcessID)
+				execution, found, loadErr = records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.TenantID, process.ProcessID)
 				if loadErr != nil {
 					return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow execution", loadErr)
 				}
@@ -305,7 +305,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 				return workflowmodel.WorkflowProcessInstance{}, true, internalError("commit workflow task decision", err)
 			}
 			if !committed {
-				if replay, found := workflowDecisionReplay(ctx, principal.WorkspaceID, records.dependencies.Processes, task, req); found {
+				if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
 					return replay, true, nil
 				}
 				return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
@@ -318,7 +318,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 		execution, found := workflowmodel.WorkflowExecution{}, false
 		if records.dependencies.Workers != nil {
 			var loadErr error
-			execution, found, loadErr = records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.WorkspaceID, process.ProcessID)
+			execution, found, loadErr = records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.TenantID, process.ProcessID)
 			if loadErr != nil {
 				return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow execution", loadErr)
 			}
@@ -343,13 +343,13 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 			return workflowmodel.WorkflowProcessInstance{}, true, internalError("commit workflow task decision", err)
 		}
 		if !committed {
-			if replay, found := workflowDecisionReplay(ctx, principal.WorkspaceID, records.dependencies.Processes, task, req); found {
+			if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
 				return replay, true, nil
 			}
 			return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
 		}
 		if records.dependencies.WakeWorkflowContinuation != nil {
-			records.dependencies.WakeWorkflowContinuation(execution.WorkspaceID, execution.ExecutionID)
+			records.dependencies.WakeWorkflowContinuation(execution.TenantID, execution.ExecutionID)
 		}
 		if records.dependencies.Workers == nil {
 			return process, true, nil
@@ -370,7 +370,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 	commit.Process = &process
 	commit.Events = append(commit.Events, workflowDecisionEvent(ctx, process.ProcessID, task.NodeID, task.TaskID, processEvent, principal.UserID, processSummary, nil, now))
 	if records.dependencies.Workers != nil {
-		if execution, found, loadErr := records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.WorkspaceID, process.ProcessID); loadErr != nil {
+		if execution, found, loadErr := records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.TenantID, process.ProcessID); loadErr != nil {
 			return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow execution", loadErr)
 		} else if found {
 			execution.ProcessID, execution.Status, execution.UpdatedAt = process.ProcessID, process.Status, process.UpdatedAt
@@ -389,7 +389,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("commit workflow task decision", err)
 	}
 	if !committed {
-		if replay, found := workflowDecisionReplay(ctx, principal.WorkspaceID, records.dependencies.Processes, task, req); found {
+		if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
 			return replay, true, nil
 		}
 		return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
@@ -443,7 +443,7 @@ func commitRouteApprovalContinuation(ctx context.Context, records *WorkflowProce
 	execution, found := workflowmodel.WorkflowExecution{}, false
 	if records.dependencies.Workers != nil {
 		var loadErr error
-		execution, found, loadErr = records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.WorkspaceID, process.ProcessID)
+		execution, found, loadErr = records.dependencies.Workers.GetExecutionByProcessID(ctx, principal.TenantID, process.ProcessID)
 		if loadErr != nil {
 			return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow execution", loadErr)
 		}
@@ -467,7 +467,7 @@ func commitRouteApprovalContinuation(ctx context.Context, records *WorkflowProce
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("commit workflow task decision", err)
 	}
 	if !committed {
-		if replay, found := workflowDecisionReplay(ctx, principal.WorkspaceID, records.dependencies.Processes, task, req); found {
+		if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
 			return replay, true, nil
 		}
 		return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")

@@ -17,14 +17,14 @@ func TestWorkflowRetryExecutionGuardsAndReplay(t *testing.T) {
 	worker := &workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{"previous": previous}}
 	service := newWorkflowExecutionService(worker)
 
-	missingWorkspace := principal
-	missingWorkspace.WorkspaceID = ""
-	if _, err := service.RetryWorkflowExecution(t.Context(), previous.ExecutionID, missingWorkspace); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("workspace=%v", err)
+	missingTenant := principal
+	missingTenant.TenantID = ""
+	if _, err := service.RetryWorkflowExecution(t.Context(), previous.ExecutionID, missingTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("tenant=%v", err)
 	}
 	unknown := principal
 	unknown.Known = false
-	if _, err := service.RetryWorkflowExecution(t.Context(), previous.ExecutionID, unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.RetryWorkflowExecution(t.Context(), previous.ExecutionID, unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown=%v", err)
 	}
 	worker.getErr = errWorkflowExecutionStore
@@ -129,14 +129,14 @@ func TestWorkflowResolveExecutionContracts(t *testing.T) {
 		audits++
 	}
 
-	missingWorkspace := principal
-	missingWorkspace.WorkspaceID = ""
-	if _, err := service.ResolveWorkflowExecution(t.Context(), deadLetter.ExecutionID, "", missingWorkspace); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("workspace=%v", err)
+	missingTenant := principal
+	missingTenant.TenantID = ""
+	if _, err := service.ResolveWorkflowExecution(t.Context(), deadLetter.ExecutionID, "", missingTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("tenant=%v", err)
 	}
 	unknown := principal
 	unknown.Known = false
-	if _, err := service.ResolveWorkflowExecution(t.Context(), deadLetter.ExecutionID, "", unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ResolveWorkflowExecution(t.Context(), deadLetter.ExecutionID, "", unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown=%v", err)
 	}
 	worker.getErr = errWorkflowExecutionStore

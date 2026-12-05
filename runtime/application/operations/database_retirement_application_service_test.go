@@ -104,11 +104,11 @@ func TestDatabaseRetirementRejectsUnverifiedTerminalAuditEvidence(t *testing.T) 
 
 func TestDatabaseRetirementActionsDoNotAuthorizeEachOther(t *testing.T) {
 	listOnly := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "operations"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "operations"}},
 		accessfixture.Bundle{Key: "database-list-operator", Permissions: []string{ActionListDatabaseRetirements}},
 	)
 	executeOnly := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "operations"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "operations"}},
 		accessfixture.Bundle{Key: "database-execute-operator", Permissions: []string{ActionExecuteDatabaseRetirement}},
 	)
 	service := NewDatabaseRetirementApplicationService(
@@ -235,7 +235,7 @@ func (e *databaseRetirementExecutorFake) VerifyDatabaseRetirementCompletionAudit
 }
 
 func databaseRetirementPrincipal() principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "operations"}}, accessfixture.Bundle{Key: "database-operator", Permissions: []string{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "operations"}}, accessfixture.Bundle{Key: "database-operator", Permissions: []string{
 		ActionDiscoverDatabaseRetirement, ActionListDatabaseRetirements, ActionGetDatabaseRetirement,
 		ActionPreviewDatabaseRetirement, ActionAdvanceDatabaseRetirement, ActionExecuteDatabaseRetirement,
 	}})

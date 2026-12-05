@@ -49,7 +49,7 @@ func TestRecordDataExchangeExportUsesStableIDCursor(t *testing.T) {
 	}
 	total := 201
 	options, _ := json.Marshal(recordDataExchangeExportPayload{ExactTotal: &total})
-	request := dataexchange.ExportPageRequest{Scope: dataexchange.Scope{WorkspaceID: "workspace-a", ActorID: "actor"}, ObjectKey: object.Key, Options: options}
+	request := dataexchange.ExportPageRequest{Scope: dataexchange.Scope{TenantID: "tenant-a", ActorID: "actor"}, ObjectKey: object.Key, Options: options}
 	first, err := provider.ReadExportPage(t.Context(), request)
 	if err != nil || len(first.Rows) != recordExportBatchSize || first.NextCursor == "" || first.Total != total {
 		t.Fatalf("first=%+v err=%v", first, err)
@@ -80,7 +80,7 @@ func TestRecordDataExchangeCompletionPublishesDownloadNotification(t *testing.T)
 	}
 	expiresAt := occurredAt.Add(time.Hour)
 	if err := completion.CompleteExport(t.Context(), dataexchange.ExportCompletion{
-		Scope: dataexchange.Scope{WorkspaceID: "workspace", ActorID: "actor"}, ObjectKey: "customer", JobID: "job-1", Rows: 1200,
+		Scope: dataexchange.Scope{TenantID: "tenant", ActorID: "actor"}, ObjectKey: "customer", JobID: "job-1", Rows: 1200,
 		Artifact: dataexchange.Artifact{ArtifactID: "artifact-1", Filename: "customer.csv", SHA256: "digest", ExpiresAt: expiresAt},
 	}); err != nil {
 		t.Fatal(err)

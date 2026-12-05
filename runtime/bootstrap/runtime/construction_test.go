@@ -6,7 +6,7 @@ import (
 	"github.com/domainry/domainry-connector-sdk"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
-	workspaceprovision "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workspaceprovision"
+	tenantprovision "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/tenantprovision"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
 
@@ -15,16 +15,16 @@ func TestConstructRuntimeMapsProcessState(t *testing.T) {
 	handlers.Freeze()
 	connectors := connector.NewRegistry()
 	connectors.Freeze()
-	rolePolicy := workspaceprovision.WorkspaceBootstrapRolePolicyEvidence{
-		RoleCatalogSHA256: "catalog-digest", InitialWorkspaceAdministratorRoleKey: "crm_acceptance_admin",
+	rolePolicy := tenantprovision.TenantBootstrapRolePolicyEvidence{
+		RoleCatalogSHA256: "catalog-digest", InitialTenantAdministratorRoleKey: "crm_acceptance_admin",
 	}
 	runtime := constructRuntime(runtimeConstructionInput{
-		config:              config.Config{RuntimeVersion: "test-version"},
-		templateID:          "template",
-		projectModel:        projectmodel.RuntimeModel{ProjectKey: "project", ContentHash: "model-hash"},
-		workspaceRolePolicy: rolePolicy,
-		projectExtensions:   handlers,
-		connectorProviders:  connectors,
+		config:             config.Config{RuntimeVersion: "test-version"},
+		templateID:         "template",
+		projectModel:       projectmodel.RuntimeModel{ProjectKey: "project", ContentHash: "model-hash"},
+		tenantRolePolicy:   rolePolicy,
+		projectExtensions:  handlers,
+		connectorProviders: connectors,
 	})
 	if runtime.cfg.RuntimeVersion != "test-version" || runtime.templateID != "template" {
 		t.Fatalf("runtime identity = %#v", runtime)
@@ -32,8 +32,8 @@ func TestConstructRuntimeMapsProcessState(t *testing.T) {
 	if runtime.projectModel.ContentHash != "model-hash" {
 		t.Fatalf("runtime project model = %#v", runtime.projectModel)
 	}
-	if runtime.workspaceRolePolicy != rolePolicy {
-		t.Fatalf("workspace role policy = %#v", runtime.workspaceRolePolicy)
+	if runtime.tenantRolePolicy != rolePolicy {
+		t.Fatalf("tenant role policy = %#v", runtime.tenantRolePolicy)
 	}
 	if runtime.projectExtensions != handlers {
 		t.Fatal("runtime did not retain the frozen project extension registry")

@@ -13,10 +13,10 @@ import (
 
 func workflowEvidenceActionFixture() (*businessActionExecution, *int, runtimeext.WorkflowAgentTaskEvidenceRequest) {
 	calls := 0
-	e := &businessActionExecution{unitOfWork: newActionTestUnitOfWork(), invocation: actionmodel.ActionInvocation{Source: actionmodel.ActionSourceWorkflow, ProcessID: "process", NodeID: "save", ObjectKey: "turn", RecordID: "turn-a", Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "agent", RoleKey: "agent_service"}}}, workflowGrants: []runtimeext.WorkflowGrant{{Key: "case.decide", Operations: []string{runtimeext.WorkflowReadAgentTaskEvidenceOperation}}}}
+	e := &businessActionExecution{unitOfWork: newActionTestUnitOfWork(), invocation: actionmodel.ActionInvocation{Source: actionmodel.ActionSourceWorkflow, ProcessID: "process", NodeID: "save", ObjectKey: "turn", RecordID: "turn-a", Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "agent", RoleKey: "agent_service"}}}, workflowGrants: []runtimeext.WorkflowGrant{{Key: "case.decide", Operations: []string{runtimeext.WorkflowReadAgentTaskEvidenceOperation}}}}
 	e.dependencies.ReadWorkflowAgentTaskEvidence = func(_ context.Context, r runtimeext.WorkflowAgentTaskEvidenceRequest, i actionmodel.ActionInvocation) (runtimeext.WorkflowAgentTaskEvidence, error) {
 		calls++
-		if i.ProcessID != "process" || i.RecordID != "turn-a" || i.Principal.WorkspaceID != "workspace" {
+		if i.ProcessID != "process" || i.RecordID != "turn-a" || i.Principal.TenantID != "tenant" {
 			panic("caller replaced trusted scope")
 		}
 		return runtimeext.WorkflowAgentTaskEvidence{Available: true, TaskRunID: "owner-run"}, nil
@@ -49,7 +49,7 @@ func TestRecordOwnerResolutionPreservesOnlyLocalPrewriteEvidenceReads(t *testing
 	e, calls, request := workflowEvidenceActionFixture()
 	e.targetGrant = &runtimeext.ActionTargetOrganizationCapability{Source: runtimeext.TargetOrganizationSourceRecordOwner}
 	e.dependencies.ResolveRecordTargetOrganization = func(_ context.Context, _ definitionmodel.ActionSchema, invocation actionmodel.ActionInvocation) (string, error) {
-		if invocation.RecordID != "turn-a" || invocation.Principal.WorkspaceID != "workspace" {
+		if invocation.RecordID != "turn-a" || invocation.Principal.TenantID != "tenant" {
 			t.Fatal("owner resolution lost the authorized record")
 		}
 		return "store-a", nil

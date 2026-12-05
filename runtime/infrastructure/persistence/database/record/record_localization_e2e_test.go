@@ -24,7 +24,7 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	createTestRecordTable(t, store, "product", ormschema.Column("sku", ormschema.Text()).NotNull(), ormschema.Column("name", ormschema.Text()).NotNull())
-	if _, err := store.DB().Exec(`CREATE UNIQUE INDEX product_workspace_sku_unique ON product(workspace_id, sku)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE UNIQUE INDEX product_tenant_sku_unique ON product(tenant_id, sku)`); err != nil {
 		t.Fatal(err)
 	}
 	localized := map[string]any{"localized": true}
@@ -33,22 +33,22 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 		{Key: "name", Type: "text", Config: localized},
 	}}
 	repository := NewRecordStore(store)
-	create := func(workspace, id, sku, base string, translations recordmodel.RecordTranslations) {
+	create := func(tenant, id, sku, base string, translations recordmodel.RecordTranslations) {
 		values, err := recordmodel.RecordNormalizeTranslations(object, translations)
 		if err != nil {
 			t.Fatal(err)
 		}
 		record := recordmodel.Record{RecordID: id, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: map[string]any{"sku": sku, "name": base}}
-		if err := repository.CommitRecordMutation(t.Context(), workspace, transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: record, LocalizedValues: values}); err != nil {
+		if err := repository.CommitRecordMutation(t.Context(), tenant, transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: record, LocalizedValues: values}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	create("workspace-a", "p1", "P-1", "Default phone", recordmodel.RecordTranslations{"en-US": {"name": "IPhone"}, "zh-CN": {"name": "苹果手机"}})
-	create("workspace-a", "p2", "P-2", "Default tablet", recordmodel.RecordTranslations{"en-US": {"name": "Tablet"}, "zh-CN": {"name": "平板电脑"}})
-	create("workspace-b", "p1-b", "P-1", "Private phone", recordmodel.RecordTranslations{"zh-CN": {"name": "其他租户商品"}})
+	create("tenant-a", "p1", "P-1", "Default phone", recordmodel.RecordTranslations{"en-US": {"name": "IPhone"}, "zh-CN": {"name": "苹果手机"}})
+	create("tenant-a", "p2", "P-2", "Default tablet", recordmodel.RecordTranslations{"en-US": {"name": "Tablet"}, "zh-CN": {"name": "平板电脑"}})
+	create("tenant-b", "p1-b", "P-1", "Private phone", recordmodel.RecordTranslations{"zh-CN": {"name": "其他租户商品"}})
 
 	queryValue := recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Search: "苹果", SearchFields: []string{"name"}, Locale: "zh-CN", FallbackLocale: "en-US"}
-	page, err := repository.ListRecords(t.Context(), "workspace-a", object, queryValue)
+	page, err := repository.ListRecords(t.Context(), "tenant-a", object, queryValue)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != "p1" || page.Items[0].Data["name"] != "苹果手机" {
 		t.Fatalf("localized search page=%+v err=%v", page, err)
 	}
@@ -57,7 +57,7 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 	}
 
 	queryValue.Search = "iPhone"
-	page, err = repository.ListRecords(t.Context(), "workspace-a", object, queryValue)
+	page, err = repository.ListRecords(t.Context(), "tenant-a", object, queryValue)
 	if err != nil || page.Total != 1 || page.Items[0].RecordID != "p1" {
 		t.Fatalf("fallback search page=%+v err=%v", page, err)
 	}
@@ -65,7 +65,7 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 	queryValue.Search = ""
 	queryValue.Locale = "en-US"
 	queryValue.Sort = []recordmodel.RecordSortRule{{Field: "name", Direction: "desc"}}
-	page, err = repository.ListRecords(t.Context(), "workspace-a", object, queryValue)
+	page, err = repository.ListRecords(t.Context(), "tenant-a", object, queryValue)
 	if err != nil || len(page.Items) != 2 || page.Items[0].RecordID != "p2" || page.Items[1].RecordID != "p1" {
 		t.Fatalf("localized sort page=%+v err=%v", page, err)
 	}
@@ -73,26 +73,26 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 		t.Fatalf("stable field changed during localization: %+v", page.Items[0].Data)
 	}
 
-	fallback, found, err := repository.GetRecordLocalized(t.Context(), "workspace-a", object, "p1", "ja-JP", "en-US")
+	fallback, found, err := repository.GetRecordLocalized(t.Context(), "tenant-a", object, "p1", "ja-JP", "en-US")
 	if err != nil || !found || fallback.Data["name"] != "IPhone" || fallback.Localization.FieldSources["name"] != "en-US" {
 		t.Fatalf("fallback record=%+v found=%v err=%v", fallback, found, err)
 	}
 
-	private, found, err := repository.GetRecordLocalized(t.Context(), "workspace-b", object, "p1-b", "zh-CN", "en-US")
+	private, found, err := repository.GetRecordLocalized(t.Context(), "tenant-b", object, "p1-b", "zh-CN", "en-US")
 	if err != nil || !found || private.Data["name"] != "其他租户商品" {
-		t.Fatalf("workspace isolation record=%+v found=%v err=%v", private, found, err)
+		t.Fatalf("tenant isolation record=%+v found=%v err=%v", private, found, err)
 	}
 
-	base, found, err := repository.GetRecord(t.Context(), "workspace-a", object, "p1")
+	base, found, err := repository.GetRecord(t.Context(), "tenant-a", object, "p1")
 	if err != nil || !found {
 		t.Fatal(err)
 	}
 	base.UpdatedAt = "2026-01-02T00:00:00Z"
 	updateValues, _ := recordmodel.RecordNormalizeTranslations(object, recordmodel.RecordTranslations{"zh-CN": {"name": "新苹果手机"}})
-	if err := repository.CommitRecordMutation(t.Context(), "workspace-a", transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: base, ExpectedUpdatedAt: "2026-01-01T00:00:00Z", LocalizedValues: updateValues}); err != nil {
+	if err := repository.CommitRecordMutation(t.Context(), "tenant-a", transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: base, ExpectedUpdatedAt: "2026-01-01T00:00:00Z", LocalizedValues: updateValues}); err != nil {
 		t.Fatal(err)
 	}
-	updated, _, err := repository.GetRecordLocalized(t.Context(), "workspace-a", object, "p1", "zh-CN", "en-US")
+	updated, _, err := repository.GetRecordLocalized(t.Context(), "tenant-a", object, "p1", "zh-CN", "en-US")
 	if err != nil || updated.Data["name"] != "新苹果手机" {
 		t.Fatalf("localized update=%+v err=%v", updated, err)
 	}
@@ -106,15 +106,15 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = restarted.Close() })
 	repository = NewRecordStore(restarted)
-	persisted, found, err := repository.GetRecordLocalized(t.Context(), "workspace-a", object, "p1", "zh-CN", "en-US")
+	persisted, found, err := repository.GetRecordLocalized(t.Context(), "tenant-a", object, "p1", "zh-CN", "en-US")
 	if err != nil || !found || persisted.Data["name"] != "新苹果手机" {
 		t.Fatalf("localized value did not survive Runtime restart: record=%+v found=%v err=%v", persisted, found, err)
 	}
 
-	if err := repository.CommitRecordMutation(t.Context(), "workspace-a", transactionmodel.RecordMutationCommit{Operation: "delete", Object: object, Record: base, RecordID: "p1", ExpectedUpdatedAt: "2026-01-02T00:00:00Z"}); err != nil {
+	if err := repository.CommitRecordMutation(t.Context(), "tenant-a", transactionmodel.RecordMutationCommit{Operation: "delete", Object: object, Record: base, RecordID: "p1", ExpectedUpdatedAt: "2026-01-02T00:00:00Z"}); err != nil {
 		t.Fatal(err)
 	}
-	values, err := repository.ListRecordLocalizedValues(t.Context(), "workspace-a", object, []string{"p1"}, []string{"name"}, []string{"zh-CN", "en-US"})
+	values, err := repository.ListRecordLocalizedValues(t.Context(), "tenant-a", object, []string{"p1"}, []string{"name"}, []string{"zh-CN", "en-US"})
 	if err != nil || len(values) != 0 {
 		t.Fatalf("localized values survived delete: values=%+v err=%v", values, err)
 	}
@@ -129,11 +129,11 @@ func TestRecordLocalizedQuerySQLIsDialectAwareAndNonMultiplying(t *testing.T) {
 			if err := store.SetEngineForTesting(driver); err != nil {
 				t.Fatal(err)
 			}
-			predicate, err := recordLocalizedSearchPredicate(store, "workspace-a", object, queryValue)
+			predicate, err := recordLocalizedSearchPredicate(store, "tenant-a", object, queryValue)
 			if err != nil {
 				t.Fatal(err)
 			}
-			statement, args, err := query.NewWorkspaceSelectBuilder(store.SQLRenderer, object.Key, "workspace-a").Columns("id").Where(predicate).OrderBy(recordLocalizedOrders("workspace-a", object, queryValue)...).Build()
+			statement, args, err := query.NewTenantSelectBuilder(store.SQLRenderer, object.Key, "tenant-a").Columns("id").Where(predicate).OrderBy(recordLocalizedOrders("tenant-a", object, queryValue)...).Build()
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -64,9 +64,9 @@ func (a scheduledNotificationTargetRuntimeAdapter) ExecuteNotificationTarget(ctx
 	if err != nil {
 		return dispatchapplication.NotificationTargetReceipt{}, err
 	}
-	identity := scheduledReminderIdentity(dispatch.Owner.WorkspaceID, dispatch.PlanID, request.IdempotencyKey)
+	identity := scheduledReminderIdentity(dispatch.Owner.TenantID, dispatch.PlanID, request.IdempotencyKey)
 	event, created, err := a.publish(ctx, notificationmodel.NotificationIntent{
-		WorkspaceID: principal.WorkspaceID, SourceEventID: identity, EventType: scheduledReminderEventType,
+		TenantID: principal.TenantID, SourceEventID: identity, EventType: scheduledReminderEventType,
 		RecipientUserIDs: []string{principal.UserID}, DedupeKey: identity, OccurredAt: request.ScheduledFor.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"), Locale: strings.TrimSpace(principal.User.Locale),
 		Variables: map[string]any{"title": input.Title, "message": input.Message, "scheduled_for": request.ScheduledFor.UTC().Format("2006-01-02T15:04:05Z07:00")},
 	})
@@ -106,8 +106,8 @@ func parseScheduledReminderInput(raw json.RawMessage) (scheduledReminderInput, e
 	return input, nil
 }
 
-func scheduledReminderIdentity(workspaceID, planID, idempotencyKey string) string {
-	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(planID) + "\x00" + strings.TrimSpace(idempotencyKey)))
+func scheduledReminderIdentity(tenantID, planID, idempotencyKey string) string {
+	digest := sha256.Sum256([]byte(strings.TrimSpace(tenantID) + "\x00" + strings.TrimSpace(planID) + "\x00" + strings.TrimSpace(idempotencyKey)))
 	return "scheduled-reminder-" + hex.EncodeToString(digest[:])
 }
 

@@ -61,7 +61,7 @@ func (s recordsHTTPMutationExecutionStore) CommitRecordMutationExecution(_ conte
 		*s.commit = commit
 	}
 	return recordmodel.RecordMutationExecution{
-		OperationID: completion.OperationID, WorkspaceID: completion.WorkspaceID, Result: commit.Record,
+		OperationID: completion.OperationID, TenantID: completion.TenantID, Result: commit.Record,
 	}, nil
 }
 
@@ -69,11 +69,11 @@ func (s recordsHTTPMutationExecutionStore) CommitRecordMutationBatchExecution(_ 
 	if s.commit != nil && len(commits) > 0 {
 		*s.commit = commits[len(commits)-1]
 	}
-	return recordmodel.RecordMutationExecution{OperationID: completion.OperationID, WorkspaceID: completion.WorkspaceID}, nil
+	return recordmodel.RecordMutationExecution{OperationID: completion.OperationID, TenantID: completion.TenantID}, nil
 }
 
 func (recordsHTTPMutationExecutionStore) CompleteRecordMutationExecution(_ context.Context, completion recordmodel.RecordMutationCompletion) (recordmodel.RecordMutationExecution, error) {
-	return recordmodel.RecordMutationExecution{OperationID: completion.OperationID, WorkspaceID: completion.WorkspaceID}, nil
+	return recordmodel.RecordMutationExecution{OperationID: completion.OperationID, TenantID: completion.TenantID}, nil
 }
 
 func (r *recordsHTTPRepository) ListRecords(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {

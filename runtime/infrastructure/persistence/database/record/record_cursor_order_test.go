@@ -18,7 +18,7 @@ func TestRecordCursorNullOrderingUsesDialectNativeORMOrder(t *testing.T) {
 				t.Fatal(err)
 			}
 			q := recordmodel.RecordListQuery{StableNullsLast: true, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "desc"}, {Field: "id", Direction: "asc"}}}
-			statement, args, err := query.NewWorkspaceSelectBuilder(store.SQLRenderer, object.Key, "workspace").Columns("id").OrderBy(recordLocalizedOrders("workspace", object, q)...).Build()
+			statement, args, err := query.NewTenantSelectBuilder(store.SQLRenderer, object.Key, "tenant").Columns("id").OrderBy(recordLocalizedOrders("tenant", object, q)...).Build()
 			if err != nil {
 				t.Fatalf("statement=%s args=%v err=%v", statement, args, err)
 			}

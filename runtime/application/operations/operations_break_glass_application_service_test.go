@@ -34,7 +34,7 @@ func (p *breakGlassRepositoryProbe) CreateOperationsBreakGlass(_ context.Context
 		return *p.createChanged, nil
 	}
 	for _, existing := range p.grants {
-		if existing.WorkspaceID == grant.WorkspaceID && existing.Active(grant.CreatedAt) {
+		if existing.TenantID == grant.TenantID && existing.Active(grant.CreatedAt) {
 			return false, nil
 		}
 	}
@@ -48,13 +48,13 @@ func (p *breakGlassRepositoryProbe) GetOperationsBreakGlass(_ context.Context, i
 	grant, ok := p.grants[id]
 	return grant, ok, nil
 }
-func (p *breakGlassRepositoryProbe) ListOperationsBreakGlass(_ context.Context, workspace string, _ int) ([]operationsmodel.OperationsBreakGlassGrant, error) {
+func (p *breakGlassRepositoryProbe) ListOperationsBreakGlass(_ context.Context, tenant string, _ int) ([]operationsmodel.OperationsBreakGlassGrant, error) {
 	if p.listErr != nil {
 		return nil, p.listErr
 	}
 	result := []operationsmodel.OperationsBreakGlassGrant{}
 	for _, grant := range p.grants {
-		if grant.WorkspaceID == workspace {
+		if grant.TenantID == tenant {
 			result = append(result, grant)
 		}
 	}
@@ -103,7 +103,7 @@ func TestOperationsBreakGlassIsTimeLimitedDualApprovedAuditedAndRevisionFenced(t
 	if err := service.RegisterBreakGlass(repository, alerts); err != nil {
 		t.Fatal(err)
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "actor"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.enable_break_glass", "runtime.operations.disable_break_glass"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "actor"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.enable_break_glass", "runtime.operations.disable_break_glass"}})
 	command := OperationsBreakGlassEnableCommand{DurationSeconds: 900, ApproverIDs: []string{"approver-a", "approver-b"}, Reason: "production incident", IncidentRef: "INC-42", AlertTarget: "pager-duty-runtime"}
 	enabled, err := service.EnableBreakGlass(t.Context(), command, "enable-key", principal)
 	if err != nil {
@@ -140,7 +140,7 @@ func TestOperationsBreakGlassRejectsSingleApprovalAndCompensatesAlertFailure(t *
 	repository := &breakGlassRepositoryProbe{grants: map[string]operationsmodel.OperationsBreakGlassGrant{}}
 	alerts := &breakGlassAlertProbe{}
 	_ = service.RegisterBreakGlass(repository, alerts)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "actor"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.enable_break_glass"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "actor"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.enable_break_glass"}})
 	base := OperationsBreakGlassEnableCommand{DurationSeconds: 60, ApproverIDs: []string{"approver-a"}, Reason: "incident", IncidentRef: "INC-1", AlertTarget: "pager"}
 	if _, err := service.EnableBreakGlass(t.Context(), base, "single", principal); apperror.CodeOf(err) != "backend.operations.break_glass_approval_invalid" {
 		t.Fatalf("approval err=%v", err)

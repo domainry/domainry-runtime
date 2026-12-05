@@ -11,30 +11,30 @@ import (
 func IntegrationConnectionRequirements(values []integrationsdk.ConnectionRequirement) []integrationsdk.ConnectionRequirement {
 	result := make([]integrationsdk.ConnectionRequirement, len(values))
 	for index, value := range values {
-		value.WorkspaceID = principalmodel.InstallationWorkspaceID
+		value.TenantID = principalmodel.InstallationTenantID
 		value.Config = append([]byte(nil), value.Config...)
 		result[index] = value
 	}
 	return result
 }
 
-// SynchronizeWorkspaceIntegrationEventMappings publishes a complete snapshot
-// for one workspace. The frozen project definitions contain no tenant scope.
-func SynchronizeWorkspaceIntegrationEventMappings(ctx context.Context, owner integrationsdk.Requirements, mappings []integrationsdk.EventMappingRequirement, workspaceID string) error {
+// SynchronizeTenantIntegrationEventMappings publishes a complete snapshot
+// for one tenant. The frozen project definitions contain no tenant scope.
+func SynchronizeTenantIntegrationEventMappings(ctx context.Context, owner integrationsdk.Requirements, mappings []integrationsdk.EventMappingRequirement, tenantID string) error {
 	if len(mappings) == 0 {
 		return nil
 	}
-	workspace, err := principalmodel.NewWorkspaceID(workspaceID)
+	tenant, err := principalmodel.NewTenantID(tenantID)
 	if err != nil {
 		return fmt.Errorf("publish Integration event mappings: %w", err)
 	}
 	scoped := make([]integrationsdk.EventMappingRequirement, len(mappings))
 	for index, mapping := range mappings {
-		mapping.WorkspaceID = workspace.String()
+		mapping.TenantID = tenant.String()
 		scoped[index] = mapping
 	}
 	if err := owner.SynchronizeEventMappings(ctx, scoped); err != nil {
-		return fmt.Errorf("publish Integration event mappings for Workspace %q: %w", workspace, err)
+		return fmt.Errorf("publish Integration event mappings for Tenant %q: %w", tenant, err)
 	}
 	return nil
 }

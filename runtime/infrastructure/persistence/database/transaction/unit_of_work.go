@@ -89,8 +89,8 @@ func (u *SQLUnitOfWork[Ports]) WithinTransaction(ctx context.Context, operation 
 		return err
 	}
 	observation := mutation.TransactionObservation{
-		WorkspaceID: retryIdentity.IdempotencyScope.WorkspaceID,
-		Scope:       retryIdentity.IdempotencyScope.UseCase,
+		TenantID: retryIdentity.IdempotencyScope.TenantID,
+		Scope:    retryIdentity.IdempotencyScope.UseCase,
 	}
 	startedAt := u.now()
 	defer func() {

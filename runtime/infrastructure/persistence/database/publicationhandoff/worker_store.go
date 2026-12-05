@@ -40,20 +40,20 @@ func (s WorkerStore) ListDueOutbox(ctx context.Context, scope principalmodel.Sys
 	if now = strings.TrimSpace(now); now == "" {
 		now = time.Now().UTC().Format(time.RFC3339)
 	}
-	workspaces, err := s.store.WorkerQueueScopePage(ctx, s.db, "runtime_publication_outbox", min(256, max(32, limit*2)))
+	tenants, err := s.store.WorkerQueueScopePage(ctx, s.db, "runtime_publication_outbox", min(256, max(32, limit*2)))
 	if err != nil {
 		return nil, err
 	}
 	values := []publicationmodel.Message{}
-	for _, workspaceID := range workspaces {
-		workspaceCtx := publicationWorkerContext(ctx, workspaceID, "runtime-publication-worker")
-		queryValue, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer, "_publication_outbox", workspaceID).Columns(publicationColumns...).Where(publicationDuePredicate(now)).OrderBy(query.Ascending("created_at"), query.Ascending("id")).Limit(limit).Build()
+	for _, tenantID := range tenants {
+		tenantCtx := publicationWorkerContext(ctx, tenantID, "runtime-publication-worker")
+		queryValue, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).Columns(publicationColumns...).Where(publicationDuePredicate(now)).OrderBy(query.Ascending("created_at"), query.Ascending("id")).Limit(limit).Build()
 		if err != nil {
-			return nil, fmt.Errorf("build due Runtime publications for workspace %s: %w", workspaceID, err)
+			return nil, fmt.Errorf("build due Runtime publications for tenant %s: %w", tenantID, err)
 		}
-		rows, err := s.db.QueryContext(workspaceCtx, queryValue, args...)
+		rows, err := s.db.QueryContext(tenantCtx, queryValue, args...)
 		if err != nil {
-			return nil, fmt.Errorf("list due Runtime publications for workspace %s: %w", workspaceID, err)
+			return nil, fmt.Errorf("list due Runtime publications for tenant %s: %w", tenantID, err)
 		}
 		for rows.Next() {
 			value, scanErr := scanPublication(rows)
@@ -69,10 +69,10 @@ func (s WorkerStore) ListDueOutbox(ctx context.Context, scope principalmodel.Sys
 		}
 		_ = rows.Close()
 	}
-	return workerplatform.FairOrder(values, limit, func(value publicationmodel.Message) string { return value.WorkspaceID }), nil
+	return workerplatform.FairOrder(values, limit, func(value publicationmodel.Message) string { return value.TenantID }), nil
 }
-func (s WorkerStore) ClaimOutbox(ctx context.Context, workspaceID, messageID, owner, now string) (publicationmodel.Message, bool, error) {
-	workspaceID, err := publicationWorkspaceID(workspaceID)
+func (s WorkerStore) ClaimOutbox(ctx context.Context, tenantID, messageID, owner, now string) (publicationmodel.Message, bool, error) {
+	tenantID, err := publicationTenantID(tenantID)
 	if err != nil {
 		return publicationmodel.Message{}, false, err
 	}
@@ -83,8 +83,8 @@ func (s WorkerStore) ClaimOutbox(ctx context.Context, workspaceID, messageID, ow
 	if now == "" {
 		now = time.Now().UTC().Format(time.RFC3339)
 	}
-	ctx = publicationWorkerContext(ctx, workspaceID, owner)
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", workspaceID).
+	ctx = publicationWorkerContext(ctx, tenantID, owner)
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).
 		Set("status", "sending").Set("next_attempt_at", int64(0)).Set("last_attempt_at", timevalue.Millis(now)).Set("lease_owner", owner).Set("lease_expires_at", timevalue.Millis(publicationLeaseExpiry(now))).
 		SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", timevalue.Millis(now)).
 		Where(query.And(query.Equal("message_id", messageID), publicationDuePredicate(now))).Build()
@@ -101,10 +101,10 @@ func (s WorkerStore) ClaimOutbox(ctx context.Context, workspaceID, messageID, ow
 	}
 	reader := PublicationStore{store: s.store, db: s.db}
 	if count == 0 {
-		value, _, readErr := reader.GetOutbox(ctx, workspaceID, messageID)
+		value, _, readErr := reader.GetOutbox(ctx, tenantID, messageID)
 		return value, false, readErr
 	}
-	value, found, err := reader.GetOutbox(ctx, workspaceID, messageID)
+	value, found, err := reader.GetOutbox(ctx, tenantID, messageID)
 	if err != nil || !found {
 		if err != nil {
 			return publicationmodel.Message{}, false, err
@@ -113,16 +113,16 @@ func (s WorkerStore) ClaimOutbox(ctx context.Context, workspaceID, messageID, ow
 	}
 	return value, true, nil
 }
-func (s WorkerStore) HeartbeatOutbox(ctx context.Context, workspaceID, messageID, leaseOwner string, fencingToken int64, now string) (publicationmodel.Message, error) {
-	workspaceID, err := publicationWorkspaceID(workspaceID)
+func (s WorkerStore) HeartbeatOutbox(ctx context.Context, tenantID, messageID, leaseOwner string, fencingToken int64, now string) (publicationmodel.Message, error) {
+	tenantID, err := publicationTenantID(tenantID)
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
 	if now = strings.TrimSpace(now); now == "" {
 		now = time.Now().UTC().Format(time.RFC3339)
 	}
-	ctx = publicationWorkerContext(ctx, workspaceID, leaseOwner)
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", workspaceID).
+	ctx = publicationWorkerContext(ctx, tenantID, leaseOwner)
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).
 		Set("lease_expires_at", timevalue.Millis(publicationLeaseExpiry(now))).Set("updated_at", timevalue.Millis(now)).
 		Where(publicationPredicate(publicationLeasePredicate(messageID, leaseOwner, fencingToken))).Build()
 	if err != nil {
@@ -135,11 +135,11 @@ func (s WorkerStore) HeartbeatOutbox(ctx context.Context, workspaceID, messageID
 	if count, rowsErr := result.RowsAffected(); rowsErr != nil || count != 1 {
 		return publicationmodel.Message{}, mutation.MutationConflict("runtime_publication", messageID, mutation.MutationConflictLeaseLost, rowsErr)
 	}
-	value, _, err := (PublicationStore{store: s.store, db: s.db}).GetOutbox(ctx, workspaceID, messageID)
+	value, _, err := (PublicationStore{store: s.store, db: s.db}).GetOutbox(ctx, tenantID, messageID)
 	return value, err
 }
-func (s WorkerStore) UpdateOutboxStatus(ctx context.Context, workspaceID, messageID, leaseOwner string, fencingToken int64, status, responseRef, errorText, now string) (publicationmodel.Message, error) {
-	workspaceID, err := publicationWorkspaceID(workspaceID)
+func (s WorkerStore) UpdateOutboxStatus(ctx context.Context, tenantID, messageID, leaseOwner string, fencingToken int64, status, responseRef, errorText, now string) (publicationmodel.Message, error) {
+	tenantID, err := publicationTenantID(tenantID)
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
@@ -147,8 +147,8 @@ func (s WorkerStore) UpdateOutboxStatus(ctx context.Context, workspaceID, messag
 	if messageID == "" || now == "" {
 		return publicationmodel.Message{}, fmt.Errorf("Runtime publication update identity is required")
 	}
-	ctx = publicationWorkerContext(ctx, workspaceID, leaseOwner)
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", workspaceID).
+	ctx = publicationWorkerContext(ctx, tenantID, leaseOwner)
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).
 		Set("status", strings.TrimSpace(status)).Set("response_ref", strings.TrimSpace(responseRef)).Set("error", strings.TrimSpace(errorText)).Set("next_attempt_at", int64(0)).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", timevalue.Millis(now)).
 		Where(publicationPredicate(publicationLeasePredicate(messageID, leaseOwner, fencingToken))).Build()
 	if err != nil {
@@ -161,7 +161,7 @@ func (s WorkerStore) UpdateOutboxStatus(ctx context.Context, workspaceID, messag
 	if count, rowsErr := result.RowsAffected(); rowsErr != nil || count == 0 {
 		return publicationmodel.Message{}, mutation.MutationConflict("runtime_publication", messageID, mutation.MutationConflictLeaseLost, rowsErr)
 	}
-	value, found, err := (PublicationStore{store: s.store, db: s.db}).GetOutbox(ctx, workspaceID, messageID)
+	value, found, err := (PublicationStore{store: s.store, db: s.db}).GetOutbox(ctx, tenantID, messageID)
 	if err != nil || !found {
 		if err != nil {
 			return publicationmodel.Message{}, err
@@ -170,8 +170,8 @@ func (s WorkerStore) UpdateOutboxStatus(ctx context.Context, workspaceID, messag
 	}
 	return value, nil
 }
-func (s WorkerStore) ScheduleOutboxRetry(ctx context.Context, workspaceID, messageID, leaseOwner string, fencingToken int64, delaySeconds int, errorText, now string) (publicationmodel.Message, error) {
-	workspaceID, err := publicationWorkspaceID(workspaceID)
+func (s WorkerStore) ScheduleOutboxRetry(ctx context.Context, tenantID, messageID, leaseOwner string, fencingToken int64, delaySeconds int, errorText, now string) (publicationmodel.Message, error) {
+	tenantID, err := publicationTenantID(tenantID)
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
@@ -187,9 +187,9 @@ func (s WorkerStore) ScheduleOutboxRetry(ctx context.Context, workspaceID, messa
 		return publicationmodel.Message{}, fmt.Errorf("Runtime publication retry time is invalid: %w", err)
 	}
 	now = parsed.UTC().Format(time.RFC3339)
-	ctx = publicationWorkerContext(ctx, workspaceID, leaseOwner)
+	ctx = publicationWorkerContext(ctx, tenantID, leaseOwner)
 	next := parsed.Add(time.Duration(delaySeconds) * time.Second).Format(time.RFC3339)
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", workspaceID).
+	queryValue, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).
 		Set("status", "queued").Set("error", strings.TrimSpace(errorText)).SetExpression("attempt_count", query.Add(query.Column("attempt_count"), query.Value(1))).Set("next_attempt_at", timevalue.Millis(next)).Set("last_attempt_at", timevalue.Millis(now)).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", timevalue.Millis(now)).
 		Where(publicationPredicate(publicationLeasePredicate(messageID, leaseOwner, fencingToken))).Build()
 	if err != nil {
@@ -202,7 +202,7 @@ func (s WorkerStore) ScheduleOutboxRetry(ctx context.Context, workspaceID, messa
 	if count, rowsErr := result.RowsAffected(); rowsErr != nil || count == 0 {
 		return publicationmodel.Message{}, mutation.MutationConflict("runtime_publication", messageID, mutation.MutationConflictLeaseLost, rowsErr)
 	}
-	value, found, err := (PublicationStore{store: s.store, db: s.db}).GetOutbox(ctx, workspaceID, messageID)
+	value, found, err := (PublicationStore{store: s.store, db: s.db}).GetOutbox(ctx, tenantID, messageID)
 	if err != nil || !found {
 		if err != nil {
 			return publicationmodel.Message{}, err
@@ -214,8 +214,8 @@ func (s WorkerStore) ScheduleOutboxRetry(ctx context.Context, workspaceID, messa
 
 var _ publicationrepository.WorkerRepository = WorkerStore{}
 
-func publicationWorkerContext(ctx context.Context, workspaceID, actorID string) context.Context {
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(workspaceID))
+func publicationWorkerContext(ctx context.Context, tenantID, actorID string) context.Context {
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(tenantID))
 	if actorID = strings.TrimSpace(actorID); actorID != "" {
 		ctx = requestcontext.WithActorID(ctx, actorID)
 	}

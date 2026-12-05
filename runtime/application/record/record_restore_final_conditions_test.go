@@ -36,14 +36,14 @@ func restoreFinalService(object definitionmodel.ObjectSchema, repository *restor
 }
 
 func TestRestoreAuthorizationSchedulerAndOptionalDependencyEdges(t *testing.T) {
-	if _, err := (&RecordRestoreApplicationService{}).Restore(t.Context(), "customer", "customer-1", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := (&RecordRestoreApplicationService{}).Restore(t.Context(), "customer", "customer-1", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	timerObject := restoreFinalObject()
 	timerObject.Key = "record_timer"
 	timerObject.Config = map[string]any{"record_timer_runtime": true}
 	service := restoreFinalService(timerObject, restoreFinalRepository(map[string]any{"status": "deleted", "deleted_at": "now", "deleted_by": "user-1"}))
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if _, err := service.Restore(t.Context(), "record_timer", "timer-1", principal); apperror.CodeOf(err) != "backend.record_timer.runtime_api_required" {
 		t.Fatalf("record timer err=%v", err)
 	}
@@ -58,7 +58,7 @@ func TestRestoreAuthorizationSchedulerAndOptionalDependencyEdges(t *testing.T) {
 }
 
 func TestRestoreNormalizationWritableAndValidationFailures(t *testing.T) {
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	object := restoreFinalObject()
 	service := restoreFinalService(object, restoreFinalRepository(map[string]any{
 		"status": "deleted", "deleted_at": "now", "deleted_by": "user-1", "unknown": "value",
@@ -67,7 +67,7 @@ func TestRestoreNormalizationWritableAndValidationFailures(t *testing.T) {
 		t.Fatalf("normalize err=%v", err)
 	}
 
-	restricted := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "status", Write: false}}})
+	restricted := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "status", Write: false}}})
 	service = restoreFinalService(object, restoreFinalRepository(map[string]any{"status": "deleted", "deleted_at": "now", "deleted_by": "user-1"}))
 	if _, err := service.Restore(t.Context(), "customer", "customer-1", restricted); err != nil {
 		t.Fatalf("field policy blocked an authorized restore: %v", err)

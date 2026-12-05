@@ -49,10 +49,10 @@ func (a agentTaskKnowledgeAdapter) retrieve(ctx context.Context, operation, libr
 	if a.source == nil || strings.TrimSpace(a.runtimeID) == "" {
 		return agentapplication.AgentToolKnowledgeResult{}, apperror.New(apperror.KindUnavailable, "agent.tool.knowledge_unavailable", nil, nil)
 	}
-	if !p.Known || p.WorkspaceID == "" || p.UserID == "" || p.RoleKey == "" {
+	if !p.Known || p.TenantID == "" || p.UserID == "" || p.RoleKey == "" {
 		return agentapplication.AgentToolKnowledgeResult{}, apperror.New(apperror.KindForbidden, "agent.tool.knowledge_identity_denied", nil, nil)
 	}
-	authority := knowledgesdk.Authority{Known: true, RuntimeID: a.runtimeID, WorkspaceID: p.WorkspaceID, UserID: p.UserID, RoleKey: p.RoleKey}
+	authority := knowledgesdk.Authority{Known: true, RuntimeID: a.runtimeID, TenantID: p.TenantID, UserID: p.UserID, RoleKey: p.RoleKey}
 	var result knowledgesdk.Result
 	var err error
 	if operation == "search" {

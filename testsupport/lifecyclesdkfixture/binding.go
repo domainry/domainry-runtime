@@ -63,10 +63,10 @@ func newMemoryArtifactContent() *memoryArtifactContent {
 	return &memoryArtifactContent{values: map[string][]byte{}}
 }
 
-func (s *memoryArtifactContent) PutImmutable(_ context.Context, workspaceID, key string, content []byte) (lifecyclecontract.ArtifactContentInfo, error) {
+func (s *memoryArtifactContent) PutImmutable(_ context.Context, tenantID, key string, content []byte) (lifecyclecontract.ArtifactContentInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	identity := workspaceID + "\x00" + key
+	identity := tenantID + "\x00" + key
 	if existing, found := s.values[identity]; found && !bytes.Equal(existing, content) {
 		return lifecyclecontract.ArtifactContentInfo{}, fmt.Errorf("artifact content identity conflict")
 	}
@@ -75,20 +75,20 @@ func (s *memoryArtifactContent) PutImmutable(_ context.Context, workspaceID, key
 	return lifecyclecontract.ArtifactContentInfo{Reference: key, SHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
 }
 
-func (s *memoryArtifactContent) Open(_ context.Context, workspaceID, key string) (io.ReadCloser, error) {
+func (s *memoryArtifactContent) Open(_ context.Context, tenantID, key string) (io.ReadCloser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	content, found := s.values[workspaceID+"\x00"+key]
+	content, found := s.values[tenantID+"\x00"+key]
 	if !found {
 		return nil, lifecyclecontract.ErrArtifactContentNotFound
 	}
 	return io.NopCloser(bytes.NewReader(append([]byte(nil), content...))), nil
 }
 
-func (s *memoryArtifactContent) Stat(_ context.Context, workspaceID, key string) (lifecyclecontract.ArtifactContentInfo, error) {
+func (s *memoryArtifactContent) Stat(_ context.Context, tenantID, key string) (lifecyclecontract.ArtifactContentInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	content, found := s.values[workspaceID+"\x00"+key]
+	content, found := s.values[tenantID+"\x00"+key]
 	if !found {
 		return lifecyclecontract.ArtifactContentInfo{}, lifecyclecontract.ErrArtifactContentNotFound
 	}
@@ -96,10 +96,10 @@ func (s *memoryArtifactContent) Stat(_ context.Context, workspaceID, key string)
 	return lifecyclecontract.ArtifactContentInfo{Reference: key, SHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
 }
 
-func (s *memoryArtifactContent) Delete(_ context.Context, workspaceID, key string) error {
+func (s *memoryArtifactContent) Delete(_ context.Context, tenantID, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.values, workspaceID+"\x00"+key)
+	delete(s.values, tenantID+"\x00"+key)
 	return nil
 }
 

@@ -30,8 +30,8 @@ type TableVerification struct {
 	TargetSampleDigest      string `json:"target_sample_digest"`
 	SourceDuplicateRows     int64  `json:"source_duplicate_rows"`
 	TargetDuplicateRows     int64  `json:"target_duplicate_rows"`
-	SourceInvalidWorkspaces int64  `json:"source_invalid_workspace_rows"`
-	TargetInvalidWorkspaces int64  `json:"target_invalid_workspace_rows"`
+	SourceInvalidTenants    int64  `json:"source_invalid_tenant_rows"`
+	TargetInvalidTenants    int64  `json:"target_invalid_tenant_rows"`
 	SourceInvalidReferences int64  `json:"source_invalid_reference_rows"`
 	TargetInvalidReferences int64  `json:"target_invalid_reference_rows"`
 	Current                 bool   `json:"current"`
@@ -43,7 +43,7 @@ type tableVerificationFacts struct {
 	digest            string
 	sampleDigest      string
 	duplicateRows     int64
-	invalidWorkspaces int64
+	invalidTenants    int64
 	invalidReferences int64
 }
 
@@ -61,7 +61,7 @@ func (c Copier) Verify(ctx context.Context) (VerificationReport, error) {
 		if err != nil {
 			return report, err
 		}
-		current := sourceFacts.rows == targetFacts.rows && sourceFacts.keys == targetFacts.keys && sourceFacts.digest == targetFacts.digest && sourceFacts.sampleDigest == targetFacts.sampleDigest && sourceFacts.duplicateRows == 0 && targetFacts.duplicateRows == 0 && sourceFacts.invalidWorkspaces == 0 && targetFacts.invalidWorkspaces == 0 && sourceFacts.invalidReferences == 0 && targetFacts.invalidReferences == 0
+		current := sourceFacts.rows == targetFacts.rows && sourceFacts.keys == targetFacts.keys && sourceFacts.digest == targetFacts.digest && sourceFacts.sampleDigest == targetFacts.sampleDigest && sourceFacts.duplicateRows == 0 && targetFacts.duplicateRows == 0 && sourceFacts.invalidTenants == 0 && targetFacts.invalidTenants == 0 && sourceFacts.invalidReferences == 0 && targetFacts.invalidReferences == 0
 		report.Tables = append(report.Tables, TableVerification{
 			Name:       tablePlan.Name,
 			SourceRows: sourceFacts.rows, TargetRows: targetFacts.rows,
@@ -69,7 +69,7 @@ func (c Copier) Verify(ctx context.Context) (VerificationReport, error) {
 			SourceDigest: sourceFacts.digest, TargetDigest: targetFacts.digest,
 			SourceSampleDigest: sourceFacts.sampleDigest, TargetSampleDigest: targetFacts.sampleDigest,
 			SourceDuplicateRows: sourceFacts.duplicateRows, TargetDuplicateRows: targetFacts.duplicateRows,
-			SourceInvalidWorkspaces: sourceFacts.invalidWorkspaces, TargetInvalidWorkspaces: targetFacts.invalidWorkspaces,
+			SourceInvalidTenants: sourceFacts.invalidTenants, TargetInvalidTenants: targetFacts.invalidTenants,
 			SourceInvalidReferences: sourceFacts.invalidReferences, TargetInvalidReferences: targetFacts.invalidReferences,
 			Current: current,
 		})
@@ -114,9 +114,9 @@ func (c Copier) digestTable(ctx context.Context, db *sql.DB, engine Engine, sche
 				return tableVerificationFacts{}, err
 			}
 		}
-		workspaceIndex := indexOf(columns, "workspace_id")
-		if tablePlan.WorkspaceScoped && (workspaceIndex < 0 || strings.TrimSpace(fmt.Sprint(values[workspaceIndex])) == "") {
-			facts.invalidWorkspaces++
+		tenantIndex := indexOf(columns, "tenant_id")
+		if tablePlan.TenantScoped && (tenantIndex < 0 || strings.TrimSpace(fmt.Sprint(values[tenantIndex])) == "") {
+			facts.invalidTenants++
 		}
 		row := canonicalRow(values)
 		facts.digest = rollDigest(facts.digest, row)

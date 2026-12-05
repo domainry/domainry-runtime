@@ -53,14 +53,14 @@ func TestReportSnapshotFailureAndNotificationAreAtomic(t *testing.T) {
 
 	seed := beginReportSnapshot(t, snapshots, "seed")
 	event := reportNotificationEvent("report-failed-seed", "report-snapshot:shared:failed")
-	if err := committer.FailReportSnapshotWithNotification(t.Context(), reportsdkpersistence.SnapshotFailRequest{WorkspaceID: seed.WorkspaceID, ID: seed.ID, ExpectedStatus: "refreshing", ErrorCode: "backend.report.snapshot_refresh_failed", LeaseOwner: seed.LeaseOwner, FencingToken: seed.FencingToken}, event); err != nil {
+	if err := committer.FailReportSnapshotWithNotification(t.Context(), reportsdkpersistence.SnapshotFailRequest{TenantID: seed.TenantID, ID: seed.ID, ExpectedStatus: "refreshing", ErrorCode: "backend.report.snapshot_refresh_failed", LeaseOwner: seed.LeaseOwner, FencingToken: seed.FencingToken}, event); err != nil {
 		t.Fatal(err)
 	}
 	assertReportSnapshotStatus(t, store, seed.ID, "failed")
 
 	rollback := beginReportSnapshot(t, snapshots, "failed-rollback")
 	duplicate := reportNotificationEvent("report-failed-duplicate", event.SourceEventID)
-	if err := committer.FailReportSnapshotWithNotification(t.Context(), reportsdkpersistence.SnapshotFailRequest{WorkspaceID: rollback.WorkspaceID, ID: rollback.ID, ExpectedStatus: "refreshing", ErrorCode: "backend.report.snapshot_refresh_failed", LeaseOwner: rollback.LeaseOwner, FencingToken: rollback.FencingToken}, duplicate); err == nil {
+	if err := committer.FailReportSnapshotWithNotification(t.Context(), reportsdkpersistence.SnapshotFailRequest{TenantID: rollback.TenantID, ID: rollback.ID, ExpectedStatus: "refreshing", ErrorCode: "backend.report.snapshot_refresh_failed", LeaseOwner: rollback.LeaseOwner, FencingToken: rollback.FencingToken}, duplicate); err == nil {
 		t.Fatal("expected duplicate notification identity to roll failure back")
 	}
 	assertReportSnapshotStatus(t, store, rollback.ID, "refreshing")
@@ -124,7 +124,7 @@ func openReportSnapshotRepository(t *testing.T, store *database.RuntimeStore) re
 func beginReportSnapshot(t *testing.T, snapshots reportsdkpersistence.SnapshotRepository, key string) reportsdkpersistence.Snapshot {
 	t.Helper()
 	claim, err := snapshots.Claim(t.Context(), reportsdkpersistence.SnapshotBeginRequest{
-		WorkspaceID: "workspace-a", ReportKey: "revenue", AccessScopeHash: "scope", IdempotencyKey: key, StartedAt: "2026-07-28T00:00:00Z", LeaseOwner: "worker-" + key, LeaseExpiresAt: "2026-07-28T00:02:00Z",
+		TenantID: "tenant-a", ReportKey: "revenue", AccessScopeHash: "scope", IdempotencyKey: key, StartedAt: "2026-07-28T00:00:00Z", LeaseOwner: "worker-" + key, LeaseExpiresAt: "2026-07-28T00:02:00Z",
 	})
 	if err != nil || claim.Disposition != reportsdkpersistence.SnapshotClaimAcquired {
 		t.Fatalf("claim=%+v err=%v", claim, err)
@@ -134,7 +134,7 @@ func beginReportSnapshot(t *testing.T, snapshots reportsdkpersistence.SnapshotRe
 
 func reportNotificationEvent(id, sourceID string) notificationmodel.NotificationEvent {
 	return notificationmodel.NotificationEvent{
-		EventID: id, WorkspaceID: "workspace-a", Source: "report", SourceEventID: sourceID, EventType: "report.snapshot.completed",
+		EventID: id, TenantID: "tenant-a", Source: "report", SourceEventID: sourceID, EventType: "report.snapshot.completed",
 		Category: "long_task", Severity: "info", RecipientUserIDs: []string{"user-1"},
 		SubjectType: "report", SubjectID: "revenue", OccurredAt: "2026-07-28T01:00:00Z", Status: "queued",
 		CreatedAt: "2026-07-28T01:00:00Z", UpdatedAt: "2026-07-28T01:00:00Z",

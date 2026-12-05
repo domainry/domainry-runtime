@@ -36,7 +36,7 @@ func (c *UploadArtifactCleaner) ExpireUploadReferences(ctx context.Context, now 
 		return 0, nil
 	}
 	cutoff := now.Add(-7 * 24 * time.Hour).UTC().UnixMilli()
-	queryValue, args, buildErr := query.NewSelectBuilder(c.store.SQLRenderer, "download_task").Columns("workspace_id", "id").
+	queryValue, args, buildErr := query.NewSelectBuilder(c.store.SQLRenderer, "download_task").Columns("tenant_id", "id").
 		Where(query.And(query.Equal("token_status", "active"), query.LessThanOrEqual("updated_at", cutoff))).
 		OrderBy(query.Ascending("updated_at"), query.Ascending("id")).Limit(limit).Build()
 	if buildErr != nil {
@@ -46,11 +46,11 @@ func (c *UploadArtifactCleaner) ExpireUploadReferences(ctx context.Context, now 
 	if err != nil {
 		return 0, err
 	}
-	type identity struct{ workspaceID, id string }
+	type identity struct{ tenantID, id string }
 	identities := []identity{}
 	for rows.Next() {
 		var item identity
-		if err := rows.Scan(&item.workspaceID, &item.id); err != nil {
+		if err := rows.Scan(&item.tenantID, &item.id); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
@@ -63,7 +63,7 @@ func (c *UploadArtifactCleaner) ExpireUploadReferences(ctx context.Context, now 
 	_ = rows.Close()
 	expired := 0
 	for _, item := range identities {
-		update, updateArgs, buildErr := query.NewWorkspaceUpdateBuilder(c.store.SQLRenderer, "download_task", item.workspaceID).
+		update, updateArgs, buildErr := query.NewTenantUpdateBuilder(c.store.SQLRenderer, "download_task", item.tenantID).
 			Set("token_status", "expired").Set("status", "expired").Set("file_name", "").Set("updated_at", now.UTC().UnixMilli()).
 			Where(query.And(query.Equal("id", item.id), query.Equal("token_status", "active"))).Build()
 		if buildErr != nil {

@@ -58,7 +58,7 @@ func referenceFailureService(repository *referenceFailureRepository, objects map
 
 func TestReferenceServiceFailureAndEmptyAggregationMatrix(t *testing.T) {
 	customer := definitionmodel.ObjectSchema{Key: "customer"}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	for _, test := range []struct {
 		name       string
 		repository *referenceFailureRepository
@@ -113,7 +113,7 @@ func TestReferenceServiceCountsSkipsAndPropagatesListFailure(t *testing.T) {
 func TestRelatedServiceFailureDependenciesAndHelpers(t *testing.T) {
 	customer := definitionmodel.ObjectSchema{Key: "customer"}
 	order := definitionmodel.ObjectSchema{Key: "order", Fields: []definitionmodel.FieldSchema{{Key: "customer_id", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "customer"}}}}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	objects := map[string]definitionmodel.ObjectSchema{"customer": customer, "order": order}
 	allowed := true
 	for _, repository := range []*referenceFailureRepository{

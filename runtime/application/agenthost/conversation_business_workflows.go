@@ -152,7 +152,7 @@ func (h *ConversationBusinessHost) GetBusinessWorkflow(ctx context.Context, q ag
 		return state, conversationBusinessReadError(err)
 	}
 	process := detail.Process
-	if process.ProcessID != q.ProcessID || process.WorkflowKey != q.WorkflowKey || process.WorkspaceID != a.WorkspaceID {
+	if process.ProcessID != q.ProcessID || process.WorkflowKey != q.WorkflowKey || process.TenantID != a.TenantID {
 		return state, conversationBusinessError("forbidden")
 	}
 	state = agentsdk.ConversationWorkflowState{WorkflowKey: process.WorkflowKey, ProcessID: process.ProcessID, Name: process.WorkflowName, Status: process.Status, CurrentSteps: []string{}, CurrentStepCount: len(process.CurrentNodeIDs), UpdatedAt: process.UpdatedAt, CompletedAt: process.CompletedAt}
@@ -202,7 +202,7 @@ func (h *ConversationBusinessHost) RevalidateBusinessWorkflow(ctx context.Contex
 }
 
 func (h *ConversationBusinessHost) revalidateBusinessWorkflow(ctx context.Context, e agentsdk.ConversationBusinessEvidence, a agentsdk.ConversationAuthority, resultRead bool) error {
-	if e.Version != 1 || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, a.RuntimeID, a.WorkspaceID, a.UserID}) {
+	if e.Version != 1 || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, a.RuntimeID, a.TenantID, a.UserID}) {
 		return conversationBusinessError("forbidden")
 	}
 	if e.Operation == "workflow_start" {

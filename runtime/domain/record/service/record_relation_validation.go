@@ -153,7 +153,7 @@ func RecordPlannedRelations(ctx context.Context) map[string]map[string]recordmod
 			// Planned parents need the same ownership facts as persisted rows
 			// when a child's relation-path data scope is evaluated.
 			result[objectKey][recordID] = recordmodel.Record{
-				WorkspaceID: record.WorkspaceID,
+				TenantID:    record.TenantID,
 				Deleted:     record.Deleted,
 				RecordID:    record.RecordID,
 				OwnerUserID: record.OwnerUserID,
@@ -238,7 +238,7 @@ func (s *RecordRelationValidator) Validate(ctx context.Context, object definitio
 			}
 			continue
 		}
-		record, found, err := s.repository.GetRecord(ctx, principal.WorkspaceID, targetObject, recordID)
+		record, found, err := s.repository.GetRecord(ctx, principal.TenantID, targetObject, recordID)
 		if err != nil {
 			return recordInternalError("check relation field", err)
 		}

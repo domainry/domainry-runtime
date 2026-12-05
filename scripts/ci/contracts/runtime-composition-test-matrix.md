@@ -12,7 +12,7 @@ neighboring repository checkouts.
 | Identity → Action → Notification → Audit | authorization deny, transactional rollback, replay/concurrency idempotency, outbox delivery, recipient isolation, cold restart | repeated under race detector |
 | Identity → Action → Workflow → Record | action-scoped authorization and durable workflow continuation | repeated under race detector |
 | Report → Data Exchange | canonical export submission plus paged/finalized projection | covered by full suite |
-| Integration/HTTP workspace boundary | event replay and cross-workspace denial with audit evidence | repeated under race detector |
+| Integration/HTTP tenant boundary | event replay and cross-tenant denial with audit evidence | repeated under race detector |
 | Failure/recovery | SaaS owner workers stay disabled; Runtime trigger ownership is isolated; permission reconciliation compensates an earlier owner | real-dialect locks plus full related action/transaction/workflow/outbox/operations packages |
 
 The PR profile is `scripts/ci/verify_runtime_composition.sh pr`. The heavy

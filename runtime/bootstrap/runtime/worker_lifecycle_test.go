@@ -196,7 +196,7 @@ func TestWorkflowContinuationWorkerProcessesImmediateQueue(t *testing.T) {
 		if limit != 7 {
 			t.Errorf("limit = %d, want 7", limit)
 		}
-		if !principal.Known || !principal.SystemScope.Valid() || principal.WorkspaceID != principalmodel.InstallationWorkspaceID {
+		if !principal.Known || !principal.SystemScope.Valid() || principal.TenantID != principalmodel.InstallationTenantID {
 			t.Errorf("principal = %#v, want governed system principal", principal)
 		}
 		called <- struct{}{}
@@ -232,7 +232,7 @@ func TestWorkflowContinuationWorkerExecutesCommittedLocator(t *testing.T) {
 			return workflowmodel.WorkflowProcessResult{Processed: 1}, nil
 		},
 	)
-	locator := workflowapplication.WorkflowContinuationLocator{WorkspaceID: "workspace-a", ExecutionID: "execution-a"}
+	locator := workflowapplication.WorkflowContinuationLocator{TenantID: "tenant-a", ExecutionID: "execution-a"}
 	wakeups <- locator
 	select {
 	case got := <-executed:

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestKnownPrincipalLiteralsDeclareWorkspaceOrSystemScope(t *testing.T) {
+func TestKnownPrincipalLiteralsDeclareTenantOrSystemScope(t *testing.T) {
 	root := runtimeRoot(t)
 	files, err := productionGoFiles(root)
 	if err != nil {
@@ -43,7 +43,7 @@ func TestKnownPrincipalLiteralsDeclareWorkspaceOrSystemScope(t *testing.T) {
 			if !ok || !isIdentityPrincipalLiteral(literal.Type, aliases) {
 				return true
 			}
-			known, workspace, system := false, false, false
+			known, tenant, system := false, false, false
 			for _, element := range literal.Elts {
 				field, ok := element.(*ast.KeyValueExpr)
 				if !ok {
@@ -57,16 +57,16 @@ func TestKnownPrincipalLiteralsDeclareWorkspaceOrSystemScope(t *testing.T) {
 				case "Known":
 					value, _ := field.Value.(*ast.Ident)
 					known = value != nil && value.Name == "true"
-				case "WorkspaceID":
-					workspace = true
+				case "TenantID":
+					tenant = true
 				case "SystemScope":
 					system = true
 				}
 			}
-			if known && !workspace && !system {
+			if known && !tenant && !system {
 				position := set.Position(literal.Pos())
 				relative, _ := filepath.Rel(root, position.Filename)
-				t.Errorf("known Principal literal must declare WorkspaceID or explicit SystemScope: %s:%d", filepath.ToSlash(relative), position.Line)
+				t.Errorf("known Principal literal must declare TenantID or explicit SystemScope: %s:%d", filepath.ToSlash(relative), position.Line)
 			}
 			return true
 		})

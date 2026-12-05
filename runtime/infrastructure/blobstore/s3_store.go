@@ -145,8 +145,8 @@ func (store *S3Store) Stage(ctx context.Context, request runtimefile.BlobStageRe
 	if err := ctx.Err(); err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
-	request.WorkspaceID, request.StageID = strings.TrimSpace(request.WorkspaceID), strings.TrimSpace(request.StageID)
-	if request.WorkspaceID == "" || request.StageID == "" || request.Content == nil || request.MaxBytes < 1 {
+	request.TenantID, request.StageID = strings.TrimSpace(request.TenantID), strings.TrimSpace(request.StageID)
+	if request.TenantID == "" || request.StageID == "" || request.Content == nil || request.MaxBytes < 1 {
 		return runtimefile.BlobInfo{}, errors.New("Runtime S3 blob stage request is invalid")
 	}
 	file, digest, size, err := spoolS3Blob(ctx, request.Content, request.MaxBytes)
@@ -159,7 +159,7 @@ func (store *S3Store) Stage(ctx context.Context, request runtimefile.BlobStageRe
 	}()
 	stageDigest := sha256.Sum256([]byte(request.StageID))
 	stageKey := "stage-" + hex.EncodeToString(stageDigest[:16])
-	objectKey := store.stageObjectKey(request.WorkspaceID, stageKey)
+	objectKey := store.stageObjectKey(request.TenantID, stageKey)
 	metadata := s3BlobMetadata(digest, size)
 	_, err = store.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(store.bucket), Key: aws.String(objectKey), Body: file,
@@ -171,13 +171,13 @@ func (store *S3Store) Stage(ctx context.Context, request runtimefile.BlobStageRe
 		if s3PreconditionFailed(err) {
 			return runtimefile.BlobInfo{}, runtimefile.ErrBlobIdentityConflict
 		}
-		existing, statErr := store.statObject(ctx, request.WorkspaceID, stageKey, objectKey)
+		existing, statErr := store.statObject(ctx, request.TenantID, stageKey, objectKey)
 		if statErr == nil && existing.ContentSHA256 == digest && existing.Size == size {
 			return existing, nil
 		}
 		return runtimefile.BlobInfo{}, fmt.Errorf("stage Runtime S3 blob: %w", err)
 	}
-	return runtimefile.BlobInfo{WorkspaceID: request.WorkspaceID, BlobKey: stageKey, ContentSHA256: digest, Size: size}, nil
+	return runtimefile.BlobInfo{TenantID: request.TenantID, BlobKey: stageKey, ContentSHA256: digest, Size: size}, nil
 }
 
 func (store *S3Store) Commit(ctx context.Context, request runtimefile.BlobCommitRequest) (result runtimefile.BlobInfo, returnErr error) {
@@ -190,16 +190,16 @@ func (store *S3Store) Commit(ctx context.Context, request runtimefile.BlobCommit
 	if err := ctx.Err(); err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
-	request.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+	request.TenantID = strings.TrimSpace(request.TenantID)
 	request.StageKey = strings.TrimSpace(request.StageKey)
 	request.BlobKey = strings.TrimSpace(request.BlobKey)
 	request.ContentSHA256 = strings.ToLower(strings.TrimSpace(request.ContentSHA256))
-	if request.WorkspaceID == "" || !localStageKeyPattern.MatchString(request.StageKey) || !validLocalBlobKey(request.BlobKey) || localStageKeyPattern.MatchString(request.BlobKey) || !localContentSHA256Pattern.MatchString(request.ContentSHA256) || request.Size < 0 || !strings.Contains(request.BlobKey, request.ContentSHA256) {
+	if request.TenantID == "" || !localStageKeyPattern.MatchString(request.StageKey) || !validLocalBlobKey(request.BlobKey) || localStageKeyPattern.MatchString(request.BlobKey) || !localContentSHA256Pattern.MatchString(request.ContentSHA256) || request.Size < 0 || !strings.Contains(request.BlobKey, request.ContentSHA256) {
 		return runtimefile.BlobInfo{}, errors.New("Runtime S3 blob commit request is invalid")
 	}
-	stageObjectKey := store.stageObjectKey(request.WorkspaceID, request.StageKey)
-	destinationKey := store.blobObjectKey(request.WorkspaceID, request.BlobKey)
-	staged, err := store.statObject(ctx, request.WorkspaceID, request.StageKey, stageObjectKey)
+	stageObjectKey := store.stageObjectKey(request.TenantID, request.StageKey)
+	destinationKey := store.blobObjectKey(request.TenantID, request.BlobKey)
+	staged, err := store.statObject(ctx, request.TenantID, request.StageKey, stageObjectKey)
 	if err != nil {
 		if errors.Is(err, runtimefile.ErrBlobNotFound) {
 			return store.resolveCommittedBlob(ctx, request)
@@ -254,7 +254,7 @@ func (store *S3Store) Commit(ctx context.Context, request runtimefile.BlobCommit
 		}
 		return runtimefile.BlobInfo{}, fmt.Errorf("commit Runtime S3 blob: %w", putErr)
 	}
-	committed, err := store.statObject(ctx, request.WorkspaceID, request.BlobKey, destinationKey)
+	committed, err := store.statObject(ctx, request.TenantID, request.BlobKey, destinationKey)
 	if err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
@@ -268,7 +268,7 @@ func (store *S3Store) Commit(ctx context.Context, request runtimefile.BlobCommit
 }
 
 func (store *S3Store) resolveCommittedBlob(ctx context.Context, request runtimefile.BlobCommitRequest) (runtimefile.BlobInfo, error) {
-	existing, err := store.statObject(ctx, request.WorkspaceID, request.BlobKey, store.blobObjectKey(request.WorkspaceID, request.BlobKey))
+	existing, err := store.statObject(ctx, request.TenantID, request.BlobKey, store.blobObjectKey(request.TenantID, request.BlobKey))
 	if errors.Is(err, runtimefile.ErrBlobNotFound) {
 		return runtimefile.BlobInfo{}, runtimefile.ErrBlobIdentityConflict
 	}
@@ -281,7 +281,7 @@ func (store *S3Store) resolveCommittedBlob(ctx context.Context, request runtimef
 	return existing, nil
 }
 
-func (store *S3Store) Open(ctx context.Context, workspaceID, blobKey string) (reader io.ReadCloser, returnErr error) {
+func (store *S3Store) Open(ctx context.Context, tenantID, blobKey string) (reader io.ReadCloser, returnErr error) {
 	started := time.Now()
 	defer func() {
 		telemetry.RecordDependencyCall(ctx, telemetry.DependencyCall{
@@ -289,7 +289,7 @@ func (store *S3Store) Open(ctx context.Context, workspaceID, blobKey string) (re
 			Input: map[string]any{"blob_hash": localDiagnosticHash(blobKey)},
 		}, telemetry.DependencyResult{Output: map[string]any{"opened": reader != nil}, Err: returnErr}, time.Since(started))
 	}()
-	objectKey, err := store.objectKey(workspaceID, blobKey)
+	objectKey, err := store.objectKey(tenantID, blobKey)
 	if err != nil {
 		return nil, err
 	}
@@ -300,26 +300,26 @@ func (store *S3Store) Open(ctx context.Context, workspaceID, blobKey string) (re
 	if err != nil {
 		return nil, fmt.Errorf("open Runtime S3 blob: %w", err)
 	}
-	if _, validErr := s3BlobInfo(strings.TrimSpace(workspaceID), strings.TrimSpace(blobKey), output.ContentLength, output.Metadata, time.Time{}); validErr != nil {
+	if _, validErr := s3BlobInfo(strings.TrimSpace(tenantID), strings.TrimSpace(blobKey), output.ContentLength, output.Metadata, time.Time{}); validErr != nil {
 		_ = output.Body.Close()
 		return nil, validErr
 	}
 	return output.Body, nil
 }
 
-func (store *S3Store) Stat(ctx context.Context, workspaceID, blobKey string) (result runtimefile.BlobInfo, returnErr error) {
+func (store *S3Store) Stat(ctx context.Context, tenantID, blobKey string) (result runtimefile.BlobInfo, returnErr error) {
 	started := time.Now()
 	defer func() {
 		recordS3BlobCall(ctx, "stat", map[string]any{"blob_hash": localDiagnosticHash(blobKey)}, result, started, returnErr)
 	}()
-	objectKey, err := store.objectKey(workspaceID, blobKey)
+	objectKey, err := store.objectKey(tenantID, blobKey)
 	if err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
-	return store.statObject(ctx, strings.TrimSpace(workspaceID), strings.TrimSpace(blobKey), objectKey)
+	return store.statObject(ctx, strings.TrimSpace(tenantID), strings.TrimSpace(blobKey), objectKey)
 }
 
-func (store *S3Store) statObject(ctx context.Context, workspaceID, blobKey, objectKey string) (runtimefile.BlobInfo, error) {
+func (store *S3Store) statObject(ctx context.Context, tenantID, blobKey, objectKey string) (runtimefile.BlobInfo, error) {
 	output, err := store.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(store.bucket), Key: aws.String(objectKey)})
 	if s3Missing(err) {
 		return runtimefile.BlobInfo{}, runtimefile.ErrBlobNotFound
@@ -331,10 +331,10 @@ func (store *S3Store) statObject(ctx context.Context, workspaceID, blobKey, obje
 	if output.LastModified != nil {
 		modified = output.LastModified.UTC()
 	}
-	return s3BlobInfo(workspaceID, blobKey, output.ContentLength, output.Metadata, modified)
+	return s3BlobInfo(tenantID, blobKey, output.ContentLength, output.Metadata, modified)
 }
 
-func (store *S3Store) Delete(ctx context.Context, workspaceID, blobKey string) (returnErr error) {
+func (store *S3Store) Delete(ctx context.Context, tenantID, blobKey string) (returnErr error) {
 	started := time.Now()
 	defer func() {
 		telemetry.RecordDependencyCall(ctx, telemetry.DependencyCall{
@@ -342,7 +342,7 @@ func (store *S3Store) Delete(ctx context.Context, workspaceID, blobKey string) (
 			Input: map[string]any{"blob_hash": localDiagnosticHash(blobKey)},
 		}, telemetry.DependencyResult{Err: returnErr}, time.Since(started))
 	}()
-	objectKey, err := store.objectKey(workspaceID, blobKey)
+	objectKey, err := store.objectKey(tenantID, blobKey)
 	if err != nil {
 		return err
 	}
@@ -360,28 +360,28 @@ func (store *S3Store) deleteObject(ctx context.Context, objectKey string) error 
 	return nil
 }
 
-func (store *S3Store) objectKey(workspaceID, blobKey string) (string, error) {
-	workspaceID, blobKey = strings.TrimSpace(workspaceID), strings.TrimSpace(blobKey)
-	if workspaceID == "" || !validLocalBlobKey(blobKey) {
+func (store *S3Store) objectKey(tenantID, blobKey string) (string, error) {
+	tenantID, blobKey = strings.TrimSpace(tenantID), strings.TrimSpace(blobKey)
+	if tenantID == "" || !validLocalBlobKey(blobKey) {
 		return "", errors.New("Runtime S3 blob identity is invalid")
 	}
 	if localStageKeyPattern.MatchString(blobKey) {
-		return store.stageObjectKey(workspaceID, blobKey), nil
+		return store.stageObjectKey(tenantID, blobKey), nil
 	}
-	return store.blobObjectKey(workspaceID, blobKey), nil
+	return store.blobObjectKey(tenantID, blobKey), nil
 }
 
-func (store *S3Store) stageObjectKey(workspaceID, stageKey string) string {
-	return store.workspacePrefix(workspaceID) + "/staging/" + stageKey
+func (store *S3Store) stageObjectKey(tenantID, stageKey string) string {
+	return store.tenantPrefix(tenantID) + "/staging/" + stageKey
 }
 
-func (store *S3Store) blobObjectKey(workspaceID, blobKey string) string {
-	return store.workspacePrefix(workspaceID) + "/blobs/" + blobKey
+func (store *S3Store) blobObjectKey(tenantID, blobKey string) string {
+	return store.tenantPrefix(tenantID) + "/blobs/" + blobKey
 }
 
-func (store *S3Store) workspacePrefix(workspaceID string) string {
-	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID)))
-	return store.prefix + "/workspace-" + hex.EncodeToString(digest[:16])
+func (store *S3Store) tenantPrefix(tenantID string) string {
+	digest := sha256.Sum256([]byte(strings.TrimSpace(tenantID)))
+	return store.prefix + "/tenant-" + hex.EncodeToString(digest[:16])
 }
 
 func spoolS3Blob(ctx context.Context, content io.Reader, maxBytes int64) (*os.File, string, int64, error) {
@@ -416,14 +416,14 @@ func s3BlobMetadata(contentSHA256 string, size int64) map[string]string {
 	return map[string]string{"content-sha256": contentSHA256, "content-size": strconv.FormatInt(size, 10)}
 }
 
-func s3BlobInfo(workspaceID, blobKey string, contentLength *int64, metadata map[string]string, modified time.Time) (runtimefile.BlobInfo, error) {
+func s3BlobInfo(tenantID, blobKey string, contentLength *int64, metadata map[string]string, modified time.Time) (runtimefile.BlobInfo, error) {
 	contentSHA256 := strings.ToLower(strings.TrimSpace(metadata["content-sha256"]))
 	declaredSize, err := strconv.ParseInt(strings.TrimSpace(metadata["content-size"]), 10, 64)
 	size := aws.ToInt64(contentLength)
 	if err != nil || declaredSize < 0 || size != declaredSize || !localContentSHA256Pattern.MatchString(contentSHA256) {
 		return runtimefile.BlobInfo{}, runtimefile.ErrBlobIdentityConflict
 	}
-	return runtimefile.BlobInfo{WorkspaceID: workspaceID, BlobKey: blobKey, ContentSHA256: contentSHA256, Size: size, ModifiedAt: modified}, nil
+	return runtimefile.BlobInfo{TenantID: tenantID, BlobKey: blobKey, ContentSHA256: contentSHA256, Size: size, ModifiedAt: modified}, nil
 }
 
 func s3Missing(err error) bool {

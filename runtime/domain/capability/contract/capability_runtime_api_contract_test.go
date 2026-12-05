@@ -367,7 +367,7 @@ func TestRuntimeAPIContractPublishesBusinessAuditQuery(t *testing.T) {
 		t.Fatalf("unexpected business audit page schema: %+v", document.Schemas["business_audit_event_page"])
 	}
 	if !reflect.DeepEqual(document.Schemas["business_audit_event"].Required,
-		[]string{"id", "workspace_id", "event", "actor_id", "role_key", "summary", "created_at"}) {
+		[]string{"id", "tenant_id", "event", "actor_id", "role_key", "summary", "created_at"}) {
 		t.Fatalf("unexpected business audit schema: %+v", document.Schemas["business_audit_event"])
 	}
 }

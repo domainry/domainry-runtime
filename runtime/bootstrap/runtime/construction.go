@@ -32,7 +32,7 @@ import (
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	notificationpublication "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/notificationpublication"
-	workspaceprovision "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workspaceprovision"
+	tenantprovision "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/tenantprovision"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
@@ -61,7 +61,7 @@ type runtimeConstructionInput struct {
 	publicResources          *publicresourceapplication.Service
 	projectModel             projectmodel.RuntimeModel
 	schemaCapabilities       persistence.RuntimeSchemaCapabilities
-	workspaceRolePolicy      workspaceprovision.WorkspaceBootstrapRolePolicyEvidence
+	tenantRolePolicy         tenantprovision.TenantBootstrapRolePolicyEvidence
 	recordRepository         recordrepository.RecordRepository
 	rateLimiter              ratelimit.Limiter
 	notificationHTTP         *notificationfacade.NotificationApplicationService
@@ -115,7 +115,7 @@ func constructRuntime(input runtimeConstructionInput) *Runtime {
 		projectModel:               input.projectModel,
 		schemaCapabilities:         input.schemaCapabilities,
 		schemaCapabilitiesSelected: true,
-		workspaceRolePolicy:        input.workspaceRolePolicy,
+		tenantRolePolicy:           input.tenantRolePolicy,
 		recordRepo:                 input.recordRepository,
 		rateLimiter:                input.rateLimiter,
 		notificationHTTP:           input.notificationHTTP,

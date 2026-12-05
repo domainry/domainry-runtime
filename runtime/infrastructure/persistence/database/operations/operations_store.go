@@ -79,8 +79,8 @@ func (s OperationsStore) RegisterOperationsCommand(ctx context.Context, receipt 
 	if err := workerplatform.CheckFault(ctx, s.faults, workerplatform.FaultTransactionAfterBegin); err != nil {
 		return operationsmodel.OperationsReceipt{}, "", err
 	}
-	if workspaceID, workspaceErr := principalmodel.NewWorkspaceID(receipt.Command.Scope.WorkspaceID); workspaceErr == nil {
-		if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, workspaceID.String(), sharedoperation.TableName,
+	if tenantID, tenantErr := principalmodel.NewTenantID(receipt.Command.Scope.TenantID); tenantErr == nil {
+		if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, tenantID.String(), sharedoperation.TableName,
 			[]string{"operation_id", "owner", "resource_type", "resource_id", "requested_by"},
 			[]any{receipt.Command.OperationID, receipt.Command.Owner, receipt.Command.Scope.ResourceType, receipt.Command.Scope.ResourceID, receipt.Command.RequestedBy}); err != nil {
 			return operationsmodel.OperationsReceipt{}, "", err
@@ -203,13 +203,13 @@ func (s OperationsStore) UpdateOperationsReceipt(ctx context.Context, receipt op
 		return false, err
 	}
 	record := operationsRecord(receipt)
-	if workspaceID, workspaceErr := principalmodel.NewWorkspaceID(receipt.Command.Scope.WorkspaceID); workspaceErr == nil {
+	if tenantID, tenantErr := principalmodel.NewTenantID(receipt.Command.Scope.TenantID); tenantErr == nil {
 		tx, beginErr := s.database().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 		if beginErr != nil {
 			return false, beginErr
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, workspaceID.String(), sharedoperation.TableName,
+		if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, tenantID.String(), sharedoperation.TableName,
 			[]string{"id", "owner", "resource_type", "resource_id", "requested_by"},
 			[]any{record.ID, record.Owner, record.ResourceType, record.ResourceID, record.RequestedBy}); err != nil {
 			return false, err
@@ -240,13 +240,13 @@ func (s OperationsStore) getRecord(ctx context.Context, filter sharedoperation.R
 }
 
 func operationsRecordFilter(scope operationsmodel.OperationsScope) (sharedoperation.RecordFilter, error) {
-	if workspaceID, err := principalmodel.NewWorkspaceID(scope.WorkspaceID); err == nil {
-		return sharedoperation.RecordFilter{WorkspaceID: workspaceID.String()}, nil
+	if tenantID, err := principalmodel.NewTenantID(scope.TenantID); err == nil {
+		return sharedoperation.RecordFilter{TenantID: tenantID.String()}, nil
 	}
 	if systemPurpose := strings.TrimSpace(scope.SystemPurpose); systemPurpose != "" {
 		return sharedoperation.RecordFilter{SystemPurpose: systemPurpose}, nil
 	}
-	return sharedoperation.RecordFilter{}, fmt.Errorf("operations scope requires workspace_id or system_purpose")
+	return sharedoperation.RecordFilter{}, fmt.Errorf("operations scope requires tenant_id or system_purpose")
 }
 
 func operationsRecord(receipt operationsmodel.OperationsReceipt) sharedoperation.Record {
@@ -268,7 +268,7 @@ func operationsRecord(receipt operationsmodel.OperationsReceipt) sharedoperation
 		finishedAt = receipt.Command.FinishedAt.UTC().Format(time.RFC3339Nano)
 	}
 	return sharedoperation.Record{
-		ID: receipt.Command.ID, OperationID: receipt.Command.OperationID, WorkspaceID: receipt.Command.Scope.WorkspaceID, SystemPurpose: receipt.Command.Scope.SystemPurpose,
+		ID: receipt.Command.ID, OperationID: receipt.Command.OperationID, TenantID: receipt.Command.Scope.TenantID, SystemPurpose: receipt.Command.Scope.SystemPurpose,
 		Owner: receipt.Command.Owner, Kind: receipt.Command.Kind, ActionKey: receipt.Command.ActionKey, ParentOperationID: receipt.Command.ParentOperationID,
 		ResourceType: receipt.Command.Scope.ResourceType, ResourceID: receipt.Command.Scope.ResourceID,
 		IdempotencyKey: receipt.Command.IdempotencyKey, RequestFingerprint: receipt.Command.RequestFingerprint,
@@ -286,7 +286,7 @@ func operationsReceipt(record sharedoperation.Record) (operationsmodel.Operation
 	receipt := operationsmodel.OperationsReceipt{
 		Command: operationsmodel.OperationsCommand{
 			ID: record.ID, OperationID: record.OperationID, Owner: record.Owner, Kind: record.Kind, ActionKey: record.ActionKey, ParentOperationID: record.ParentOperationID,
-			Scope:          operationsmodel.OperationsScope{WorkspaceID: record.WorkspaceID, SystemPurpose: record.SystemPurpose, ResourceType: record.ResourceType, ResourceID: record.ResourceID},
+			Scope:          operationsmodel.OperationsScope{TenantID: record.TenantID, SystemPurpose: record.SystemPurpose, ResourceType: record.ResourceType, ResourceID: record.ResourceID},
 			IdempotencyKey: record.IdempotencyKey, RequestFingerprint: record.RequestFingerprint, RequestedBy: record.RequestedBy,
 			Reason: record.Reason, Reference: record.Reference, Status: operationsmodel.OperationsStatus(record.Status),
 		},

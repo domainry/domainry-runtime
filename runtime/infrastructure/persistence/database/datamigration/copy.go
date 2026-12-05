@@ -240,14 +240,14 @@ func (c Copier) copyBatch(ctx context.Context, tablePlan TablePlan, checkpoint T
 		if err != nil {
 			return 0, checkpoint, fmt.Errorf("convert %s row: %w", tablePlan.Name, err)
 		}
-		if tablePlan.WorkspaceScoped {
-			workspaceIndex := indexOf(columns, "workspace_id")
-			if workspaceIndex < 0 {
-				return 0, checkpoint, fmt.Errorf("workspace-scoped table %s has no workspace_id column", tablePlan.Name)
+		if tablePlan.TenantScoped {
+			tenantIndex := indexOf(columns, "tenant_id")
+			if tenantIndex < 0 {
+				return 0, checkpoint, fmt.Errorf("tenant-scoped table %s has no tenant_id column", tablePlan.Name)
 			}
-			workspace := converted[workspaceIndex]
-			if strings.TrimSpace(fmt.Sprint(workspace)) == "" {
-				return 0, checkpoint, fmt.Errorf("table %s contains a row without workspace_id", tablePlan.Name)
+			tenant := converted[tenantIndex]
+			if strings.TrimSpace(fmt.Sprint(tenant)) == "" {
+				return 0, checkpoint, fmt.Errorf("table %s contains a row without tenant_id", tablePlan.Name)
 			}
 		}
 		if err := upsertPostgresRow(ctx, tx, c.TargetSchema, tablePlan.Name, columns, key, converted); err != nil {

@@ -199,7 +199,7 @@ type RecordImportApplyResult struct {
 type RecordBatchJob struct {
 	ID               int64  `json:"id"`
 	JobID            string `json:"job_id"`
-	WorkspaceID      string `json:"workspace_id"`
+	TenantID         string `json:"tenant_id"`
 	Kind             string `json:"kind"`
 	ObjectKey        string `json:"object_key"`
 	Status           string `json:"status"`
@@ -308,13 +308,13 @@ type TaskAssigneePage struct {
 
 // HTTPFactory receives the authenticated Runtime Engine and returns the
 // project's own router. Runtime mounts it below /api/ and applies its normal
-// authentication, workspace admission, capacity, recovery and CORS layers.
+// authentication, tenant admission, capacity, recovery and CORS layers.
 type HTTPFactory func(Engine) http.Handler
 
 // LongLivedHTTPHandler lets a project-owned router identify streaming requests
 // that must retain client cancellation without inheriting Runtime's ordinary
 // total request and response-write deadlines. Runtime still applies identity,
-// workspace admission, capacity and observability to these requests.
+// tenant admission, capacity and observability to these requests.
 type LongLivedHTTPHandler interface {
 	http.Handler
 	IsLongLivedRequest(*http.Request) bool

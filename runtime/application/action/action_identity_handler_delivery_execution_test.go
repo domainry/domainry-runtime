@@ -90,7 +90,7 @@ type identityHandlerDeliveryStub struct {
 func identityDeliveryMutationContext(t *testing.T) transactionmodel.MutationContext {
 	t.Helper()
 	value, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-		WorkspaceID: "workspace-a", Source: transactionmodel.MutationSourceAction, ActionKey: "employee.create",
+		TenantID: "tenant-a", Source: transactionmodel.MutationSourceAction, ActionKey: "employee.create",
 		ApplicationSchemaRevision: "schema-1", EffectAuthority: map[string][]string{"employee_profile": {"*"}},
 	})
 	if err != nil {
@@ -194,7 +194,7 @@ func TestIdentityHandlerDeliveryCarriesGovernedWorkloadAuthorityWithoutBearer(t 
 	execution.requestIdentity = identitysdk.RequestIdentity{}
 	execution.invocation.Source = actionmodel.ActionSourceWorkflow
 	execution.invocation.Principal = principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace-a", UserID: "workflow:directory-sync", RoleKey: "directory_sync_service", AccessBundle: &identitysdk.AccessBundle{},
+		Known: true, TenantID: "tenant-a", UserID: "workflow:directory-sync", RoleKey: "directory_sync_service", AccessBundle: &identitysdk.AccessBundle{},
 		Workload: &identitysdk.WorkflowWorkloadPrincipalContext{
 			WorkflowKey: "directory-sync", DefinitionVersionID: "definition-1", DefinitionVersion: 2,
 			ReleaseID: "release-1", ReleaseDigest: "release-digest", TaskID: "task-1", SourceEventID: "event-1", InitiatorSubjectID: "operator-1",
@@ -206,7 +206,7 @@ func TestIdentityHandlerDeliveryCarriesGovernedWorkloadAuthorityWithoutBearer(t 
 		t.Fatalf("resolved=%+v err=%v", resolved, err)
 	}
 	authority := delivery.resolveRequest.WorkloadAuthority
-	if delivery.resolveRequest.AccessToken != "" || authority == nil || authority.WorkspaceID != "workspace-a" || authority.SubjectID != "workflow:directory-sync" ||
+	if delivery.resolveRequest.AccessToken != "" || authority == nil || authority.TenantID != "tenant-a" || authority.SubjectID != "workflow:directory-sync" ||
 		authority.RoleKey != "directory_sync_service" || authority.WorkflowKey != "directory-sync" || authority.DefinitionVersionID != "definition-1" ||
 		authority.DefinitionVersion != 2 || authority.ReleaseID != "release-1" || authority.ReleaseDigest != "release-digest" || authority.TaskID != "task-1" ||
 		authority.SourceEventID != "event-1" || authority.InitiatorSubjectID != "operator-1" {
@@ -225,7 +225,7 @@ func TestIdentityHandlerDeliveryCarriesGovernedWorkloadAuthorityWithoutBearer(t 
 
 func identityDeliveryTestExecution(t *testing.T, delivery identitysdk.HandlerDelivery) *businessActionExecution {
 	t.Helper()
-	principal := workspaceAggregatePrincipal("employee.create")
+	principal := tenantAggregatePrincipal("employee.create")
 	principal.UserID = "actor-1"
 	unitOfWork := newActionTestUnitOfWork()
 	unitOfWork.claim = actionmodel.ActionExecutionClaimResult{Execution: actionmodel.ActionBusinessExecution{OperationID: "execution-identity-1", LeaseOwner: "test", FencingToken: 1}}
@@ -241,13 +241,13 @@ func identityDeliveryTestExecution(t *testing.T, delivery identitysdk.HandlerDel
 				return "identity_user_id", bindingKey == "employee" && objectKey == "employee_profile"
 			},
 		},
-		identity:  runtimeext.ExecutionIdentity{ExecutionID: "execution-identity-1"},
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, invocation: actionmodel.ActionInvocation{Principal: principal, IdempotencyKey: "request-1", Source: actionmodel.ActionSourceHTTP},
+		identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-identity-1"},
+		tenant:   runtimeext.Tenant{ID: "tenant-a"}, invocation: actionmodel.ActionInvocation{Principal: principal, IdempotencyKey: "request-1", Source: actionmodel.ActionSourceHTTP},
 		action:      definitionmodel.ActionSchema{Key: "employee.create", ObjectKey: "employee_profile", EffectSet: &definitionmodel.ActionEffectSet{Read: []definitionmodel.ActionObjectEffect{{ObjectKey: "employee_profile"}}, Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "employee_profile", Fields: []string{"name", "status"}}}}},
 		unitOfWork:  unitOfWork,
 		targetGrant: &runtimeext.ActionTargetOrganizationCapability{Source: runtimeext.TargetOrganizationSourceExplicit}, targetOrganization: runtimeext.TargetOrganization{ID: "store-north"}, targetResolved: true,
 		identityGrant:   &runtimeext.IdentityHandlerDeliveryCapability{Operations: []runtimeext.IdentityHandlerOperation{runtimeext.IdentityHandlerCreate, runtimeext.IdentityHandlerUpdate, runtimeext.IdentityHandlerDisable}, ProfileBindings: []runtimeext.IdentityProfileBindingCapability{{BindingKey: "employee", ObjectKey: "employee_profile"}}, InitialCredentialOutputField: "initial_credential"},
-		requestIdentity: identitysdk.RequestIdentity{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "actor-1"}, AccessToken: "trusted-token"},
+		requestIdentity: identitysdk.RequestIdentity{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "actor-1"}, AccessToken: "trusted-token"},
 	}
 	return execution
 }
@@ -271,11 +271,11 @@ func TestIdentityDeliveryAtomicallyInjectsRequiredRelationIntoStagedProfileCreat
 		plan, err := transactionmodel.NewMutationPlan(identityDeliveryMutationContext(t), transactionmodel.RecordMutationCommit{Operation: "create", Object: definitionmodel.ObjectSchema{Key: objectKey}, Record: record}, nil)
 		return plan, record, err
 	}
-	profileID, err := stableIdentityProfileID("workspace-a", "execution-identity-1", "employee_profile")
+	profileID, err := stableIdentityProfileID("tenant-a", "execution-identity-1", "employee_profile")
 	if err != nil {
 		t.Fatal(err)
 	}
-	userID, err := stableIdentityUserID("workspace-a", "execution-identity-1")
+	userID, err := stableIdentityUserID("tenant-a", "execution-identity-1")
 	if err != nil {
 		t.Fatal(err)
 	}

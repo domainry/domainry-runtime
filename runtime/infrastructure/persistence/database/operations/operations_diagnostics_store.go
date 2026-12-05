@@ -94,7 +94,7 @@ func (s OperationsStore) operationsQueueDiagnostics(ctx context.Context, request
 	specs := []operationsQueueSpec{{"runtime_publication_outbox", "_publication_outbox", "created_at", []any{"queued", "sending", "failed"}}, {"workflow_execution", "_workflow_executions", "created_at", []any{"pending", "running", "failed"}}}
 	items := []map[string]any{}
 	for _, spec := range specs {
-		count, oldest, err := s.operationsQueueCount(ctx, spec, request.WorkspaceID)
+		count, oldest, err := s.operationsQueueCount(ctx, spec, request.TenantID)
 		if err != nil {
 			return diagnosticFailure("backend.operations.diagnostics.queue_unavailable")
 		}
@@ -108,7 +108,7 @@ func (s OperationsStore) operationsDLQDiagnostics(ctx context.Context, request o
 	specs := []operationsQueueSpec{{"runtime_publication_outbox", "_publication_outbox", "updated_at", []any{"dead_letter", "quarantined"}}, {"workflow_execution", "_workflow_executions", "updated_at", []any{"dead_letter"}}}
 	items := []map[string]any{}
 	for _, spec := range specs {
-		count, oldest, err := s.operationsQueueCount(ctx, spec, request.WorkspaceID)
+		count, oldest, err := s.operationsQueueCount(ctx, spec, request.TenantID)
 		if err != nil {
 			return diagnosticFailure("backend.operations.diagnostics.dlq_unavailable")
 		}
@@ -117,8 +117,8 @@ func (s OperationsStore) operationsDLQDiagnostics(ctx context.Context, request o
 	return operationsmodel.OperationsDiagnosticsSection{Status: "ready", Items: items, RunbookURL: "/operations/runbooks/dead-letter"}
 }
 
-func (s OperationsStore) operationsQueueCount(ctx context.Context, spec operationsQueueSpec, workspaceID string) (int64, string, error) {
-	queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer, spec.table, workspaceID).Projections(query.Project(query.CountAll()), query.Project(query.Min(query.Column(spec.timestamp)))).Where(query.In("status", spec.states...)).Build()
+func (s OperationsStore) operationsQueueCount(ctx context.Context, spec operationsQueueSpec, tenantID string) (int64, string, error) {
+	queryValue, args, buildErr := query.NewTenantSelectBuilder(s.store.SQLRenderer, spec.table, tenantID).Projections(query.Project(query.CountAll()), query.Project(query.Min(query.Column(spec.timestamp)))).Where(query.In("status", spec.states...)).Build()
 	if buildErr != nil {
 		return 0, "", buildErr
 	}

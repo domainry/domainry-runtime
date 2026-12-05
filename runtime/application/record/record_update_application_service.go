@@ -128,7 +128,7 @@ func (s *RecordUpdateApplicationService) update(ctx context.Context, objectKey, 
 		s.denied(ctx, objectKey, recordID, principal, err, "data_scope", patch)
 		return recordmodel.Record{}, err
 	}
-	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.WorkspaceID, object, recordID, authorizationScope)
+	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.TenantID, object, recordID, authorizationScope)
 	if err != nil {
 		operation := "get record"
 		if s.dependencies.LoadTargetForAction != nil {
@@ -289,12 +289,12 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 		}
 	}
 	if s.dependencies.ValidateUnique != nil {
-		if err := s.dependencies.ValidateUnique(ctx, principal.WorkspaceID, objectKey, object, record.RecordID, nextData); err != nil {
+		if err := s.dependencies.ValidateUnique(ctx, principal.TenantID, objectKey, object, record.RecordID, nextData); err != nil {
 			return recordUpdatePlannedMutation{}, err
 		}
 	}
 	if s.dependencies.ValidateDuplicate != nil {
-		if err := s.dependencies.ValidateDuplicate(ctx, principal.WorkspaceID, object, record.RecordID, nextData); err != nil {
+		if err := s.dependencies.ValidateDuplicate(ctx, principal.TenantID, object, record.RecordID, nextData); err != nil {
 			return recordUpdatePlannedMutation{}, err
 		}
 	}

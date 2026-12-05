@@ -24,14 +24,14 @@ type AdapterDescriptor struct {
 }
 
 type BlobStageRequest struct {
-	WorkspaceID string
-	StageID     string
-	Content     io.Reader
-	MaxBytes    int64
+	TenantID string
+	StageID  string
+	Content  io.Reader
+	MaxBytes int64
 }
 
 type BlobCommitRequest struct {
-	WorkspaceID   string
+	TenantID      string
 	StageKey      string
 	BlobKey       string
 	ContentSHA256 string
@@ -39,7 +39,7 @@ type BlobCommitRequest struct {
 }
 
 type BlobInfo struct {
-	WorkspaceID   string    `json:"workspace_id"`
+	TenantID      string    `json:"tenant_id"`
 	BlobKey       string    `json:"blob_key"`
 	ContentSHA256 string    `json:"content_sha256"`
 	Size          int64     `json:"size"`
@@ -74,7 +74,7 @@ type StorageCapacitySource interface {
 }
 
 type FileScanRequest struct {
-	WorkspaceID   string
+	TenantID      string
 	FileID        string
 	BlobKey       string
 	Filename      string

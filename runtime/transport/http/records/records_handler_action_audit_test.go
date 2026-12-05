@@ -113,7 +113,7 @@ func recordsHTTPPrincipal() principalmodel.Principal {
 		"order.create", "order.read", "order.update", "order.delete", "order.import", "order.export",
 		"customer.approve", "customer.approve_object",
 	}
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "user"}, RequestID: "request"}, accessfixture.Bundle{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "user"}, RequestID: "request"}, accessfixture.Bundle{
 		Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, "all"),
 	})
 }
@@ -278,7 +278,7 @@ func TestRecordsActionAndPermissionHandlersForwardApplicationErrors(t *testing.T
 }
 
 func TestEffectivePermissionsAppliesRecordRLSOnceForEveryRecordAction(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "coach-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "coach-a"}}, accessfixture.Bundle{
 		Key:         "operator",
 		Permissions: []string{"customer.read", "customer.complete", "customer.cancel", "customer.create"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{
@@ -361,7 +361,7 @@ func TestEffectivePermissionsRecordDecisionEdgePaths(t *testing.T) {
 		Key: "customer.approve", ObjectKey: "customer", Kind: "record_operation",
 	}
 	principalWithPermissions := func(permissions ...string) principalmodel.Principal {
-		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "user"}, RequestID: "request"}, accessfixture.Bundle{Key: "limited", Permissions: permissions})
+		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "user"}, RequestID: "request"}, accessfixture.Bundle{Key: "limited", Permissions: permissions})
 	}
 
 	t.Run("record decision is unnecessary", func(t *testing.T) {

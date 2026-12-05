@@ -31,7 +31,7 @@ func (stub *moduleServiceVerifierStub) Verify(_ context.Context, request identit
 	}
 	return identitysdk.ApplicationServicePrincipal{
 		SubjectID:             "service:sample",
-		Application:           identitysdk.ApplicationRef{WorkspaceID: "workspace-a", ApplicationKey: "sample"},
+		Application:           identitysdk.ApplicationRef{TenantID: "tenant-a", ApplicationKey: "sample"},
 		Audience:              request.Audience,
 		AuthorizationRevision: "service-revision",
 		ExpiresAt:             time.Now().UTC().Add(time.Minute),
@@ -153,7 +153,7 @@ func TestModuleHTTPSignedRequestVerifiesExactAudienceAndGrant(t *testing.T) {
 	handler, err := guard(modulehttp.Route{Action: action}, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		executed++
 		identity, known := identitysdk.RequestIdentityFromContext(request.Context())
-		if !known || identity.Principal.WorkspaceID != "workspace-a" || identity.Principal.UserID != "service:sample" ||
+		if !known || identity.Principal.TenantID != "tenant-a" || identity.Principal.UserID != "service:sample" ||
 			!identity.Principal.HasPermission("knowledge_runtime.read") || identity.Principal.AccessBundle == nil ||
 			len(identity.Principal.AccessBundle.DataPolicies) != 1 || len(identity.Principal.AccessBundle.DataPolicies[0].DataScopes) != 1 ||
 			identity.Principal.AccessBundle.DataPolicies[0].DataScopes[0] != identitysdk.DataScopeAll {
@@ -195,7 +195,7 @@ func TestModuleHTTPSignedRequestVerifiesExactAudienceAndGrant(t *testing.T) {
 var _ identitysdk.ApplicationServiceVerificationBinding = moduleServiceBindingStub{}
 
 func TestModuleHTTPPermissionDenialUsesSourceOwnedAuditRecorder(t *testing.T) {
-	principal := identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "coach-1", RoleKey: "coach"}
+	principal := identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "coach-1", RoleKey: "coach"}
 	guard, err := newModuleHTTPRouteGuard(moduleServiceBindingStub{principal: principal})
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +217,7 @@ func TestModuleHTTPPermissionDenialUsesSourceOwnedAuditRecorder(t *testing.T) {
 		t.Fatalf("status=%d events=%#v body=%s", response.Code, recorder.events, response.Body.String())
 	}
 	event := recorder.events[0]
-	if event.Event != "auth_api_denied" || event.ObjectKey != "identity.user_role_assignments" || event.RecordID != "target-1" || event.WorkspaceID != "workspace-a" || event.ActorID != "coach-1" || event.RoleKey != "coach" {
+	if event.Event != "auth_api_denied" || event.ObjectKey != "identity.user_role_assignments" || event.RecordID != "target-1" || event.TenantID != "tenant-a" || event.ActorID != "coach-1" || event.RoleKey != "coach" {
 		t.Fatalf("denial audit=%#v", event)
 	}
 	if event.Metadata["result"] != "denied" || event.Metadata["reason"] != "permission_denied" || event.Metadata["error_code"] != "auth.permission_denied" || event.Metadata["request_id"] != traceID || event.Metadata["correlation_id"] != nil {

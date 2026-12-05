@@ -112,10 +112,10 @@ func TestCopierLeaseLossAfterCommitIsSafeToRestartAndRepeat(t *testing.T) {
 	if _, err := target.ExecContext(t.Context(), `ATTACH DATABASE ? AS domainry_runtime`, targetPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL); INSERT INTO records VALUES ('1', 'workspace-a'), ('2', 'workspace-a')`); err != nil {
+	if _, err := source.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL); INSERT INTO records VALUES ('1', 'tenant-a'), ('2', 'tenant-a')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target.ExecContext(t.Context(), `CREATE TABLE domainry_runtime.records (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)`); err != nil {
+	if _, err := target.ExecContext(t.Context(), `CREATE TABLE domainry_runtime.records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	sourceInventory, err := Inspect(t.Context(), source, EngineSQLite, "")

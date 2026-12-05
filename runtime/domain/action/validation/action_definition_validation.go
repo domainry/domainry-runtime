@@ -82,16 +82,16 @@ func actionValidateOrganizationUnitPolicy(action definitionmodel.ActionSchema) [
 	parentSource := strings.TrimSpace(policy.ParentSource)
 	if seenOperations["create"] {
 		switch parentSource {
-		case "workspace_company":
+		case "tenant_company":
 			if targetSource != definitionmodel.ActionTargetOrganizationSourceDeliveredOrganizationUnit {
-				issues = append(issues, issue("parent_source", "workspace_company requires target_organization.source=delivered_organization_unit"))
+				issues = append(issues, issue("parent_source", "tenant_company requires target_organization.source=delivered_organization_unit"))
 			}
 		case "target_organization":
 			if targetSource != definitionmodel.ActionTargetOrganizationSourceExplicit && targetSource != definitionmodel.ActionTargetOrganizationSourceRecordOwner {
 				issues = append(issues, issue("parent_source", "target_organization requires an explicit or record_owner parent target"))
 			}
 		default:
-			issues = append(issues, issue("parent_source", "create requires workspace_company or target_organization"))
+			issues = append(issues, issue("parent_source", "create requires tenant_company or target_organization"))
 		}
 	} else if parentSource != "" || policy.RetargetCreated {
 		issues = append(issues, issue("parent_source", "parent source and retarget_created require create"))

@@ -72,7 +72,7 @@ func (e *projectEngine) SearchKnowledgeLibrary(ctx context.Context, libraryID, q
 		return runtimeengine.KnowledgeSearchResult{}, runtimeengine.NewError(runtimeengine.ErrorBadRequest, "backend.knowledge.search_request_invalid", nil, nil)
 	}
 	authority := knowledgesdk.Authority{
-		Known: true, RuntimeID: e.runtimeID, WorkspaceID: principal.WorkspaceID,
+		Known: true, RuntimeID: e.runtimeID, TenantID: principal.TenantID,
 		UserID: principal.UserID, RoleKey: principal.RoleKey,
 	}
 	result, searchErr := e.knowledge.SearchLibraryKnowledge(ctx, libraryID, query, authority)
@@ -170,7 +170,7 @@ func (e *projectEngine) ReadConnectionAccount(ctx context.Context, connectionKey
 		return runtimeengine.ConnectionAccountReadResult{}, runtimeengine.NewError(runtimeengine.ErrorBadRequest, "backend.connector.account_read_payload_invalid", nil, err)
 	}
 	subject := integrationsdk.ConnectionAccountSubject{
-		WorkspaceID: principal.WorkspaceID, UserID: principal.UserID,
+		TenantID: principal.TenantID, UserID: principal.UserID,
 		Access: integrationsdk.ConnectionAccountAccess{Personal: true},
 	}
 	operation := integrationsdk.ConnectionAccountReadOperation{Operation: strings.TrimSpace(operationKey), ContractSHA256: strings.TrimSpace(contractSHA256)}
@@ -209,7 +209,7 @@ func (e *projectEngine) ValidateTaskAssignee(ctx context.Context, userID string)
 	if e.identityUsers == nil {
 		return runtimeengine.TaskAssignee{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_directory_unavailable", nil, nil)
 	}
-	user, found, err := e.identityUsers.FindUser(requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
+	user, found, err := e.identityUsers.FindUser(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
 	if err != nil {
 		return runtimeengine.TaskAssignee{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_lookup_failed", nil, err)
 	}
@@ -228,7 +228,7 @@ func (e *projectEngine) ResolveTaskAssigneeNames(ctx context.Context, userIDs []
 	if !ok {
 		return nil, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_names_unavailable", nil, nil)
 	}
-	result, err := resolver.ResolveDisplayNames(requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID), identitysdk.DisplayNameQuery{UserIDs: userIDs})
+	result, err := resolver.ResolveDisplayNames(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.DisplayNameQuery{UserIDs: userIDs})
 	if err != nil {
 		return nil, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_names_failed", nil, err)
 	}
@@ -247,7 +247,7 @@ func (e *projectEngine) ListTaskAssignees(ctx context.Context, query runtimeengi
 	if e.identityUsers == nil {
 		return runtimeengine.TaskAssigneePage{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_directory_unavailable", nil, nil)
 	}
-	users, err := e.identityUsers.ListUsers(requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID), identitysdk.ProjectionQuery{})
+	users, err := e.identityUsers.ListUsers(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.ProjectionQuery{})
 	if err != nil {
 		return runtimeengine.TaskAssigneePage{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_lookup_failed", nil, err)
 	}
@@ -283,7 +283,7 @@ func taskAssigneeAllowed(principal principalmodel.Principal, userID string) bool
 	if userID == principal.UserID {
 		return true
 	}
-	if principal.RoleKey == "workspace_admin" {
+	if principal.RoleKey == "tenant_admin" {
 		return true
 	}
 	if principal.RoleKey != "sales_manager" {
@@ -306,7 +306,7 @@ func (e *projectEngine) AuthorizeConnectionAccountWrite(ctx context.Context, con
 		return runtimeengine.ConnectionAccountWriteAccess{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.connector.account_write_unavailable", nil, nil)
 	}
 	access, err := e.accountWrites.AuthorizeConnectionAccountWrite(ctx, integrationsdk.ConnectionAccountSubject{
-		WorkspaceID: principal.WorkspaceID, UserID: principal.UserID,
+		TenantID: principal.TenantID, UserID: principal.UserID,
 		Access: integrationsdk.ConnectionAccountAccess{Personal: true},
 	}, strings.TrimSpace(connectionKey), integrationsdk.ConnectionAccountWriteOperation{
 		Operation: strings.TrimSpace(operationKey), ContractSHA256: strings.TrimSpace(contractSHA256),
@@ -618,7 +618,7 @@ func projectEngineImportPreview(source recordmodel.RecordImportPreview) runtimee
 
 func projectEngineBatchJob(job recordmodel.RecordBatchJob) runtimeengine.RecordBatchJob {
 	return runtimeengine.RecordBatchJob{
-		ID: job.ID, JobID: job.JobID, WorkspaceID: job.WorkspaceID, Kind: job.Kind, ObjectKey: job.ObjectKey, Status: job.Status,
+		ID: job.ID, JobID: job.JobID, TenantID: job.TenantID, Kind: job.Kind, ObjectKey: job.ObjectKey, Status: job.Status,
 		Checkpoint: job.Checkpoint, Total: job.Total, ResultFilename: job.ResultFilename, ResultType: job.ResultType,
 		ResultArtifactID: job.ResultArtifactID, ErrorCode: job.ErrorCode, ActorID: job.ActorID, RoleKey: job.RoleKey,
 		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,

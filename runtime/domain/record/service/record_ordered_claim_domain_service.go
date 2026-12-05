@@ -12,7 +12,7 @@ import (
 )
 
 type RecordOrderedClaimRequest struct {
-	WorkspaceID      string
+	TenantID         string
 	Object           definitionmodel.ObjectSchema
 	Query            recordmodel.RecordListQuery
 	StatusField      string
@@ -33,7 +33,7 @@ func RecordClaimFirstEligible(ctx context.Context, repository recordrepository.R
 	request.ClaimedStatus = strings.TrimSpace(request.ClaimedStatus)
 	request.PriorityField = valueOrDefaultString(strings.TrimSpace(request.PriorityField), "priority")
 	request.SequenceField = valueOrDefaultString(strings.TrimSpace(request.SequenceField), "sequence")
-	if repository == nil || strings.TrimSpace(request.WorkspaceID) == "" || strings.TrimSpace(request.Object.Key) == "" || request.StatusField == "" || request.ClaimedStatus == "" || len(request.EligibleStatuses) == 0 {
+	if repository == nil || strings.TrimSpace(request.TenantID) == "" || strings.TrimSpace(request.Object.Key) == "" || request.StatusField == "" || request.ClaimedStatus == "" || len(request.EligibleStatuses) == 0 {
 		return recordmodel.Record{}, false, fmt.Errorf("ordered claim contract is incomplete")
 	}
 	if request.Now.IsZero() {
@@ -57,7 +57,7 @@ func RecordClaimFirstEligible(ctx context.Context, repository recordrepository.R
 	query.Filters[request.StatusField+"__in"] = eligible
 	query.Sort = []recordmodel.RecordSortRule{{Field: request.PriorityField, Direction: "desc"}, {Field: request.SequenceField, Direction: "asc"}, {Field: "created_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}}
 	for attempt := 0; attempt < 32; attempt++ {
-		page, err := repository.ListRecords(ctx, request.WorkspaceID, request.Object, query)
+		page, err := repository.ListRecords(ctx, request.TenantID, request.Object, query)
 		if err != nil {
 			return recordmodel.Record{}, false, err
 		}
@@ -78,7 +78,7 @@ func RecordClaimFirstEligible(ctx context.Context, repository recordrepository.R
 		data[request.StatusField] = request.ClaimedStatus
 		candidate.Data = data
 		candidate.UpdatedAt = request.Now.UTC().Format(time.RFC3339Nano)
-		claimed, err := repository.UpdateRecordWhere(ctx, request.WorkspaceID, request.Object, candidate, map[string]any{request.StatusField: observedStatus})
+		claimed, err := repository.UpdateRecordWhere(ctx, request.TenantID, request.Object, candidate, map[string]any{request.StatusField: observedStatus})
 		if err != nil {
 			return recordmodel.Record{}, false, err
 		}

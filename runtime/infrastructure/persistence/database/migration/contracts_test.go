@@ -92,7 +92,7 @@ func TestRestoreAndContractPhaseRequireSafetyEvidence(t *testing.T) {
 
 func TestDrillEvidenceRequiresNoDuplicateTerminalSideEffect(t *testing.T) {
 	now := time.Now().UTC()
-	checks := map[string]bool{"checksum": true, "schema": true, "critical_tables": true, "workspace_counts": true, "outbox": true, "leases": true, "idempotency_receipts": true, "no_duplicate_terminal_effect": true}
+	checks := map[string]bool{"checksum": true, "schema": true, "critical_tables": true, "tenant_counts": true, "outbox": true, "leases": true, "idempotency_receipts": true, "no_duplicate_terminal_effect": true}
 	evidence := DrillEvidence{DrillID: "drill-1", Scenario: "bad_migration", Engine: "sqlite", BackupID: "backup-1", StartedAt: now.Add(-time.Minute), CompletedAt: now, ActualRPO: 0, ActualRTO: 60, Checks: checks, Reconciliation: RestoreReconciliationPlan()}
 	if err := evidence.Validate(); err != nil {
 		t.Fatal(err)

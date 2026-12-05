@@ -72,7 +72,7 @@ func TestRecordQueryEntrypointsRejectUnknownPrincipalBeforeDelegation(t *testing
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			err := test.call()
-			if err == nil || apperror.CodeOf(err) != "backend.workspace_scope_required" {
+			if err == nil || apperror.CodeOf(err) != "backend.tenant_scope_required" {
 				t.Fatalf("err=%v code=%q", err, apperror.CodeOf(err))
 			}
 		})
@@ -83,7 +83,7 @@ func TestRecordQueryEntrypointsRejectUnknownPrincipalBeforeDelegation(t *testing
 	}
 }
 
-func TestRecordQueryEntrypointsDelegateForAuthorizedWorkspace(t *testing.T) {
+func TestRecordQueryEntrypointsDelegateForAuthorizedTenant(t *testing.T) {
 	customer := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	lineItem := definitionmodel.ObjectSchema{Key: "line_item", Fields: []definitionmodel.FieldSchema{{Key: "customer_id", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "customer"}}}}
 	profile := definitionmodel.ObjectSchema{Key: "employee_profile", Fields: []definitionmodel.FieldSchema{{Key: "identity_user", Type: "relation"}}}
@@ -102,7 +102,7 @@ func TestRecordQueryEntrypointsDelegateForAuthorizedWorkspace(t *testing.T) {
 			return []profilebindingmodel.Binding{{ObjectKey: profile.Key, IdentityRelationField: "identity_user"}}
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
 
 	if object, err := service.ObjectForAction(principal, customer.Key, "read"); err != nil || object.Key != customer.Key {
 		t.Fatalf("object=%#v err=%v", object, err)
@@ -126,24 +126,24 @@ func TestRecordQueryEntrypointsDelegateForAuthorizedWorkspace(t *testing.T) {
 		t.Fatalf("identity profile references=%#v err=%v", references, err)
 	}
 	if !service.CanAccessRecord(principal, customer, recordmodel.Record{RecordID: "customer-1"}) {
-		t.Fatal("workspace administrator should access the record")
+		t.Fatal("tenant administrator should access the record")
 	}
 }
 
-func TestRecordCommandAuthorizationRejectsMissingWorkspace(t *testing.T) {
-	if err := recordAuthorizeCommand(principalmodel.Principal{}); err == nil || apperror.CodeOf(err) != "backend.workspace_scope_required" {
+func TestRecordCommandAuthorizationRejectsMissingTenant(t *testing.T) {
+	if err := recordAuthorizeCommand(principalmodel.Principal{}); err == nil || apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown principal err=%v code=%q", err, apperror.CodeOf(err))
 	}
 	err := recordAuthorizeCommand(principalmodel.Principal{Principal: identitysdk.Principal{Known: true}})
-	if err == nil || apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err == nil || apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("err=%v code=%q", err, apperror.CodeOf(err))
 	}
-	if err := recordAuthorizeCommand(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}); err != nil {
-		t.Fatalf("valid workspace rejected: %v", err)
+	if err := recordAuthorizeCommand(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}); err != nil {
+		t.Fatalf("valid tenant rejected: %v", err)
 	}
 }
 
-func TestRecordFacadeDelegatesAuthorizedWorkspaceToOwnedServices(t *testing.T) {
+func TestRecordFacadeDelegatesAuthorizedTenantToOwnedServices(t *testing.T) {
 	customer := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	objects := map[string]definitionmodel.ObjectSchema{customer.Key: customer}
 	repository := &recordQueryRepositoryProbe{objects: objects}
@@ -155,7 +155,7 @@ func TestRecordFacadeDelegatesAuthorizedWorkspaceToOwnedServices(t *testing.T) {
 		QueryPolicy: queryPolicy,
 		SchemaMap:   func() map[string]definitionmodel.ObjectSchema { return objects },
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
 
 	if _, err := service.PreviewImport(t.Context(), customer.Key, nil, principal); apperror.CodeOf(err) != "backend.import.header_required" {
 		t.Fatalf("preview err=%v", err)

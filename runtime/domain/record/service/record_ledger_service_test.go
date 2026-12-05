@@ -11,7 +11,7 @@ import (
 
 func TestRecordLedgerEvidenceReplayAndTamperDetection(t *testing.T) {
 	object := recordLedgerTestObject()
-	secret := []byte("workspace-ledger-signing-key")
+	secret := []byte("tenant-ledger-signing-key")
 	inputs := []map[string]any{
 		{"account_id": "account-1", "business_key": "payment-1", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "100.00", "currency": "CNY", "source_reference": "payment:1", "actor_id": "cashier-1", "rule_version": "1", "occurred_at": "2026-07-21T09:00:00Z", "sequence": 1, "reversal_of": ""},
 		{"account_id": "account-1", "business_key": "bonus-1", "entry_kind": "grant", "direction": "increase", "balance_bucket": "bonus", "amount": "20.00", "currency": "CNY", "source_reference": "campaign:1", "actor_id": "system", "rule_version": "2", "occurred_at": "2026-07-21T09:01:00Z", "sequence": 2, "reversal_of": ""},

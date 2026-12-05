@@ -139,7 +139,7 @@ func TestBusinessActionExecutionStagesOnlyValidatedGrantedOutboxIntent(t *testin
 		invocation: actionTestInvocation(), connectorGrants: []runtimeext.ActionConnectorCapability{grant},
 		dependencies: BusinessHandlerExecutionDependencies{ValidateDurableIntent: func(_ context.Context, intent runtimeext.DurableIntent, principal principalmodel.Principal) error {
 			validated++
-			if intent.OperationKey != "send" || principal.WorkspaceID != "workspace-a" {
+			if intent.OperationKey != "send" || principal.TenantID != "tenant-a" {
 				t.Fatalf("intent=%+v principal=%+v", intent, principal)
 			}
 			return nil
@@ -176,6 +176,6 @@ func TestBusinessActionExecutionStagesOnlyValidatedGrantedOutboxIntent(t *testin
 }
 
 func actionTestInvocation() (invocation actionmodel.ActionInvocation) {
-	invocation.Principal = principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-1"}}
+	invocation.Principal = principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1"}}
 	return invocation
 }

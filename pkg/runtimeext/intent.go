@@ -45,7 +45,7 @@ func (i DurableIntent) Valid() bool {
 
 // DurableIntentBatchEntryKey returns a collision-free business idempotency
 // identity when an asynchronous operation declares both batch_key and
-// entry_key. Runtime combines this identity with workspace, Connector,
+// entry_key. Runtime combines this identity with tenant, Connector,
 // connection and operation in the persistent outbox uniqueness constraint.
 func DurableIntentBatchEntryKey(payload map[string]any) string {
 	batch := strings.TrimSpace(fmt.Sprint(payload["batch_key"]))

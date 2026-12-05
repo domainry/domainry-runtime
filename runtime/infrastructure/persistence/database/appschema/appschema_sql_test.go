@@ -264,7 +264,7 @@ func (s metadataLocalizationStub) List(_ context.Context, query metadatasdk.Loca
 	}
 	values := []metadatasdk.LocalizedText{}
 	for _, value := range s.state.localized {
-		if (query.WorkspaceID == "" || value.WorkspaceID == query.WorkspaceID) &&
+		if (query.TenantID == "" || value.TenantID == query.TenantID) &&
 			(query.EntityType == "" || value.EntityType == query.EntityType) &&
 			(query.EntityKey == "" || value.EntityKey == query.EntityKey) &&
 			(query.Property == "" || value.Property == query.Property) &&
@@ -276,7 +276,7 @@ func (s metadataLocalizationStub) List(_ context.Context, query metadatasdk.Loca
 }
 
 func (metadataLocalizationStub) Coverage(_ context.Context, query metadatasdk.LocalizedTextCoverageQuery) (metadatasdk.LocalizedTextCoverage, error) {
-	return metadatasdk.LocalizedTextCoverage{WorkspaceID: query.WorkspaceID, Locale: query.Locale, FallbackLocale: query.FallbackLocale}, nil
+	return metadatasdk.LocalizedTextCoverage{TenantID: query.TenantID, Locale: query.Locale, FallbackLocale: query.FallbackLocale}, nil
 }
 
 type metadataDictionariesStub struct{}

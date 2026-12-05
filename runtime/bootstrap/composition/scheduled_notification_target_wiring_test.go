@@ -42,10 +42,10 @@ func scheduledNotificationPayload(t *testing.T, owner schedulersdk.ScheduledPlan
 }
 
 func TestScheduledNotificationTargetReauthorizesAndPublishesNarrowIntent(t *testing.T) {
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "product"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "product"}
 	resolver := &scheduledPrincipalResolver{resolution: identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: owner.WorkspaceID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID, Locale: "zh-CN"}},
-		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(owner.WorkspaceID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
+		Principal:    identitysdk.Principal{Known: true, TenantID: owner.TenantID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID, Locale: "zh-CN"}},
+		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(owner.TenantID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
 	}}
 	publisher := &scheduledNotificationPublisher{create: true}
 	adapter := scheduledNotificationTargetRuntimeAdapter{runtime: &runtimeAssembly{templateID: owner.ProductKey}, principals: resolver, publish: publisher.Publish}
@@ -58,7 +58,7 @@ func TestScheduledNotificationTargetReauthorizesAndPublishesNarrowIntent(t *test
 		t.Fatalf("receipt=%+v resolver=%d publisher=%d err=%v", receipt, resolver.calls, publisher.calls, err)
 	}
 	intent := publisher.intent
-	if intent.SourceEventID != receipt.ID || intent.DedupeKey != receipt.ID || intent.WorkspaceID != owner.WorkspaceID || len(intent.RecipientUserIDs) != 1 || intent.RecipientUserIDs[0] != owner.UserID || intent.EventType != scheduledReminderEventType || intent.Locale != "zh-CN" || intent.OccurredAt != "2026-09-15T01:02:03.456Z" {
+	if intent.SourceEventID != receipt.ID || intent.DedupeKey != receipt.ID || intent.TenantID != owner.TenantID || len(intent.RecipientUserIDs) != 1 || intent.RecipientUserIDs[0] != owner.UserID || intent.EventType != scheduledReminderEventType || intent.Locale != "zh-CN" || intent.OccurredAt != "2026-09-15T01:02:03.456Z" {
 		t.Fatalf("intent=%+v", intent)
 	}
 	if intent.Variables["title"] != "交周报" || intent.Variables["message"] != "请在下班前提交周报。" || intent.Variables["scheduled_for"] != "2026-09-15T01:02:03Z" || intent.SubjectID != "" || intent.SubjectType != "" {
@@ -75,10 +75,10 @@ func TestScheduledNotificationTargetReauthorizesAndPublishesNarrowIntent(t *test
 }
 
 func TestScheduledNotificationTargetRejectsBroadOrStalePlansBeforePublish(t *testing.T) {
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "product"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "product"}
 	valid := identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: owner.WorkspaceID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
-		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(owner.WorkspaceID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
+		Principal:    identitysdk.Principal{Known: true, TenantID: owner.TenantID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
+		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(owner.TenantID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
 	}
 	tests := []struct {
 		name       string

@@ -39,7 +39,7 @@ type OpsMetadataDiagnosticsDTO struct {
 
 func (s *ApplicationSchemaQueryApplicationService) PublishedRuntimeSchema(ctx context.Context, principal principalmodel.Principal) (PublishedRuntimeSchemaDTO, error) {
 	if _, err := principalmodel.QueryScopeForPrincipal(principal); err != nil {
-		return PublishedRuntimeSchemaDTO{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+		return PublishedRuntimeSchemaDTO{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	snapshot := s.ForPrincipal(ctx, principal)
 	objects := append([]definitionmodel.ObjectSchema(nil), snapshot.Objects...)
@@ -58,7 +58,7 @@ func (s *ApplicationSchemaQueryApplicationService) PublishedRuntimeSchema(ctx co
 
 func (s *ApplicationSchemaApplicationService) OpsMetadataDiagnostics(ctx context.Context, principal principalmodel.Principal) (OpsMetadataDiagnosticsDTO, error) {
 	if _, err := principalmodel.QueryScopeForPrincipal(principal); err != nil {
-		return OpsMetadataDiagnosticsDTO{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+		return OpsMetadataDiagnosticsDTO{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	if !metadataHasExactPermission(principal, ActionOpsMetadataDiagnostics) {
 		return OpsMetadataDiagnosticsDTO{}, forbidden("auth.permission_denied")

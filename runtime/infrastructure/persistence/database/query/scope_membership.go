@@ -15,19 +15,19 @@ type ScopeMembershipLookup func(statement string, args ...any) ([]string, error)
 
 type CandidateScopeLookup func(statement string, args ...any) (bool, error)
 
-func ResolveScopeMembership(s Store, workspace string, expression recordmodel.RecordScopeExpression, inThreshold int, lookup ScopeMembershipLookup) (recordmodel.RecordScopeExpression, error) {
+func ResolveScopeMembership(s Store, tenant string, expression recordmodel.RecordScopeExpression, inThreshold int, lookup ScopeMembershipLookup) (recordmodel.RecordScopeExpression, error) {
 	if inThreshold < 1 {
 		return recordmodel.RecordScopeExpression{}, fmt.Errorf("scope membership IN threshold must be positive")
 	}
-	return resolveScopeMembership(s, workspace, expression, inThreshold, lookup)
+	return resolveScopeMembership(s, tenant, expression, inThreshold, lookup)
 }
 
-func resolveScopeMembership(s Store, workspace string, expression recordmodel.RecordScopeExpression, inThreshold int, lookup ScopeMembershipLookup) (recordmodel.RecordScopeExpression, error) {
+func resolveScopeMembership(s Store, tenant string, expression recordmodel.RecordScopeExpression, inThreshold int, lookup ScopeMembershipLookup) (recordmodel.RecordScopeExpression, error) {
 	switch expression.Operator {
 	case "and", "or", "not":
 		children := make([]recordmodel.RecordScopeExpression, 0, len(expression.Children))
 		for _, child := range expression.Children {
-			resolved, err := resolveScopeMembership(s, workspace, child, inThreshold, lookup)
+			resolved, err := resolveScopeMembership(s, tenant, child, inThreshold, lookup)
 			if err != nil {
 				return recordmodel.RecordScopeExpression{}, err
 			}
@@ -42,7 +42,7 @@ func resolveScopeMembership(s Store, workspace string, expression recordmodel.Re
 		if len(expression.Values) == 0 && expression.Operator != "exists" && expression.Operator != "not_exists" {
 			return resolvedMembershipLeaf(expression, nil), nil
 		}
-		statement, args, err := buildScopeMembershipLookup(s, workspace, expression, inThreshold+1)
+		statement, args, err := buildScopeMembershipLookup(s, tenant, expression, inThreshold+1)
 		if err != nil {
 			return recordmodel.RecordScopeExpression{}, err
 		}
@@ -73,9 +73,9 @@ func ScopeExpressionHasRelation(expression recordmodel.RecordScopeExpression) bo
 }
 
 // PreserveScopeRelations returns a deep copy whose relation-path leaves are
-// evaluated as correlated EXISTS predicates. Cross-Workspace reads cannot
-// resolve membership once against the caller's Workspace and reuse it for a
-// different Workspace.
+// evaluated as correlated EXISTS predicates. Cross-Tenant reads cannot
+// resolve membership once against the caller's Tenant and reuse it for a
+// different Tenant.
 func PreserveScopeRelations(expression recordmodel.RecordScopeExpression) recordmodel.RecordScopeExpression {
 	result := expression
 	result.Values = append([]string(nil), expression.Values...)
@@ -90,14 +90,14 @@ func PreserveScopeRelations(expression recordmodel.RecordScopeExpression) record
 	return result
 }
 
-func CandidateScopeMatches(s Store, workspace string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression, lookup CandidateScopeLookup) (bool, error) {
+func CandidateScopeMatches(s Store, tenant string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression, lookup CandidateScopeLookup) (bool, error) {
 	switch expression.Operator {
 	case "and":
 		if len(expression.Children) < 2 {
 			return false, fmt.Errorf("candidate scope and requires at least two children")
 		}
 		for _, child := range expression.Children {
-			matched, err := CandidateScopeMatches(s, workspace, candidate, child, lookup)
+			matched, err := CandidateScopeMatches(s, tenant, candidate, child, lookup)
 			if err != nil || !matched {
 				return matched, err
 			}
@@ -108,7 +108,7 @@ func CandidateScopeMatches(s Store, workspace string, candidate recordmodel.Reco
 			return false, fmt.Errorf("candidate scope or requires at least two children")
 		}
 		for _, child := range expression.Children {
-			matched, err := CandidateScopeMatches(s, workspace, candidate, child, lookup)
+			matched, err := CandidateScopeMatches(s, tenant, candidate, child, lookup)
 			if err != nil {
 				return false, err
 			}
@@ -121,19 +121,19 @@ func CandidateScopeMatches(s Store, workspace string, candidate recordmodel.Reco
 		if len(expression.Children) != 1 {
 			return false, fmt.Errorf("candidate scope not requires exactly one child")
 		}
-		matched, err := CandidateScopeMatches(s, workspace, candidate, expression.Children[0], lookup)
+		matched, err := CandidateScopeMatches(s, tenant, candidate, expression.Children[0], lookup)
 		return !matched, err
 	case "eq", "in", "prefix", "starts_with", "exists", "not_exists":
 		if len(expression.Path) == 0 {
 			return candidateScopeDirectMatch(candidate, expression), nil
 		}
-		return candidateRelationScopeMatches(s, workspace, candidate, expression, lookup)
+		return candidateRelationScopeMatches(s, tenant, candidate, expression, lookup)
 	default:
 		return false, fmt.Errorf("unsupported compiled scope operator %q", expression.Operator)
 	}
 }
 
-func candidateRelationScopeMatches(s Store, workspace string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression, lookup CandidateScopeLookup) (bool, error) {
+func candidateRelationScopeMatches(s Store, tenant string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression, lookup CandidateScopeLookup) (bool, error) {
 	if len(expression.Values) == 0 && expression.Operator != "exists" && expression.Operator != "not_exists" {
 		return false, nil
 	}
@@ -153,7 +153,7 @@ func candidateRelationScopeMatches(s Store, workspace string, candidate recordmo
 	if strings.TrimSpace(anchor) == "" {
 		return false, nil
 	}
-	statement, args, err := buildScopeMembershipLookupWithAnchor(s, workspace, expression, 1, anchorField, anchor)
+	statement, args, err := buildScopeMembershipLookupWithAnchor(s, tenant, expression, 1, anchorField, anchor)
 	if err != nil {
 		return false, err
 	}
@@ -206,11 +206,11 @@ func resolvedMembershipLeaf(expression recordmodel.RecordScopeExpression, values
 	return recordmodel.RecordScopeExpression{Operator: "in", FieldKey: fieldKey, Values: uniqueScopeIDs(values)}
 }
 
-func buildScopeMembershipLookup(s Store, workspace string, expression recordmodel.RecordScopeExpression, limit int) (string, []any, error) {
-	return buildScopeMembershipLookupWithAnchor(s, workspace, expression, limit, "", nil)
+func buildScopeMembershipLookup(s Store, tenant string, expression recordmodel.RecordScopeExpression, limit int) (string, []any, error) {
+	return buildScopeMembershipLookupWithAnchor(s, tenant, expression, limit, "", nil)
 }
 
-func buildScopeMembershipLookupWithAnchor(s Store, workspace string, expression recordmodel.RecordScopeExpression, limit int, candidateAnchorField string, candidateAnchor any) (string, []any, error) {
+func buildScopeMembershipLookupWithAnchor(s Store, tenant string, expression recordmodel.RecordScopeExpression, limit int, candidateAnchorField string, candidateAnchor any) (string, []any, error) {
 	first := expression.Path[0]
 	firstAlias := "permission_0"
 	anchorColumn := query.QualifiedColumn(firstAlias, physicalRecordField(first.TargetObjectKey, "record_id"))
@@ -243,12 +243,12 @@ func buildScopeMembershipLookupWithAnchor(s Store, workspace string, expression 
 
 		joins = append(joins, query.CrossJoin(expression.Path[pathIndex-1].TargetObjectKey, previousAlias))
 		relationConditions = append(relationConditions,
-			query.EqualExpressions(previousColumn("workspace_id"), currentColumn("workspace_id")), relation,
+			query.EqualExpressions(previousColumn("tenant_id"), currentColumn("tenant_id")), relation,
 		)
 		currentReference = previousAlias
 	}
 	conditions := []query.Predicate{
-		query.EqualValue(query.QualifiedColumn(lastAlias, "workspace_id"), workspace),
+		query.EqualValue(query.QualifiedColumn(lastAlias, "tenant_id"), tenant),
 		query.IsNotNullExpression(anchorColumn),
 		scopeComparisonPredicate(query.QualifiedColumn(lastAlias, physicalRecordField(expression.Path[lastIndex].TargetObjectKey, expression.FieldKey)), expression.Operator, expression.Values),
 	}
@@ -328,12 +328,12 @@ func scopeRelationExistsPredicate(s Store, rootTable string, expression recordmo
 		}
 		joins = append(joins, query.CrossJoin(expression.Path[pathIndex-1].TargetObjectKey, previousAlias))
 		relationConditions = append(relationConditions,
-			query.EqualExpressions(previousColumn("workspace_id"), currentColumn("workspace_id")), relation,
+			query.EqualExpressions(previousColumn("tenant_id"), currentColumn("tenant_id")), relation,
 		)
 		currentReference = previousAlias
 	}
 	conditions := []query.Predicate{
-		query.EqualExpressions(query.QualifiedColumn(lastAlias, "workspace_id"), query.TableColumn(rootTable, "workspace_id")),
+		query.EqualExpressions(query.QualifiedColumn(lastAlias, "tenant_id"), query.TableColumn(rootTable, "tenant_id")),
 		query.EqualExpressions(anchorColumn, rootAnchor),
 		scopeComparisonPredicate(query.QualifiedColumn(lastAlias, physicalRecordField(expression.Path[lastIndex].TargetObjectKey, expression.FieldKey)), expression.Operator, expression.Values),
 	}

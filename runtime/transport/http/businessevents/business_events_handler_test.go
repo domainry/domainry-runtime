@@ -21,7 +21,7 @@ import (
 
 func TestBusinessEventHandlerStreamsFilteredSignalsHeartbeatAndCleansUp(t *testing.T) {
 	service := businesseventapplication.NewBusinessEventApplicationService(businesseventmemory.NewBusinessEventBackplane(8, 4), businesseventapplication.Limits{})
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}
 	var audits []string
 	var auditMu sync.Mutex
 	handler := NewBusinessEventsHandler(BusinessEventsDependencies{
@@ -48,9 +48,9 @@ func TestBusinessEventHandlerStreamsFilteredSignalsHeartbeatAndCleansUp(t *testi
 	if response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("Content-Type"), "text/event-stream") || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("X-Accel-Buffering") != "no" {
 		t.Fatalf("status=%d headers=%v", response.StatusCode, response.Header)
 	}
-	_, _ = service.Publish(t.Context(), "workspace-b", "order", "mutation")
-	_, _ = service.Publish(t.Context(), "workspace-a", "customer", "mutation")
-	_, _ = service.Publish(t.Context(), "workspace-a", "order", "mutation")
+	_, _ = service.Publish(t.Context(), "tenant-b", "order", "mutation")
+	_, _ = service.Publish(t.Context(), "tenant-a", "customer", "mutation")
+	_, _ = service.Publish(t.Context(), "tenant-a", "order", "mutation")
 
 	scanner := bufio.NewScanner(response.Body)
 	seenHeartbeat := false
@@ -68,7 +68,7 @@ func TestBusinessEventHandlerStreamsFilteredSignalsHeartbeatAndCleansUp(t *testi
 		line := scanner.Text()
 		seenHeartbeat = seenHeartbeat || strings.HasPrefix(line, ": heartbeat")
 		if strings.HasPrefix(line, "data: ") {
-			if strings.Contains(line, "workspace-") || strings.Contains(line, "customer") {
+			if strings.Contains(line, "tenant-") || strings.Contains(line, "customer") {
 				t.Fatalf("tenant or filtered data leaked: %s", line)
 			}
 			seenOrder = strings.Contains(line, `"object_key":"order"`)
@@ -91,8 +91,8 @@ func TestBusinessEventHandlerStreamsFilteredSignalsHeartbeatAndCleansUp(t *testi
 
 func TestBusinessEventHandlerEmitsResyncForUnknownCursorAndRejectsInvalidFilter(t *testing.T) {
 	service := businesseventapplication.NewBusinessEventApplicationService(businesseventmemory.NewBusinessEventBackplane(2, 2), businesseventapplication.Limits{})
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}}
-	_, _ = service.Publish(t.Context(), "workspace-a", "order", "mutation")
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}
+	_, _ = service.Publish(t.Context(), "tenant-a", "order", "mutation")
 	var audits []string
 	handler := NewBusinessEventsHandler(BusinessEventsDependencies{
 		Service: service, Principal: func(*http.Request) principalmodel.Principal { return principal }, WriteServiceError: testWriteServiceError,
@@ -124,8 +124,8 @@ func TestBusinessEventHandlerEmitsResyncForUnknownCursorAndRejectsInvalidFilter(
 }
 
 func TestBusinessEventHandlerRequiresBearerSessionAndMapsConnectionCapacity(t *testing.T) {
-	service := businesseventapplication.NewBusinessEventApplicationService(businesseventmemory.NewBusinessEventBackplane(2, 2), businesseventapplication.Limits{GlobalConnections: 1, WorkspaceConnections: 1, PrincipalConnections: 1})
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}}
+	service := businesseventapplication.NewBusinessEventApplicationService(businesseventmemory.NewBusinessEventBackplane(2, 2), businesseventapplication.Limits{GlobalConnections: 1, TenantConnections: 1, PrincipalConnections: 1})
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}
 	var audits []string
 	handler := NewBusinessEventsHandler(BusinessEventsDependencies{
 		Service: service, Principal: func(*http.Request) principalmodel.Principal { return principal }, WriteServiceError: testWriteServiceError,

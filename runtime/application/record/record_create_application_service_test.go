@@ -80,7 +80,7 @@ func TestCreateReplayRechecksPermissionBeforeReadingReceipt(t *testing.T) {
 		},
 		ExecutionRuntime: recordruntime.NewRecordMutationExecutionRuntime(executions),
 	})
-	if _, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"name": "Acme"}, "existing-key", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}); apperror.CodeOf(err) != "backend.record.permission_denied" || executions.beginCalls != 0 {
+	if _, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"name": "Acme"}, "existing-key", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}); apperror.CodeOf(err) != "backend.record.permission_denied" || executions.beginCalls != 0 {
 		t.Fatalf("permission replay error=%v receipt reads=%d", err, executions.beginCalls)
 	}
 }
@@ -95,7 +95,7 @@ func TestCreateIdempotentValidationFailureCompletesTerminalReceipt(t *testing.T)
 		CanWrite:         func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 		ExecutionRuntime: recordruntime.NewRecordMutationExecutionRuntime(executions),
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}, RequestID: "request-a"})
 	for attempt := 0; attempt < 2; attempt++ {
 		_, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"unknown": "private-value"}, "invalid-create", principal)
 		if apperror.KindOf(err) != apperror.KindBadRequest || apperror.CodeOf(err) != "backend.validation.unknown_field" {
@@ -132,7 +132,7 @@ func TestCreateValidatesStructuredFileReferencesBeforeCommit(t *testing.T) {
 	_, err := service.Create(t.Context(), object.Key, map[string]any{"attachment": map[string]any{
 		"file_id": "file-1", "filename": "stored.pdf", "content_type": "application/pdf", "size": float64(7),
 		"content_sha256": strings.Repeat("a", 64),
-	}}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "uploader"}}))
+	}}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "uploader"}}))
 	if !errors.Is(err, validationFailure) || !validated || repository.commit.Record.RecordID != "" {
 		t.Fatalf("create err=%v validated=%v commit=%#v", err, validated, repository.commit)
 	}
@@ -153,7 +153,7 @@ func TestCreateLocalizedRecordCarriesTranslationsInCanonicalCommit(t *testing.T)
 		NewRecordID: func(string) (string, error) { return "product-1", nil },
 		Now:         func() time.Time { return time.Date(2026, time.August, 11, 10, 0, 0, 0, time.UTC) },
 	})
-	created, err := service.CreateClaimedLocalized(t.Context(), "product", map[string]any{"sku": "P-1", "name": "默认商品"}, recordmodel.RecordTranslations{"en-US": {"name": "Product"}, "zh-CN": {"name": "商品"}}, recordmodel.RecordMutationClaimResult{}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}))
+	created, err := service.CreateClaimedLocalized(t.Context(), "product", map[string]any{"sku": "P-1", "name": "默认商品"}, recordmodel.RecordTranslations{"en-US": {"name": "Product"}, "zh-CN": {"name": "商品"}}, recordmodel.RecordMutationClaimResult{}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestCreateUserFieldOmissionAndDefaults(t *testing.T) {
 				CanWrite:    func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 				NewRecordID: func(string) (string, error) { return "document-1", nil },
 			})
-			created, err := service.Create(t.Context(), object.Key, test.input, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "uploader", OrgID: "store-a"}}))
+			created, err := service.Create(t.Context(), object.Key, test.input, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "uploader", OrgID: "store-a"}}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,7 +215,7 @@ func TestCreateUsesObjectAndRowAuthorizationWhilePreservingDataValidation(t *tes
 		{Key: "title", Type: "text"},
 		{Key: "status", Type: "text", DefaultValue: "new"},
 	}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Key: "agent", FieldPolicies: []accessfixture.FieldPolicyFixture{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Key: "agent", FieldPolicies: []accessfixture.FieldPolicyFixture{
 		{ObjectKey: object.Key, FieldKey: "title", Write: true},
 		{ObjectKey: object.Key, FieldKey: "status", Write: false},
 	}},
@@ -396,7 +396,7 @@ func TestCreateServiceOwnsCompleteCreateTransaction(t *testing.T) {
 		Now:         func() time.Time { return time.Date(2026, time.July, 17, 12, 0, 0, 0, time.UTC) },
 	})
 
-	created, err := service.Create(t.Context(), "customer", map[string]any{"name": "Input"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}))
+	created, err := service.Create(t.Context(), "customer", map[string]any{"name": "Input"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestCreateServiceReturnsIdempotentReplayWithoutCommit(t *testing.T) {
 		NewRecordID: func(string) (string, error) { return "unused", nil },
 	})
 
-	created, err := service.Create(t.Context(), "customer", map[string]any{"name": "Existing"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	created, err := service.Create(t.Context(), "customer", map[string]any{"name": "Existing"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +455,7 @@ func TestCreateCallerKeyCompletesSemanticReplayReceipt(t *testing.T) {
 		},
 		ExecutionRuntime: recordruntime.NewRecordMutationExecutionRuntime(executions),
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}, RequestID: "request-a"})
 	for attempt := 0; attempt < 2; attempt++ {
 		created, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"name": "Existing"}, "semantic-replay", principal)
 		if err != nil || created.RecordID != replay.RecordID {
@@ -491,7 +491,7 @@ func TestCreateServiceCallerKeyCommitsOnceAndReplaysDurableResult(t *testing.T) 
 			auditEvents = append(auditEvents, auditmodel.AuditEvent{Event: event, ObjectKey: objectKey, RecordID: recordID, Summary: summary, Before: before, After: after, Metadata: metadata})
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}, RequestID: "request-a"})
 	first, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"name": "Acme"}, "create-key", principal)
 	if err != nil {
 		t.Fatal(err)
@@ -531,7 +531,7 @@ func TestCreateServiceWrapsCommitFailure(t *testing.T) {
 		NewRecordID: func(string) (string, error) { return "customer-1", nil },
 	})
 
-	_, err := service.Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err := service.Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordCreateApplicationError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "commit record create"})
 }
 
@@ -546,7 +546,7 @@ func TestCreateServiceMapsUniqueCommitFailureToStableConflict(t *testing.T) {
 		NewRecordID: func(string) (string, error) { return "customer-1", nil },
 	})
 
-	_, err := service.Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	_, err := service.Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	assertRecordCreateApplicationError(t, err, apperror.KindConflict, "backend.mutation.unique_conflict", map[string]string{"resource": "customer", "identifier": "customer-1"})
 	if strings.Contains(strings.ToLower(err.Error()), "unique constraint") {
 		t.Fatalf("application error leaked dialect detail: %v", err)

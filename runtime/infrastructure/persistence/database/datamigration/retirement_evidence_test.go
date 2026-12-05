@@ -16,21 +16,21 @@ func TestVerifyProducesRetirementComparisonAndIntegrityFacts(t *testing.T) {
 
 	for _, db := range []*sql.DB{source, target} {
 		if _, err := db.ExecContext(t.Context(), `
-			CREATE TABLE parents (id TEXT PRIMARY KEY, workspace_id TEXT);
-			CREATE TABLE children (id TEXT PRIMARY KEY, workspace_id TEXT, parent_id TEXT, FOREIGN KEY (parent_id) REFERENCES parents(id));
-			INSERT INTO parents VALUES ('parent-1', 'workspace-a');
-			INSERT INTO children VALUES ('child-1', 'workspace-a', 'parent-1');
+			CREATE TABLE parents (id TEXT PRIMARY KEY, tenant_id TEXT);
+			CREATE TABLE children (id TEXT PRIMARY KEY, tenant_id TEXT, parent_id TEXT, FOREIGN KEY (parent_id) REFERENCES parents(id));
+			INSERT INTO parents VALUES ('parent-1', 'tenant-a');
+			INSERT INTO children VALUES ('child-1', 'tenant-a', 'parent-1');
 		`); err != nil {
 			t.Fatal(err)
 		}
 	}
 	inventory := Inventory{Engine: EngineSQLite, Tables: []TableInventory{
-		{Name: "parents", PrimaryKey: []string{"id"}, WorkspaceScoped: true, Columns: []ColumnInventory{{Name: "id"}, {Name: "workspace_id"}}},
-		{Name: "children", PrimaryKey: []string{"id"}, WorkspaceScoped: true, Columns: []ColumnInventory{{Name: "id"}, {Name: "workspace_id"}, {Name: "parent_id"}}, ForeignKeys: []ForeignInventory{{Columns: []string{"parent_id"}, ReferencedTable: "parents", ReferencedColumns: []string{"id"}}}},
+		{Name: "parents", PrimaryKey: []string{"id"}, TenantScoped: true, Columns: []ColumnInventory{{Name: "id"}, {Name: "tenant_id"}}},
+		{Name: "children", PrimaryKey: []string{"id"}, TenantScoped: true, Columns: []ColumnInventory{{Name: "id"}, {Name: "tenant_id"}, {Name: "parent_id"}}, ForeignKeys: []ForeignInventory{{Columns: []string{"parent_id"}, ReferencedTable: "parents", ReferencedColumns: []string{"id"}}}},
 	}}
 	plan := Plan{Source: inventory, Tables: []TablePlan{
-		{Name: "parents", CheckpointKey: []string{"id"}, WorkspaceScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "workspace_id", Strategy: "identity"}}},
-		{Name: "children", CheckpointKey: []string{"id"}, WorkspaceScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "workspace_id", Strategy: "identity"}, {Column: "parent_id", Strategy: "identity"}}},
+		{Name: "parents", CheckpointKey: []string{"id"}, TenantScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "tenant_id", Strategy: "identity"}}},
+		{Name: "children", CheckpointKey: []string{"id"}, TenantScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "tenant_id", Strategy: "identity"}, {Column: "parent_id", Strategy: "identity"}}},
 	}}
 	copier := Copier{Source: source, Target: target, SourceEngine: EngineSQLite, Plan: plan}
 	report, err := copier.Verify(t.Context())
@@ -51,7 +51,7 @@ func TestVerifyProducesRetirementComparisonAndIntegrityFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	children := report.Tables[1]
-	if report.Current || children.SourceInvalidWorkspaces != 1 || children.TargetInvalidWorkspaces != 1 || children.SourceInvalidReferences != 1 || children.TargetInvalidReferences != 1 {
+	if report.Current || children.SourceInvalidTenants != 1 || children.TargetInvalidTenants != 1 || children.SourceInvalidReferences != 1 || children.TargetInvalidReferences != 1 {
 		t.Fatalf("invalid comparison report = %+v", report)
 	}
 }

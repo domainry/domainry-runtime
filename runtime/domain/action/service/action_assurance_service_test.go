@@ -45,22 +45,22 @@ func TestActionAssuranceTokenIsBoundAndOneTime(t *testing.T) {
 		return len(buffer), nil
 	}
 	payload := map[string]any{"amount": "100.00", "reason": "refund"}
-	token, grant, err := service.IssueVerifiedGrant(t.Context(), actionmodel.ActionAssuranceIssueRequest{WorkspaceID: "workspace-a", UserID: "user-a", ActionKey: "payment.refund", ObjectKey: "payment", RecordID: "payment-1", Payload: payload, VerifiedMethods: []string{"otp", "recent_reauth"}}, 5*time.Minute)
+	token, grant, err := service.IssueVerifiedGrant(t.Context(), actionmodel.ActionAssuranceIssueRequest{TenantID: "tenant-a", UserID: "user-a", ActionKey: "payment.refund", ObjectKey: "payment", RecordID: "payment-1", Payload: payload, VerifiedMethods: []string{"otp", "recent_reauth"}}, 5*time.Minute)
 	if err != nil || token == "" || grant.TokenHash == "" {
 		t.Fatalf("token=%q grant=%#v err=%v", token, grant, err)
 	}
 	action := definitionmodel.ActionSchema{Key: "payment.refund", AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{"recent_reauth", "otp"}}}
-	if _, err := service.ValidateAndConsume(t.Context(), action, "workspace-a", "user-a", "payment", "other-payment", payload, token); actionAssuranceCode(err) != "backend.action.assurance_binding_mismatch" {
+	if _, err := service.ValidateAndConsume(t.Context(), action, "tenant-a", "user-a", "payment", "other-payment", payload, token); actionAssuranceCode(err) != "backend.action.assurance_binding_mismatch" {
 		t.Fatalf("other record err=%v", err)
 	}
-	if _, err := service.ValidateAndConsume(t.Context(), action, "workspace-a", "user-a", "payment", "payment-1", map[string]any{"amount": "101.00", "reason": "refund"}, token); actionAssuranceCode(err) != "backend.action.assurance_payload_changed" {
+	if _, err := service.ValidateAndConsume(t.Context(), action, "tenant-a", "user-a", "payment", "payment-1", map[string]any{"amount": "101.00", "reason": "refund"}, token); actionAssuranceCode(err) != "backend.action.assurance_payload_changed" {
 		t.Fatalf("changed payload err=%v", err)
 	}
-	evidence, err := service.ValidateAndConsume(t.Context(), action, "workspace-a", "user-a", "payment", "payment-1", payload, token)
+	evidence, err := service.ValidateAndConsume(t.Context(), action, "tenant-a", "user-a", "payment", "payment-1", payload, token)
 	if err != nil || evidence.GrantID != grant.ID || evidence.Facts["payload_digest"] == "" {
 		t.Fatalf("evidence=%#v err=%v", evidence, err)
 	}
-	if _, err := service.ValidateAndConsume(t.Context(), action, "workspace-a", "user-a", "payment", "payment-1", payload, token); actionAssuranceCode(err) != "backend.action.assurance_token_replayed" {
+	if _, err := service.ValidateAndConsume(t.Context(), action, "tenant-a", "user-a", "payment", "payment-1", payload, token); actionAssuranceCode(err) != "backend.action.assurance_token_replayed" {
 		t.Fatalf("replay err=%v", err)
 	}
 }
@@ -75,20 +75,20 @@ func TestActionAssuranceRejectsExpiryMissingMethodAndApprovalEvidence(t *testing
 		}
 		return len(buffer), nil
 	}
-	request := actionmodel.ActionAssuranceIssueRequest{WorkspaceID: "workspace-a", UserID: "user-a", ActionKey: "export.full", ObjectKey: "customer", Payload: map[string]any{"scope": "all"}, VerifiedMethods: []string{"otp"}}
+	request := actionmodel.ActionAssuranceIssueRequest{TenantID: "tenant-a", UserID: "user-a", ActionKey: "export.full", ObjectKey: "customer", Payload: map[string]any{"scope": "all"}, VerifiedMethods: []string{"otp"}}
 	token, _, err := service.IssueVerifiedGrant(t.Context(), request, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	action := definitionmodel.ActionSchema{Key: request.ActionKey, AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{"otp", "workflow_approval"}}}
-	if _, err := service.ValidateAndConsume(t.Context(), action, request.WorkspaceID, request.UserID, request.ObjectKey, "", request.Payload, token); actionAssuranceCode(err) != "backend.action.assurance_method_missing" {
+	if _, err := service.ValidateAndConsume(t.Context(), action, request.TenantID, request.UserID, request.ObjectKey, "", request.Payload, token); actionAssuranceCode(err) != "backend.action.assurance_method_missing" {
 		t.Fatalf("missing method err=%v", err)
 	}
-	token, _, err = service.IssueVerifiedGrant(t.Context(), actionmodel.ActionAssuranceIssueRequest{WorkspaceID: request.WorkspaceID, UserID: request.UserID, ActionKey: request.ActionKey, ObjectKey: request.ObjectKey, Payload: request.Payload, VerifiedMethods: []string{"otp", "workflow_approval"}}, time.Minute)
+	token, _, err = service.IssueVerifiedGrant(t.Context(), actionmodel.ActionAssuranceIssueRequest{TenantID: request.TenantID, UserID: request.UserID, ActionKey: request.ActionKey, ObjectKey: request.ObjectKey, Payload: request.Payload, VerifiedMethods: []string{"otp", "workflow_approval"}}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ValidateAndConsume(t.Context(), action, request.WorkspaceID, request.UserID, request.ObjectKey, "", request.Payload, token); actionAssuranceCode(err) != "backend.action.assurance_approval_evidence_missing" {
+	if _, err := service.ValidateAndConsume(t.Context(), action, request.TenantID, request.UserID, request.ObjectKey, "", request.Payload, token); actionAssuranceCode(err) != "backend.action.assurance_approval_evidence_missing" {
 		t.Fatalf("approval err=%v", err)
 	}
 	now = now.Add(2 * time.Minute)
@@ -97,7 +97,7 @@ func TestActionAssuranceRejectsExpiryMissingMethodAndApprovalEvidence(t *testing
 		t.Fatal(err)
 	}
 	now = now.Add(6 * time.Minute)
-	if _, err := service.ValidateAndConsume(t.Context(), definitionmodel.ActionSchema{Key: request.ActionKey, AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{"otp"}}}, request.WorkspaceID, request.UserID, request.ObjectKey, "", request.Payload, expiredToken); actionAssuranceCode(err) != "backend.action.assurance_token_expired" {
+	if _, err := service.ValidateAndConsume(t.Context(), definitionmodel.ActionSchema{Key: request.ActionKey, AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{"otp"}}}, request.TenantID, request.UserID, request.ObjectKey, "", request.Payload, expiredToken); actionAssuranceCode(err) != "backend.action.assurance_token_expired" {
 		t.Fatalf("expired err=%v", err)
 	}
 }

@@ -12,7 +12,7 @@ import (
 
 func TestProjectRecordCursorContinuesStableDescendingSort(t *testing.T) {
 	principal := principalmodel.Principal{}
-	principal.Known, principal.WorkspaceID, principal.UserID, principal.RoleKey = true, "workspace-a", "user-a", "sales_rep"
+	principal.Known, principal.TenantID, principal.UserID, principal.RoleKey = true, "tenant-a", "user-a", "sales_rep"
 	query := runtimeengine.Query{
 		PageSize: 50, Search: "renewal", SearchFields: []string{"subject"},
 		Filters: map[string]any{"provider": "google"}, Sorts: []runtimeengine.Sort{{Field: "last_message_at", Direction: "desc"}},
@@ -55,7 +55,7 @@ func TestProjectRecordCursorContinuesStableDescendingSort(t *testing.T) {
 
 func TestProjectRecordCursorBindsPrincipalAndQuery(t *testing.T) {
 	principal := principalmodel.Principal{}
-	principal.Known, principal.WorkspaceID, principal.UserID = true, "workspace-a", "user-a"
+	principal.Known, principal.TenantID, principal.UserID = true, "tenant-a", "user-a"
 	query := runtimeengine.Query{PageSize: 25, Sorts: []runtimeengine.Sort{{Field: "updated_at", Direction: "desc"}}}
 	sorts := projectRecordCursorSorts(query.Sorts)
 	raw, err := encodeProjectRecordCursor("runtime-a", "email_draft", query, principal, sorts, 40, 2, recordmodel.Record{
@@ -78,7 +78,7 @@ func TestProjectRecordCursorBindsPrincipalAndQuery(t *testing.T) {
 
 func TestProjectRecordCursorPreservesNullsLastBoundary(t *testing.T) {
 	principal := principalmodel.Principal{}
-	principal.Known, principal.WorkspaceID, principal.UserID = true, "workspace-a", "user-a"
+	principal.Known, principal.TenantID, principal.UserID = true, "tenant-a", "user-a"
 	query := runtimeengine.Query{PageSize: 2, Sorts: []runtimeengine.Sort{{Field: "due_at", Direction: "asc"}}}
 	sorts := projectRecordCursorSorts(query.Sorts)
 	raw, err := encodeProjectRecordCursor("runtime-a", "task", query, principal, sorts, 4, 2, recordmodel.Record{

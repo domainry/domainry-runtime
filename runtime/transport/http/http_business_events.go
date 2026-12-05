@@ -13,7 +13,7 @@ import (
 
 func (s *HTTPRouter) configureBusinessEvents(config HTTPRouterConfig, backplane businesseventcontract.Backplane) {
 	events := businesseventapplication.NewBusinessEventApplicationService(backplane, businesseventapplication.Limits{
-		GlobalConnections: config.BusinessEventGlobalConnections, WorkspaceConnections: config.BusinessEventWorkspaceConnections,
+		GlobalConnections: config.BusinessEventGlobalConnections, TenantConnections: config.BusinessEventTenantConnections,
 		PrincipalConnections: config.BusinessEventPrincipalConnections,
 	})
 	s.businessEvents = events
@@ -57,15 +57,15 @@ func (s *HTTPRouter) withBusinessEventPublication(next http.Handler) http.Handle
 			return
 		}
 		principal, ok := principalFromContext(r)
-		if !ok || strings.TrimSpace(principal.WorkspaceID) == "" {
+		if !ok || strings.TrimSpace(principal.TenantID) == "" {
 			return
 		}
-		_, _ = s.PublishBusinessEvent(context.WithoutCancel(r.Context()), principal.WorkspaceID, businessEventObjectKey(r), "mutation")
+		_, _ = s.PublishBusinessEvent(context.WithoutCancel(r.Context()), principal.TenantID, businessEventObjectKey(r), "mutation")
 	})
 }
 
-func (s *HTTPRouter) PublishBusinessEvent(ctx context.Context, workspaceID, objectKey, reason string) (businesseventmodel.BusinessEvent, error) {
-	return s.businessEvents.Publish(ctx, workspaceID, objectKey, reason)
+func (s *HTTPRouter) PublishBusinessEvent(ctx context.Context, tenantID, objectKey, reason string) (businesseventmodel.BusinessEvent, error) {
+	return s.businessEvents.Publish(ctx, tenantID, objectKey, reason)
 }
 
 func businessEventMutationMethod(method string) bool {

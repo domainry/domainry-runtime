@@ -30,6 +30,6 @@
     "capabilities": ["object_metadata", "business_action", "workflow", "field_permission", "encryption", "idempotency", "inbox", "outbox", "worker_lease", "audit"]
   },
   "synthetic_data_policy": "Use fictional borrowers, identity tokens, biometric decisions, loan amounts, account numbers, and locations; never store real PII or financial records.",
-  "acceptance_axes": ["permission", "idempotency", "transaction", "workspace", "async_execution", "external_side_effect", "failure_recovery", "audit"],
+  "acceptance_axes": ["permission", "idempotency", "transaction", "tenant", "async_execution", "external_side_effect", "failure_recovery", "audit"],
   "forbidden_production_tokens": ["janalakshmi", "mobile_lending_collection_case"]
 }

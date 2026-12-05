@@ -55,7 +55,7 @@ func (p *executionRepositoryProbe) CompleteExecution(_ context.Context, completi
 func TestExecutionRuntimeOwnsAtomicClaimAndReplay(t *testing.T) {
 	repository := &executionRepositoryProbe{}
 	service := NewActionExecutionRuntime(repository)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", UserID: "user"}, RequestID: "request-owner"}, accessfixture.Bundle{Key: "admin"})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", UserID: "user"}, RequestID: "request-owner"}, accessfixture.Bundle{Key: "admin"})
 	want := actionmodel.ActionObjectResult{ActionKey: "order.create", ObjectKey: "order", Output: map[string]any{"status": "created"}}
 	input := idempotency.FingerprintInput{UseCase: "action.execute_object", ResourceType: "object_action", TargetID: "order/order.create", Payload: map[string]any{"name": "A"}}
 	_, claim, replay, err := service.BeginObject(t.Context(), "order", want.ActionKey, "request-1", input, principal)
@@ -72,7 +72,7 @@ func TestExecutionRuntimeOwnsAtomicClaimAndReplay(t *testing.T) {
 }
 
 func TestExecutionRuntimePersistsAndReplaysTerminalFailureWhileReclaimingRetryableFailure(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", UserID: "user"}, RequestID: "request-owner"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", UserID: "user"}, RequestID: "request-owner"}
 	input := idempotency.FingerprintInput{UseCase: "action.invoke", ResourceType: "action", TargetID: "booking.reserve"}
 
 	terminalRepository := &executionRepositoryProbe{}

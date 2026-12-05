@@ -33,7 +33,7 @@ func (r WorkflowRouteStore) database() workflowDatabase {
 	return r.store.DB()
 }
 
-var workflowRouteStepColumns = []string{"workspace_id", "route_step_id", "process_id", "node_id", "step_no", "step_key", "title", "mode", "required_approvals", "status", "assignee_snapshot_json", "configured_by", "configured_at", "configure_source", "node_instance_id", "created_at", "updated_at"}
+var workflowRouteStepColumns = []string{"tenant_id", "route_step_id", "process_id", "node_id", "step_no", "step_key", "title", "mode", "required_approvals", "status", "assignee_snapshot_json", "configured_by", "configured_at", "configure_source", "node_instance_id", "created_at", "updated_at"}
 
 func workflowRouteStepSelectColumns() []string {
 	return append([]string{"id"}, workflowRouteStepColumns...)
@@ -48,14 +48,14 @@ func workflowRouteStepValues(step workflowmodel.WorkflowRouteStep) ([]any, error
 	if err != nil {
 		return nil, fmt.Errorf("encode workflow route assignees: %w", err)
 	}
-	return []any{step.WorkspaceID, step.RouteStepID, step.ProcessID, step.NodeID, step.StepNo, step.StepKey, step.Title, step.Mode, step.RequiredApprovals, step.Status, string(snapshot), step.ConfiguredBy, timevalue.Millis(step.ConfiguredAt), step.ConfigureSource, step.NodeInstanceID, timevalue.Millis(step.CreatedAt), timevalue.Millis(step.UpdatedAt)}, nil
+	return []any{step.TenantID, step.RouteStepID, step.ProcessID, step.NodeID, step.StepNo, step.StepKey, step.Title, step.Mode, step.RequiredApprovals, step.Status, string(snapshot), step.ConfiguredBy, timevalue.Millis(step.ConfiguredAt), step.ConfigureSource, step.NodeInstanceID, timevalue.Millis(step.CreatedAt), timevalue.Millis(step.UpdatedAt)}, nil
 }
 
 func scanWorkflowRouteStep(scanner interface{ Scan(...any) error }) (workflowmodel.WorkflowRouteStep, error) {
 	var step workflowmodel.WorkflowRouteStep
 	var snapshot string
 	var configuredAt, createdAt, updatedAt int64
-	if err := scanner.Scan(&step.ID, &step.WorkspaceID, &step.RouteStepID, &step.ProcessID, &step.NodeID, &step.StepNo, &step.StepKey, &step.Title, &step.Mode, &step.RequiredApprovals, &step.Status, &snapshot, &step.ConfiguredBy, &configuredAt, &step.ConfigureSource, &step.NodeInstanceID, &createdAt, &updatedAt); err != nil {
+	if err := scanner.Scan(&step.ID, &step.TenantID, &step.RouteStepID, &step.ProcessID, &step.NodeID, &step.StepNo, &step.StepKey, &step.Title, &step.Mode, &step.RequiredApprovals, &step.Status, &snapshot, &step.ConfiguredBy, &configuredAt, &step.ConfigureSource, &step.NodeInstanceID, &createdAt, &updatedAt); err != nil {
 		return workflowmodel.WorkflowRouteStep{}, err
 	}
 	step.ConfiguredAt, step.CreatedAt, step.UpdatedAt = timevalue.String(configuredAt), timevalue.String(createdAt), timevalue.String(updatedAt)
@@ -67,21 +67,21 @@ func scanWorkflowRouteStep(scanner interface{ Scan(...any) error }) (workflowmod
 	return step, nil
 }
 
-func (r WorkflowRouteStore) InsertRouteSteps(ctx context.Context, workspaceID string, steps []workflowmodel.WorkflowRouteStep) error {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowRouteStore) InsertRouteSteps(ctx context.Context, tenantID string, steps []workflowmodel.WorkflowRouteStep) error {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return err
 	}
 	for _, step := range steps {
-		step.WorkspaceID = workspaceID
+		step.TenantID = tenantID
 		values, err := workflowRouteStepValues(step)
 		if err != nil {
 			return err
 		}
-		if err := r.store.GuardSubjectEvidenceWrite(ctx, r.database(), workspaceID, workflowRouteStepsTable, workflowRouteStepColumns, values); err != nil {
+		if err := r.store.GuardSubjectEvidenceWrite(ctx, r.database(), tenantID, workflowRouteStepsTable, workflowRouteStepColumns, values); err != nil {
 			return err
 		}
-		statement, args, err := query.NewWorkspaceInsertBuilder(r.store.SQLRenderer, workflowRouteStepsTable, workspaceID).Columns(workflowRouteStepColumns[1:]...).Values(values[1:]...).Build()
+		statement, args, err := query.NewTenantInsertBuilder(r.store.SQLRenderer, workflowRouteStepsTable, tenantID).Columns(workflowRouteStepColumns[1:]...).Values(values[1:]...).Build()
 		if err != nil {
 			return fmt.Errorf("build workflow route step insert: %w", err)
 		}
@@ -92,15 +92,15 @@ func (r WorkflowRouteStore) InsertRouteSteps(ctx context.Context, workspaceID st
 	return nil
 }
 
-func (r WorkflowRouteStore) ListRouteSteps(ctx context.Context, workspaceID, processID string) ([]workflowmodel.WorkflowRouteStep, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowRouteStore) ListRouteSteps(ctx context.Context, tenantID, processID string) ([]workflowmodel.WorkflowRouteStep, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(processID) == "" {
 		return nil, fmt.Errorf("workflow route process is required")
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, workflowRouteStepsTable, workspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, workflowRouteStepsTable, tenantID).
 		Columns(workflowRouteStepSelectColumns()...).Where(query.Equal("process_id", processID)).
 		OrderBy(query.Ascending("step_no"), query.Ascending("id")).Build()
 	if err != nil {
@@ -125,12 +125,12 @@ func (r WorkflowRouteStore) ListRouteSteps(ctx context.Context, workspaceID, pro
 // UpdateRouteStepCAS writes the step only while the durable row still carries
 // expectedStatus. Two concurrent decisions can therefore not both configure or
 // activate the same step.
-func (r WorkflowRouteStore) UpdateRouteStepCAS(ctx context.Context, workspaceID string, step workflowmodel.WorkflowRouteStep, expectedStatus string) (bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowRouteStore) UpdateRouteStepCAS(ctx context.Context, tenantID string, step workflowmodel.WorkflowRouteStep, expectedStatus string) (bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
-	step.WorkspaceID = workspaceID
+	step.TenantID = tenantID
 	tx, err := r.database().BeginTx(ctx, recordMutationTxOptions())
 	if err != nil {
 		return false, fmt.Errorf("begin workflow route step update: %w", err)
@@ -156,14 +156,14 @@ func updateWorkflowRouteStepTx(ctx context.Context, store *database.RuntimeStore
 	if err != nil {
 		return false, err
 	}
-	builder := query.NewWorkspaceUpdateBuilder(store.SQLRenderer, workflowRouteStepsTable, step.WorkspaceID)
+	builder := query.NewTenantUpdateBuilder(store.SQLRenderer, workflowRouteStepsTable, step.TenantID)
 	for index, column := range workflowRouteStepColumns {
 		if index < 2 {
 			continue
 		}
 		builder.Set(column, values[index])
 	}
-	predicates := []query.Predicate{query.Equal("route_step_id", step.RouteStepID), store.SubjectEvidenceWriteAllowed(step.WorkspaceID, workflowRouteStepsTable, step.RouteStepID)}
+	predicates := []query.Predicate{query.Equal("route_step_id", step.RouteStepID), store.SubjectEvidenceWriteAllowed(step.TenantID, workflowRouteStepsTable, step.RouteStepID)}
 	if expected := strings.TrimSpace(expectedStatus); expected != "" {
 		predicates = append(predicates, query.Equal("status", expected))
 	}
@@ -184,10 +184,10 @@ func insertWorkflowRouteStepTx(ctx context.Context, store *database.RuntimeStore
 	if err != nil {
 		return err
 	}
-	if err := store.GuardSubjectEvidenceWrite(ctx, tx, step.WorkspaceID, workflowRouteStepsTable, workflowRouteStepColumns, values); err != nil {
+	if err := store.GuardSubjectEvidenceWrite(ctx, tx, step.TenantID, workflowRouteStepsTable, workflowRouteStepColumns, values); err != nil {
 		return err
 	}
-	statement, args, err := query.NewWorkspaceInsertBuilder(store.SQLRenderer, workflowRouteStepsTable, step.WorkspaceID).Columns(workflowRouteStepColumns[1:]...).Values(values[1:]...).Build()
+	statement, args, err := query.NewTenantInsertBuilder(store.SQLRenderer, workflowRouteStepsTable, step.TenantID).Columns(workflowRouteStepColumns[1:]...).Values(values[1:]...).Build()
 	if err != nil {
 		return fmt.Errorf("build workflow route step insert: %w", err)
 	}

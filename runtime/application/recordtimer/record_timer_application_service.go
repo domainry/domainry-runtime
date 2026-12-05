@@ -23,7 +23,7 @@ type SchemaProvider interface {
 }
 
 type RecordTimerExecution struct {
-	TimerID, WorkspaceID, ObjectKey, RecordID   string
+	TimerID, TenantID, ObjectKey, RecordID      string
 	TargetType, TargetKey                       string
 	WorkloadKey, WorkloadDefinitionVersionID    string
 	WorkloadRoleKey, WorkloadInitiatorSubjectID string
@@ -120,20 +120,20 @@ func recordTimerWorkerPrincipal() principalmodel.Principal {
 		"record_timer.create", "record_timer.read", "record_timer.update",
 		"record_timer_event.create", "record_timer_event.read",
 	)
-	principal.WorkspaceID = principalmodel.InstallationWorkspaceID
+	principal.TenantID = principalmodel.InstallationTenantID
 	return principal
 }
 
 func recordTimerAuthorizeQuery(principal principalmodel.Principal) error {
 	if _, err := principalmodel.QueryScopeForPrincipal(principal); err != nil {
-		return recordTimerError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return recordTimerError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }
 
 func recordTimerAuthorizeCommand(principal principalmodel.Principal) error {
 	if _, err := principalmodel.CommandScopeForPrincipal(principal); err != nil {
-		return recordTimerError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return recordTimerError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }

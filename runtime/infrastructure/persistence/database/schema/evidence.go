@@ -21,7 +21,7 @@ func EnsureEvidenceSchemaFor(ctx context.Context, s Store, capabilities Evidence
 	text := s.ApplicationSchemaIDColumnType()
 	indexText := s.RuntimeProfile().TextKeyColumnType(191)
 	timestampNumber := "BIGINT"
-	automationWorkspaceText := s.RuntimeProfile().TextKeyColumnType(128)
+	automationTenantText := s.RuntimeProfile().TextKeyColumnType(128)
 	automationKindText := s.RuntimeProfile().TextKeyColumnType(32)
 	automationDefinitionText := s.RuntimeProfile().TextKeyColumnType(128)
 	automationStatusText := s.RuntimeProfile().TextKeyColumnType(64)
@@ -48,7 +48,7 @@ func EnsureEvidenceSchemaFor(ctx context.Context, s Store, capabilities Evidence
 		},
 		WorkflowExecutionsTable: {
 			physicalAutoIncrementID(s.Driver()),
-			"workspace_id " + idempotencyScopeText + " NOT NULL",
+			"tenant_id " + idempotencyScopeText + " NOT NULL",
 			"execution_id " + text + " NOT NULL",
 			"operation_id " + text + " NOT NULL DEFAULT ''",
 			"workflow_key " + text + " NOT NULL",
@@ -81,7 +81,7 @@ func EnsureEvidenceSchemaFor(ctx context.Context, s Store, capabilities Evidence
 			physicalAutoIncrementID(s.Driver()),
 			"grant_id " + text + " NOT NULL",
 			"token_hash " + text + " NOT NULL",
-			"workspace_id " + idempotencyScopeText + " NOT NULL",
+			"tenant_id " + idempotencyScopeText + " NOT NULL",
 			"user_id " + idempotencyScopeText + " NOT NULL",
 			"action_key " + idempotencyScopeText + " NOT NULL",
 			"object_key " + idempotencyScopeText + " NOT NULL",
@@ -97,7 +97,7 @@ func EnsureEvidenceSchemaFor(ctx context.Context, s Store, capabilities Evidence
 		"_automation_runs": {
 			physicalAutoIncrementID(s.Driver()),
 			"run_id " + text + " NOT NULL",
-			"workspace_id " + automationWorkspaceText + " NOT NULL",
+			"tenant_id " + automationTenantText + " NOT NULL",
 			"run_kind " + automationKindText + " NOT NULL",
 			"idempotency_key " + indexText + " NOT NULL",
 			"rule_key " + automationDefinitionText + " NOT NULL",
@@ -129,7 +129,7 @@ func EnsureEvidenceSchemaFor(ctx context.Context, s Store, capabilities Evidence
 			"message_id " + text + " NOT NULL",
 			"trace_execution_id " + text + " NOT NULL DEFAULT ''",
 			"publication_type " + idempotencyScopeText + " NOT NULL DEFAULT 'integration.connector'",
-			"workspace_id " + idempotencyScopeText + " NOT NULL",
+			"tenant_id " + idempotencyScopeText + " NOT NULL",
 			"operation_id " + text + " NOT NULL DEFAULT ''",
 			"application_key " + idempotencyScopeText + " NOT NULL DEFAULT ''",
 			"source_event_id " + idempotencyScopeText + " NOT NULL DEFAULT ''",

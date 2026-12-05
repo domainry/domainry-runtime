@@ -63,17 +63,17 @@ func WithConversationBusinessIdentityIssuer(issuer string) ConversationBusinessH
 		if issuer == "" || strings.TrimSpace(issuer) != issuer || len(issuer) > 2048 || strings.ContainsAny(issuer, "\r\n\x00") {
 			return fmt.Errorf("conversation business Identity issuer is required")
 		}
-		h.source = "runtime-business-v2:" + conversationBusinessDigest([]string{h.runtimeID, string(h.application.WorkspaceID), string(h.application.ApplicationKey), issuer})
+		h.source = "runtime-business-v2:" + conversationBusinessDigest([]string{h.runtimeID, string(h.application.TenantID), string(h.application.ApplicationKey), issuer})
 		return nil
 	}
 }
 
 func NewConversationBusinessHost(runtimeID string, application identitysdk.ApplicationScope, principals identitysdk.PrincipalResolver, schema ConversationBusinessSchema, records ConversationBusinessRecords, options ...ConversationBusinessHostOption) (*ConversationBusinessHost, error) {
-	if strings.TrimSpace(runtimeID) == "" || application.WorkspaceID == "" || application.ApplicationKey == "" || principals == nil || schema == nil || records == nil {
+	if strings.TrimSpace(runtimeID) == "" || application.TenantID == "" || application.ApplicationKey == "" || principals == nil || schema == nil || records == nil {
 		return nil, fmt.Errorf("conversation business host dependencies are incomplete")
 	}
 	host := &ConversationBusinessHost{runtimeID: runtimeID, application: application, principals: principals, schema: schema, records: records,
-		source: "runtime-business-v1:" + conversationBusinessDigest([]string{runtimeID, string(application.WorkspaceID), string(application.ApplicationKey)})}
+		source: "runtime-business-v1:" + conversationBusinessDigest([]string{runtimeID, string(application.TenantID), string(application.ApplicationKey)})}
 	for _, option := range options {
 		if option == nil {
 			return nil, fmt.Errorf("conversation business host option is nil")
@@ -110,10 +110,10 @@ func conversationBusinessReadError(err error) error {
 }
 
 func (h *ConversationBusinessHost) principal(ctx context.Context, a agentsdk.ConversationAuthority) (principalmodel.Principal, error) {
-	if !a.Known || a.RuntimeID != h.runtimeID || a.WorkspaceID != string(h.application.WorkspaceID) || strings.TrimSpace(a.UserID) == "" {
+	if !a.Known || a.RuntimeID != h.runtimeID || a.TenantID != string(h.application.TenantID) || strings.TrimSpace(a.UserID) == "" {
 		return principalmodel.Principal{}, conversationBusinessError("forbidden")
 	}
-	resolved, err := h.principals.Resolve(requestcontext.WithWorkspaceID(ctx, a.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(a.UserID), RoleKey: a.RoleKey})
+	resolved, err := h.principals.Resolve(requestcontext.WithTenantID(ctx, a.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(a.UserID), RoleKey: a.RoleKey})
 	if err != nil {
 		kind := apperror.KindOf(err)
 		if kind == apperror.KindForbidden || kind == apperror.KindNotFound {
@@ -122,7 +122,7 @@ func (h *ConversationBusinessHost) principal(ctx context.Context, a agentsdk.Con
 		return principalmodel.Principal{}, conversationBusinessReadError(err)
 	}
 	p := resolved.Principal
-	if !p.Known || p.UserID != a.UserID || p.WorkspaceID != a.WorkspaceID {
+	if !p.Known || p.UserID != a.UserID || p.TenantID != a.TenantID {
 		return principalmodel.Principal{}, conversationBusinessError("forbidden")
 	}
 	p.AccessBundle = &resolved.AccessBundle
@@ -139,7 +139,7 @@ func (h *ConversationBusinessHost) authorizeAction(ctx context.Context, a agents
 	if separator < 1 {
 		return out, nil
 	}
-	decision, err := evaluator.Evaluate(*p.AccessBundle, identitysdk.AccessRequest{ObjectKey: key[:separator], Action: key[separator+1:]}, identitysdk.ResourceFacts{"owner_user_id": a.UserID, "workspace_id": a.WorkspaceID}, time.Now().UTC())
+	decision, err := evaluator.Evaluate(*p.AccessBundle, identitysdk.AccessRequest{ObjectKey: key[:separator], Action: key[separator+1:]}, identitysdk.ResourceFacts{"owner_user_id": a.UserID, "tenant_id": a.TenantID}, time.Now().UTC())
 	if err != nil {
 		return out, conversationBusinessReadError(err)
 	}
@@ -379,7 +379,7 @@ func (h *ConversationBusinessHost) GetBusinessRecord(ctx context.Context, q agen
 }
 
 func (h *ConversationBusinessHost) RevalidateBusiness(ctx context.Context, e agentsdk.ConversationBusinessEvidence, a agentsdk.ConversationAuthority) error {
-	if e.Version != 1 || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, a.RuntimeID, a.WorkspaceID, a.UserID}) {
+	if e.Version != 1 || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, a.RuntimeID, a.TenantID, a.UserID}) {
 		return conversationBusinessError("forbidden")
 	}
 	if e.HostProof != "" {

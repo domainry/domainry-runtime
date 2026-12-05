@@ -80,15 +80,15 @@ func TestVerificationStagedScanRowsAndReferenceFailures(t *testing.T) {
 }
 
 func TestCopyBatchCheckpointKeyAbsentAfterSuccessfulRead(t *testing.T) {
-	sourceState := &migrationSQLState{querySteps: []migrationQueryStep{{columns: []string{"workspace_id"}, rows: [][]driver.Value{{"workspace"}}}}}
+	sourceState := &migrationSQLState{querySteps: []migrationQueryStep{{columns: []string{"tenant_id"}, rows: [][]driver.Value{{"tenant"}}}}}
 	targetState := &migrationSQLState{}
 	source := sql.OpenDB(migrationSQLConnector{state: sourceState})
 	target := sql.OpenDB(migrationSQLConnector{state: targetState})
 	defer source.Close()
 	defer target.Close()
-	table := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "workspace_id"}}}
+	table := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "tenant_id"}}}
 	copier := Copier{Source: source, Target: target, TargetSchema: "runtime", Plan: Plan{Source: Inventory{Tables: []TableInventory{table}}}}
-	_, _, err := copier.copyBatch(t.Context(), TablePlan{Name: "records", CheckpointKey: []string{"id"}, Conversions: []ConversionPlan{{Column: "workspace_id", Strategy: "identity"}}}, TableCheckpoint{}, 1)
+	_, _, err := copier.copyBatch(t.Context(), TablePlan{Name: "records", CheckpointKey: []string{"id"}, Conversions: []ConversionPlan{{Column: "tenant_id", Strategy: "identity"}}}, TableCheckpoint{}, 1)
 	if err == nil || !strings.Contains(err.Error(), "checkpoint key") {
 		t.Fatalf("missing key error=%v", err)
 	}

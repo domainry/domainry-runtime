@@ -33,15 +33,15 @@ func NewReportExportPrepareReceiptStore(store *database.RuntimeStore) *ReportExp
 	return &ReportExportPrepareReceiptStore{store: store}
 }
 
-func (s *ReportExportPrepareReceiptStore) GetReportExportPrepareReceipt(ctx context.Context, workspaceID, operationID string) (reportmodel.ReportExportPrepareReceipt, bool, error) {
+func (s *ReportExportPrepareReceiptStore) GetReportExportPrepareReceipt(ctx context.Context, tenantID, operationID string) (reportmodel.ReportExportPrepareReceipt, bool, error) {
 	if s == nil || s.store == nil || s.store.DB() == nil {
 		return reportmodel.ReportExportPrepareReceipt{}, false, fmt.Errorf("report export prepare receipt store is unavailable")
 	}
-	workspaceID, operationID = strings.TrimSpace(workspaceID), strings.TrimSpace(operationID)
-	if workspaceID == "" || operationID == "" {
+	tenantID, operationID = strings.TrimSpace(tenantID), strings.TrimSpace(operationID)
+	if tenantID == "" || operationID == "" {
 		return reportmodel.ReportExportPrepareReceipt{}, false, fmt.Errorf("report export prepare receipt lookup is incomplete")
 	}
-	return s.findReportExportPrepareByID(ctx, workspaceID, operationID)
+	return s.findReportExportPrepareByID(ctx, tenantID, operationID)
 }
 
 func (s *ReportExportPrepareReceiptStore) TryBeginReportExportPrepare(ctx context.Context, request reportmodel.ReportExportPrepareClaimRequest) (reportmodel.ReportExportPrepareClaimResult, error) {
@@ -79,7 +79,7 @@ func (s *ReportExportPrepareReceiptStore) tryBeginReportExportPrepareOnce(ctx co
 	if beginErr != nil {
 		return reportmodel.ReportExportPrepareClaimResult{}, beginErr
 	}
-	if guardErr := s.store.GuardSubjectEvidenceWrite(ctx, tx, receipt.WorkspaceID, sharedoperation.TableName,
+	if guardErr := s.store.GuardSubjectEvidenceWrite(ctx, tx, receipt.TenantID, sharedoperation.TableName,
 		[]string{"operation_id", "owner", "requested_by"}, []any{receipt.OperationID, reportExportPrepareOwner, receipt.RequesterUserID}); guardErr != nil {
 		_ = tx.Rollback()
 		return reportmodel.ReportExportPrepareClaimResult{}, guardErr
@@ -89,11 +89,11 @@ func (s *ReportExportPrepareReceiptStore) tryBeginReportExportPrepareOnce(ctx co
 		if commitErr := tx.Commit(); commitErr != nil {
 			return reportmodel.ReportExportPrepareClaimResult{}, commitErr
 		}
-		s.store.ObserveIdempotency(ctx, receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeAcquired)
+		s.store.ObserveIdempotency(ctx, receipt.TenantID, receipt.UseCase, idempotency.OutcomeAcquired)
 		return reportmodel.ReportExportPrepareClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
 	} else {
 		_ = tx.Rollback()
-		current, found, findErr := s.findReportExportPrepareByOperation(ctx, receipt.WorkspaceID, receipt.OperationID)
+		current, found, findErr := s.findReportExportPrepareByOperation(ctx, receipt.TenantID, receipt.OperationID)
 		if findErr != nil {
 			return reportmodel.ReportExportPrepareClaimResult{}, findErr
 		}
@@ -109,20 +109,20 @@ func (s *ReportExportPrepareReceiptStore) tryBeginReportExportPrepareOnce(ctx co
 				return reportmodel.ReportExportPrepareClaimResult{}, adoptErr
 			}
 			if won {
-				s.store.ObserveIdempotency(ctx, receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeReclaimed)
+				s.store.ObserveIdempotency(ctx, receipt.TenantID, receipt.UseCase, idempotency.OutcomeReclaimed)
 				return reportmodel.ReportExportPrepareClaimResult{Decision: idempotency.DecisionAcquired, Receipt: adopted}, nil
 			}
 			current = adopted
 		}
 		if current.RequesterUserID != receipt.RequesterUserID || current.CallerKey != receipt.CallerKey {
-			s.store.ObserveIdempotency(ctx, receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeConflict)
+			s.store.ObserveIdempotency(ctx, receipt.TenantID, receipt.UseCase, idempotency.OutcomeConflict)
 			return reportmodel.ReportExportPrepareClaimResult{Decision: idempotency.DecisionFingerprintConflict, Receipt: current, AuditOperationConflict: true}, nil
 		}
 		decision := idempotency.Classify(idempotency.ReceiptState{
 			Status: idempotency.Status(current.Status), Fingerprint: current.RequestFingerprint, Lease: reportExportPrepareLease(current),
 		}, receipt.RequestFingerprint, now)
 		if decision != idempotency.DecisionAcquired {
-			s.store.ObserveIdempotency(ctx, receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeForDecision(decision, false))
+			s.store.ObserveIdempotency(ctx, receipt.TenantID, receipt.UseCase, idempotency.OutcomeForDecision(decision, false))
 			return reportmodel.ReportExportPrepareClaimResult{Decision: decision, Receipt: current}, nil
 		}
 		return s.reclaimReportExportPrepare(ctx, receipt, now, leaseTTL)
@@ -134,7 +134,7 @@ func (s *ReportExportPrepareReceiptStore) adoptReportExportPrepareOrphan(ctx con
 	status, empty := string(idempotency.StatusProcessing), ""
 	metadataJSON := json.RawMessage(reportExportPrepareMetadataJSON(requested))
 	changed, err := s.operationStore().PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: requested.WorkspaceID, OperationID: current.OperationID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: requested.TenantID, OperationID: current.OperationID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		ActionKey: requested.UseCase, IdempotencyKey: requested.OperationID, Reference: requested.AuditID,
 		ResourceType: "report", ResourceID: requested.ReportKey, Status: status, LeaseExpiresAtOrBefore: nowValue,
 		ResultJSON: json.RawMessage(reportExportPrepareResultJSON(current)),
@@ -147,7 +147,7 @@ func (s *ReportExportPrepareReceiptStore) adoptReportExportPrepareOrphan(ctx con
 	if err != nil {
 		return reportmodel.ReportExportPrepareReceipt{}, false, err
 	}
-	adopted, found, err := s.findReportExportPrepareByOperation(ctx, requested.WorkspaceID, requested.OperationID)
+	adopted, found, err := s.findReportExportPrepareByOperation(ctx, requested.TenantID, requested.OperationID)
 	if err != nil {
 		return reportmodel.ReportExportPrepareReceipt{}, false, err
 	}
@@ -162,7 +162,7 @@ func (s *ReportExportPrepareReceiptStore) reclaimReportExportPrepare(ctx context
 	status, empty := string(idempotency.StatusProcessing), ""
 	metadataJSON := json.RawMessage(reportExportPrepareMetadataJSON(requested))
 	changed, err := s.operationStore().PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: requested.WorkspaceID, OperationID: requested.OperationID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: requested.TenantID, OperationID: requested.OperationID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		IdempotencyKey: requested.OperationID, RequestFingerprint: requested.RequestFingerprint, RequestedBy: requested.RequesterUserID,
 		MetadataJSON: metadataJSON, LeaseExpiresAtOrBefore: updatedAt,
 		ReclaimableStatus: string(idempotency.StatusFailedRetryable), ExpiredLeaseStatus: string(idempotency.StatusProcessing),
@@ -173,7 +173,7 @@ func (s *ReportExportPrepareReceiptStore) reclaimReportExportPrepare(ctx context
 	if err != nil {
 		return reportmodel.ReportExportPrepareClaimResult{}, err
 	}
-	current, found, err := s.findReportExportPrepareByOperation(ctx, requested.WorkspaceID, requested.OperationID)
+	current, found, err := s.findReportExportPrepareByOperation(ctx, requested.TenantID, requested.OperationID)
 	if err != nil {
 		return reportmodel.ReportExportPrepareClaimResult{}, err
 	}
@@ -181,33 +181,33 @@ func (s *ReportExportPrepareReceiptStore) reclaimReportExportPrepare(ctx context
 		return reportmodel.ReportExportPrepareClaimResult{}, fmt.Errorf("report export prepare receipt disappeared during reclaim")
 	}
 	if changed {
-		s.store.ObserveIdempotency(ctx, requested.WorkspaceID, requested.UseCase, idempotency.OutcomeReclaimed)
+		s.store.ObserveIdempotency(ctx, requested.TenantID, requested.UseCase, idempotency.OutcomeReclaimed)
 		return reportmodel.ReportExportPrepareClaimResult{Decision: idempotency.DecisionAcquired, Receipt: current}, nil
 	}
-	s.store.ObserveIdempotency(ctx, requested.WorkspaceID, requested.UseCase, idempotency.OutcomeInProgress)
+	s.store.ObserveIdempotency(ctx, requested.TenantID, requested.UseCase, idempotency.OutcomeInProgress)
 	return reportmodel.ReportExportPrepareClaimResult{Decision: idempotency.DecisionInProgress, Receipt: current}, nil
 }
 
 func (s *ReportExportPrepareReceiptStore) SaveReportExportPreparePayload(ctx context.Context, value reportmodel.ReportExportPreparePayload) (reportmodel.ReportExportPrepareReceipt, error) {
 	now := normalizedReportExportPrepareTime(value.Now)
-	workspaceID, receiptID := strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.OperationID)
+	tenantID, receiptID := strings.TrimSpace(value.TenantID), strings.TrimSpace(value.OperationID)
 	payloadJSON, businessJobKey := strings.TrimSpace(value.PayloadJSON), strings.TrimSpace(value.BusinessJobKey)
-	if workspaceID == "" || receiptID == "" || payloadJSON == "" || businessJobKey == "" || strings.TrimSpace(value.LeaseOwner) == "" || value.FencingToken < 1 {
+	if tenantID == "" || receiptID == "" || payloadJSON == "" || businessJobKey == "" || strings.TrimSpace(value.LeaseOwner) == "" || value.FencingToken < 1 {
 		return reportmodel.ReportExportPrepareReceipt{}, fmt.Errorf("report export prepare payload binding is incomplete")
 	}
-	current, found, err := s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+	current, found, err := s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 	if err != nil {
 		return reportmodel.ReportExportPrepareReceipt{}, err
 	}
 	if !found || current.Status != string(idempotency.StatusProcessing) || current.LeaseOwner != strings.TrimSpace(value.LeaseOwner) || current.FencingToken != value.FencingToken || current.PayloadJSON != "" || current.JobID != "" {
-		return reportmodel.ReportExportPrepareReceipt{}, reportExportPrepareLeaseLost(ctx, workspaceID, receiptID, s.store)
+		return reportmodel.ReportExportPrepareReceipt{}, reportExportPrepareLeaseLost(ctx, tenantID, receiptID, s.store)
 	}
 	next := current
 	next.PayloadJSON, next.BusinessJobKey = payloadJSON, businessJobKey
 	next.UpdatedAt = now.Format(time.RFC3339Nano)
 	resultJSON, relatedIDsJSON := json.RawMessage(reportExportPrepareResultJSON(next)), json.RawMessage(reportExportPrepareRelatedIDsJSON(next))
 	changed, err := s.patchRecordWithSubjectGuard(ctx, current, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: tenantID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		Status: string(idempotency.StatusProcessing), LeaseOwner: strings.TrimSpace(value.LeaseOwner), FencingToken: &value.FencingToken,
 		ResultJSON: json.RawMessage(reportExportPrepareResultJSON(current)),
 	}, sharedoperation.RecordChanges{ResultJSON: &resultJSON, RelatedIDsJSON: &relatedIDsJSON, UpdatedAt: &next.UpdatedAt})
@@ -215,9 +215,9 @@ func (s *ReportExportPrepareReceiptStore) SaveReportExportPreparePayload(ctx con
 		return reportmodel.ReportExportPrepareReceipt{}, err
 	}
 	if !changed {
-		return reportmodel.ReportExportPrepareReceipt{}, reportExportPrepareLeaseLost(ctx, workspaceID, receiptID, s.store)
+		return reportmodel.ReportExportPrepareReceipt{}, reportExportPrepareLeaseLost(ctx, tenantID, receiptID, s.store)
 	}
-	receipt, found, err := s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+	receipt, found, err := s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 	if err != nil {
 		return reportmodel.ReportExportPrepareReceipt{}, err
 	}
@@ -229,11 +229,11 @@ func (s *ReportExportPrepareReceiptStore) SaveReportExportPreparePayload(ctx con
 
 func (s *ReportExportPrepareReceiptStore) CompleteReportExportPrepare(ctx context.Context, value reportmodel.ReportExportPrepareCompletion) error {
 	now := normalizedReportExportPrepareTime(value.Now)
-	workspaceID, receiptID, jobID := strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.OperationID), strings.TrimSpace(value.JobID)
-	if workspaceID == "" || receiptID == "" || jobID == "" || strings.TrimSpace(value.LeaseOwner) == "" || value.FencingToken < 1 {
+	tenantID, receiptID, jobID := strings.TrimSpace(value.TenantID), strings.TrimSpace(value.OperationID), strings.TrimSpace(value.JobID)
+	if tenantID == "" || receiptID == "" || jobID == "" || strings.TrimSpace(value.LeaseOwner) == "" || value.FencingToken < 1 {
 		return fmt.Errorf("report export prepare completion is incomplete")
 	}
-	current, found, err := s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+	current, found, err := s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 	if err != nil {
 		return err
 	}
@@ -241,7 +241,7 @@ func (s *ReportExportPrepareReceiptStore) CompleteReportExportPrepare(ctx contex
 		return nil
 	}
 	if !found || current.Status != string(idempotency.StatusProcessing) || current.LeaseOwner != strings.TrimSpace(value.LeaseOwner) || current.FencingToken != value.FencingToken || current.PayloadJSON == "" || current.BusinessJobKey == "" || current.JobID != "" {
-		return reportExportPrepareLeaseLost(ctx, workspaceID, receiptID, s.store)
+		return reportExportPrepareLeaseLost(ctx, tenantID, receiptID, s.store)
 	}
 	next := current
 	next.Status, next.JobID = string(idempotency.StatusSucceeded), jobID
@@ -251,7 +251,7 @@ func (s *ReportExportPrepareReceiptStore) CompleteReportExportPrepare(ctx contex
 	status, empty := next.Status, ""
 	resultJSON, relatedIDsJSON := json.RawMessage(reportExportPrepareResultJSON(next)), json.RawMessage(reportExportPrepareRelatedIDsJSON(next))
 	changed, err := s.patchRecordWithSubjectGuard(ctx, current, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: tenantID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		Status: string(idempotency.StatusProcessing), LeaseOwner: strings.TrimSpace(value.LeaseOwner), FencingToken: &value.FencingToken,
 		ResultJSON: json.RawMessage(reportExportPrepareResultJSON(current)),
 	}, sharedoperation.RecordChanges{
@@ -264,14 +264,14 @@ func (s *ReportExportPrepareReceiptStore) CompleteReportExportPrepare(ctx contex
 	if changed {
 		return nil
 	}
-	current, found, err = s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+	current, found, err = s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 	if err != nil {
 		return err
 	}
 	if found && current.Status == string(idempotency.StatusSucceeded) && current.JobID == jobID {
 		return nil
 	}
-	s.store.ObserveIdempotency(ctx, workspaceID, reportmodel.ReportExportPrepareUseCase, idempotency.OutcomeLeaseLost)
+	s.store.ObserveIdempotency(ctx, tenantID, reportmodel.ReportExportPrepareUseCase, idempotency.OutcomeLeaseLost)
 	return mutation.MutationConflict("report_export_prepare_receipt", receiptID, mutation.MutationConflictLeaseLost, nil)
 }
 
@@ -284,19 +284,19 @@ func (s *ReportExportPrepareReceiptStore) FailReportExportPrepareTerminal(ctx co
 }
 
 func (s *ReportExportPrepareReceiptStore) ReleaseReportExportPrepare(ctx context.Context, value reportmodel.ReportExportPrepareFailure) error {
-	workspaceID, receiptID, leaseOwner := strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.OperationID), strings.TrimSpace(value.LeaseOwner)
-	if workspaceID == "" || receiptID == "" || leaseOwner == "" || value.FencingToken < 1 {
+	tenantID, receiptID, leaseOwner := strings.TrimSpace(value.TenantID), strings.TrimSpace(value.OperationID), strings.TrimSpace(value.LeaseOwner)
+	if tenantID == "" || receiptID == "" || leaseOwner == "" || value.FencingToken < 1 {
 		return fmt.Errorf("report export prepare release binding is incomplete")
 	}
-	current, found, err := s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+	current, found, err := s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 	if err != nil {
 		return err
 	}
 	if !found || current.Status != string(idempotency.StatusProcessing) || current.LeaseOwner != leaseOwner || current.FencingToken != value.FencingToken || current.PayloadJSON != "" || current.BusinessJobKey != "" || current.JobID != "" {
-		return reportExportPrepareLeaseLost(ctx, workspaceID, receiptID, s.store)
+		return reportExportPrepareLeaseLost(ctx, tenantID, receiptID, s.store)
 	}
 	rows, err := s.operationStore().DeleteRecords(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: tenantID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		Status: string(idempotency.StatusProcessing), LeaseOwner: leaseOwner, FencingToken: &value.FencingToken,
 		ResultJSON: json.RawMessage(reportExportPrepareResultJSON(current)),
 	})
@@ -304,22 +304,22 @@ func (s *ReportExportPrepareReceiptStore) ReleaseReportExportPrepare(ctx context
 		return err
 	}
 	if rows != 1 {
-		return reportExportPrepareLeaseLost(ctx, workspaceID, receiptID, s.store)
+		return reportExportPrepareLeaseLost(ctx, tenantID, receiptID, s.store)
 	}
 	return nil
 }
 
 func (s *ReportExportPrepareReceiptStore) finishReportExportPrepareFailure(ctx context.Context, value reportmodel.ReportExportPrepareFailure, status idempotency.Status) error {
 	now := normalizedReportExportPrepareTime(value.Now)
-	workspaceID, receiptID, leaseOwner := strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.OperationID), strings.TrimSpace(value.LeaseOwner)
+	tenantID, receiptID, leaseOwner := strings.TrimSpace(value.TenantID), strings.TrimSpace(value.OperationID), strings.TrimSpace(value.LeaseOwner)
 	errorCode := strings.TrimSpace(value.ErrorCode)
-	if workspaceID == "" || receiptID == "" || leaseOwner == "" || value.FencingToken < 1 || value.ExpiresAt.IsZero() || (status == idempotency.StatusFailedTerminal && errorCode == "") {
+	if tenantID == "" || receiptID == "" || leaseOwner == "" || value.FencingToken < 1 || value.ExpiresAt.IsZero() || (status == idempotency.StatusFailedTerminal && errorCode == "") {
 		return fmt.Errorf("report export prepare failure binding is incomplete")
 	}
 	statusValue, failureClass, empty := string(status), reportExportPrepareFailureClass(status), ""
 	nowValue, expiresAt := now.Format(time.RFC3339Nano), value.ExpiresAt.UTC().Format(time.RFC3339Nano)
 	changed, err := s.operationStore().PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspaceID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: tenantID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		Status: string(idempotency.StatusProcessing), LeaseOwner: leaseOwner, FencingToken: &value.FencingToken,
 	}, sharedoperation.RecordChanges{
 		Status: &statusValue, ErrorCode: &errorCode, FailureClass: &failureClass, LeaseOwner: &empty,
@@ -329,19 +329,19 @@ func (s *ReportExportPrepareReceiptStore) finishReportExportPrepareFailure(ctx c
 		return err
 	}
 	if !changed {
-		return reportExportPrepareLeaseLost(ctx, workspaceID, receiptID, s.store)
+		return reportExportPrepareLeaseLost(ctx, tenantID, receiptID, s.store)
 	}
 	return nil
 }
 
 func (s *ReportExportPrepareReceiptStore) BindReportExportCompletion(ctx context.Context, binding reportmodel.ReportExportCompletionBinding) (reportmodel.ReportExportCompletionBindingResult, error) {
-	workspaceID, receiptID := strings.TrimSpace(binding.WorkspaceID), strings.TrimSpace(binding.OperationID)
+	tenantID, receiptID := strings.TrimSpace(binding.TenantID), strings.TrimSpace(binding.OperationID)
 	payloadJSON := strings.TrimSpace(binding.PayloadJSON)
-	if workspaceID == "" || receiptID == "" || strings.TrimSpace(binding.JobID) == "" || strings.TrimSpace(binding.ArtifactID) == "" || payloadJSON == "" || strings.TrimSpace(binding.CompletionFingerprint) == "" {
+	if tenantID == "" || receiptID == "" || strings.TrimSpace(binding.JobID) == "" || strings.TrimSpace(binding.ArtifactID) == "" || payloadJSON == "" || strings.TrimSpace(binding.CompletionFingerprint) == "" {
 		return reportmodel.ReportExportCompletionBindingResult{}, fmt.Errorf("report export completion binding is incomplete")
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		current, found, err := s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+		current, found, err := s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 		if err != nil {
 			return reportmodel.ReportExportCompletionBindingResult{}, err
 		}
@@ -366,7 +366,7 @@ func (s *ReportExportPrepareReceiptStore) BindReportExportCompletion(ctx context
 		status, empty := next.Status, ""
 		resultJSON, relatedIDsJSON := json.RawMessage(reportExportPrepareResultJSON(next)), json.RawMessage(reportExportPrepareRelatedIDsJSON(next))
 		changed, err := s.patchRecordWithSubjectGuard(ctx, current, sharedoperation.RecordFilter{
-			WorkspaceID: workspaceID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+			TenantID: tenantID, OperationID: receiptID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 			Status: current.Status, ResultJSON: json.RawMessage(reportExportPrepareResultJSON(current)),
 		}, sharedoperation.RecordChanges{
 			Status: &status, ResultJSON: &resultJSON, RelatedIDsJSON: &relatedIDsJSON, LeaseOwner: &empty,
@@ -379,20 +379,20 @@ func (s *ReportExportPrepareReceiptStore) BindReportExportCompletion(ctx context
 			return reportmodel.ReportExportCompletionBindingResult{Decision: reportmodel.ReportExportCompletionBound, Receipt: next}, nil
 		}
 	}
-	current, _, err := s.findReportExportPrepareByID(ctx, workspaceID, receiptID)
+	current, _, err := s.findReportExportPrepareByID(ctx, tenantID, receiptID)
 	return reportmodel.ReportExportCompletionBindingResult{Decision: reportmodel.ReportExportCompletionConflict, Receipt: current}, err
 }
 
-func (s *ReportExportPrepareReceiptStore) findReportExportPrepareByOperation(ctx context.Context, workspaceID, operationID string) (reportmodel.ReportExportPrepareReceipt, bool, error) {
+func (s *ReportExportPrepareReceiptStore) findReportExportPrepareByOperation(ctx context.Context, tenantID, operationID string) (reportmodel.ReportExportPrepareReceipt, bool, error) {
 	return s.findReportExportPrepare(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: strings.TrimSpace(workspaceID), Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: strings.TrimSpace(tenantID), Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		IdempotencyKey: strings.TrimSpace(operationID),
 	})
 }
 
-func (s *ReportExportPrepareReceiptStore) findReportExportPrepareByID(ctx context.Context, workspaceID, receiptID string) (reportmodel.ReportExportPrepareReceipt, bool, error) {
+func (s *ReportExportPrepareReceiptStore) findReportExportPrepareByID(ctx context.Context, tenantID, receiptID string) (reportmodel.ReportExportPrepareReceipt, bool, error) {
 	return s.findReportExportPrepare(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: strings.TrimSpace(workspaceID), OperationID: strings.TrimSpace(receiptID), Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		TenantID: strings.TrimSpace(tenantID), OperationID: strings.TrimSpace(receiptID), Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 	})
 }
 
@@ -407,7 +407,7 @@ func (s *ReportExportPrepareReceiptStore) findReportExportPrepare(ctx context.Co
 
 func normalizeReportExportPrepareClaim(request reportmodel.ReportExportPrepareClaimRequest) (reportmodel.ReportExportPrepareReceipt, time.Time, time.Duration, error) {
 	receipt := request.Receipt
-	receipt.WorkspaceID = strings.TrimSpace(receipt.WorkspaceID)
+	receipt.TenantID = strings.TrimSpace(receipt.TenantID)
 	receipt.RequesterUserID = strings.TrimSpace(receipt.RequesterUserID)
 	receipt.UseCase = strings.TrimSpace(receipt.UseCase)
 	receipt.ReportKey = strings.TrimSpace(receipt.ReportKey)
@@ -416,7 +416,7 @@ func normalizeReportExportPrepareClaim(request reportmodel.ReportExportPrepareCl
 	receipt.RetryOfJobID = strings.TrimSpace(receipt.RetryOfJobID)
 	callerKey := strings.TrimSpace(receipt.CallerKey)
 	fingerprint, owner := strings.TrimSpace(request.RequestFingerprint), strings.TrimSpace(request.LeaseOwner)
-	if receipt.WorkspaceID == "" || receipt.RequesterUserID == "" || receipt.UseCase == "" || receipt.ReportKey == "" || receipt.ObjectKey == "" || receipt.AuditID == "" || callerKey == "" || fingerprint == "" || owner == "" {
+	if receipt.TenantID == "" || receipt.RequesterUserID == "" || receipt.UseCase == "" || receipt.ReportKey == "" || receipt.ObjectKey == "" || receipt.AuditID == "" || callerKey == "" || fingerprint == "" || owner == "" {
 		return receipt, time.Time{}, 0, fmt.Errorf("report export prepare claim is incomplete")
 	}
 	receipt.CallerKey = reportExportPrepareCallerKey(callerKey)
@@ -435,7 +435,7 @@ func normalizedReportExportPrepareTime(value time.Time) time.Time {
 }
 
 func reportExportPrepareOperationID(receipt reportmodel.ReportExportPrepareReceipt) (string, error) {
-	values := []string{receipt.WorkspaceID, receipt.UseCase, receipt.ReportKey, receipt.ObjectKey, receipt.AuditID}
+	values := []string{receipt.TenantID, receipt.UseCase, receipt.ReportKey, receipt.ObjectKey, receipt.AuditID}
 	if receipt.RetryOfJobID != "" {
 		values = append(values, "retry", receipt.RetryOfJobID)
 	}
@@ -449,7 +449,7 @@ func reportExportPrepareCallerKey(value string) string {
 }
 
 func sameReportExportPrepareOperation(left, right reportmodel.ReportExportPrepareReceipt) bool {
-	return left.OperationID == right.OperationID && left.WorkspaceID == right.WorkspaceID && left.UseCase == right.UseCase && left.ReportKey == right.ReportKey && left.ObjectKey == right.ObjectKey && left.AuditID == right.AuditID && left.RetryOfJobID == right.RetryOfJobID
+	return left.OperationID == right.OperationID && left.TenantID == right.TenantID && left.UseCase == right.UseCase && left.ReportKey == right.ReportKey && left.ObjectKey == right.ObjectKey && left.AuditID == right.AuditID && left.RetryOfJobID == right.RetryOfJobID
 }
 
 func reportExportPrepareFailureClass(status idempotency.Status) string {
@@ -459,8 +459,8 @@ func reportExportPrepareFailureClass(status idempotency.Status) string {
 	return "terminal"
 }
 
-func reportExportPrepareLeaseLost(ctx context.Context, workspaceID, receiptID string, store *database.RuntimeStore) error {
-	store.ObserveIdempotency(ctx, strings.TrimSpace(workspaceID), reportmodel.ReportExportPrepareUseCase, idempotency.OutcomeLeaseLost)
+func reportExportPrepareLeaseLost(ctx context.Context, tenantID, receiptID string, store *database.RuntimeStore) error {
+	store.ObserveIdempotency(ctx, strings.TrimSpace(tenantID), reportmodel.ReportExportPrepareUseCase, idempotency.OutcomeLeaseLost)
 	return mutation.MutationConflict("report_export_prepare_receipt", strings.TrimSpace(receiptID), mutation.MutationConflictLeaseLost, nil)
 }
 
@@ -468,7 +468,7 @@ func reportExportCompletionOwnsReceipt(receipt reportmodel.ReportExportPrepareRe
 	statusCanComplete := (receipt.Status == string(idempotency.StatusSucceeded) && receipt.JobID == strings.TrimSpace(binding.JobID)) ||
 		((receipt.Status == string(idempotency.StatusProcessing) || receipt.Status == string(idempotency.StatusFailedRetryable)) && receipt.JobID == "")
 	return statusCanComplete && receipt.PayloadJSON == payloadJSON && receipt.BusinessJobKey != "" &&
-		receipt.WorkspaceID == strings.TrimSpace(binding.WorkspaceID) &&
+		receipt.TenantID == strings.TrimSpace(binding.TenantID) &&
 		receipt.RequesterUserID == strings.TrimSpace(binding.RequesterUserID) &&
 		receipt.ReportKey == strings.TrimSpace(binding.ReportKey) &&
 		receipt.ObjectKey == strings.TrimSpace(binding.ObjectKey) &&
@@ -496,7 +496,7 @@ func (s *ReportExportPrepareReceiptStore) patchRecordWithSubjectGuard(ctx contex
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, current.WorkspaceID, sharedoperation.TableName,
+	if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, current.TenantID, sharedoperation.TableName,
 		[]string{"operation_id", "owner", "requested_by"}, []any{current.OperationID, reportExportPrepareOwner, current.RequesterUserID}); err != nil {
 		return false, err
 	}
@@ -520,7 +520,7 @@ func reportExportPrepareRecord(value reportmodel.ReportExportPrepareReceipt) sha
 		failureClass = "terminal"
 	}
 	return sharedoperation.Record{
-		ID: value.ID, OperationID: value.OperationID, WorkspaceID: value.WorkspaceID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
+		ID: value.ID, OperationID: value.OperationID, TenantID: value.TenantID, Owner: reportExportPrepareOwner, Kind: reportExportPrepareKind,
 		ActionKey: value.UseCase, ResourceType: "report", ResourceID: value.ReportKey, IdempotencyKey: value.OperationID,
 		RequestFingerprint: value.RequestFingerprint, RequestedBy: value.RequesterUserID, Reason: value.ObjectKey, Reference: value.AuditID,
 		Status: value.Status, StatusURL: "/operations/" + value.OperationID, ResultJSON: json.RawMessage(reportExportPrepareResultJSON(value)),
@@ -574,7 +574,7 @@ func reportExportPrepareRelatedIDsJSON(value reportmodel.ReportExportPrepareRece
 
 func reportExportPrepareReceipt(record sharedoperation.Record) (reportmodel.ReportExportPrepareReceipt, error) {
 	value := reportmodel.ReportExportPrepareReceipt{
-		ID: record.ID, OperationID: record.OperationID, WorkspaceID: record.WorkspaceID, UseCase: record.ActionKey, ReportKey: record.ResourceID,
+		ID: record.ID, OperationID: record.OperationID, TenantID: record.TenantID, UseCase: record.ActionKey, ReportKey: record.ResourceID,
 		RequestFingerprint: record.RequestFingerprint, RequesterUserID: record.RequestedBy,
 		ObjectKey: record.Reason, AuditID: record.Reference, Status: record.Status, TerminalErrorCode: record.ErrorCode,
 		LeaseOwner: record.LeaseOwner, LeaseExpiresAt: record.LeaseExpiresAt, FencingToken: record.FencingToken,

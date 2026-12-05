@@ -20,7 +20,7 @@ type workflowProcessBatchNodeLister interface {
 	ListNodesForProcesses(context.Context, string, []string) ([]workflowmodel.WorkflowNodeInstance, error)
 }
 
-func (s *WorkflowApplicationService) loadWorkflowProcessSummaryNodes(ctx context.Context, workspaceID string, processes []workflowmodel.WorkflowProcessInstance) (map[string][]workflowmodel.WorkflowNodeInstance, bool) {
+func (s *WorkflowApplicationService) loadWorkflowProcessSummaryNodes(ctx context.Context, tenantID string, processes []workflowmodel.WorkflowProcessInstance) (map[string][]workflowmodel.WorkflowNodeInstance, bool) {
 	repository, ok := s.processRepo.(workflowProcessBatchNodeLister)
 	if !ok {
 		return nil, false
@@ -34,7 +34,7 @@ func (s *WorkflowApplicationService) loadWorkflowProcessSummaryNodes(ctx context
 	if len(failedProcessIDs) == 0 {
 		return map[string][]workflowmodel.WorkflowNodeInstance{}, true
 	}
-	nodes, err := repository.ListNodesForProcesses(ctx, workspaceID, failedProcessIDs)
+	nodes, err := repository.ListNodesForProcesses(ctx, tenantID, failedProcessIDs)
 	if err != nil {
 		return nil, false
 	}
@@ -45,13 +45,13 @@ func (s *WorkflowApplicationService) loadWorkflowProcessSummaryNodes(ctx context
 	return nodesByProcess, true
 }
 
-func updateWorkflowTasks(ctx context.Context, repository workflowcontract.WorkflowProcessStore, workspaceID string, tasks []workflowmodel.WorkflowTask) error {
+func updateWorkflowTasks(ctx context.Context, repository workflowcontract.WorkflowProcessStore, tenantID string, tasks []workflowmodel.WorkflowTask) error {
 	if batch, ok := repository.(workflowTaskBatchUpdater); ok {
-		return batch.UpdateTasks(ctx, workspaceID, tasks)
+		return batch.UpdateTasks(ctx, tenantID, tasks)
 	}
 	var firstErr error
 	for _, task := range tasks {
-		if err := repository.UpdateTask(ctx, workspaceID, task); err != nil && firstErr == nil {
+		if err := repository.UpdateTask(ctx, tenantID, task); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -68,10 +68,10 @@ func (e *WorkflowProcessEngine) cancelUnfinishedApprovalTasks(ctx context.Contex
 		task.Status = "cancelled"
 		task.UpdatedAt = now
 		updates = append(updates, task)
-		e.appendEvent(ctx, task.WorkspaceID, task.ProcessID, task.NodeID, task.TaskID, "task_cancelled", actorID, task.Title, nil)
+		e.appendEvent(ctx, task.TenantID, task.ProcessID, task.NodeID, task.TaskID, "task_cancelled", actorID, task.Title, nil)
 	}
 	if len(updates) > 0 {
-		_ = updateWorkflowTasks(ctx, e.runtime.dependencies.Processes, updates[0].WorkspaceID, updates)
+		_ = updateWorkflowTasks(ctx, e.runtime.dependencies.Processes, updates[0].TenantID, updates)
 	}
 }
 
@@ -98,17 +98,17 @@ func (s *WorkflowApplicationService) executeWorkflowGraphProcessWithIdempotencyK
 			return workflowmodel.WorkflowExecution{}, err
 		}
 		execution := s.failedWorkflowProcessExecution(ctx, workflow, process, payload, principal, trigger, attempt, idempotencyKey, err)
-		if insertErr := s.workerRepo.InsertExecution(ctx, principal.WorkspaceID, execution); insertErr != nil {
+		if insertErr := s.workerRepo.InsertExecution(ctx, principal.TenantID, execution); insertErr != nil {
 			return workflowmodel.WorkflowExecution{}, internalError("insert failed workflow process execution", insertErr)
 		}
 		if completeErr := s.completeWorkflowExecutionReceipt(ctx, claim, execution, principal); completeErr != nil {
 			return workflowmodel.WorkflowExecution{}, internalError("complete failed workflow execution receipt", completeErr)
 		}
-		s.processEngine.appendEvent(ctx, process.WorkspaceID, process.ProcessID, execution.NodeID, "", "workflow_execution_"+execution.Status, principal.UserID, execution.LastError, map[string]any{"execution_id": execution.ExecutionID, "attempt": execution.Attempt})
+		s.processEngine.appendEvent(ctx, process.TenantID, process.ProcessID, execution.NodeID, "", "workflow_execution_"+execution.Status, principal.UserID, execution.LastError, map[string]any{"execution_id": execution.ExecutionID, "attempt": execution.Attempt})
 		return execution, nil
 	}
 	execution := workflowmodel.WorkflowExecution{
-		WorkspaceID: principal.WorkspaceID,
+		TenantID:    principal.TenantID,
 		ExecutionID: workflowProcessID(ctx, "execution"), OperationID: process.OperationID, WorkflowKey: workflow.Key, Name: workflow.Name, Trigger: trigger,
 		Status: process.Status, ActionType: "workflow_graph", Action: workflowpolicy.WorkflowCloneMap(workflow.Action), Payload: workflowpolicy.WorkflowCloneMap(payload),
 		Result: map[string]any{"process_id": process.ProcessID, "current_node_ids": process.CurrentNodeIDs, "definition_hash": process.DefinitionHash}, ProcessID: process.ProcessID,
@@ -116,7 +116,7 @@ func (s *WorkflowApplicationService) executeWorkflowGraphProcessWithIdempotencyK
 		IdempotencyKey: idempotencyKey, Attempt: attempt, MaxAttempts: workflowpolicy.WorkflowMaxAttempts(workflow), Message: "workflow.message.processStarted",
 		CreatedAt: process.CreatedAt, UpdatedAt: process.UpdatedAt,
 	}
-	if err := s.workerRepo.InsertExecution(ctx, principal.WorkspaceID, execution); err != nil {
+	if err := s.workerRepo.InsertExecution(ctx, principal.TenantID, execution); err != nil {
 		return workflowmodel.WorkflowExecution{}, internalError("insert workflow process execution", err)
 	}
 	if err := s.completeWorkflowExecutionReceipt(ctx, claim, execution, principal); err != nil {

@@ -3,12 +3,12 @@ package operationsmodel
 import "time"
 
 type OperationsDiagnosticsRequest struct {
-	WorkspaceID string
-	InstanceID  string
-	Sections    []string
-	Page        int
-	PageSize    int
-	Now         time.Time
+	TenantID   string
+	InstanceID string
+	Sections   []string
+	Page       int
+	PageSize   int
+	Now        time.Time
 }
 
 type OperationsDiagnosticsSection struct {

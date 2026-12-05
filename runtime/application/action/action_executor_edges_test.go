@@ -201,7 +201,7 @@ func TestBusinessHandlerExecutorRecordAndCanonicalCommitEdges(t *testing.T) {
 		invoke: func(_ context.Context, execution runtimeext.ActionExecution) error {
 			session := execution.(*businessActionExecution)
 			session.mutatedRecords = map[string]recordmodel.Record{"booking\x00booking-1": {RecordID: "booking-1"}}
-			_ = session.Workspace()
+			_ = session.Tenant()
 			return nil
 		},
 	}

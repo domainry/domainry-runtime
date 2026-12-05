@@ -68,7 +68,7 @@ func TestExecuteRoutesResolvedWorkflowTargetWithoutScheduleDefinitionLookup(t *t
 	workflows := &windowedWorkflowRuntime{}
 	service := NewTargetExecutionApplicationService(workflows)
 	dueAt := time.Date(2026, time.September, 1, 2, 3, 4, 0, time.FixedZone("test", 8*60*60))
-	receipt, err := service.Execute(t.Context(), ExecutionRequest{ExecutionID: "execution-1", IdempotencyKey: "key-1", DueAt: dueAt, Target: Target{Owner: "workflow", Operation: "scheduled:orders.sync"}, Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}})
+	receipt, err := service.Execute(t.Context(), ExecutionRequest{ExecutionID: "execution-1", IdempotencyKey: "key-1", DueAt: dueAt, Target: Target{Owner: "workflow", Operation: "scheduled:orders.sync"}, Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}})
 	if err != nil || receipt.ID != "workflow-execution-1" || workflows.target != "scheduled:orders.sync" || workflows.idempotencyKey != "key-1" || !workflows.dueAt.Equal(dueAt.UTC()) || workflows.limit != 25 {
 		t.Fatalf("receipt=%#v workflows=%#v err=%v", receipt, workflows, err)
 	}

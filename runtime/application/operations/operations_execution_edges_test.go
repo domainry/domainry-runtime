@@ -30,7 +30,7 @@ func (p *operationsUpdateFailureProbe) UpdateOperationsReceipt(ctx context.Conte
 }
 
 func operationsAdminPrincipal() principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
 		"runtime.operations.list_operations",
 		"runtime.operations.get_operation",
 		"runtime.workflows.retry_ops_workflow_execution",
@@ -166,7 +166,7 @@ func TestOperationsLeaseTransitionAndAuthorizationFailures(t *testing.T) {
 		principal principalmodel.Principal
 		code      string
 	}{
-		{"authorization", 0, principalmodel.Principal{}, "backend.workspace_scope_required"},
+		{"authorization", 0, principalmodel.Principal{}, "backend.tenant_scope_required"},
 		{"start", 1, operationsAdminPrincipal(), "backend.operations.transition_failed"},
 		{"finish", 2, operationsAdminPrincipal(), "backend.operations.finish_failed"},
 	} {
@@ -207,7 +207,7 @@ func TestExecuteOwnerOperationValidationMarshalAndPersistenceFailures(t *testing
 		t.Fatalf("definition err=%v", err)
 	}
 	request := OperationsOwnerExecutionRequest{Kind: "workflow.execution.retry", ResourceType: "workflow_execution", ResourceID: "execution-1", Reason: "recover", Key: "retry"}
-	if _, err := service.ExecuteOwnerOperation(t.Context(), request, principalmodel.Principal{}, func(context.Context) (any, error) { return nil, nil }); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ExecuteOwnerOperation(t.Context(), request, principalmodel.Principal{}, func(context.Context) (any, error) { return nil, nil }); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	result, err := service.ExecuteOwnerOperation(t.Context(), request, principal, func(context.Context) (any, error) { return make(chan int), nil })

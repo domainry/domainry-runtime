@@ -58,11 +58,11 @@ func TestServiceSelectsOrderedPipelineStages(t *testing.T) {
 			return definitionmodel.ObjectSchema{Key: key}, key == "pipeline_stage"
 		},
 	})
-	first, err := service.FirstStage(t.Context(), "workspace-a", "sales")
+	first, err := service.FirstStage(t.Context(), "tenant-a", "sales")
 	if err != nil || first.RecordID != "stage-1" {
 		t.Fatalf("first=%#v err=%v", first, err)
 	}
-	next, err := service.NextStage(t.Context(), "workspace-a", "sales", first)
+	next, err := service.NextStage(t.Context(), "tenant-a", "sales", first)
 	if err != nil || next.RecordID != "stage-2" {
 		t.Fatalf("next=%#v err=%v", next, err)
 	}

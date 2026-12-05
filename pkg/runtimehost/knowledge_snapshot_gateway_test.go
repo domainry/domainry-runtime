@@ -33,7 +33,7 @@ func (p *snapshotOwnerProbe) CheckKnowledgeDocumentSnapshot(_ context.Context, l
 	return p.document, p.err
 }
 func runtimeSnapshotFixture() (*integrationConnectorExecution, *snapshotOwnerProbe, KnowledgeDocumentSnapshotRequest) {
-	execution := &integrationConnectorExecution{identity: runtimeext.ExecutionIdentity{ExecutionID: "review-1", ActionKey: "case.review", ObjectKey: "case", RecordID: "case-a"}, workspace: runtimeext.Workspace{ID: "workspace-a"}, principal: runtimeext.Principal{Known: true, UserID: "actual-reviewer", RoleKey: "support"}}
+	execution := &integrationConnectorExecution{identity: runtimeext.ExecutionIdentity{ExecutionID: "review-1", ActionKey: "case.review", ObjectKey: "case", RecordID: "case-a"}, tenant: runtimeext.Tenant{ID: "tenant-a"}, principal: runtimeext.Principal{Known: true, UserID: "actual-reviewer", RoleKey: "support"}}
 	request := KnowledgeDocumentSnapshotRequest{LibraryID: "library-a", Snapshot: knowledgesdk.KnowledgeDocumentSnapshot{DocumentID: "document-a", ContentVersion: 2, IndexGeneration: 3, SHA256: strings.Repeat("a", 64)}}
 	probe := &snapshotOwnerProbe{document: knowledgesdk.KnowledgeDocument{ID: "document-a", LibraryID: "library-a", ProjectionKind: "file", ContentVersion: 2, IndexGeneration: 3, SHA256: request.Snapshot.SHA256, State: "ready", IndexStatus: "INDEXED", SecurityStatus: "clean", Revision: 9}}
 	return execution, probe, request
@@ -45,7 +45,7 @@ func TestKnowledgeSnapshotGatewayUsesActualActionAuthorityAndOwnerCheck(t *testi
 		t.Fatal(err)
 	}
 	value, err := CheckKnowledgeDocumentSnapshot(t.Context(), gateway, execution, request)
-	if err != nil || value.ID != request.Snapshot.DocumentID || value.ContentVersion != 2 || value.IndexGeneration != 3 || probe.calls != 1 || probe.library != request.LibraryID || probe.snapshot != request.Snapshot || !probe.authority.Equal(knowledgesdk.Authority{Known: true, RuntimeID: "runtime-a", WorkspaceID: "workspace-a", UserID: "actual-reviewer", RoleKey: "support"}) {
+	if err != nil || value.ID != request.Snapshot.DocumentID || value.ContentVersion != 2 || value.IndexGeneration != 3 || probe.calls != 1 || probe.library != request.LibraryID || probe.snapshot != request.Snapshot || !probe.authority.Equal(knowledgesdk.Authority{Known: true, RuntimeID: "runtime-a", TenantID: "tenant-a", UserID: "actual-reviewer", RoleKey: "support"}) {
 		t.Fatal(value, err, probe)
 	}
 }
@@ -57,7 +57,7 @@ func TestKnowledgeSnapshotGatewayDoesNotDowngradeOrCallOwnerAfterWrite(t *testin
 		}
 	}
 	for name, change := range map[string]func(*integrationConnectorExecution, *KnowledgeDocumentSnapshotRequest){
-		"no workspace": func(e *integrationConnectorExecution, _ *KnowledgeDocumentSnapshotRequest) { e.workspace.ID = "" },
+		"no tenant": func(e *integrationConnectorExecution, _ *KnowledgeDocumentSnapshotRequest) { e.tenant.ID = "" },
 		"no action": func(e *integrationConnectorExecution, _ *KnowledgeDocumentSnapshotRequest) {
 			e.identity.ExecutionID = ""
 		},

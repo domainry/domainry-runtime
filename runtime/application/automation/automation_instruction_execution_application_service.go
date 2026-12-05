@@ -31,7 +31,7 @@ const automationInstructionLeaseDuration = 30 * time.Second
 type AutomationInstructionExecutionRequest struct {
 	Phase       string
 	Simulation  bool
-	WorkspaceID string
+	TenantID    string
 	Rule        automationmodel.AutomationRuleSchema
 	Instruction automationmodel.AutomationInstructionSchema
 	Record      *recordmodel.Record
@@ -53,8 +53,8 @@ func NewAutomationInstructionExecutionApplicationServiceWithWorker(repository au
 }
 
 func (s *AutomationInstructionExecutionApplicationService) Execute(ctx context.Context, request AutomationInstructionExecutionRequest) (automationmodel.AutomationInstructionResult, error) {
-	if _, err := principalmodel.NewWorkspaceCommandScope(request.WorkspaceID); err != nil {
-		return automationmodel.AutomationInstructionResult{}, automationError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := principalmodel.NewTenantCommandScope(request.TenantID); err != nil {
+		return automationmodel.AutomationInstructionResult{}, automationError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	instruction := request.Instruction
 	idempotencyKey := ""
@@ -72,11 +72,11 @@ func (s *AutomationInstructionExecutionApplicationService) Execute(ctx context.C
 			recordID = valueOrDefault(request.Record.RecordID, "unknown")
 		}
 		claim := automationmodel.AutomationInstructionExecution{
-			WorkspaceID: request.WorkspaceID, IdempotencyKey: idempotencyKey, RuleKey: request.Rule.Key, ObjectKey: request.Rule.ObjectKey,
+			TenantID: request.TenantID, IdempotencyKey: idempotencyKey, RuleKey: request.Rule.Key, ObjectKey: request.Rule.ObjectKey,
 			RecordID: recordID, RecordVersion: automationruntime.AutomationRecordVersion(request.Record), Operation: request.Rule.Trigger.Operation, InstructionKey: instruction.Key,
 		}
 		now := s.worker.Clock.Now()
-		existing, didClaim, err := s.repository.ClaimInstruction(ctx, request.WorkspaceID, claim, s.worker.WorkerID.String(), now.Format(time.RFC3339), now.Add(automationInstructionLeaseDuration).Format(time.RFC3339))
+		existing, didClaim, err := s.repository.ClaimInstruction(ctx, request.TenantID, claim, s.worker.WorkerID.String(), now.Format(time.RFC3339), now.Add(automationInstructionLeaseDuration).Format(time.RFC3339))
 		if err != nil {
 			resultErr = automationError(apperror.KindInternal, "backend.internal", err, "operation", "claim automation instruction execution")
 		} else if !didClaim {
@@ -103,7 +103,7 @@ func (s *AutomationInstructionExecutionApplicationService) Execute(ctx context.C
 		if claimed {
 			instructionCtx, stopHeartbeat = workerplatform.WithHeartbeat(ctx, automationInstructionLeaseDuration/3, func(heartbeatCtx context.Context) error {
 				now := s.worker.Clock.Now()
-				_, err := s.repository.HeartbeatInstruction(heartbeatCtx, request.WorkspaceID, idempotencyKey, leaseOwner, fencingToken, now.Add(automationInstructionLeaseDuration).Format(time.RFC3339), now.Format(time.RFC3339))
+				_, err := s.repository.HeartbeatInstruction(heartbeatCtx, request.TenantID, idempotencyKey, leaseOwner, fencingToken, now.Add(automationInstructionLeaseDuration).Format(time.RFC3339), now.Format(time.RFC3339))
 				return err
 			})
 		}
@@ -128,7 +128,7 @@ func (s *AutomationInstructionExecutionApplicationService) Execute(ctx context.C
 		if resultErr != nil {
 			status, errorCodeValue = string(idempotency.StatusFailedRetryable), errorCode(resultErr)
 		}
-		if _, err := s.repository.CompleteInstruction(ctx, request.WorkspaceID, idempotencyKey, leaseOwner, fencingToken, status, automationruntime.AutomationInstructionResultMap(result), errorCodeValue, s.worker.Clock.Now().Format(time.RFC3339)); err != nil {
+		if _, err := s.repository.CompleteInstruction(ctx, request.TenantID, idempotencyKey, leaseOwner, fencingToken, status, automationruntime.AutomationInstructionResultMap(result), errorCodeValue, s.worker.Clock.Now().Format(time.RFC3339)); err != nil {
 			if mutation.IsMutationConflict(err, mutation.MutationConflictLeaseLost) {
 				workerplatform.ObserveOutcome("automation_instruction", "lease_lost")
 				resultErr = automationError(apperror.KindConflict, "backend.automation.instruction_lease_lost", nil,

@@ -22,7 +22,7 @@ import (
 type recordSubjectErasurePlan struct {
 	Version      int                                  `json:"version"`
 	RequestID    string                               `json:"request_id"`
-	WorkspaceID  string                               `json:"workspace_id"`
+	TenantID     string                               `json:"tenant_id"`
 	SubjectID    string                               `json:"subject_id"`
 	SchemaSHA256 string                               `json:"schema_sha256"`
 	Mutations    []recordmodel.SubjectErasureMutation `json:"mutations"`
@@ -35,18 +35,18 @@ type recordSubjectErasureFile struct {
 	Retained  bool                                   `json:"retained_shared"`
 }
 
-func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx context.Context, requestID, workspaceID, subjectID string) (json.RawMessage, error) {
-	if s == nil || s.repository == nil || strings.TrimSpace(requestID) == "" || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(subjectID) == "" {
+func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx context.Context, requestID, tenantID, subjectID string) (json.RawMessage, error) {
+	if s == nil || s.repository == nil || strings.TrimSpace(requestID) == "" || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(subjectID) == "" {
 		return nil, fmt.Errorf("record subject erasure scope is required")
 	}
 	if _, ok := s.repository.(recordrepository.RecordSubjectErasureRepository); !ok {
 		return nil, fmt.Errorf("record subject erasure transaction repository is unavailable")
 	}
-	matches, err := s.subjectRecords(ctx, workspaceID, subjectID)
+	matches, err := s.subjectRecords(ctx, tenantID, subjectID)
 	if err != nil {
 		return nil, err
 	}
-	plan := recordSubjectErasurePlan{Version: 1, RequestID: requestID, WorkspaceID: workspaceID, SubjectID: subjectID, SchemaSHA256: s.subjectErasureSchemaHash(), Mutations: []recordmodel.SubjectErasureMutation{}, Files: []recordSubjectErasureFile{}}
+	plan := recordSubjectErasurePlan{Version: 1, RequestID: requestID, TenantID: tenantID, SubjectID: subjectID, SchemaSHA256: s.subjectErasureSchemaHash(), Mutations: []recordmodel.SubjectErasureMutation{}, Files: []recordSubjectErasureFile{}}
 	after := time.Now().UTC().Format(time.RFC3339Nano)
 	seenFiles := map[string]bool{}
 	for _, object := range s.objects {
@@ -72,7 +72,7 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 					continue
 				}
 				if mode == recordpolicy.RecordLifecycleEraseAnonymize {
-					mutation.Values[field.Key] = recordSubjectAnonymousValue(workspaceID, subjectID, object.Key, record.RecordID, field)
+					mutation.Values[field.Key] = recordSubjectAnonymousValue(tenantID, subjectID, object.Key, record.RecordID, field)
 				} else {
 					mutation.Values[field.Key] = nil
 				}
@@ -90,7 +90,7 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 						continue
 					}
 					seenFiles[value] = true
-					reference := lifecyclecontract.SubjectFileReference{WorkspaceID: workspaceID, ObjectKey: object.Key, RecordID: record.RecordID, FieldKey: field.Key, Reference: value}
+					reference := lifecyclecontract.SubjectFileReference{TenantID: tenantID, ObjectKey: object.Key, RecordID: record.RecordID, FieldKey: field.Key, Reference: value}
 					evidence, err := s.files.ExportSubjectFile(ctx, reference)
 					if err != nil {
 						return nil, err
@@ -108,13 +108,13 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 		}
 	}
 	if s.subjectUploads != nil {
-		refs, err := s.subjectUploads(ctx, workspaceID, subjectID)
+		refs, err := s.subjectUploads(ctx, tenantID, subjectID)
 		if err != nil {
 			return nil, err
 		}
 		for _, reference := range refs {
-			if reference.WorkspaceID != workspaceID {
-				return nil, fmt.Errorf("upload subject workspace mismatch")
+			if reference.TenantID != tenantID {
+				return nil, fmt.Errorf("upload subject tenant mismatch")
 			}
 			if seenFiles[reference.Reference] {
 				continue
@@ -142,7 +142,7 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 		}
 	}
 	for index := range plan.Files {
-		shared, err := s.subjectFileReferencedOutsidePlan(ctx, plan.WorkspaceID, plan.Files[index].Reference.Reference, plan.Mutations)
+		shared, err := s.subjectFileReferencedOutsidePlan(ctx, plan.TenantID, plan.Files[index].Reference.Reference, plan.Mutations)
 		if err != nil {
 			return nil, err
 		}
@@ -151,12 +151,12 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 	return json.Marshal(plan)
 }
 
-func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx context.Context, requestID, workspaceID, subjectID string, raw json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx context.Context, requestID, tenantID, subjectID string, raw json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
 	if len(holds) > 0 {
 		return nil, fmt.Errorf("record subject erasure blocked by legal hold")
 	}
 	var plan recordSubjectErasurePlan
-	if s == nil || s.repository == nil || json.Unmarshal(raw, &plan) != nil || plan.Version != 1 || plan.RequestID != requestID || requestID == "" || plan.WorkspaceID != workspaceID || workspaceID == "" || plan.SubjectID != subjectID || subjectID == "" || plan.SchemaSHA256 != s.subjectErasureSchemaHash() {
+	if s == nil || s.repository == nil || json.Unmarshal(raw, &plan) != nil || plan.Version != 1 || plan.RequestID != requestID || requestID == "" || plan.TenantID != tenantID || tenantID == "" || plan.SubjectID != subjectID || subjectID == "" || plan.SchemaSHA256 != s.subjectErasureSchemaHash() {
 		return nil, fmt.Errorf("record subject erasure plan scope or schema mismatch")
 	}
 	repository, ok := s.repository.(recordrepository.RecordSubjectErasureRepository)
@@ -186,7 +186,7 @@ func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx cont
 					case recordpolicy.RecordLifecycleEraseDelete:
 						valid = value == nil
 					case recordpolicy.RecordLifecycleEraseAnonymize:
-						valid = reflect.DeepEqual(value, recordSubjectAnonymousValue(workspaceID, subjectID, object.Key, mutation.RecordID, field))
+						valid = reflect.DeepEqual(value, recordSubjectAnonymousValue(tenantID, subjectID, object.Key, mutation.RecordID, field))
 					}
 				}
 				if !valid {
@@ -199,7 +199,7 @@ func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx cont
 		}
 	}
 	for _, file := range plan.Files {
-		if file.Reference.WorkspaceID != workspaceID || len(file.Evidence.Content) != 0 || file.Reference.Reference != file.Evidence.Reference {
+		if file.Reference.TenantID != tenantID || len(file.Evidence.Content) != 0 || file.Reference.Reference != file.Evidence.Reference {
 			return nil, fmt.Errorf("invalid prepared file scope")
 		}
 		if !file.Retained {
@@ -210,7 +210,7 @@ func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx cont
 			if readErr == nil && (current.SHA256 != file.Evidence.SHA256 || current.Size != file.Evidence.Size) {
 				return nil, fmt.Errorf("subject file version changed after erasure planning")
 			}
-			shared, err := s.subjectFileReferencedOutsidePlan(ctx, workspaceID, file.Reference.Reference, plan.Mutations)
+			shared, err := s.subjectFileReferencedOutsidePlan(ctx, tenantID, file.Reference.Reference, plan.Mutations)
 			if err != nil {
 				return nil, err
 			}
@@ -219,7 +219,7 @@ func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx cont
 			}
 		}
 	}
-	if err := repository.ApplySubjectErasure(ctx, workspaceID, s.objects, plan.Mutations); err != nil {
+	if err := repository.ApplySubjectErasure(ctx, tenantID, s.objects, plan.Mutations); err != nil {
 		return nil, err
 	}
 	deleted, retained := []lifecyclecontract.SubjectFileEvidence{}, []lifecyclecontract.SubjectFileEvidence{}
@@ -230,7 +230,7 @@ func (s *RecordSubjectLifecycleApplicationService) ErasePreparedSubject(ctx cont
 		}
 		// Recheck after detaching business fields so another live reference can
 		// never be treated as an orphan merely because it was absent in the plan.
-		shared, err := s.subjectFileReferencedOutsidePlan(ctx, workspaceID, file.Reference.Reference, nil)
+		shared, err := s.subjectFileReferencedOutsidePlan(ctx, tenantID, file.Reference.Reference, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -255,8 +255,8 @@ func (s *RecordSubjectLifecycleApplicationService) subjectErasureSchemaHash() st
 	return hex.EncodeToString(digest[:])
 }
 
-func (s *RecordSubjectLifecycleApplicationService) SubjectRecordReferences(ctx context.Context, workspaceID, subjectID string) ([]recordmodel.SubjectRecordReference, error) {
-	matches, err := s.subjectRecords(ctx, workspaceID, subjectID)
+func (s *RecordSubjectLifecycleApplicationService) SubjectRecordReferences(ctx context.Context, tenantID, subjectID string) ([]recordmodel.SubjectRecordReference, error) {
+	matches, err := s.subjectRecords(ctx, tenantID, subjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +269,7 @@ func (s *RecordSubjectLifecycleApplicationService) SubjectRecordReferences(ctx c
 	return result, nil
 }
 
-func (s *RecordSubjectLifecycleApplicationService) subjectFileReferencedOutsidePlan(ctx context.Context, workspaceID, reference string, mutations []recordmodel.SubjectErasureMutation) (bool, error) {
+func (s *RecordSubjectLifecycleApplicationService) subjectFileReferencedOutsidePlan(ctx context.Context, tenantID, reference string, mutations []recordmodel.SubjectErasureMutation) (bool, error) {
 	ignored := map[string]map[string]any{}
 	for _, mutation := range mutations {
 		ignored[mutation.ObjectKey+"\x00"+mutation.RecordID] = mutation.Values
@@ -277,7 +277,7 @@ func (s *RecordSubjectLifecycleApplicationService) subjectFileReferencedOutsideP
 	for _, object := range s.objects {
 		after := ""
 		for {
-			page, err := s.repository.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: recordSubjectPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, AfterID: after, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
+			page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: recordSubjectPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, AfterID: after, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
 			if err != nil {
 				return false, err
 			}

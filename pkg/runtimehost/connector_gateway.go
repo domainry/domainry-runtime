@@ -45,17 +45,17 @@ type ConnectionAccountReadResult struct {
 
 // ConnectionAccountWriteRequest is an exact external account mutation. It
 // defaults to the current user's personal account; product code may explicitly
-// select one configured Workspace account for a source-owned Action.
+// select one configured Tenant account for a source-owned Action.
 type ConnectionAccountWriteRequest struct {
 	// RequestID is an optional stable, code-owned effect identity. It lets a
 	// record action recover the same Integration receipt after its local
 	// transaction was interrupted. Browsers never call this gateway directly.
 	RequestID     string
 	ConnectionKey string
-	// Workspace selects a server-configured Workspace account. The default is
+	// Tenant selects a server-configured Tenant account. The default is
 	// the current user's personal account. Product handlers set this in code;
 	// it is never copied from model or browser input.
-	Workspace      bool
+	Tenant         bool
 	OperationKey   string
 	ContractSHA256 string
 	Payload        json.RawMessage

@@ -18,7 +18,7 @@ import (
 
 func TestMutationEntrypointSourcesPreserveCanonicalCommitSemantics(t *testing.T) {
 	planner := NewMutationPlannerApplicationService(func(context.Context, principalmodel.Principal) (string, error) { return "revision-1", nil })
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}, RequestID: "request-1"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}, RequestID: "request-1"}
 	object := definitionmodel.ObjectSchema{Key: "customer", Config: map[string]any{"write_policy": "direct_crud"}}
 	audit := auditmodel.AuditEvent{AuditEventID: "audit-1", Event: "record_updated", Before: map[string]any{"status": "draft"}, After: map[string]any{"status": "active"}}
 	base := transactionmodel.RecordMutationCommit{

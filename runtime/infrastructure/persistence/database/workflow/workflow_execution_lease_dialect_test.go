@@ -43,14 +43,14 @@ func TestWorkflowExecutionLeaseContractAcrossDialects(t *testing.T) {
 
 func assertWorkflowExecutionDialectLease(t *testing.T, store *database.RuntimeStore, id string) {
 	t.Helper()
-	workspace := id
+	tenant := id
 	repository := NewWorkflowWorkerStore(store)
 	execution := workflowmodel.WorkflowExecution{ExecutionID: id, WorkflowKey: "scheduled", Name: "Scheduled", Trigger: "scheduled", Status: "failed", Action: map[string]any{}, Payload: map[string]any{}, Result: map[string]any{}, ActorID: "system", Attempt: 1, MaxAttempts: 3, NextRunAt: "2026-07-19T00:00:00Z", Message: "retry", CreatedAt: "2026-07-19T00:00:00Z", UpdatedAt: "2026-07-19T00:00:00Z"}
-	if err := repository.InsertExecution(t.Context(), workspace, execution); err != nil {
+	if err := repository.InsertExecution(t.Context(), tenant, execution); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.DB().ExecContext(t.Context(), "DELETE FROM "+store.TableIdentifier("_workflow_executions")+" WHERE "+store.Identifier("workspace_id")+" = "+store.Placeholder(1), workspace)
+		_, _ = store.DB().ExecContext(t.Context(), "DELETE FROM "+store.TableIdentifier("_workflow_executions")+" WHERE "+store.Identifier("tenant_id")+" = "+store.Placeholder(1), tenant)
 	})
 	start := make(chan struct{})
 	winners := make(chan workflowmodel.WorkflowExecution, 100)
@@ -63,7 +63,7 @@ func assertWorkflowExecutionDialectLease(t *testing.T, store *database.RuntimeSt
 			<-start
 			candidate := execution
 			candidate.Status, candidate.LeaseOwner, candidate.LeaseExpiresAt, candidate.FencingToken = "running", fmt.Sprintf("runtime-%d", index), "2026-07-19T00:01:00Z", 1
-			won, err := repository.UpdateExecutionWhere(t.Context(), workspace, candidate, map[string]any{"status": "failed", "updated_at": execution.UpdatedAt, "lease_owner": "", "fencing_token": int64(0)})
+			won, err := repository.UpdateExecutionWhere(t.Context(), tenant, candidate, map[string]any{"status": "failed", "updated_at": execution.UpdatedAt, "lease_owner": "", "fencing_token": int64(0)})
 			if err != nil {
 				errorsFound <- err
 			} else if won {
@@ -88,12 +88,12 @@ func assertWorkflowExecutionDialectLease(t *testing.T, store *database.RuntimeSt
 	}
 	second := first
 	second.LeaseOwner, second.LeaseExpiresAt, second.FencingToken = "runtime-restarted", "2026-07-19T00:03:00Z", 2
-	if won, err := repository.UpdateExecutionWhere(t.Context(), workspace, second, map[string]any{"status": "running", "lease_owner": first.LeaseOwner, "fencing_token": first.FencingToken, "lease_expires_at": first.LeaseExpiresAt}); err != nil || !won {
+	if won, err := repository.UpdateExecutionWhere(t.Context(), tenant, second, map[string]any{"status": "running", "lease_owner": first.LeaseOwner, "fencing_token": first.FencingToken, "lease_expires_at": first.LeaseExpiresAt}); err != nil || !won {
 		t.Fatalf("workflow execution reclaim won=%v err=%v", won, err)
 	}
 	stale := first
 	stale.Status, stale.LeaseOwner, stale.LeaseExpiresAt = "succeeded", "", ""
-	if won, err := repository.UpdateExecutionWhere(t.Context(), workspace, stale, map[string]any{"status": "running", "lease_owner": first.LeaseOwner, "fencing_token": first.FencingToken}); err != nil || won {
+	if won, err := repository.UpdateExecutionWhere(t.Context(), tenant, stale, map[string]any{"status": "running", "lease_owner": first.LeaseOwner, "fencing_token": first.FencingToken}); err != nil || won {
 		t.Fatalf("stale workflow terminal write won=%v err=%v", won, err)
 	}
 }

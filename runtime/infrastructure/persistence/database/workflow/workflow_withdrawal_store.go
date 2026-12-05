@@ -20,7 +20,7 @@ func (r WorkflowProcessStore) CommitWorkflowWithdrawal(ctx context.Context, comm
 		return err
 	}
 	defer tx.Rollback()
-	if err := database.ApplyWorkflowWithdrawalTx(ctx, r.store, tx, commit.Process.WorkspaceID, commit); err != nil {
+	if err := database.ApplyWorkflowWithdrawalTx(ctx, r.store, tx, commit.Process.TenantID, commit); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -28,8 +28,8 @@ func (r WorkflowProcessStore) CommitWorkflowWithdrawal(ctx context.Context, comm
 
 // ClaimWorkflowTimer commits the waiting-process claim and completed timer
 // node together. A node write failure cannot strand the process as running.
-func (r WorkflowProcessStore) ClaimWorkflowTimer(ctx context.Context, workspaceID string, process workflowmodel.WorkflowProcessInstance, node workflowmodel.WorkflowNodeInstance, expectedUpdatedAt string) (bool, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowProcessStore) ClaimWorkflowTimer(ctx context.Context, tenantID string, process workflowmodel.WorkflowProcessInstance, node workflowmodel.WorkflowNodeInstance, expectedUpdatedAt string) (bool, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -41,7 +41,7 @@ func (r WorkflowProcessStore) ClaimWorkflowTimer(ctx context.Context, workspaceI
 		return false, err
 	}
 	defer tx.Rollback()
-	statement, args, err := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", workspaceID).Set("status", process.Status).Set("updated_at", timevalue.Millis(process.UpdatedAt)).Where(query.And(query.Equal("process_id", process.ProcessID), query.Equal("status", "waiting"), query.Equal("updated_at", timevalue.Millis(expectedUpdatedAt)))).Build()
+	statement, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", tenantID).Set("status", process.Status).Set("updated_at", timevalue.Millis(process.UpdatedAt)).Where(query.And(query.Equal("process_id", process.ProcessID), query.Equal("status", "waiting"), query.Equal("updated_at", timevalue.Millis(expectedUpdatedAt)))).Build()
 	if err != nil {
 		return false, err
 	}
@@ -53,7 +53,7 @@ func (r WorkflowProcessStore) ClaimWorkflowTimer(ctx context.Context, workspaceI
 	if err != nil || affected != 1 {
 		return false, err
 	}
-	node.WorkspaceID = workspaceID
+	node.TenantID = tenantID
 	if err := NewWorkflowDecisionStore(r.store).updateNodeTx(ctx, tx, node); err != nil {
 		return false, err
 	}

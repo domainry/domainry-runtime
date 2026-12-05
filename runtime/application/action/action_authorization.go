@@ -27,15 +27,15 @@ func actionValidateInvocationAssurance(ctx context.Context, validate func(contex
 }
 
 func actionAuthorizeQuery(principal principalmodel.Principal) error {
-	if _, err := principalmodel.NewWorkspaceQueryScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := principalmodel.NewTenantQueryScope(principal.TenantID); !principal.Known || err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }
 
 func actionAuthorizeCommand(principal principalmodel.Principal) error {
-	if _, err := principalmodel.NewWorkspaceCommandScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := principalmodel.NewTenantCommandScope(principal.TenantID); !principal.Known || err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }

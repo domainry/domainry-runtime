@@ -39,7 +39,7 @@ func TestBusinessHandlerIdentityRemainingConditions(t *testing.T) {
 	if len(nilExecutor.ValidationErrors()) != 1 {
 		t.Fatal("nil executor validation missing")
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}}
 	invocation := actionmodel.ActionInvocation{Principal: principal}
 	action := definitionmodel.ActionSchema{Key: "booking.reserve", ObjectKey: "booking"}
 	descriptor := runtimeext.HandlerDescriptor{HandlerRevision: "handler"}

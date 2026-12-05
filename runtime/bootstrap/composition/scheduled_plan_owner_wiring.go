@@ -27,8 +27,8 @@ func resolveCurrentScheduledPlanOwner(ctx context.Context, productKey string, pr
 		return identitysdk.Principal{}, err
 	}
 	principal := resolution.Principal
-	if !principal.Known || principal.WorkspaceID != owner.WorkspaceID || principal.UserID != owner.UserID ||
-		principal.User.UserID != owner.UserID || string(resolution.AccessBundle.Subject.WorkspaceID) != owner.WorkspaceID ||
+	if !principal.Known || principal.TenantID != owner.TenantID || principal.UserID != owner.UserID ||
+		principal.User.UserID != owner.UserID || string(resolution.AccessBundle.Subject.TenantID) != owner.TenantID ||
 		string(resolution.AccessBundle.Subject.SubjectID) != owner.UserID {
 		return identitysdk.Principal{}, apperror.New(apperror.KindForbidden, principalDeniedCode, nil, nil)
 	}

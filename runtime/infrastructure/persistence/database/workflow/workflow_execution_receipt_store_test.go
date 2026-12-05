@@ -21,7 +21,7 @@ func TestWorkflowExecutionReceiptStoreIsAtomicReplayableAndFenced(t *testing.T) 
 	repository := NewWorkflowWorkerStore(store)
 	now := time.Date(2026, 7, 19, 15, 0, 0, 0, time.UTC)
 	request := workflowmodel.WorkflowExecutionClaimRequest{
-		Receipt:            workflowmodel.WorkflowExecutionReceipt{WorkspaceID: "workspace-a", WorkflowKey: "approval", IdempotencyKey: "key-a"},
+		Receipt:            workflowmodel.WorkflowExecutionReceipt{TenantID: "tenant-a", WorkflowKey: "approval", IdempotencyKey: "key-a"},
 		RequestFingerprint: "fingerprint-a", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	}
 	first, err := repository.TryBeginExecution(t.Context(), request)
@@ -42,7 +42,7 @@ func TestWorkflowExecutionReceiptStoreIsAtomicReplayableAndFenced(t *testing.T) 
 	if err != nil || conflict.Decision != idempotency.DecisionFingerprintConflict {
 		t.Fatalf("conflict=%#v err=%v", conflict, err)
 	}
-	wrong := workflowmodel.WorkflowExecutionReceiptCompletion{WorkspaceID: first.Receipt.WorkspaceID, OperationID: first.Receipt.OperationID, ExecutionID: "execution-a", LeaseOwner: "runtime-a", FencingToken: 99, Now: now, ExpiresAt: now.Add(time.Hour)}
+	wrong := workflowmodel.WorkflowExecutionReceiptCompletion{TenantID: first.Receipt.TenantID, OperationID: first.Receipt.OperationID, ExecutionID: "execution-a", LeaseOwner: "runtime-a", FencingToken: 99, Now: now, ExpiresAt: now.Add(time.Hour)}
 	if err := repository.CompleteExecutionReceipt(t.Context(), wrong); !mutation.IsMutationConflict(err, mutation.MutationConflictLeaseLost) {
 		t.Fatalf("wrong completion=%v", err)
 	}
@@ -56,7 +56,7 @@ func TestWorkflowExecutionReceiptStoreIsAtomicReplayableAndFenced(t *testing.T) 
 	}
 }
 
-func TestWorkflowExecutionReceiptStoreReclaimsAndIsolatesWorkspace(t *testing.T) {
+func TestWorkflowExecutionReceiptStoreReclaimsAndIsolatesTenant(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
@@ -64,18 +64,18 @@ func TestWorkflowExecutionReceiptStoreReclaimsAndIsolatesWorkspace(t *testing.T)
 	}
 	repository := NewWorkflowWorkerStore(store)
 	now := time.Date(2026, 7, 19, 16, 0, 0, 0, time.UTC)
-	claim := func(workspace, owner string, at time.Time) workflowmodel.WorkflowExecutionClaimResult {
-		result, err := repository.TryBeginExecution(t.Context(), workflowmodel.WorkflowExecutionClaimRequest{Receipt: workflowmodel.WorkflowExecutionReceipt{WorkspaceID: workspace, WorkflowKey: "approval", IdempotencyKey: "shared"}, RequestFingerprint: "same", LeaseOwner: owner, LeaseTTL: time.Minute, Now: at})
+	claim := func(tenant, owner string, at time.Time) workflowmodel.WorkflowExecutionClaimResult {
+		result, err := repository.TryBeginExecution(t.Context(), workflowmodel.WorkflowExecutionClaimRequest{Receipt: workflowmodel.WorkflowExecutionReceipt{TenantID: tenant, WorkflowKey: "approval", IdempotencyKey: "shared"}, RequestFingerprint: "same", LeaseOwner: owner, LeaseTTL: time.Minute, Now: at})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return result
 	}
-	first, isolated := claim("workspace-a", "runtime-a", now), claim("workspace-b", "runtime-b", now)
+	first, isolated := claim("tenant-a", "runtime-a", now), claim("tenant-b", "runtime-b", now)
 	if first.Decision != idempotency.DecisionAcquired || isolated.Decision != idempotency.DecisionAcquired || first.Receipt.OperationID == isolated.Receipt.OperationID {
-		t.Fatalf("workspace scope collided: first=%#v isolated=%#v", first, isolated)
+		t.Fatalf("tenant scope collided: first=%#v isolated=%#v", first, isolated)
 	}
-	reclaimed := claim("workspace-a", "runtime-c", now.Add(2*time.Minute))
+	reclaimed := claim("tenant-a", "runtime-c", now.Add(2*time.Minute))
 	if reclaimed.Decision != idempotency.DecisionAcquired || reclaimed.Receipt.FencingToken != 2 || reclaimed.Receipt.LeaseOwner != "runtime-c" {
 		t.Fatalf("reclaimed=%#v", reclaimed)
 	}
@@ -97,7 +97,7 @@ func TestWorkflowExecutionReceiptStoreHundredConcurrentClaimsHaveOneOwner(t *tes
 		wait.Add(1)
 		go func(worker int) {
 			defer wait.Done()
-			claim, err := repository.TryBeginExecution(t.Context(), workflowmodel.WorkflowExecutionClaimRequest{Receipt: workflowmodel.WorkflowExecutionReceipt{WorkspaceID: "workspace-a", WorkflowKey: "approval", IdempotencyKey: "concurrent"}, RequestFingerprint: "same", LeaseOwner: fmt.Sprintf("runtime-%d", worker), LeaseTTL: time.Minute, Now: now})
+			claim, err := repository.TryBeginExecution(t.Context(), workflowmodel.WorkflowExecutionClaimRequest{Receipt: workflowmodel.WorkflowExecutionReceipt{TenantID: "tenant-a", WorkflowKey: "approval", IdempotencyKey: "concurrent"}, RequestFingerprint: "same", LeaseOwner: fmt.Sprintf("runtime-%d", worker), LeaseTTL: time.Minute, Now: now})
 			if err != nil {
 				errorsFound <- err
 				return

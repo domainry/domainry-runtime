@@ -38,18 +38,18 @@ func (s *WorkflowApplicationService) ProcessDueWorkflowContinuations(ctx context
 		limit = 500
 	}
 	if recovery, ok := s.workerRepo.(WorkflowContinuationRecoveryStore); ok && principal.SystemScope.Kind == principalmodel.SystemScopeRuntimeGlobal {
-		workspaces, err := recovery.ListWorkflowContinuationWorkspaces(ctx, principal.SystemScope, max(32, limit*2))
+		tenants, err := recovery.ListWorkflowContinuationTenants(ctx, principal.SystemScope, max(32, limit*2))
 		if err != nil {
-			return workflowmodel.WorkflowProcessResult{}, internalError("list workflow continuation workspaces", err)
+			return workflowmodel.WorkflowProcessResult{}, internalError("list workflow continuation tenants", err)
 		}
 		combined := workflowmodel.WorkflowProcessResult{}
-		for _, workspaceID := range workspaces {
+		for _, tenantID := range tenants {
 			if combined.Processed >= limit {
 				break
 			}
-			workspacePrincipal := principal
-			workspacePrincipal.WorkspaceID = workspaceID
-			result, err := s.processDueWorkflowExecutions(ctx, "", time.Time{}, limit-combined.Processed, workspacePrincipal, false, "", "")
+			tenantPrincipal := principal
+			tenantPrincipal.TenantID = tenantID
+			result, err := s.processDueWorkflowExecutions(ctx, "", time.Time{}, limit-combined.Processed, tenantPrincipal, false, "", "")
 			if err != nil {
 				return workflowmodel.WorkflowProcessResult{}, err
 			}
@@ -65,7 +65,7 @@ func (s *WorkflowApplicationService) processDueWorkflowExecutions(ctx context.Co
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		return workflowmodel.WorkflowProcessResult{}, err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID)
+	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
 	if limit <= 0 {
 		limit = 25
 	} else if limit > 500 {
@@ -91,7 +91,7 @@ func (s *WorkflowApplicationService) processDueWorkflowExecutions(ctx context.Co
 	}
 	var executions []workflowmodel.WorkflowExecution
 	if exactExecutionID != "" {
-		execution, found, err := s.workerRepo.GetExecution(ctx, principal.WorkspaceID, exactExecutionID)
+		execution, found, err := s.workerRepo.GetExecution(ctx, principal.TenantID, exactExecutionID)
 		if err != nil {
 			return workflowmodel.WorkflowProcessResult{}, internalError("get workflow execution for worker", err)
 		}
@@ -100,7 +100,7 @@ func (s *WorkflowApplicationService) processDueWorkflowExecutions(ctx context.Co
 		}
 	} else {
 		var err error
-		executions, err = s.workerRepo.ListExecutions(ctx, principal.WorkspaceID, 500)
+		executions, err = s.workerRepo.ListExecutions(ctx, principal.TenantID, 500)
 		if err != nil {
 			return workflowmodel.WorkflowProcessResult{}, internalError("list workflow executions for worker", err)
 		}
@@ -159,7 +159,7 @@ func (s *WorkflowApplicationService) processDueWorkflowExecutions(ctx context.Co
 			continue
 		}
 		if resumeProcessID := strings.TrimSpace(fmt.Sprint(previous.Result["resume_process_id"])); resumeProcessID != "" && resumeProcessID != "<nil>" {
-			process, found, err := s.workerRepo.GetProcess(ctx, principal.WorkspaceID, resumeProcessID)
+			process, found, err := s.workerRepo.GetProcess(ctx, principal.TenantID, resumeProcessID)
 			if err != nil {
 				return workflowmodel.WorkflowProcessResult{}, internalError("load workflow continuation process", err)
 			}
@@ -237,7 +237,7 @@ func (s *WorkflowApplicationService) processDueWorkflowExecutions(ctx context.Co
 			processed = append(processed, claimed)
 			continue
 		}
-		payload := s.workflowRetryPayload(ctx, principal.WorkspaceID, previous, principal)
+		payload := s.workflowRetryPayload(ctx, principal.TenantID, previous, principal)
 		workCtx, stopHeartbeat := s.workflowExecutionHeartbeat(ctx, claimed)
 		executionPrincipal, principalErr := s.workflowTriggerInitiatorPrincipal(workCtx, previous, principal)
 		if principalErr != nil {
@@ -292,13 +292,13 @@ func (s *WorkflowApplicationService) workflowTriggerInitiatorPrincipal(ctx conte
 	if userID == "" || userID != strings.TrimSpace(intent.ActorID) || s.principals == nil {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.initiator_identity_invalid", nil, nil)
 	}
-	resolution, err := s.principals.Resolve(requestcontext.WithWorkspaceID(ctx, worker.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID), RoleKey: roleKey})
+	resolution, err := s.principals.Resolve(requestcontext.WithTenantID(ctx, worker.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID), RoleKey: roleKey})
 	if err != nil {
 		return principalmodel.Principal{}, err
 	}
 	resolution.Principal.AccessBundle = &resolution.AccessBundle
 	principal := principalmodel.NewPrincipalFromIdentity(resolution.Principal, "")
-	if !principal.Known || principal.WorkspaceID != worker.WorkspaceID || principal.UserID != userID || principal.RoleKey == "" || (roleKey != "" && principal.RoleKey != roleKey) {
+	if !principal.Known || principal.TenantID != worker.TenantID || principal.UserID != userID || principal.RoleKey == "" || (roleKey != "" && principal.RoleKey != roleKey) {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.initiator_identity_revoked", nil, nil)
 	}
 	principal.RequestID = requestcontext.RequestIDOrNew(requestcontext.WithRequestID(ctx, workflowpolicy.WorkflowPayloadString(intent.Payload, "request_id")))
@@ -330,7 +330,7 @@ func (s *WorkflowApplicationService) agentTaskContinuationPrincipal(ctx context.
 	if s.principals == nil {
 		return principalmodel.Principal{}, apperror.New(apperror.KindUnavailable, "backend.workflow.execution_principal_unavailable", nil, nil)
 	}
-	resolution, err := s.principals.Resolve(requestcontext.WithWorkspaceID(ctx, process.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(executionUserID), RoleKey: executionRoleKey})
+	resolution, err := s.principals.Resolve(requestcontext.WithTenantID(ctx, process.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(executionUserID), RoleKey: executionRoleKey})
 	if err != nil {
 		return principalmodel.Principal{}, err
 	}
@@ -339,7 +339,7 @@ func (s *WorkflowApplicationService) agentTaskContinuationPrincipal(ctx context.
 	if !principal.Known {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.execution_principal_revoked", nil, nil)
 	}
-	if strings.TrimSpace(principal.WorkspaceID) != strings.TrimSpace(process.WorkspaceID) {
+	if strings.TrimSpace(principal.TenantID) != strings.TrimSpace(process.TenantID) {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.execution_principal_revoked", nil, nil)
 	}
 	if strings.TrimSpace(principal.UserID) != executionUserID {
@@ -420,7 +420,7 @@ func workflowNodeIDsFromAny(value any) []string {
 }
 
 func (s *WorkflowApplicationService) updateWorkflowExecutionIfCurrent(ctx context.Context, execution workflowmodel.WorkflowExecution, conditions map[string]any) (bool, error) {
-	return s.workerRepo.UpdateExecutionWhere(ctx, execution.WorkspaceID, execution, conditions)
+	return s.workerRepo.UpdateExecutionWhere(ctx, execution.TenantID, execution, conditions)
 }
 
 func (s *WorkflowApplicationService) processScheduledWorkflowExecutions(ctx context.Context, limit int, principal principalmodel.Principal, now time.Time) ([]workflowmodel.WorkflowExecution, error) {

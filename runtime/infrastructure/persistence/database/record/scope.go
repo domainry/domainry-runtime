@@ -6,10 +6,10 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
-func requireRecordWorkspaceID(value string) (string, error) {
-	workspaceID, err := principalmodel.NewWorkspaceID(value)
+func requireRecordTenantID(value string) (string, error) {
+	tenantID, err := principalmodel.NewTenantID(value)
 	if err != nil {
-		return "", fmt.Errorf("record workspace: %w", err)
+		return "", fmt.Errorf("record tenant: %w", err)
 	}
-	return workspaceID.String(), nil
+	return tenantID.String(), nil
 }

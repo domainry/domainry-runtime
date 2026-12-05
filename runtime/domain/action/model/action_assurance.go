@@ -3,7 +3,7 @@ package actionmodel
 type ActionAssuranceGrant struct {
 	ID              string
 	TokenHash       string
-	WorkspaceID     string
+	TenantID        string
 	UserID          string
 	ActionKey       string
 	ObjectKey       string
@@ -18,7 +18,7 @@ type ActionAssuranceGrant struct {
 }
 
 type ActionAssuranceIssueRequest struct {
-	WorkspaceID     string
+	TenantID        string
 	UserID          string
 	ActionKey       string
 	ObjectKey       string

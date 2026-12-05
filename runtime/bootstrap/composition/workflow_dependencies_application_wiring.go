@@ -69,7 +69,7 @@ func workflowDependencies(records *runtimeAssembly) workflowapplication.Workflow
 				}
 			}
 			command, err := records.agentTaskDispatchService.PrepareRequest(ctx, agentapplication.AgentTaskDispatchRequest{
-				RunID: preparation.RunID, WorkspaceID: preparation.WorkspaceID, ProcessID: preparation.ProcessID, NodeInstanceID: preparation.NodeInstanceID,
+				RunID: preparation.RunID, TenantID: preparation.TenantID, ProcessID: preparation.ProcessID, NodeInstanceID: preparation.NodeInstanceID,
 				NodeID: preparation.NodeID, Iteration: preparation.Iteration, DefinitionSnapshotHash: preparation.DefinitionSnapshotHash, ManifestHash: preparation.ManifestHash,
 				TaskKey: preparation.Contract.TaskKey, TaskVersion: preparation.Contract.TaskVersion,
 				Identity: agentsdk.AgentTaskIdentity{Mode: preparation.Contract.Identity.Mode, PrincipalKey: preparation.Contract.Identity.PrincipalKey}, Input: preparation.Input,
@@ -81,8 +81,8 @@ func workflowDependencies(records *runtimeAssembly) workflowapplication.Workflow
 			}
 			return records.agentTaskRunner.Start(agentsdk.WithAuthorizedServiceAction(ctx, agentsdk.ActionAgentTaskExecutionStart, agentsdk.AgentRuntimeServiceAudience), command)
 		},
-		WakeWorkflowContinuation: func(workspaceID, executionID string) {
-			workflowapplication.WakeWorkflowContinuation(records.workflowApplicationService, workflowapplication.WorkflowContinuationLocator{WorkspaceID: workspaceID, ExecutionID: executionID})
+		WakeWorkflowContinuation: func(tenantID, executionID string) {
+			workflowapplication.WakeWorkflowContinuation(records.workflowApplicationService, workflowapplication.WorkflowContinuationLocator{TenantID: tenantID, ExecutionID: executionID})
 		},
 		Identity:          records.identityProjection,
 		ProjectExtensions: records.projectExtensions,

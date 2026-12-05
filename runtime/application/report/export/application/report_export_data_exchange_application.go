@@ -59,7 +59,7 @@ func (s *ReportExportApplicationService) PrepareResolvedExport(ctx context.Conte
 	now := s.clock().UTC()
 	claim, err := s.prepareReceipts.TryBeginReportExportPrepare(ctx, runtimereportmodel.ReportExportPrepareClaimRequest{
 		Receipt: runtimereportmodel.ReportExportPrepareReceipt{
-			WorkspaceID: strings.TrimSpace(principal.WorkspaceID), RequesterUserID: strings.TrimSpace(principal.UserID),
+			TenantID: strings.TrimSpace(principal.TenantID), RequesterUserID: strings.TrimSpace(principal.UserID),
 			UseCase: runtimereportmodel.ReportExportPrepareUseCase, ReportKey: strings.TrimSpace(report.Key),
 			ObjectKey: strings.TrimSpace(request.ObjectKey), AuditID: strings.TrimSpace(request.AuditID), CallerKey: request.IdempotencyKey,
 			RetryOfJobID: request.RetryOfJobID,
@@ -116,7 +116,7 @@ func (s *ReportExportApplicationService) executeReportExportPrepareClaim(ctx con
 		return reportexport.ExchangeJob{}, s.releaseFreshReportExportPrepare(ctx, receipt, err)
 	}
 	receipt, err = s.prepareReceipts.SaveReportExportPreparePayload(ctx, runtimereportmodel.ReportExportPreparePayload{
-		WorkspaceID: receipt.WorkspaceID, OperationID: receipt.OperationID, PayloadJSON: string(payloadJSON), BusinessJobKey: receipt.BusinessJobKey,
+		TenantID: receipt.TenantID, OperationID: receipt.OperationID, PayloadJSON: string(payloadJSON), BusinessJobKey: receipt.BusinessJobKey,
 		LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Now: s.clock().UTC(),
 	})
 	if err != nil {
@@ -164,7 +164,7 @@ func (s *ReportExportApplicationService) submitClaimedReportExport(ctx context.C
 	finalizeCtx, cancel := reportExportFinalizeContext(ctx)
 	defer cancel()
 	if err := s.prepareReceipts.CompleteReportExportPrepare(finalizeCtx, runtimereportmodel.ReportExportPrepareCompletion{
-		WorkspaceID: receipt.WorkspaceID, OperationID: receipt.OperationID, JobID: job.JobID,
+		TenantID: receipt.TenantID, OperationID: receipt.OperationID, JobID: job.JobID,
 		LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Now: now, ExpiresAt: now.Add(reportExportReceiptRetention),
 	}); err != nil {
 		return reportexport.ExchangeJob{}, s.failRetryableReportExportPrepare(ctx, receipt, reportApplicationError(err))
@@ -210,7 +210,7 @@ func (s *ReportExportApplicationService) replayReportExportPrepare(ctx context.C
 
 func (s *ReportExportApplicationService) validateReportExportPrepareStatic(request reportmodel.ReportExportPrepareRequest, report reportmodel.ReportSchema, control reportmodel.ReportExportControlSchema, principal principalmodel.Principal) error {
 	if _, err := principalmodel.CommandScopeForPrincipal(principal); err != nil {
-		return reportWorkspaceError(err)
+		return reportTenantError(err)
 	}
 	if s == nil || s.reportExports == nil || s.exportRecords == nil || s.prepareReceipts == nil || s.dataExchange == nil || s.dataExchangeProvider == nil {
 		return reportApplicationError(nil)
@@ -264,7 +264,7 @@ func (s *ReportExportApplicationService) buildReportExportPayload(ctx context.Co
 		csvHash = reportcontract.SHA256Hex(csvContent)
 	}
 	return reportexport.ExportPayload{
-		WorkspaceID: strings.TrimSpace(principal.WorkspaceID), RequesterUserID: strings.TrimSpace(principal.UserID),
+		TenantID: strings.TrimSpace(principal.TenantID), RequesterUserID: strings.TrimSpace(principal.UserID),
 		ReportKey: strings.TrimSpace(report.Key), ObjectKey: strings.TrimSpace(objectKey), AuditID: strings.TrimSpace(auditID), Scope: normalizedScope,
 		ReportDefinitionSHA256: reportHash, ReportSourceSHA256: sourceHash, AuthorizationScopeSHA256: authHash, ControlDefinitionSHA256: controlHash,
 		SourceVersion: sourceVersion, SourceVersionSHA256: sourceVersionHash, ResultSHA256: resultHash, CSVContentSHA256: csvHash,
@@ -274,7 +274,7 @@ func (s *ReportExportApplicationService) buildReportExportPayload(ctx context.Co
 
 func (s *ReportExportApplicationService) validateReportExportAudit(ctx context.Context, report reportmodel.ReportSchema, control reportmodel.ReportExportControlSchema, objectKey, auditID string, principal principalmodel.Principal) (string, error) {
 	if _, err := principalmodel.CommandScopeForPrincipal(principal); err != nil {
-		return "", reportWorkspaceError(err)
+		return "", reportTenantError(err)
 	}
 	if s == nil || s.reportExports == nil || s.exportRecords == nil {
 		return "", reportApplicationError(nil)
@@ -317,7 +317,7 @@ func reportExportPrepareRequestFingerprint(request reportmodel.ReportExportPrepa
 		return "", err
 	}
 	return reportExportPrepareFingerprint(reportexport.ExportPayload{
-		WorkspaceID: strings.TrimSpace(principal.WorkspaceID), RequesterUserID: strings.TrimSpace(principal.UserID),
+		TenantID: strings.TrimSpace(principal.TenantID), RequesterUserID: strings.TrimSpace(principal.UserID),
 		ReportKey: strings.TrimSpace(report.Key), ObjectKey: strings.TrimSpace(request.ObjectKey), AuditID: strings.TrimSpace(request.AuditID),
 		Scope: request.Scope, ReportDefinitionSHA256: reportHash, ReportSourceSHA256: sourceHash,
 		AuthorizationScopeSHA256: authorizationHash, ControlDefinitionSHA256: controlHash, MaxRows: control.MaxRows, Format: "csv",
@@ -351,7 +351,7 @@ func reportExportPayloadFromReceipt(receipt runtimereportmodel.ReportExportPrepa
 	}
 	fingerprint, err := reportExportPrepareFingerprint(payload)
 	if err != nil || strings.TrimSpace(payload.PrepareOperationID) != receipt.OperationID || fingerprint != receipt.RequestFingerprint ||
-		payload.WorkspaceID != receipt.WorkspaceID || payload.RequesterUserID != receipt.RequesterUserID || payload.ReportKey != receipt.ReportKey || payload.ObjectKey != receipt.ObjectKey || payload.AuditID != receipt.AuditID || payload.RetryOfJobID != receipt.RetryOfJobID ||
+		payload.TenantID != receipt.TenantID || payload.RequesterUserID != receipt.RequesterUserID || payload.ReportKey != receipt.ReportKey || payload.ObjectKey != receipt.ObjectKey || payload.AuditID != receipt.AuditID || payload.RetryOfJobID != receipt.RetryOfJobID ||
 		receipt.BusinessJobKey != reportExportBusinessJobKey(receipt) || payload.ArtifactIdempotencyKey != reportExportArtifactKey(receipt) {
 		return payload, &apperror.AppError{Kind: apperror.KindConflict, Code: idempotency.ErrorCodeReceiptUnavailable, Err: err}
 	}
@@ -359,7 +359,7 @@ func reportExportPayloadFromReceipt(receipt runtimereportmodel.ReportExportPrepa
 }
 
 func validateReportExportReceiptJob(job dataexchange.Job, receipt runtimereportmodel.ReportExportPrepareReceipt, expectedOptions []byte) error {
-	if job.Provider != reportexport.DataExchangeProviderKey || job.Operation != "export" || job.WorkspaceID != receipt.WorkspaceID ||
+	if job.Provider != reportexport.DataExchangeProviderKey || job.Operation != "export" || job.TenantID != receipt.TenantID ||
 		job.ActorID != receipt.RequesterUserID || job.ObjectKey != receipt.ObjectKey || job.ReferenceID != receipt.AuditID ||
 		(strings.TrimSpace(receipt.JobID) != "" && job.JobID != receipt.JobID) || !bytes.Equal(job.Options, expectedOptions) {
 		return &apperror.AppError{Kind: apperror.KindConflict, Code: idempotency.ErrorCodeReceiptUnavailable}
@@ -383,7 +383,7 @@ func reportExportResultHash(rows []reportmodel.ReportResultRow) (string, error) 
 
 func reportExportBusinessJobKey(receipt runtimereportmodel.ReportExportPrepareReceipt) string {
 	parts := []string{
-		"domainry-runtime/report-export-job/v1", receipt.WorkspaceID, receipt.RequesterUserID, receipt.UseCase, receipt.ReportKey, receipt.ObjectKey, receipt.AuditID,
+		"domainry-runtime/report-export-job/v1", receipt.TenantID, receipt.RequesterUserID, receipt.UseCase, receipt.ReportKey, receipt.ObjectKey, receipt.AuditID,
 	}
 	if receipt.RetryOfJobID != "" {
 		parts = append(parts, "retry", receipt.RetryOfJobID)
@@ -413,7 +413,7 @@ func (s *ReportExportApplicationService) releaseFreshReportExportPrepare(ctx con
 	finalizeCtx, cancel := reportExportFinalizeContext(ctx)
 	defer cancel()
 	err := s.prepareReceipts.ReleaseReportExportPrepare(finalizeCtx, runtimereportmodel.ReportExportPrepareFailure{
-		WorkspaceID: receipt.WorkspaceID, OperationID: receipt.OperationID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Now: s.clock().UTC(),
+		TenantID: receipt.TenantID, OperationID: receipt.OperationID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Now: s.clock().UTC(),
 	})
 	if err != nil {
 		return &apperror.AppError{Kind: apperror.KindConflict, Code: idempotency.ErrorCodeLeaseLost, Err: errors.Join(cause, err)}
@@ -426,7 +426,7 @@ func (s *ReportExportApplicationService) failRetryableReportExportPrepare(ctx co
 	finalizeCtx, cancel := reportExportFinalizeContext(ctx)
 	defer cancel()
 	err := s.prepareReceipts.FailReportExportPrepareRetryable(finalizeCtx, runtimereportmodel.ReportExportPrepareFailure{
-		WorkspaceID: receipt.WorkspaceID, OperationID: receipt.OperationID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Now: s.clock().UTC(),
+		TenantID: receipt.TenantID, OperationID: receipt.OperationID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Now: s.clock().UTC(),
 		ErrorCode: apperror.CodeOf(cause), ExpiresAt: now.Add(reportExportReceiptRetention),
 	})
 	if err != nil {
@@ -444,7 +444,7 @@ func (s *ReportExportApplicationService) failTerminalReportExportPrepare(ctx con
 	finalizeCtx, cancel := reportExportFinalizeContext(ctx)
 	defer cancel()
 	err := s.prepareReceipts.FailReportExportPrepareTerminal(finalizeCtx, runtimereportmodel.ReportExportPrepareFailure{
-		WorkspaceID: receipt.WorkspaceID, OperationID: receipt.OperationID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken,
+		TenantID: receipt.TenantID, OperationID: receipt.OperationID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken,
 		ErrorCode: code, Now: now, ExpiresAt: now.Add(reportExportReceiptRetention),
 	})
 	if err != nil {

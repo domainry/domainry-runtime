@@ -43,11 +43,11 @@ func newPipelineTransitionApplicationService(records *runtimeAssembly) *pipeline
 		Pipeline:        records.PipelineApplicationService,
 		ActionAllowed:   actionapplication.ActionAllowed,
 		ObjectForAction: records.RecordQueryPolicyDomainService.ObjectForAction,
-		GetRecord: func(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {
+		GetRecord: func(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {
 			if records.recordRepo == nil {
 				return recordmodel.Record{}, false, nil
 			}
-			return records.recordRepo.GetRecord(ctx, workspaceID, object, recordID)
+			return records.recordRepo.GetRecord(ctx, tenantID, object, recordID)
 		},
 		CanAccess:         records.RecordQueryPolicyDomainService.CanAccessRecord,
 		CheckPrecondition: records.ActionPreconditionApplicationService.Check,

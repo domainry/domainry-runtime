@@ -16,7 +16,7 @@ import (
 
 func TestActionAuthorizationAndPersistenceAuthority(t *testing.T) {
 	permissions := []string{"leave_request.recover"}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
 	action := definitionmodel.ActionSchema{Key: "leave_request.recover", ObjectKey: "leave_request"}
 	if !ActionAllowed(principal, action) {
 		t.Fatal("authorized Action was rejected")
@@ -29,7 +29,7 @@ func TestActionAuthorizationAndPersistenceAuthority(t *testing.T) {
 
 func TestActionAuthorizationUsesOneEvaluationInstantForTheWholeExecution(t *testing.T) {
 	permissions := []string{"leave_request.recover"}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{
 		Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll),
 	})
 	now := time.Now().UTC()
@@ -57,7 +57,7 @@ func TestHandlerActionAuthorizationUsesWriteDataPolicyForExactCustomAction(t *te
 		Key: "member.self_enroll", ObjectKey: "member",
 	}
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "wechat-user", WorkspaceID: "workspace-primary"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "wechat-user", TenantID: "tenant-primary"}},
 		accessfixture.Bundle{
 			Key: "member_onboarding", Permissions: []string{"member.self_enroll"},
 			DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "member", Scope: "owner", Write: true}},
@@ -74,17 +74,17 @@ func TestHandlerActionAuthorizationUsesWriteDataPolicyForExactCustomAction(t *te
 func TestHandlerActionAuthorizationUsesOnlyExactPermission(t *testing.T) {
 	action := definitionmodel.ActionSchema{Key: "booking.book", ObjectKey: "booking"}
 	memberPermissions := []string{"booking.book"}
-	member := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Key: "member", Permissions: memberPermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(memberPermissions, identitysdk.DataScopeAll)})
+	member := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Key: "member", Permissions: memberPermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(memberPermissions, identitysdk.DataScopeAll)})
 	if !ActionAllowed(member, action) {
 		t.Fatal("role with the exact Action permission was rejected")
 	}
 	coachPermissions := []string{"booking.book"}
-	coach := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Key: "coach", Permissions: coachPermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(coachPermissions, identitysdk.DataScopeAll)})
+	coach := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Key: "coach", Permissions: coachPermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(coachPermissions, identitysdk.DataScopeAll)})
 	if !ActionAllowed(coach, action) {
 		t.Fatal("role key became a second authorization authority")
 	}
 	viewerPermissions := []string{"booking.read"}
-	memberWithoutPermission := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Key: "member", Permissions: viewerPermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(viewerPermissions, identitysdk.DataScopeAll)})
+	memberWithoutPermission := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Key: "member", Permissions: viewerPermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(viewerPermissions, identitysdk.DataScopeAll)})
 	if ActionAllowed(memberWithoutPermission, action) {
 		t.Fatal("role without the exact Action permission was authorized")
 	}

@@ -24,7 +24,7 @@ func TestReportSnapshotSourceVersionHashesEffectiveScopedProjection(t *testing.T
 	if err := store.EnsureApplicationSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE ticket (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, ticket_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ext_info TEXT NOT NULL DEFAULT '{}', create_by TEXT, update_by TEXT, owner_user_id TEXT, owner_org_id TEXT, status TEXT, note TEXT)`); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE ticket (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, ticket_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ext_info TEXT NOT NULL DEFAULT '{}', create_by TEXT, update_by TEXT, owner_user_id TEXT, owner_org_id TEXT, status TEXT, note TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -34,22 +34,22 @@ func TestReportSnapshotSourceVersionHashesEffectiveScopedProjection(t *testing.T
 	}}
 	records := recordpersistence.NewRecordStore(store)
 	stamp := "2026-09-21T10:00:00Z"
-	insert := func(workspaceID, id, status, note string) {
+	insert := func(tenantID, id, status, note string) {
 		t.Helper()
-		if err := records.InsertRecord(t.Context(), workspaceID, object, recordmodel.Record{
+		if err := records.InsertRecord(t.Context(), tenantID, object, recordmodel.Record{
 			RecordID: id, CreatedAt: stamp, UpdatedAt: stamp,
 			Data: map[string]any{"status": status, "note": note},
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	insert("workspace-a", "older", "open", "initial")
-	insert("workspace-a", "newer", "open", "initial")
-	insert("workspace-b", "other", "open", "initial")
+	insert("tenant-a", "older", "open", "initial")
+	insert("tenant-a", "newer", "open", "initial")
+	insert("tenant-b", "other", "open", "initial")
 
 	request := reportcontract.ReportSnapshotSourceVersionRequest{
-		WorkspaceID: "workspace-a",
-		Objects:     map[string]definitionmodel.ObjectSchema{"t": object},
+		TenantID: "tenant-a",
+		Objects:  map[string]definitionmodel.ObjectSchema{"t": object},
 		Queries: map[string]recordmodel.RecordListQuery{"t": {
 			AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 			SelectFields:      []string{"status"},
@@ -71,7 +71,7 @@ func TestReportSnapshotSourceVersionHashesEffectiveScopedProjection(t *testing.T
 
 	// Keep the timestamp unchanged to prove that content, rather than
 	// count+MAX(updated_at), invalidates evidence for a non-latest row.
-	if err := records.UpdateRecord(t.Context(), "workspace-a", object, recordmodel.Record{
+	if err := records.UpdateRecord(t.Context(), "tenant-a", object, recordmodel.Record{
 		RecordID: "older", UpdatedAt: stamp, Data: map[string]any{"status": "closed"},
 	}); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestReportSnapshotSourceVersionHashesEffectiveScopedProjection(t *testing.T
 		t.Fatal("projected same-timestamp update did not change source version")
 	}
 
-	if err := records.UpdateRecord(t.Context(), "workspace-a", object, recordmodel.Record{
+	if err := records.UpdateRecord(t.Context(), "tenant-a", object, recordmodel.Record{
 		RecordID: "older", UpdatedAt: stamp, Data: map[string]any{"note": "not projected"},
 	}); err != nil {
 		t.Fatal(err)
@@ -90,12 +90,12 @@ func TestReportSnapshotSourceVersionHashesEffectiveScopedProjection(t *testing.T
 		t.Fatalf("non-projected field changed source version: got %q want %q", got, changed)
 	}
 
-	if err := records.UpdateRecord(t.Context(), "workspace-b", object, recordmodel.Record{
+	if err := records.UpdateRecord(t.Context(), "tenant-b", object, recordmodel.Record{
 		RecordID: "other", UpdatedAt: stamp, Data: map[string]any{"status": "closed"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); got != changed {
-		t.Fatalf("other workspace changed scoped source version: got %q want %q", got, changed)
+		t.Fatalf("other tenant changed scoped source version: got %q want %q", got, changed)
 	}
 }

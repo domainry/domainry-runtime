@@ -98,8 +98,8 @@ type GlobalAgentContextRequest struct {
 
 func (s *AgentAuthorizationApplicationService) ResolveExecutionIdentity(ctx context.Context, request AgentExecutionIdentityRequest) (principalmodel.Principal, agentsdk.ExecutionIdentity, error) {
 	initiator := request.Initiator
-	initiatorWorkspace, workspaceErr := principalmodel.NewWorkspaceID(initiator.WorkspaceID)
-	if workspaceErr != nil {
+	initiatorTenant, tenantErr := principalmodel.NewTenantID(initiator.TenantID)
+	if tenantErr != nil {
 		return principalmodel.Principal{}, agentsdk.ExecutionIdentity{}, agentAuthorizationError("agent.authorization.initiator_inactive", initiator.AuthorizationRevision)
 	}
 	if !initiator.Known || strings.TrimSpace(initiator.UserID) == "" {
@@ -137,9 +137,9 @@ func (s *AgentAuthorizationApplicationService) ResolveExecutionIdentity(ctx cont
 	if !execution.Known {
 		return principalmodel.Principal{}, agentsdk.ExecutionIdentity{}, agentAuthorizationError("agent.authorization.execution_principal_inactive", initiator.AuthorizationRevision)
 	}
-	executionWorkspace, workspaceErr := principalmodel.NewWorkspaceID(execution.WorkspaceID)
-	if workspaceErr != nil || executionWorkspace != initiatorWorkspace {
-		return principalmodel.Principal{}, agentsdk.ExecutionIdentity{}, agentAuthorizationError("agent.authorization.workspace_removed", execution.AuthorizationRevision)
+	executionTenant, tenantErr := principalmodel.NewTenantID(execution.TenantID)
+	if tenantErr != nil || executionTenant != initiatorTenant {
+		return principalmodel.Principal{}, agentsdk.ExecutionIdentity{}, agentAuthorizationError("agent.authorization.tenant_removed", execution.AuthorizationRevision)
 	}
 	execution.RequestID, execution.CausationID = initiator.RequestID, initiator.CausationID
 	identity.Execution = agentPrincipalReference(execution)
@@ -206,7 +206,7 @@ func agentToolsForTask(snapshot appschemamodel.ApplicationSchemaSnapshot, task a
 }
 
 func (s *AgentAuthorizationApplicationService) ResolveGlobalContext(ctx context.Context, request GlobalAgentContextRequest) (result agentsdk.GlobalContext, err error) {
-	ctx, span := telemetry.StartUseCase(ctx, "agent.global_context.resolve", attribute.String("workspace.id", request.Principal.WorkspaceID), attribute.String("agent.entrypoint", request.EntrypointKey), attribute.String("route.key", request.RouteKey))
+	ctx, span := telemetry.StartUseCase(ctx, "agent.global_context.resolve", attribute.String("tenant.id", request.Principal.TenantID), attribute.String("agent.entrypoint", request.EntrypointKey), attribute.String("route.key", request.RouteKey))
 	defer func() { telemetry.EndUseCase(span, err, "") }()
 	principal, _, err := s.ResolveExecutionIdentity(ctx, AgentExecutionIdentityRequest{Initiator: request.Principal, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}})
 	if err != nil {

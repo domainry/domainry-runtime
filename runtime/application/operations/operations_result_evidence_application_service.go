@@ -42,13 +42,13 @@ func (s *OperationsApplicationService) prepareResultEvidence(ctx context.Context
 	if s.resultArtifacts == nil {
 		return operationsmodel.OperationsReceipt{}, apperror.New(apperror.KindInternal, "backend.operations.result_artifact_unavailable", nil, nil)
 	}
-	workspaceID := operationsResultWorkspaceID(receipt)
-	if workspaceID == "" {
-		return operationsmodel.OperationsReceipt{}, apperror.New(apperror.KindInternal, "backend.operations.result_artifact_workspace_unavailable", nil, nil)
+	tenantID := operationsResultTenantID(receipt)
+	if tenantID == "" {
+		return operationsmodel.OperationsReceipt{}, apperror.New(apperror.KindInternal, "backend.operations.result_artifact_tenant_unavailable", nil, nil)
 	}
 	reference, err := s.resultArtifacts.PutOperationsResult(ctx, operationsrepository.OperationsResultArtifact{
 		OperationID: receipt.Command.OperationID,
-		WorkspaceID: workspaceID,
+		TenantID:    tenantID,
 		CreatedBy:   receipt.Command.RequestedBy,
 		Content:     append([]byte(nil), receipt.Result...),
 		CreatedAt:   receipt.Command.CreatedAt,
@@ -85,7 +85,7 @@ func (s *OperationsApplicationService) receiptResult(ctx context.Context, receip
 	if s.resultArtifacts == nil {
 		return nil, apperror.New(apperror.KindInternal, "backend.operations.result_artifact_unavailable", nil, nil)
 	}
-	content, reference, err := s.resultArtifacts.GetOperationsResult(ctx, operationsResultWorkspaceID(receipt), receipt.Command.OperationID, evidence.Artifact.ArtifactID)
+	content, reference, err := s.resultArtifacts.GetOperationsResult(ctx, operationsResultTenantID(receipt), receipt.Command.OperationID, evidence.Artifact.ArtifactID)
 	if err != nil {
 		return nil, apperror.New(apperror.KindInternal, "backend.operations.result_artifact_read_failed", err, nil)
 	}
@@ -100,11 +100,11 @@ func (s *OperationsApplicationService) receiptResult(ctx context.Context, receip
 	return json.RawMessage(content), nil
 }
 
-func operationsResultWorkspaceID(receipt operationsmodel.OperationsReceipt) string {
-	if workspaceID := strings.TrimSpace(receipt.Command.Scope.WorkspaceID); workspaceID != "" {
-		return workspaceID
+func operationsResultTenantID(receipt operationsmodel.OperationsReceipt) string {
+	if tenantID := strings.TrimSpace(receipt.Command.Scope.TenantID); tenantID != "" {
+		return tenantID
 	}
-	return strings.TrimSpace(principalmodel.InstallationWorkspaceID)
+	return strings.TrimSpace(principalmodel.InstallationTenantID)
 }
 
 func appendUniqueOperationsEvidence(values []string, value string) []string {

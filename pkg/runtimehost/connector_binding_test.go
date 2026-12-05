@@ -25,7 +25,7 @@ func (connectorBindingExecution) Identity() runtimeext.ExecutionIdentity {
 	return runtimeext.ExecutionIdentity{ActionKey: "group_class.book_class"}
 }
 func (connectorBindingExecution) Principal() runtimeext.Principal { return runtimeext.Principal{} }
-func (connectorBindingExecution) Workspace() runtimeext.Workspace { return runtimeext.Workspace{} }
+func (connectorBindingExecution) Tenant() runtimeext.Tenant       { return runtimeext.Tenant{} }
 func (connectorBindingExecution) Phase() runtimeext.ExecutionPhase {
 	return runtimeext.ExecutionPhasePrewrite
 }
@@ -163,7 +163,7 @@ func (lease *integrationConnectorLease) Release()                   { lease.rele
 type integrationConnectorExecution struct {
 	identity           runtimeext.ExecutionIdentity
 	principal          runtimeext.Principal
-	workspace          runtimeext.Workspace
+	tenant             runtimeext.Tenant
 	lease              *integrationConnectorLease
 	capability         runtimeext.ActionConnectorCapability
 	acquireErr         error
@@ -177,8 +177,8 @@ func (execution *integrationConnectorExecution) Identity() runtimeext.ExecutionI
 func (execution *integrationConnectorExecution) Principal() runtimeext.Principal {
 	return execution.principal
 }
-func (execution *integrationConnectorExecution) Workspace() runtimeext.Workspace {
-	return execution.workspace
+func (execution *integrationConnectorExecution) Tenant() runtimeext.Tenant {
+	return execution.tenant
 }
 func (*integrationConnectorExecution) Phase() runtimeext.ExecutionPhase {
 	return runtimeext.ExecutionPhasePrewrite
@@ -296,7 +296,7 @@ func (probe *integrationAccountReadsProbe) ReadConnectionAccount(_ context.Conte
 func (probe *integrationAccountWritesProbe) AuthorizeConnectionAccountWrite(_ context.Context, subject integrationsdk.ConnectionAccountSubject, key string, op integrationsdk.ConnectionAccountWriteOperation) (integrationsdk.ConnectionAccountWriteAccess, error) {
 	probe.subject, probe.key, probe.op = subject, key, op
 	return integrationsdk.ConnectionAccountWriteAccess{Source: integrationsdk.ConnectionAccountWriteSource{
-		WorkspaceID: subject.WorkspaceID, ConnectionKey: key, ConnectorKey: "google_workspace", ProviderKey: "google",
+		TenantID: subject.TenantID, ConnectionKey: key, ConnectorKey: "google_workspace", ProviderKey: "google",
 		AccountUpdatedAt: "2026-09-26T00:00:00Z", Operation: op.Operation, ContractSHA256: op.ContractSHA256,
 	}}, nil
 }
@@ -323,7 +323,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesOwnerOperationAndLease(t *testing
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "execution-1", ActionKey: "invoice_ocr_job.process", ObjectKey: "invoice", RecordID: "invoice-a"},
 		principal: runtimeext.Principal{UserID: "worker-1", RoleKey: "ocr_worker"},
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, lease: lease,
+		tenant:    runtimeext.Tenant{ID: "tenant-a"}, lease: lease,
 	}
 	request := ConnectorCallRequest{
 		ConnectorKey: "expense_ocr", ConnectionKey: "primary", OperationKey: "parse_expense",
@@ -340,7 +340,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesOwnerOperationAndLease(t *testing
 		t.Fatalf("capability=%+v", execution.capability)
 	}
 	got := probe.request
-	if got.Source != (integrationsdk.InvocationSource{ExecutionID: "execution-1", ObjectKey: "invoice", RecordID: "invoice-a"}) || got.RequestID != lease.requestID || got.WorkspaceID != "workspace-a" || got.ConnectorKey != "expense_ocr" || got.ConnectionKey != "primary" || got.Operation != "parse_expense" || got.ActorID != "worker-1" || got.RoleKey != "ocr_worker" || got.PersistenceMode != integrationsdk.ProviderCallPersistenceSensitive || got.MaskedDestination != "expense_ocr/parse_expense" || string(got.Payload) != string(request.Payload) {
+	if got.Source != (integrationsdk.InvocationSource{ExecutionID: "execution-1", ObjectKey: "invoice", RecordID: "invoice-a"}) || got.RequestID != lease.requestID || got.TenantID != "tenant-a" || got.ConnectorKey != "expense_ocr" || got.ConnectionKey != "primary" || got.Operation != "parse_expense" || got.ActorID != "worker-1" || got.RoleKey != "ocr_worker" || got.PersistenceMode != integrationsdk.ProviderCallPersistenceSensitive || got.MaskedDestination != "expense_ocr/parse_expense" || string(got.Payload) != string(request.Payload) {
 		t.Fatalf("provider request=%+v", got)
 	}
 }
@@ -350,8 +350,8 @@ func TestIntegrationRuntimeConnectorGatewayKeepsReadEvidenceAndReleasesOnFailure
 	probe := &integrationOperationsProbe{err: want}
 	lease := &integrationConnectorLease{}
 	execution := &integrationConnectorExecution{
-		identity:  runtimeext.ExecutionIdentity{ExecutionID: "execution-2", ActionKey: "member.lookup"},
-		workspace: runtimeext.Workspace{ID: "workspace-b"}, lease: lease,
+		identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-2", ActionKey: "member.lookup"},
+		tenant:   runtimeext.Tenant{ID: "tenant-b"}, lease: lease,
 	}
 	request := ConnectorCallRequest{
 		ConnectorKey: "directory", ConnectionKey: "primary", OperationKey: "lookup",
@@ -373,7 +373,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesOwnedPersonalAccountRead(t *testi
 	}}
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "sync-1", ActionKey: "meeting.sync_transcript", ObjectKey: "meeting", RecordID: "meeting-a"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 		lease: &integrationConnectorLease{requestID: "sync-1:connector:1"},
 	}
 	request := ConnectionAccountReadRequest{ConnectionKey: "feishu-a", OperationKey: "fetch_meeting_content", ContractSHA256: hash, Payload: json.RawMessage(`{"meeting_no":"123456789"}`)}
@@ -381,7 +381,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesOwnedPersonalAccountRead(t *testi
 	if err != nil || !result.PayloadAvailable || result.InvocationID != "account-read:1" || string(result.Payload) != `{"status":"ready"}` {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if probe.calls != 1 || probe.subject.WorkspaceID != "workspace-a" || probe.subject.UserID != "user-a" || !probe.subject.Access.Personal || probe.subject.Access.Workspace || probe.key != "feishu-a" || probe.op.Operation != "fetch_meeting_content" || probe.op.ContractSHA256 != hash {
+	if probe.calls != 1 || probe.subject.TenantID != "tenant-a" || probe.subject.UserID != "user-a" || !probe.subject.Access.Personal || probe.subject.Access.Tenant || probe.key != "feishu-a" || probe.op.Operation != "fetch_meeting_content" || probe.op.ContractSHA256 != hash {
 		t.Fatalf("probe=%+v subject=%+v", probe, probe.subject)
 	}
 	if probe.request.RequestID != "sync-1:connector:1" || probe.request.Operation != "fetch_meeting_content" || probe.request.ContractSHA256 != hash || string(probe.request.Payload) != string(request.Payload) {
@@ -399,14 +399,14 @@ func TestIntegrationRuntimeConnectorGatewayUsesOwnedPersonalAccountWrite(t *test
 	}}
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "send-1", ActionKey: "email_draft.send", ObjectKey: "email_draft", RecordID: "draft-a"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"}, lease: &integrationConnectorLease{},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"}, lease: &integrationConnectorLease{},
 	}
 	request := ConnectionAccountWriteRequest{RequestID: "email-draft:draft-a:revision-1", ConnectionKey: "gmail-a", OperationKey: "mail_send", ContractSHA256: hash, Payload: json.RawMessage(`{"message":{"to":[]}}`)}
 	result, err := (integrationRuntimeConnectorGateway{accountWrites: probe}).WriteConnectionAccount(t.Context(), execution, request)
 	if err != nil || result.Status != integrationsdk.AccountWriteSucceeded || result.InvocationID != "account-write:1" || result.ConnectionKey != "gmail-a" || result.ConnectorKey != "google_workspace" || result.ProviderKey != "google" || string(result.Receipt) != `{"status":"accepted"}` {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if probe.calls != 1 || probe.subject.WorkspaceID != "workspace-a" || probe.subject.UserID != "user-a" || !probe.subject.Access.Personal || probe.subject.Access.Workspace || probe.key != "gmail-a" || probe.op.Operation != "mail_send" || probe.op.ContractSHA256 != hash {
+	if probe.calls != 1 || probe.subject.TenantID != "tenant-a" || probe.subject.UserID != "user-a" || !probe.subject.Access.Personal || probe.subject.Access.Tenant || probe.key != "gmail-a" || probe.op.Operation != "mail_send" || probe.op.ContractSHA256 != hash {
 		t.Fatalf("probe=%+v subject=%+v", probe, probe.subject)
 	}
 	if probe.request.RequestID != request.RequestID || probe.request.ExpectedSource.ConnectionKey != "gmail-a" || string(probe.request.Payload) != string(request.Payload) {
@@ -417,19 +417,19 @@ func TestIntegrationRuntimeConnectorGatewayUsesOwnedPersonalAccountWrite(t *test
 	}
 }
 
-func TestIntegrationRuntimeConnectorGatewayUsesExplicitWorkspaceAccountWrite(t *testing.T) {
+func TestIntegrationRuntimeConnectorGatewayUsesExplicitTenantAccountWrite(t *testing.T) {
 	hash := strings.Repeat("f", 64)
 	probe := &integrationAccountWritesProbe{result: integrationsdk.ConnectionAccountWriteResult{Status: integrationsdk.AccountWriteSucceeded}}
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "feishu-send-1", ActionKey: "activity.send_feishu_message", ObjectKey: "activity"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"}, lease: &integrationConnectorLease{},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"}, lease: &integrationConnectorLease{},
 	}
-	request := ConnectionAccountWriteRequest{RequestID: "feishu-message:1", ConnectionKey: "feishu-agent", Workspace: true, OperationKey: "collaboration_message_send", ContractSHA256: hash, Payload: json.RawMessage(`{"recipient":"buyer@example.test","text":"hello"}`)}
+	request := ConnectionAccountWriteRequest{RequestID: "feishu-message:1", ConnectionKey: "feishu-agent", Tenant: true, OperationKey: "collaboration_message_send", ContractSHA256: hash, Payload: json.RawMessage(`{"recipient":"buyer@example.test","text":"hello"}`)}
 	result, err := (integrationRuntimeConnectorGateway{accountWrites: probe}).WriteConnectionAccount(t.Context(), execution, request)
 	if err != nil || result.ConnectionKey != request.ConnectionKey {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if probe.calls != 1 || probe.subject.WorkspaceID != "workspace-a" || probe.subject.UserID != "user-a" || probe.subject.Access.Personal || !probe.subject.Access.Workspace || probe.key != request.ConnectionKey {
+	if probe.calls != 1 || probe.subject.TenantID != "tenant-a" || probe.subject.UserID != "user-a" || probe.subject.Access.Personal || !probe.subject.Access.Tenant || probe.key != request.ConnectionKey {
 		t.Fatalf("probe=%+v subject=%+v", probe, probe.subject)
 	}
 }
@@ -438,7 +438,7 @@ func TestIntegrationRuntimeConnectorGatewayDefaultsAccountWriteRequestIDToExecut
 	probe := &integrationAccountWritesProbe{result: integrationsdk.ConnectionAccountWriteResult{Status: integrationsdk.AccountWriteFailed}}
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "send-default", ActionKey: "email_draft.send", ObjectKey: "email_draft", RecordID: "draft-a"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"}, lease: &integrationConnectorLease{},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"}, lease: &integrationConnectorLease{},
 	}
 	_, err := (integrationRuntimeConnectorGateway{accountWrites: probe}).WriteConnectionAccount(t.Context(), execution, ConnectionAccountWriteRequest{
 		ConnectionKey: "gmail-a", OperationKey: "mail_send", ContractSHA256: strings.Repeat("d", 64), Payload: json.RawMessage(`{"message":{"to":[]}}`),
@@ -456,7 +456,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesAuthorizedKnowledgeDocumentServic
 	}}
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "publish-1", ActionKey: "meeting.publish_transcript", ObjectKey: "meeting", RecordID: "meeting-a"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 	}
 	gateway := integrationRuntimeConnectorGateway{runtimeID: "aurora-runtime", knowledgeDocuments: probe}
 	content := []byte("transcript")
@@ -475,7 +475,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesAuthorizedKnowledgeDocumentServic
 	if probe.uploadSource != (agentsdk.KnowledgeDocumentSourceAccess{Namespace: knowledgesdk.KnowledgeDocumentSourceNamespaceRuntimeRecord, ResourceType: "meeting", ResourceID: "meeting-a"}) {
 		t.Fatalf("source=%+v", probe.uploadSource)
 	}
-	wantAuthority := knowledgesdk.Authority{Known: true, RuntimeID: "aurora-runtime", WorkspaceID: "workspace-a", UserID: "user-a", RoleKey: "sales_rep"}
+	wantAuthority := knowledgesdk.Authority{Known: true, RuntimeID: "aurora-runtime", TenantID: "tenant-a", UserID: "user-a", RoleKey: "sales_rep"}
 	if !probe.authority.Equal(wantAuthority) {
 		t.Fatalf("authority=%+v", probe.authority)
 	}
@@ -488,7 +488,7 @@ func TestIntegrationRuntimeConnectorGatewayUsesAuthorizedKnowledgeDocumentServic
 func TestIntegrationRuntimeConnectorGatewayRequiresSourceAwareKnowledgeService(t *testing.T) {
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "publish-1", ActionKey: "meeting.publish_transcript", ObjectKey: "meeting", RecordID: "meeting-a"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 	}
 	service := struct {
 		knowledgesdk.KnowledgeDocumentService
@@ -505,20 +505,20 @@ func TestIntegrationRuntimeConnectorGatewayReadsCurrentKnowledgeLibrary(t *testi
 	probe := &knowledgeLibraryServiceProbe{result: agentsdk.KnowledgeLibrary{ID: "library-a", Kind: "personal", OwnerUserID: "user-a", Role: "manager"}}
 	execution := &integrationConnectorExecution{
 		identity:  runtimeext.ExecutionIdentity{ExecutionID: "publish-1", ActionKey: "meeting.publish_transcript", ObjectKey: "meeting", RecordID: "meeting-a"},
-		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		principal: runtimeext.Principal{UserID: "user-a", RoleKey: "sales_rep"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 	}
 	result, err := (integrationRuntimeConnectorGateway{runtimeID: "aurora-runtime", knowledgeLibraries: probe}).ReadKnowledgeLibrary(t.Context(), execution, "library-a")
 	if err != nil || result.ID != "library-a" || result.Kind != "personal" || result.OwnerUserID != "user-a" || result.Role != "manager" {
 		t.Fatalf("library=%+v err=%v", result, err)
 	}
-	if probe.libraryID != "library-a" || !probe.authority.Equal(knowledgesdk.Authority{Known: true, RuntimeID: "aurora-runtime", WorkspaceID: "workspace-a", UserID: "user-a", RoleKey: "sales_rep"}) {
+	if probe.libraryID != "library-a" || !probe.authority.Equal(knowledgesdk.Authority{Known: true, RuntimeID: "aurora-runtime", TenantID: "tenant-a", UserID: "user-a", RoleKey: "sales_rep"}) {
 		t.Fatalf("request=%q authority=%+v", probe.libraryID, probe.authority)
 	}
 }
 
 func TestIntegrationRuntimeConnectorGatewayFailsClosedBeforeOwnerCall(t *testing.T) {
 	request := ConnectorCallRequest{ConnectorKey: "directory", ConnectionKey: "primary", OperationKey: "lookup", ContractSHA256: strings.Repeat("c", 64), Mode: "call", Effect: "read", Payload: json.RawMessage(`{}`)}
-	execution := &integrationConnectorExecution{identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-3", ActionKey: "member.lookup"}, workspace: runtimeext.Workspace{ID: "workspace-c"}, lease: &integrationConnectorLease{}}
+	execution := &integrationConnectorExecution{identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-3", ActionKey: "member.lookup"}, tenant: runtimeext.Tenant{ID: "tenant-c"}, lease: &integrationConnectorLease{}}
 	if _, err := (integrationRuntimeConnectorGateway{}).Call(t.Context(), execution, request); runtimeextErrorCode(err) != "backend.connector.gateway_unavailable" {
 		t.Fatalf("missing Operations error=%v", err)
 	}

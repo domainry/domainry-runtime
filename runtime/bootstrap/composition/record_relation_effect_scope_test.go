@@ -19,7 +19,7 @@ import (
 )
 
 func TestRelationReadOnlyActionReferenceUsesCallerScope(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "seller"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "seller"}}, accessfixture.Bundle{
 		Permissions: []string{"opportunity.move_stage", "pipeline_stage.read"},
 		DataPolicies: append(
 			accessfixture.DataPoliciesForPermissions([]string{"opportunity.move_stage"}, auth.DataScopeOwner),
@@ -40,7 +40,7 @@ func TestRelationReadOnlyActionReferenceUsesCallerScope(t *testing.T) {
 	if allowed, err := adapter.canAccessPersistedRecord(ctx, principal, object, stage); err != nil || !allowed {
 		t.Fatalf("caller-readable Action stage was rejected: allowed=%v err=%v", allowed, err)
 	}
-	withoutRead := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "seller"}}, accessfixture.Bundle{
+	withoutRead := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "seller"}}, accessfixture.Bundle{
 		Permissions:  []string{"opportunity.move_stage"},
 		DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"opportunity.move_stage"}, auth.DataScopeOwner),
 	})
@@ -57,7 +57,7 @@ func TestRelationReadOnlyActionReferenceUsesCallerScope(t *testing.T) {
 
 func TestRelationReadEffectUsesAuthorizationParentForDependentTarget(t *testing.T) {
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace", UserID: "workflow-agent",
+		Known: true, TenantID: "tenant", UserID: "workflow-agent",
 	}}, accessfixture.Bundle{
 		Permissions:  []string{"case_orchestration_turn.dispatch"},
 		DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"case_orchestration_turn.dispatch"}, auth.DataScopeAll),
@@ -91,7 +91,7 @@ func TestRelationReadEffectScope(t *testing.T) {
 			ContractVersion:       auth.CurrentPolicyBundleVersion,
 			AuthorizationRevision: "revision",
 			ExpiresAt:             time.Now().Add(time.Hour),
-			Subject:               auth.Subject{WorkspaceID: "workspace", SubjectID: "worker"},
+			Subject:               auth.Subject{TenantID: "tenant", SubjectID: "worker"},
 			FunctionGrants: []auth.FunctionGrant{
 				{Resource: "ledger_entry", Action: "create", Effect: auth.EffectAllow},
 				{Resource: "booking", Action: "read", Effect: auth.EffectAllow},

@@ -102,7 +102,7 @@ func (p *reportDataExchangeBindingProbe) SubmitExport(_ context.Context, request
 	}
 	p.submission = request
 	now := time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC)
-	p.job = dataexchange.Job{JobID: "data_exchange:report", Provider: request.Provider, Operation: "export", Status: "queued", WorkspaceID: request.Scope.WorkspaceID, ObjectKey: request.ObjectKey, ActorID: request.Scope.ActorID, RoleKey: request.Scope.RoleKey, ReferenceID: request.ReferenceID, Options: append([]byte(nil), request.Options...), CreatedAt: now, UpdatedAt: now}
+	p.job = dataexchange.Job{JobID: "data_exchange:report", Provider: request.Provider, Operation: "export", Status: "queued", TenantID: request.Scope.TenantID, ObjectKey: request.ObjectKey, ActorID: request.Scope.ActorID, RoleKey: request.Scope.RoleKey, ReferenceID: request.ReferenceID, Options: append([]byte(nil), request.Options...), CreatedAt: now, UpdatedAt: now}
 	job, onSubmit := p.job, p.onSubmit
 	p.mu.Unlock()
 	if onSubmit != nil {
@@ -116,7 +116,7 @@ func (p *reportDataExchangeBindingProbe) Job(_ context.Context, request dataexch
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.jobCalls++
-	if request.JobID != p.job.JobID || request.Scope.WorkspaceID != p.job.WorkspaceID || request.Scope.ActorID != p.job.ActorID || (request.Provider != "" && request.Provider != p.job.Provider) || (request.Operation != "" && request.Operation != p.job.Operation) {
+	if request.JobID != p.job.JobID || request.Scope.TenantID != p.job.TenantID || request.Scope.ActorID != p.job.ActorID || (request.Provider != "" && request.Provider != p.job.Provider) || (request.Operation != "" && request.Operation != p.job.Operation) {
 		return dataexchange.Job{}, dataexchange.ErrJobNotFound
 	}
 	return p.job, nil
@@ -297,7 +297,7 @@ func TestReportExportWorkerCompletionMayWinBeforeSubmitReceiptCompletion(t *test
 	if err = json.Unmarshal(exchange.job.Options, &payload); err != nil {
 		t.Fatal(err)
 	}
-	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.WorkspaceID, payload.PrepareOperationID)
+	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.TenantID, payload.PrepareOperationID)
 	if err != nil || !found || receipt.JobID != job.JobID || receipt.CompletionArtifactID != job.JobID+":artifact" {
 		t.Fatalf("receipt=%+v found=%v err=%v", receipt, found, err)
 	}
@@ -335,7 +335,7 @@ func TestReportExportRetryAfterUncertainSubmitUsesFrozenPayloadWithoutProbe(t *t
 	if err := json.Unmarshal(exchange.submission.Options, &frozen); err != nil {
 		t.Fatal(err)
 	}
-	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.WorkspaceID, frozen.PrepareOperationID)
+	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.TenantID, frozen.PrepareOperationID)
 	if err != nil || !found || receipt.Status != "failed_retryable" || strings.TrimSpace(receipt.ExpiresAt) == "" {
 		t.Fatalf("retained retryable receipt=%+v found=%v err=%v", receipt, found, err)
 	}
@@ -390,7 +390,7 @@ func TestReportExportTerminalSubmitConflictReplaysStableTypedFailure(t *testing.
 	if err := json.Unmarshal(exchange.submission.Options, &payload); err != nil {
 		t.Fatal(err)
 	}
-	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.WorkspaceID, payload.PrepareOperationID)
+	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.TenantID, payload.PrepareOperationID)
 	if err != nil || !found || receipt.Status != "failed_terminal" || receipt.TerminalErrorCode != "backend.idempotency.key_reused" || strings.TrimSpace(receipt.ExpiresAt) == "" {
 		t.Fatalf("terminal receipt=%+v found=%v err=%v", receipt, found, err)
 	}
@@ -432,7 +432,7 @@ func TestReportExportFreshFailureReleasesReceiptAfterRequestCancellation(t *test
 
 func TestReportExportBusinessKeySeparatesCallerReceiptFromBusinessIdentity(t *testing.T) {
 	receipt := runtimereportmodel.ReportExportPrepareReceipt{
-		OperationID: "receipt-a", WorkspaceID: "workspace-a", RequesterUserID: "requester-a", UseCase: runtimereportmodel.ReportExportPrepareUseCase,
+		OperationID: "receipt-a", TenantID: "tenant-a", RequesterUserID: "requester-a", UseCase: runtimereportmodel.ReportExportPrepareUseCase,
 		ReportKey: "revenue", ObjectKey: "customer", AuditID: "audit-a", CallerKey: "caller-a",
 	}
 	businessKey := reportExportBusinessJobKey(receipt)
@@ -443,10 +443,10 @@ func TestReportExportBusinessKeySeparatesCallerReceiptFromBusinessIdentity(t *te
 	}
 	otherRequester := receipt
 	otherRequester.RequesterUserID = "requester-b"
-	otherWorkspace := receipt
-	otherWorkspace.WorkspaceID = "workspace-b"
-	if reportExportBusinessJobKey(otherRequester) == businessKey || reportExportBusinessJobKey(otherWorkspace) == businessKey {
-		t.Fatal("Data Exchange business key did not isolate requester and workspace")
+	otherTenant := receipt
+	otherTenant.TenantID = "tenant-b"
+	if reportExportBusinessJobKey(otherRequester) == businessKey || reportExportBusinessJobKey(otherTenant) == businessKey {
+		t.Fatal("Data Exchange business key did not isolate requester and tenant")
 	}
 
 	mapped := reportExportDataExchangeError(fmt.Errorf("wrapped: %w", dataexchange.ErrIdempotencyKeyReused))
@@ -497,7 +497,7 @@ func TestReportExportDownloadRejectsCompletedJobWithoutOwnedReceipt(t *testing.T
 	principal := reportPrincipal()
 	exchange := &reportDataExchangeBindingProbe{}
 	payload := reportexport.ExportPayload{
-		WorkspaceID: principal.WorkspaceID, RequesterUserID: principal.UserID, PrepareOperationID: "missing-receipt",
+		TenantID: principal.TenantID, RequesterUserID: principal.UserID, PrepareOperationID: "missing-receipt",
 		ReportKey: "revenue", ObjectKey: "customer", Format: "csv",
 	}
 	options, err := json.Marshal(payload)
@@ -510,7 +510,7 @@ func TestReportExportDownloadRejectsCompletedJobWithoutOwnedReceipt(t *testing.T
 	})
 	_, err = provider.OpenDataExchangeArtifact(t.Context(), dataexchange.Job{
 		JobID: "job-a", Provider: reportexport.DataExchangeProviderKey, Operation: "export", Status: "completed",
-		WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, ObjectKey: "customer", ReferenceID: "audit-a", Options: options, ArtifactID: "artifact-a",
+		TenantID: principal.TenantID, ActorID: principal.UserID, ObjectKey: "customer", ReferenceID: "audit-a", Options: options, ArtifactID: "artifact-a",
 	}, reportexport.Scope(principal))
 	if apperror.CodeOf(err) != "backend.report.export_receipt_invalid" || exchange.downloads != 0 {
 		t.Fatalf("missing receipt error=%v code=%q downloads=%d", err, apperror.CodeOf(err), exchange.downloads)
@@ -703,7 +703,7 @@ func TestReportExportLegacyCollapsedCompletionWritesMetadataAndReplaysSafely(t *
 	if store.createCalls.Load() != 0 || audit.calls.Load() != auditCalls {
 		t.Fatalf("failed audit transition reached side effects: creates=%d audits=%d/%d", store.createCalls.Load(), audit.calls.Load(), auditCalls)
 	}
-	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.WorkspaceID, payload.PrepareOperationID)
+	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.TenantID, payload.PrepareOperationID)
 	if err != nil || !found || receipt.CompletionArtifactID != completion.Artifact.ArtifactID {
 		t.Fatalf("durable completion binding receipt=%+v found=%v err=%v", receipt, found, err)
 	}
@@ -768,7 +768,7 @@ func TestReportExportDistinctDownloadedStatusRejectsFailedBindingRetry(t *testin
 			t.Fatalf("pre-downloaded completion attempt %d error=%v code=%q", attempt, err, apperror.CodeOf(err))
 		}
 	}
-	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.WorkspaceID, payload.PrepareOperationID)
+	receipt, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), principal.TenantID, payload.PrepareOperationID)
 	if err != nil || !found || receipt.CompletionArtifactID != completion.Artifact.ArtifactID {
 		t.Fatalf("durable rejected binding receipt=%+v found=%v err=%v", receipt, found, err)
 	}
@@ -834,7 +834,7 @@ func TestReportDataExchangeProviderPagesAndFinalizesBusinessProjection(t *testin
 	}
 	exchange.job = dataexchange.Job{
 		JobID: "data_exchange:report", Provider: reportexport.DataExchangeProviderKey, Operation: "export", Status: "completed",
-		WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, ObjectKey: "customer", ReferenceID: "audit-1", Options: options,
+		TenantID: principal.TenantID, ActorID: principal.UserID, ObjectKey: "customer", ReferenceID: "audit-1", Options: options,
 		ArtifactID: "data_exchange:report:artifact", Checkpoint: 1, Total: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	exchange.artifact = dataexchange.Artifact{ArtifactID: exchange.job.ArtifactID, Filename: plan.Filename, ContentType: plan.ContentType, SHA256: payload.CSVContentSHA256, ExpiresAt: plan.ExpiresAt}

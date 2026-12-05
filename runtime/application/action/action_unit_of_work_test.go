@@ -225,7 +225,7 @@ func TestActionUnitOfWorkCommitsSystemAndBusinessOwnersThroughOneBoundary(t *tes
 	newPlan := func(actionKey, objectKey, operation string, fields map[string]any, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 		record := recordmodel.Record{RecordID: objectKey + "-1", Data: fields}
 		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-			WorkspaceID: principal.WorkspaceID, Source: transactionmodel.MutationSourceAction, ActionKey: actionKey, ApplicationSchemaRevision: "snapshot-1",
+			TenantID: principal.TenantID, Source: transactionmodel.MutationSourceAction, ActionKey: actionKey, ApplicationSchemaRevision: "snapshot-1",
 		})
 		if err != nil {
 			return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
@@ -306,7 +306,7 @@ func TestBusinessActionRelationValidationSeesEarlierPlannedCreate(t *testing.T) 
 	})
 	newCreatePlan := func(object definitionmodel.ObjectSchema, record recordmodel.Record) (transactionmodel.MutationPlan, error) {
 		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-			WorkspaceID: "workspace-a", Source: transactionmodel.MutationSourceAction,
+			TenantID: "tenant-a", Source: transactionmodel.MutationSourceAction,
 			ActionKey: "child.create_pair", ApplicationSchemaRevision: "snapshot-1",
 		})
 		if err != nil {
@@ -336,7 +336,7 @@ func TestBusinessActionRelationValidationSeesEarlierPlannedCreate(t *testing.T) 
 				}
 			},
 		},
-		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}},
+		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}},
 		action: definitionmodel.ActionSchema{Key: "child.create_pair", EffectSet: &definitionmodel.ActionEffectSet{
 			Write: []definitionmodel.ActionObjectEffect{
 				{ObjectKey: parent.Key, Operations: []string{"create"}},
@@ -364,7 +364,7 @@ func TestActionUnitOfWorkFailsClosedWhenMutationStoreIsMissing(t *testing.T) {
 	action := definitionmodel.ActionSchema{Key: "order.create", ObjectKey: "order", Kind: definitionmodel.ActionKindObjectCreate}
 	system := NewSystemOperationCatalog(SystemOperationDescriptor{Key: SystemOperationCreate, Kind: definitionmodel.ActionKindObjectCreate, WriteOperation: "create"})
 	handlers := NewRecordSystemOperationHandlers(RecordSystemOperationDependencies{PlanCreateMutation: func(_ context.Context, objectKey string, fields map[string]any, _ string, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
-		context, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{WorkspaceID: principal.WorkspaceID, Source: transactionmodel.MutationSourceAction, ActionKey: action.Key, ApplicationSchemaRevision: "snapshot-1"})
+		context, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: principal.TenantID, Source: transactionmodel.MutationSourceAction, ActionKey: action.Key, ApplicationSchemaRevision: "snapshot-1"})
 		if err != nil {
 			return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 		}
@@ -407,7 +407,7 @@ func TestActionExecutionPhaseFollowsRuntimeOwnedUnitOfWork(t *testing.T) {
 			Catalog: NewActionCatalog([]definitionmodel.ActionSchema{action}, system, registry), SystemOperations: NewSystemOperationExecutor(system),
 			BusinessHandlers: newActionTestBusinessHandlerExecutor(BusinessHandlerExecutionDependencies{PlanCreateMutation: func(_ context.Context, objectKey string, fields map[string]any, _ string, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 				record := recordmodel.Record{RecordID: "booking-1", Data: fields}
-				mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{WorkspaceID: principal.WorkspaceID, Source: transactionmodel.MutationSourceAction, ActionKey: action.Key, ApplicationSchemaRevision: "snapshot-1"})
+				mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: principal.TenantID, Source: transactionmodel.MutationSourceAction, ActionKey: action.Key, ApplicationSchemaRevision: "snapshot-1"})
 				if err != nil {
 					return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 				}
@@ -881,7 +881,7 @@ func TestActionSuccessAuditAndReceiptShareTransactionWithoutBusinessMutation(t *
 		BusinessHandlers: newActionTestBusinessHandlerExecutor(BusinessHandlerExecutionDependencies{}),
 		UnitOfWork:       NewActionUnitOfWorkManager(actionruntime.NewActionExecutionRuntime(store)),
 		Audit: ActionAudit{BuildSuccess: func(context.Context, definitionmodel.ActionSchema, actionmodel.ActionInvocation, actionmodel.ActionInvocationResult) auditmodel.AuditEvent {
-			return auditmodel.AuditEvent{AuditEventID: "action-audit-1", WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "booking.previewed", CreatedAt: "2026-07-22T00:00:00Z"}
+			return auditmodel.AuditEvent{AuditEventID: "action-audit-1", TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "booking.previewed", CreatedAt: "2026-07-22T00:00:00Z"}
 		}},
 	})
 	result, err := service.Invoke(t.Context(), actionmodel.ActionSourceHTTP, actionmodel.ActionInvocation{ActionKey: action.Key, ObjectKey: action.ObjectKey, IdempotencyKey: "booking-preview-1", Principal: actionTestPrincipal("booking.preview")})
@@ -922,7 +922,7 @@ func TestMutationOnlyAuditPolicySuppressesSuccessfulPollingNoop(t *testing.T) {
 func TestBookClassCommitsClassBookingAuditOutboxAndReceiptThroughOneUnitOfWork(t *testing.T) {
 	newPlan := func(operation string, object definitionmodel.ObjectSchema, record recordmodel.Record, predicates []transactionmodel.MutationPredicate) (transactionmodel.MutationPlan, error) {
 		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-			WorkspaceID: "workspace-a", ActorID: "member-1", RoleKey: "member",
+			TenantID: "tenant-a", ActorID: "member-1", RoleKey: "member",
 			Source: transactionmodel.MutationSourceAction, ActionKey: "group_class.book_class",
 			ApplicationSchemaRevision: "snapshot-1",
 		})
@@ -1006,7 +1006,7 @@ func TestBookClassCommitsClassBookingAuditOutboxAndReceiptThroughOneUnitOfWork(t
 		}),
 		UnitOfWork: NewActionUnitOfWorkManager(actionruntime.NewActionExecutionRuntime(store)),
 		Audit: ActionAudit{BuildSuccess: func(context.Context, definitionmodel.ActionSchema, actionmodel.ActionInvocation, actionmodel.ActionInvocationResult) auditmodel.AuditEvent {
-			return auditmodel.AuditEvent{AuditEventID: "book-class-audit-1", WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "gym.class_booked", CreatedAt: "2026-07-23T00:00:00Z"}
+			return auditmodel.AuditEvent{AuditEventID: "book-class-audit-1", TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "gym.class_booked", CreatedAt: "2026-07-23T00:00:00Z"}
 		}},
 	})
 	result, err := service.Invoke(t.Context(), actionmodel.ActionSourceHTTP, actionmodel.ActionInvocation{

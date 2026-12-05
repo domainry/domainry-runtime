@@ -21,138 +21,138 @@ type Config struct {
 	// RuntimeInstanceID is the stable Runtime/application scope shared by replicas.
 	RuntimeInstanceID string
 	// RuntimeWorkerID is the unique process identity used for leases and instance drain.
-	RuntimeWorkerID                         string
-	ProductBrandName                        string
-	Environment                             string
-	LogLevel                                string
-	LogEncoding                             string
-	LogConsole                              bool
-	LogDirectory                            string
-	LogMaxFileSizeMB                        int
-	LogRetentionDays                        int
-	LogMaxTotalSizeMB                       int
-	LogDiagnosticEnabled                    bool
-	LogDiagnosticFeatures                   []string
-	LogHTTPContent                          bool
-	LogSQLStatement                         bool
-	LogContentMaxBytes                      int
-	LogDiagnosticPolicyFile                 string
-	AppLocale                               string
-	HTTPBindHost                            string
-	Port                                    string
-	HTTPPublicAddr                          string
-	HTTPManagementAddr                      string
-	HTTPOpsAddr                             string
-	HTTPOpsAllowPublicBindBreakGlass        bool
-	HTTPOpsPublicBindBreakGlassReason       string
-	HTTPReadHeaderTimeout                   time.Duration
-	HTTPReadTimeout                         time.Duration
-	HTTPWriteTimeout                        time.Duration
-	HTTPIdleTimeout                         time.Duration
-	HTTPShutdownTimeout                     time.Duration
-	HTTPMaxJSONBodyBytes                    int
-	HTTPMaxHeaderBytes                      int
-	HTTPPublicMaxJSONBodyBytes              int
-	HTTPManagementMaxJSONBodyBytes          int
-	HTTPOpsMaxJSONBodyBytes                 int
-	HTTPPublicRequestTimeout                time.Duration
-	HTTPManagementRequestTimeout            time.Duration
-	HTTPOpsRequestTimeout                   time.Duration
-	HTTPPublicRateLimitPerMinute            int
-	HTTPManagementRateLimitPerMinute        int
-	HTTPOpsRateLimitPerMinute               int
-	HTTPAPIKeyRateLimitPerMinute            int
-	RateLimitBackend                        string
-	RateLimitRedisURL                       string
-	RateLimitRedisCACertFile                string
-	RateLimitRedisPrefix                    string
-	RateLimitRedisConnectTimeout            time.Duration
-	PrincipalCacheBackend                   string
-	PrincipalCacheTTL                       time.Duration
-	PrincipalCacheRedisURL                  string
-	PrincipalCacheRedisCACertFile           string
-	PrincipalCacheRedisPrefix               string
-	PrincipalCacheRedisConnectTimeout       time.Duration
-	PrincipalCacheRedisCluster              bool
-	CapacityGlobalInFlight                  int
-	CapacityWorkspaceInFlight               int
-	CapacityUseCaseInFlight                 int
-	CapacityRetryInFlight                   int
-	CapacityGlobalRatePerMinute             int
-	CapacityWorkspaceRatePerMinute          int
-	CapacityUseCaseRatePerMinute            int
-	CapacityMaxWorkspaceStates              int
-	CapacityMaxUseCaseStates                int
-	CapacityWorkspaceStateTTL               time.Duration
-	CapacityRequestTimeout                  time.Duration
-	CapacityDegradedRatio                   float64
-	CapacityRecoveryRatio                   float64
-	CapacityRetryAfter                      time.Duration
-	CapacityConnectorGlobalInFlight         int
-	CapacityConnectorWorkspaceInFlight      int
-	CapacityConnectorProviderInFlight       int
-	CapacityConnectorGlobalRatePerMinute    int
-	CapacityConnectorWorkspaceRatePerMinute int
-	CapacityConnectorProviderRatePerMinute  int
-	CapacityQueueDepthThreshold             int
-	CapacityQueueOldestAgeThreshold         time.Duration
-	BusinessEventReplayLimit                int
-	BusinessEventSubscriberBuffer           int
-	BusinessEventGlobalConnections          int
-	BusinessEventWorkspaceConnections       int
-	BusinessEventPrincipalConnections       int
-	BusinessEventHeartbeatInterval          time.Duration
-	BusinessEventRetryInterval              time.Duration
-	TelemetryExporter                       string
-	TelemetryEndpoint                       string
-	TelemetryHeaders                        map[string]string
-	TelemetryInsecure                       bool
-	TelemetrySampleRatio                    float64
-	TelemetryExportTimeout                  time.Duration
-	HealthCheckTimeout                      time.Duration
-	DatabaseDriver                          string
-	DatabaseURL                             string
-	DatabaseDSN                             string
-	DatabaseMigrationDSN                    string
-	DatabaseMigrationMode                   string
-	DatabaseMinSchemaVersion                string
-	DatabaseMaxSchemaVersion                string
-	DatabaseConnectionMode                  string
-	DatabaseSchema                          string
-	DatabaseMaxOpenConns                    int
-	DatabaseMaxIdleConns                    int
-	DatabaseMaxConnections                  int
-	DatabaseReservedConnections             int
-	RuntimeReplicaCount                     int
-	DatabaseConnMaxLifetime                 time.Duration
-	DatabaseConnMaxIdleTime                 time.Duration
-	DatabaseConnectTimeout                  time.Duration
-	DatabaseStatementTimeout                time.Duration
-	DatabaseLockTimeout                     time.Duration
-	DatabaseSSLRootCert                     string
-	DBPath                                  string
-	MigrationDir                            string
-	MigrationSQL                            string
-	MigrationBackupDir                      string
-	MigrationBackupEvidencePath             string
-	MigrationBackupLastSuccessAt            string
-	MigrationRestoreDrillSuccessAt          string
-	MigrationOperator                       string
-	MigrationInstanceID                     string
-	// WorkspaceProvisionFailurePoint is a process-start acceptance control.
+	RuntimeWorkerID                        string
+	ProductBrandName                       string
+	Environment                            string
+	LogLevel                               string
+	LogEncoding                            string
+	LogConsole                             bool
+	LogDirectory                           string
+	LogMaxFileSizeMB                       int
+	LogRetentionDays                       int
+	LogMaxTotalSizeMB                      int
+	LogDiagnosticEnabled                   bool
+	LogDiagnosticFeatures                  []string
+	LogHTTPContent                         bool
+	LogSQLStatement                        bool
+	LogContentMaxBytes                     int
+	LogDiagnosticPolicyFile                string
+	AppLocale                              string
+	HTTPBindHost                           string
+	Port                                   string
+	HTTPPublicAddr                         string
+	HTTPManagementAddr                     string
+	HTTPOpsAddr                            string
+	HTTPOpsAllowPublicBindBreakGlass       bool
+	HTTPOpsPublicBindBreakGlassReason      string
+	HTTPReadHeaderTimeout                  time.Duration
+	HTTPReadTimeout                        time.Duration
+	HTTPWriteTimeout                       time.Duration
+	HTTPIdleTimeout                        time.Duration
+	HTTPShutdownTimeout                    time.Duration
+	HTTPMaxJSONBodyBytes                   int
+	HTTPMaxHeaderBytes                     int
+	HTTPPublicMaxJSONBodyBytes             int
+	HTTPManagementMaxJSONBodyBytes         int
+	HTTPOpsMaxJSONBodyBytes                int
+	HTTPPublicRequestTimeout               time.Duration
+	HTTPManagementRequestTimeout           time.Duration
+	HTTPOpsRequestTimeout                  time.Duration
+	HTTPPublicRateLimitPerMinute           int
+	HTTPManagementRateLimitPerMinute       int
+	HTTPOpsRateLimitPerMinute              int
+	HTTPAPIKeyRateLimitPerMinute           int
+	RateLimitBackend                       string
+	RateLimitRedisURL                      string
+	RateLimitRedisCACertFile               string
+	RateLimitRedisPrefix                   string
+	RateLimitRedisConnectTimeout           time.Duration
+	PrincipalCacheBackend                  string
+	PrincipalCacheTTL                      time.Duration
+	PrincipalCacheRedisURL                 string
+	PrincipalCacheRedisCACertFile          string
+	PrincipalCacheRedisPrefix              string
+	PrincipalCacheRedisConnectTimeout      time.Duration
+	PrincipalCacheRedisCluster             bool
+	CapacityGlobalInFlight                 int
+	CapacityTenantInFlight                 int
+	CapacityUseCaseInFlight                int
+	CapacityRetryInFlight                  int
+	CapacityGlobalRatePerMinute            int
+	CapacityTenantRatePerMinute            int
+	CapacityUseCaseRatePerMinute           int
+	CapacityMaxTenantStates                int
+	CapacityMaxUseCaseStates               int
+	CapacityTenantStateTTL                 time.Duration
+	CapacityRequestTimeout                 time.Duration
+	CapacityDegradedRatio                  float64
+	CapacityRecoveryRatio                  float64
+	CapacityRetryAfter                     time.Duration
+	CapacityConnectorGlobalInFlight        int
+	CapacityConnectorTenantInFlight        int
+	CapacityConnectorProviderInFlight      int
+	CapacityConnectorGlobalRatePerMinute   int
+	CapacityConnectorTenantRatePerMinute   int
+	CapacityConnectorProviderRatePerMinute int
+	CapacityQueueDepthThreshold            int
+	CapacityQueueOldestAgeThreshold        time.Duration
+	BusinessEventReplayLimit               int
+	BusinessEventSubscriberBuffer          int
+	BusinessEventGlobalConnections         int
+	BusinessEventTenantConnections         int
+	BusinessEventPrincipalConnections      int
+	BusinessEventHeartbeatInterval         time.Duration
+	BusinessEventRetryInterval             time.Duration
+	TelemetryExporter                      string
+	TelemetryEndpoint                      string
+	TelemetryHeaders                       map[string]string
+	TelemetryInsecure                      bool
+	TelemetrySampleRatio                   float64
+	TelemetryExportTimeout                 time.Duration
+	HealthCheckTimeout                     time.Duration
+	DatabaseDriver                         string
+	DatabaseURL                            string
+	DatabaseDSN                            string
+	DatabaseMigrationDSN                   string
+	DatabaseMigrationMode                  string
+	DatabaseMinSchemaVersion               string
+	DatabaseMaxSchemaVersion               string
+	DatabaseConnectionMode                 string
+	DatabaseSchema                         string
+	DatabaseMaxOpenConns                   int
+	DatabaseMaxIdleConns                   int
+	DatabaseMaxConnections                 int
+	DatabaseReservedConnections            int
+	RuntimeReplicaCount                    int
+	DatabaseConnMaxLifetime                time.Duration
+	DatabaseConnMaxIdleTime                time.Duration
+	DatabaseConnectTimeout                 time.Duration
+	DatabaseStatementTimeout               time.Duration
+	DatabaseLockTimeout                    time.Duration
+	DatabaseSSLRootCert                    string
+	DBPath                                 string
+	MigrationDir                           string
+	MigrationSQL                           string
+	MigrationBackupDir                     string
+	MigrationBackupEvidencePath            string
+	MigrationBackupLastSuccessAt           string
+	MigrationRestoreDrillSuccessAt         string
+	MigrationOperator                      string
+	MigrationInstanceID                    string
+	// TenantProvisionFailurePoint is a process-start acceptance control.
 	// Project, file, and remote configuration sources cannot set it.
-	WorkspaceProvisionFailurePoint           string
-	RuntimeWorkspaceProvisionClientID        string
-	RuntimeWorkspaceProvisionSigningSecret   string
-	AuthDefaultPassword                      string
-	AuthInitialCredentialRotationRequired    bool
-	InitialWorkspaceRequestID                string
-	InitialWorkspaceCode                     string
-	InitialWorkspaceName                     string
-	InitialWorkspaceAdminLoginID             string
-	InitialWorkspaceAdminName                string
-	InitialWorkspaceApplicationBootstrapJSON string
-	InitialWorkspaceCredentialFile           string
+	TenantProvisionFailurePoint           string
+	RuntimeTenantProvisionClientID        string
+	RuntimeTenantProvisionSigningSecret   string
+	AuthDefaultPassword                   string
+	AuthInitialCredentialRotationRequired bool
+	InitialTenantRequestID                string
+	InitialTenantCode                     string
+	InitialTenantName                     string
+	InitialTenantAdminLoginID             string
+	InitialTenantAdminName                string
+	InitialTenantApplicationBootstrapJSON string
+	InitialTenantCredentialFile           string
 	// InstallationAdministratorBootstrapEnabled is an explicit process-start
 	// control. It is off by default and is never accepted from project, file,
 	// or remote configuration sources.
@@ -169,9 +169,9 @@ type Config struct {
 	RuntimeAllowDevIdentityHeaders                  bool
 	AuditExportTokenKey                             string
 	IdentityRedirectURLs                            []string
-	IdentityWorkspaceID                             string
+	IdentityTenantID                                string
 	IdentityAudience                                string
-	NotificationWorkspaceID                         string
+	NotificationTenantID                            string
 	NotificationApplicationKey                      string
 	IntegrationSecretKey                            string
 	IntegrationActiveKeyID                          string
@@ -273,31 +273,31 @@ func FromEnv() Config {
 		PrincipalCacheRedisConnectTimeout:               durationEnv("PRINCIPAL_CACHE_REDIS_CONNECT_TIMEOUT", 2*time.Second),
 		PrincipalCacheRedisCluster:                      boolEnv("PRINCIPAL_CACHE_REDIS_CLUSTER", false),
 		CapacityGlobalInFlight:                          intEnv("CAPACITY_GLOBAL_IN_FLIGHT", 256),
-		CapacityWorkspaceInFlight:                       intEnv("CAPACITY_WORKSPACE_IN_FLIGHT", 32),
+		CapacityTenantInFlight:                          intEnv("CAPACITY_TENANT_IN_FLIGHT", 32),
 		CapacityUseCaseInFlight:                         intEnv("CAPACITY_USE_CASE_IN_FLIGHT", 64),
 		CapacityRetryInFlight:                           intEnv("CAPACITY_RETRY_IN_FLIGHT", 16),
 		CapacityGlobalRatePerMinute:                     intEnv("CAPACITY_GLOBAL_RATE_PER_MINUTE", 6000),
-		CapacityWorkspaceRatePerMinute:                  intEnv("CAPACITY_WORKSPACE_RATE_PER_MINUTE", 600),
+		CapacityTenantRatePerMinute:                     intEnv("CAPACITY_TENANT_RATE_PER_MINUTE", 600),
 		CapacityUseCaseRatePerMinute:                    intEnv("CAPACITY_USE_CASE_RATE_PER_MINUTE", 1200),
-		CapacityMaxWorkspaceStates:                      intEnv("CAPACITY_MAX_WORKSPACE_STATES", 10_000),
+		CapacityMaxTenantStates:                         intEnv("CAPACITY_MAX_TENANT_STATES", 10_000),
 		CapacityMaxUseCaseStates:                        intEnv("CAPACITY_MAX_USE_CASE_STATES", 1024),
-		CapacityWorkspaceStateTTL:                       durationEnv("CAPACITY_WORKSPACE_STATE_TTL", 30*time.Minute),
+		CapacityTenantStateTTL:                          durationEnv("CAPACITY_TENANT_STATE_TTL", 30*time.Minute),
 		CapacityRequestTimeout:                          durationEnv("CAPACITY_REQUEST_TIMEOUT", 30*time.Second),
 		CapacityDegradedRatio:                           floatEnv("CAPACITY_DEGRADED_RATIO", .8),
 		CapacityRecoveryRatio:                           floatEnv("CAPACITY_RECOVERY_RATIO", .6),
 		CapacityRetryAfter:                              durationEnv("CAPACITY_RETRY_AFTER", 2*time.Second),
 		CapacityConnectorGlobalInFlight:                 intEnv("CAPACITY_CONNECTOR_GLOBAL_IN_FLIGHT", 64),
-		CapacityConnectorWorkspaceInFlight:              intEnv("CAPACITY_CONNECTOR_WORKSPACE_IN_FLIGHT", 16),
+		CapacityConnectorTenantInFlight:                 intEnv("CAPACITY_CONNECTOR_TENANT_IN_FLIGHT", 16),
 		CapacityConnectorProviderInFlight:               intEnv("CAPACITY_CONNECTOR_PROVIDER_IN_FLIGHT", 8),
 		CapacityConnectorGlobalRatePerMinute:            intEnv("CAPACITY_CONNECTOR_GLOBAL_RATE_PER_MINUTE", 1200),
-		CapacityConnectorWorkspaceRatePerMinute:         intEnv("CAPACITY_CONNECTOR_WORKSPACE_RATE_PER_MINUTE", 300),
+		CapacityConnectorTenantRatePerMinute:            intEnv("CAPACITY_CONNECTOR_TENANT_RATE_PER_MINUTE", 300),
 		CapacityConnectorProviderRatePerMinute:          intEnv("CAPACITY_CONNECTOR_PROVIDER_RATE_PER_MINUTE", 600),
 		CapacityQueueDepthThreshold:                     intEnv("CAPACITY_QUEUE_DEPTH_THRESHOLD", 200),
 		CapacityQueueOldestAgeThreshold:                 durationEnv("CAPACITY_QUEUE_OLDEST_AGE_THRESHOLD", 5*time.Minute),
 		BusinessEventReplayLimit:                        intEnv("BUSINESS_EVENT_REPLAY_LIMIT", 256),
 		BusinessEventSubscriberBuffer:                   intEnv("BUSINESS_EVENT_SUBSCRIBER_BUFFER", 32),
 		BusinessEventGlobalConnections:                  intEnv("BUSINESS_EVENT_GLOBAL_CONNECTIONS", 512),
-		BusinessEventWorkspaceConnections:               intEnv("BUSINESS_EVENT_WORKSPACE_CONNECTIONS", 64),
+		BusinessEventTenantConnections:                  intEnv("BUSINESS_EVENT_TENANT_CONNECTIONS", 64),
 		BusinessEventPrincipalConnections:               intEnv("BUSINESS_EVENT_PRINCIPAL_CONNECTIONS", 8),
 		BusinessEventHeartbeatInterval:                  durationEnv("BUSINESS_EVENT_HEARTBEAT_INTERVAL", 15*time.Second),
 		BusinessEventRetryInterval:                      durationEnv("BUSINESS_EVENT_RETRY_INTERVAL", 3*time.Second),
@@ -337,18 +337,18 @@ func FromEnv() Config {
 		MigrationRestoreDrillSuccessAt:                  strings.TrimSpace(os.Getenv("MIGRATION_RESTORE_DRILL_LAST_SUCCESS_AT")),
 		MigrationOperator:                               env("MIGRATION_OPERATOR", "runtime"),
 		MigrationInstanceID:                             strings.TrimSpace(os.Getenv("MIGRATION_INSTANCE_ID")),
-		WorkspaceProvisionFailurePoint:                  strings.TrimSpace(os.Getenv("WORKSPACE_PROVISION_FAILURE_POINT")),
-		RuntimeWorkspaceProvisionClientID:               strings.TrimSpace(os.Getenv("RUNTIME_WORKSPACE_PROVISION_CLIENT_ID")),
-		RuntimeWorkspaceProvisionSigningSecret:          os.Getenv("RUNTIME_WORKSPACE_PROVISION_SIGNING_SECRET"),
+		TenantProvisionFailurePoint:                     strings.TrimSpace(os.Getenv("TENANT_PROVISION_FAILURE_POINT")),
+		RuntimeTenantProvisionClientID:                  strings.TrimSpace(os.Getenv("RUNTIME_TENANT_PROVISION_CLIENT_ID")),
+		RuntimeTenantProvisionSigningSecret:             os.Getenv("RUNTIME_TENANT_PROVISION_SIGNING_SECRET"),
 		AuthDefaultPassword:                             strings.TrimSpace(os.Getenv("AUTH_DEFAULT_PASSWORD")),
 		AuthInitialCredentialRotationRequired:           boolEnv("AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED", true),
-		InitialWorkspaceRequestID:                       env("INITIAL_WORKSPACE_REQUEST_ID", "initial-workspace"),
-		InitialWorkspaceCode:                            strings.TrimSpace(os.Getenv("INITIAL_WORKSPACE_CODE")),
-		InitialWorkspaceName:                            strings.TrimSpace(os.Getenv("INITIAL_WORKSPACE_NAME")),
-		InitialWorkspaceAdminLoginID:                    strings.TrimSpace(os.Getenv("INITIAL_WORKSPACE_ADMIN_LOGIN_ID")),
-		InitialWorkspaceAdminName:                       strings.TrimSpace(os.Getenv("INITIAL_WORKSPACE_ADMIN_NAME")),
-		InitialWorkspaceApplicationBootstrapJSON:        env("INITIAL_WORKSPACE_APPLICATION_BOOTSTRAP_JSON", `{}`),
-		InitialWorkspaceCredentialFile:                  strings.TrimSpace(os.Getenv("INITIAL_WORKSPACE_CREDENTIAL_FILE")),
+		InitialTenantRequestID:                          env("INITIAL_TENANT_REQUEST_ID", "initial-tenant"),
+		InitialTenantCode:                               strings.TrimSpace(os.Getenv("INITIAL_TENANT_CODE")),
+		InitialTenantName:                               strings.TrimSpace(os.Getenv("INITIAL_TENANT_NAME")),
+		InitialTenantAdminLoginID:                       strings.TrimSpace(os.Getenv("INITIAL_TENANT_ADMIN_LOGIN_ID")),
+		InitialTenantAdminName:                          strings.TrimSpace(os.Getenv("INITIAL_TENANT_ADMIN_NAME")),
+		InitialTenantApplicationBootstrapJSON:           env("INITIAL_TENANT_APPLICATION_BOOTSTRAP_JSON", `{}`),
+		InitialTenantCredentialFile:                     strings.TrimSpace(os.Getenv("INITIAL_TENANT_CREDENTIAL_FILE")),
 		InstallationAdministratorBootstrapEnabled:       boolEnv("INSTALLATION_ADMINISTRATOR_BOOTSTRAP_ENABLED", false),
 		InstallationAdministratorRequestID:              strings.TrimSpace(os.Getenv("INSTALLATION_ADMINISTRATOR_REQUEST_ID")),
 		InstallationAdministratorLoginID:                strings.TrimSpace(os.Getenv("INSTALLATION_ADMINISTRATOR_LOGIN_ID")),
@@ -362,9 +362,9 @@ func FromEnv() Config {
 		RuntimeAllowDevIdentityHeaders:                  boolEnv("RUNTIME_ALLOW_DEV_IDENTITY_HEADERS", false),
 		AuditExportTokenKey:                             env("AUDIT_EXPORT_TOKEN_KEY", DevAuditExportTokenKey),
 		IdentityRedirectURLs:                            csvEnv("IDENTITY_REDIRECT_URLS", []string{"http://localhost:3100/auth/callback"}),
-		IdentityWorkspaceID:                             strings.TrimSpace(os.Getenv("IDENTITY_WORKSPACE_ID")),
+		IdentityTenantID:                                strings.TrimSpace(os.Getenv("IDENTITY_TENANT_ID")),
 		IdentityAudience:                                env("IDENTITY_AUDIENCE", "domainry-runtime"),
-		NotificationWorkspaceID:                         strings.TrimSpace(os.Getenv("NOTIFICATION_WORKSPACE_ID")),
+		NotificationTenantID:                            strings.TrimSpace(os.Getenv("NOTIFICATION_TENANT_ID")),
 		NotificationApplicationKey:                      env("NOTIFICATION_APPLICATION_KEY", "domainry-runtime"),
 		IntegrationSecretKey:                            env("INTEGRATION_SECRET_KEY", DevIntegrationSecret),
 		IntegrationActiveKeyID:                          env("INTEGRATION_ACTIVE_KEY_ID", "dev-v1"),
@@ -454,15 +454,15 @@ func (c Config) ValidateSecurity() error {
 	if environment != "development" && environment != "production" {
 		return fmt.Errorf("APP_ENV must be development or production")
 	}
-	if c.RuntimeWorkspaceProvisionClientID != "" || c.RuntimeWorkspaceProvisionSigningSecret != "" {
-		if strings.TrimSpace(c.RuntimeWorkspaceProvisionClientID) == "" || strings.ContainsAny(c.RuntimeWorkspaceProvisionClientID, "\r\n") || len(c.RuntimeWorkspaceProvisionSigningSecret) < 32 {
-			return fmt.Errorf("RUNTIME_WORKSPACE_PROVISION_CLIENT_ID and a signing secret of at least 32 bytes must be configured together")
+	if c.RuntimeTenantProvisionClientID != "" || c.RuntimeTenantProvisionSigningSecret != "" {
+		if strings.TrimSpace(c.RuntimeTenantProvisionClientID) == "" || strings.ContainsAny(c.RuntimeTenantProvisionClientID, "\r\n") || len(c.RuntimeTenantProvisionSigningSecret) < 32 {
+			return fmt.Errorf("RUNTIME_TENANT_PROVISION_CLIENT_ID and a signing secret of at least 32 bytes must be configured together")
 		}
-		if c.RuntimeWorkspaceProvisionSigningSecret == c.IntegrationSecretKey || c.RuntimeWorkspaceProvisionSigningSecret == c.AuditExportTokenKey {
-			return fmt.Errorf("RUNTIME_WORKSPACE_PROVISION_SIGNING_SECRET must be dedicated to workspace provisioning")
+		if c.RuntimeTenantProvisionSigningSecret == c.IntegrationSecretKey || c.RuntimeTenantProvisionSigningSecret == c.AuditExportTokenKey {
+			return fmt.Errorf("RUNTIME_TENANT_PROVISION_SIGNING_SECRET must be dedicated to tenant provisioning")
 		}
 	}
-	if err := c.validateWorkspaceProvisionFailurePoint(); err != nil {
+	if err := c.validateTenantProvisionFailurePoint(); err != nil {
 		return err
 	}
 	if !c.IsProduction() {
@@ -503,31 +503,31 @@ func (c Config) ValidateSecurity() error {
 	return nil
 }
 
-func (c Config) validateWorkspaceProvisionFailurePoint() error {
-	point := strings.TrimSpace(c.WorkspaceProvisionFailurePoint)
+func (c Config) validateTenantProvisionFailurePoint() error {
+	point := strings.TrimSpace(c.TenantProvisionFailurePoint)
 	if point == "" {
 		return nil
 	}
 	environment := strings.ToLower(strings.TrimSpace(c.Environment))
 	if environment != "development" {
-		return fmt.Errorf("WORKSPACE_PROVISION_FAILURE_POINT is allowed only when APP_ENV is development")
+		return fmt.Errorf("TENANT_PROVISION_FAILURE_POINT is allowed only when APP_ENV is development")
 	}
 	allowed := map[string]bool{
-		"after_workspace": true, "after_identity_user": true,
+		"after_tenant": true, "after_identity_user": true,
 		"after_identity_role": true, "after_role_assignment": true, "after_credential": true,
-		"after_workspace_configuration": true, "after_receipt": true,
+		"after_tenant_configuration": true, "after_receipt": true,
 		"after_application_bootstrap": true,
 	}
 	if allowed[point] {
 		return nil
 	}
-	if key := strings.TrimPrefix(point, "after_application_bootstrap_record:"); key != point && validWorkspaceBootstrapFailureKey(key) {
+	if key := strings.TrimPrefix(point, "after_application_bootstrap_record:"); key != point && validTenantBootstrapFailureKey(key) {
 		return nil
 	}
-	return fmt.Errorf("WORKSPACE_PROVISION_FAILURE_POINT is invalid")
+	return fmt.Errorf("TENANT_PROVISION_FAILURE_POINT is invalid")
 }
 
-func validWorkspaceBootstrapFailureKey(value string) bool {
+func validTenantBootstrapFailureKey(value string) bool {
 	if value == "" || len(value) > 63 || value[0] < 'a' || value[0] > 'z' {
 		return false
 	}

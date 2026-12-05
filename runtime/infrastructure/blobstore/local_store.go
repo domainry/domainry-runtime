@@ -50,11 +50,11 @@ func (s *LocalStore) Stage(ctx context.Context, request runtimefile.BlobStageReq
 	if err := ctx.Err(); err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
-	if strings.TrimSpace(request.WorkspaceID) == "" || strings.TrimSpace(request.StageID) == "" || request.Content == nil || request.MaxBytes < 1 {
+	if strings.TrimSpace(request.TenantID) == "" || strings.TrimSpace(request.StageID) == "" || request.Content == nil || request.MaxBytes < 1 {
 		return runtimefile.BlobInfo{}, fmt.Errorf("local blob stage request is invalid")
 	}
-	workspaceID := strings.TrimSpace(request.WorkspaceID)
-	directory := s.workspaceDirectory(workspaceID)
+	tenantID := strings.TrimSpace(request.TenantID)
+	directory := s.tenantDirectory(tenantID)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
@@ -102,7 +102,7 @@ func (s *LocalStore) Stage(ctx context.Context, request runtimefile.BlobStageReq
 		return runtimefile.BlobInfo{}, err
 	}
 	keep = true
-	return runtimefile.BlobInfo{WorkspaceID: workspaceID, BlobKey: stageKey, ContentSHA256: hex.EncodeToString(hash.Sum(nil)), Size: size}, nil
+	return runtimefile.BlobInfo{TenantID: tenantID, BlobKey: stageKey, ContentSHA256: hex.EncodeToString(hash.Sum(nil)), Size: size}, nil
 }
 
 func (s *LocalStore) Commit(ctx context.Context, request runtimefile.BlobCommitRequest) (result runtimefile.BlobInfo, returnErr error) {
@@ -115,14 +115,14 @@ func (s *LocalStore) Commit(ctx context.Context, request runtimefile.BlobCommitR
 	if err := ctx.Err(); err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
-	request.WorkspaceID, request.StageKey, request.BlobKey, request.ContentSHA256 = strings.TrimSpace(request.WorkspaceID), strings.TrimSpace(request.StageKey), strings.TrimSpace(request.BlobKey), strings.ToLower(strings.TrimSpace(request.ContentSHA256))
-	if request.WorkspaceID == "" || !localStageKeyPattern.MatchString(request.StageKey) || !validLocalBlobKey(request.BlobKey) || !localContentSHA256Pattern.MatchString(request.ContentSHA256) || request.Size < 0 || !strings.Contains(request.BlobKey, request.ContentSHA256) {
+	request.TenantID, request.StageKey, request.BlobKey, request.ContentSHA256 = strings.TrimSpace(request.TenantID), strings.TrimSpace(request.StageKey), strings.TrimSpace(request.BlobKey), strings.ToLower(strings.TrimSpace(request.ContentSHA256))
+	if request.TenantID == "" || !localStageKeyPattern.MatchString(request.StageKey) || !validLocalBlobKey(request.BlobKey) || !localContentSHA256Pattern.MatchString(request.ContentSHA256) || request.Size < 0 || !strings.Contains(request.BlobKey, request.ContentSHA256) {
 		return runtimefile.BlobInfo{}, fmt.Errorf("local blob commit request is invalid")
 	}
-	staged, err := s.Stat(ctx, request.WorkspaceID, request.StageKey)
+	staged, err := s.Stat(ctx, request.TenantID, request.StageKey)
 	if err != nil {
 		if errors.Is(err, runtimefile.ErrBlobNotFound) {
-			existing, existingErr := s.Stat(ctx, request.WorkspaceID, request.BlobKey)
+			existing, existingErr := s.Stat(ctx, request.TenantID, request.BlobKey)
 			if existingErr == nil && existing.Size == request.Size && strings.EqualFold(existing.ContentSHA256, request.ContentSHA256) {
 				return existing, nil
 			}
@@ -136,7 +136,7 @@ func (s *LocalStore) Commit(ctx context.Context, request runtimefile.BlobCommitR
 	if staged.Size != request.Size || !strings.EqualFold(staged.ContentSHA256, request.ContentSHA256) {
 		return runtimefile.BlobInfo{}, runtimefile.ErrBlobIdentityConflict
 	}
-	root, err := os.OpenRoot(s.workspaceDirectory(request.WorkspaceID))
+	root, err := os.OpenRoot(s.tenantDirectory(request.TenantID))
 	if err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
@@ -145,7 +145,7 @@ func (s *LocalStore) Commit(ctx context.Context, request runtimefile.BlobCommitR
 		if !errors.Is(err, os.ErrExist) {
 			return runtimefile.BlobInfo{}, err
 		}
-		existing, statErr := s.Stat(ctx, request.WorkspaceID, request.BlobKey)
+		existing, statErr := s.Stat(ctx, request.TenantID, request.BlobKey)
 		if statErr != nil || existing.Size != request.Size || !strings.EqualFold(existing.ContentSHA256, request.ContentSHA256) {
 			return runtimefile.BlobInfo{}, runtimefile.ErrBlobIdentityConflict
 		}
@@ -153,10 +153,10 @@ func (s *LocalStore) Commit(ctx context.Context, request runtimefile.BlobCommitR
 	if err := root.Remove(request.StageKey); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return runtimefile.BlobInfo{}, err
 	}
-	return s.Stat(ctx, request.WorkspaceID, request.BlobKey)
+	return s.Stat(ctx, request.TenantID, request.BlobKey)
 }
 
-func (s *LocalStore) Open(ctx context.Context, workspaceID, blobKey string) (reader io.ReadCloser, returnErr error) {
+func (s *LocalStore) Open(ctx context.Context, tenantID, blobKey string) (reader io.ReadCloser, returnErr error) {
 	started := time.Now()
 	defer func() {
 		telemetry.RecordDependencyCall(ctx, telemetry.DependencyCall{
@@ -164,17 +164,17 @@ func (s *LocalStore) Open(ctx context.Context, workspaceID, blobKey string) (rea
 			Input: map[string]any{"blob_hash": localDiagnosticHash(blobKey)},
 		}, telemetry.DependencyResult{Output: map[string]any{"opened": reader != nil}, Err: returnErr}, time.Since(started))
 	}()
-	return s.openFile(ctx, workspaceID, blobKey)
+	return s.openFile(ctx, tenantID, blobKey)
 }
 
-func (s *LocalStore) openFile(ctx context.Context, workspaceID, blobKey string) (*os.File, error) {
+func (s *LocalStore) openFile(ctx context.Context, tenantID, blobKey string) (*os.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(workspaceID) == "" || !validLocalBlobKey(blobKey) {
+	if strings.TrimSpace(tenantID) == "" || !validLocalBlobKey(blobKey) {
 		return nil, fmt.Errorf("local blob identity is invalid")
 	}
-	root, err := os.OpenRoot(s.workspaceDirectory(workspaceID))
+	root, err := os.OpenRoot(s.tenantDirectory(tenantID))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, runtimefile.ErrBlobNotFound
@@ -199,12 +199,12 @@ func (s *LocalStore) openFile(ctx context.Context, workspaceID, blobKey string) 
 	return file, err
 }
 
-func (s *LocalStore) Stat(ctx context.Context, workspaceID, blobKey string) (result runtimefile.BlobInfo, returnErr error) {
+func (s *LocalStore) Stat(ctx context.Context, tenantID, blobKey string) (result runtimefile.BlobInfo, returnErr error) {
 	started := time.Now()
 	defer func() {
 		recordLocalBlobCall(ctx, "stat", map[string]any{"blob_hash": localDiagnosticHash(blobKey)}, result, started, returnErr)
 	}()
-	reader, err := s.openFile(ctx, workspaceID, blobKey)
+	reader, err := s.openFile(ctx, tenantID, blobKey)
 	if err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
@@ -218,10 +218,10 @@ func (s *LocalStore) Stat(ctx context.Context, workspaceID, blobKey string) (res
 	if err != nil {
 		return runtimefile.BlobInfo{}, err
 	}
-	return runtimefile.BlobInfo{WorkspaceID: strings.TrimSpace(workspaceID), BlobKey: strings.TrimSpace(blobKey), ContentSHA256: hex.EncodeToString(hash.Sum(nil)), Size: size, ModifiedAt: info.ModTime().UTC()}, nil
+	return runtimefile.BlobInfo{TenantID: strings.TrimSpace(tenantID), BlobKey: strings.TrimSpace(blobKey), ContentSHA256: hex.EncodeToString(hash.Sum(nil)), Size: size, ModifiedAt: info.ModTime().UTC()}, nil
 }
 
-func (s *LocalStore) Delete(ctx context.Context, workspaceID, blobKey string) (returnErr error) {
+func (s *LocalStore) Delete(ctx context.Context, tenantID, blobKey string) (returnErr error) {
 	started := time.Now()
 	defer func() {
 		telemetry.RecordDependencyCall(ctx, telemetry.DependencyCall{
@@ -232,10 +232,10 @@ func (s *LocalStore) Delete(ctx context.Context, workspaceID, blobKey string) (r
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(workspaceID) == "" || !validLocalBlobKey(blobKey) {
+	if strings.TrimSpace(tenantID) == "" || !validLocalBlobKey(blobKey) {
 		return fmt.Errorf("local blob identity is invalid")
 	}
-	root, err := os.OpenRoot(s.workspaceDirectory(workspaceID))
+	root, err := os.OpenRoot(s.tenantDirectory(tenantID))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -249,16 +249,16 @@ func (s *LocalStore) Delete(ctx context.Context, workspaceID, blobKey string) (r
 	return nil
 }
 
-func (s *LocalStore) workspaceDirectory(workspaceID string) string {
-	digest := sha256.Sum256([]byte(strings.TrimSpace(workspaceID)))
-	return filepath.Join(s.root, "workspace-"+hex.EncodeToString(digest[:16]))
+func (s *LocalStore) tenantDirectory(tenantID string) string {
+	digest := sha256.Sum256([]byte(strings.TrimSpace(tenantID)))
+	return filepath.Join(s.root, "tenant-"+hex.EncodeToString(digest[:16]))
 }
 
-func (s *LocalStore) path(workspaceID, blobKey string) (string, error) {
-	if strings.TrimSpace(workspaceID) == "" || !validLocalBlobKey(blobKey) {
+func (s *LocalStore) path(tenantID, blobKey string) (string, error) {
+	if strings.TrimSpace(tenantID) == "" || !validLocalBlobKey(blobKey) {
 		return "", fmt.Errorf("local blob identity is invalid")
 	}
-	return filepath.Join(s.workspaceDirectory(workspaceID), strings.TrimSpace(blobKey)), nil
+	return filepath.Join(s.tenantDirectory(tenantID), strings.TrimSpace(blobKey)), nil
 }
 
 func validLocalBlobKey(value string) bool {

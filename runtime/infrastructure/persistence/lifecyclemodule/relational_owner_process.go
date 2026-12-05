@@ -20,7 +20,7 @@ func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.Clean
 	}
 	builder := query.NewSelectBuilder(e.renderer, spec.table).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
 	if spec.tenantColumn != "" {
-		builder = query.NewWorkspaceSelectBuilder(e.renderer, spec.table, job.WorkspaceID).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
+		builder = query.NewTenantSelectBuilder(e.renderer, spec.table, job.TenantID).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
 	}
 	queryValue, args, buildErr := builder.Where(predicate).OrderBy(query.Ascending(spec.timeColumn), query.Ascending(spec.idColumn)).Limit(limit + 1).Build()
 	if buildErr != nil {
@@ -75,7 +75,7 @@ func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.Clean
 			continue
 		}
 		if job.Operation == lifecyclemodel.OperationPurge {
-			referenced, referenceErr := e.cleanupCandidateReferenced(ctx, job.WorkspaceID, id, spec.referenceChecks)
+			referenced, referenceErr := e.cleanupCandidateReferenced(ctx, job.TenantID, id, spec.referenceChecks)
 			if referenceErr != nil {
 				return result, referenceErr
 			}
@@ -111,7 +111,7 @@ func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.Clean
 		var deleteArgs []any
 		var buildErr error
 		if spec.tenantColumn != "" {
-			deleteQuery, deleteArgs, buildErr = query.NewWorkspaceDeleteBuilder(e.renderer, spec.table, job.WorkspaceID).Where(deletePredicate).Build()
+			deleteQuery, deleteArgs, buildErr = query.NewTenantDeleteBuilder(e.renderer, spec.table, job.TenantID).Where(deletePredicate).Build()
 		} else {
 			deleteQuery, deleteArgs, buildErr = query.NewDeleteBuilder(e.renderer, spec.table).Where(deletePredicate).Build()
 		}
@@ -134,12 +134,12 @@ func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.Clean
 	return result, nil
 }
 
-func (e OwnerExecutor) cleanupCandidateReferenced(ctx context.Context, workspaceID, resourceID string, checks []cleanupReferenceCheck) (bool, error) {
+func (e OwnerExecutor) cleanupCandidateReferenced(ctx context.Context, tenantID, resourceID string, checks []cleanupReferenceCheck) (bool, error) {
 	for _, check := range checks {
 		predicate := query.Predicate(query.Equal(check.referenceColumn, resourceID))
 		builder := query.NewSelectBuilder(e.renderer, check.table).Projections(query.Project(query.CountAll()))
 		if check.tenantColumn != "" {
-			builder = query.NewWorkspaceSelectBuilder(e.renderer, check.table, workspaceID).Projections(query.Project(query.CountAll()))
+			builder = query.NewTenantSelectBuilder(e.renderer, check.table, tenantID).Projections(query.Project(query.CountAll()))
 		}
 		if check.fixedColumn != "" {
 			predicate = query.And(predicate, query.Equal(check.fixedColumn, check.fixedValue))

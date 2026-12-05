@@ -10,7 +10,7 @@ import (
 	businesseventmodel "github.com/domainry/domainry-runtime/runtime/domain/businessevent/model"
 )
 
-type workspaceState struct {
+type tenantState struct {
 	sequence    uint64
 	events      []businesseventmodel.BusinessEvent
 	subscribers map[uint64]chan businesseventmodel.BusinessEvent
@@ -24,7 +24,7 @@ type BusinessEventBackplane struct {
 	replayLimit    int
 	subscriberSize int
 	nextSubscriber uint64
-	workspaces     map[string]*workspaceState
+	tenants        map[string]*tenantState
 }
 
 func NewBusinessEventBackplane(replayLimit, subscriberSize int) *BusinessEventBackplane {
@@ -34,7 +34,7 @@ func NewBusinessEventBackplane(replayLimit, subscriberSize int) *BusinessEventBa
 	if subscriberSize < 1 {
 		subscriberSize = 32
 	}
-	return &BusinessEventBackplane{replayLimit: replayLimit, subscriberSize: subscriberSize, workspaces: map[string]*workspaceState{}}
+	return &BusinessEventBackplane{replayLimit: replayLimit, subscriberSize: subscriberSize, tenants: map[string]*tenantState{}}
 }
 
 func (b *BusinessEventBackplane) Mode(context.Context) string {
@@ -44,7 +44,7 @@ func (b *BusinessEventBackplane) Mode(context.Context) string {
 func (b *BusinessEventBackplane) Publish(_ context.Context, event businesseventmodel.BusinessEvent) (businesseventmodel.BusinessEvent, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state := b.workspace(strings.TrimSpace(event.WorkspaceID))
+	state := b.tenant(strings.TrimSpace(event.TenantID))
 	state.sequence++
 	event.ID = strconv.FormatUint(state.sequence, 10)
 	state.events = append(state.events, event)
@@ -62,11 +62,11 @@ func (b *BusinessEventBackplane) Publish(_ context.Context, event businesseventm
 	return event, nil
 }
 
-func (b *BusinessEventBackplane) Open(ctx context.Context, workspaceID, afterID string) (businesseventcontract.Subscription, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func (b *BusinessEventBackplane) Open(ctx context.Context, tenantID, afterID string) (businesseventcontract.Subscription, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	afterID = strings.TrimSpace(afterID)
 	b.mu.Lock()
-	state := b.workspace(workspaceID)
+	state := b.tenant(tenantID)
 	replay, needsResync := replayAfter(state.events, afterID)
 	current := ""
 	if len(state.events) > 0 {
@@ -83,7 +83,7 @@ func (b *BusinessEventBackplane) Open(ctx context.Context, workspaceID, afterID 
 	closeSubscription := func() {
 		once.Do(func() {
 			b.mu.Lock()
-			if active, ok := b.workspaces[workspaceID]; ok {
+			if active, ok := b.tenants[tenantID]; ok {
 				if subscriber, found := active.subscribers[subscriberID]; found {
 					delete(active.subscribers, subscriberID)
 					close(subscriber)
@@ -103,11 +103,11 @@ func (b *BusinessEventBackplane) Open(ctx context.Context, workspaceID, afterID 
 	return businesseventcontract.Subscription{Replay: replay, Events: events, NeedsResync: needsResync, CurrentEvent: current, Close: closeSubscription}, nil
 }
 
-func (b *BusinessEventBackplane) workspace(workspaceID string) *workspaceState {
-	state := b.workspaces[workspaceID]
+func (b *BusinessEventBackplane) tenant(tenantID string) *tenantState {
+	state := b.tenants[tenantID]
 	if state == nil {
-		state = &workspaceState{subscribers: map[uint64]chan businesseventmodel.BusinessEvent{}}
-		b.workspaces[workspaceID] = state
+		state = &tenantState{subscribers: map[uint64]chan businesseventmodel.BusinessEvent{}}
+		b.tenants[tenantID] = state
 	}
 	return state
 }

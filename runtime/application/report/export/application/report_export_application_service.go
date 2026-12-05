@@ -32,8 +32,8 @@ func reportApplicationError(err error) error {
 	return &apperror.AppError{Kind: apperror.KindInternal, Code: "backend.internal_error", Err: err}
 }
 
-func reportWorkspaceError(err error) error {
-	return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+func reportTenantError(err error) error {
+	return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 }
 
 type ReportExportApplicationDependencies struct {

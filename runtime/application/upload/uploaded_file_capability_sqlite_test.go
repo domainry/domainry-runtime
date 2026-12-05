@@ -31,8 +31,8 @@ func (uploadedFileFields) HasUploadField(objectKey, fieldKey string) bool {
 
 func TestIncomingUploadPersistsCanonicalArtifactAndSubjectInSQLite(t *testing.T) {
 	const (
-		workspaceID = "workspace-upload-integration"
-		userID      = "user-upload-integration"
+		tenantID = "tenant-upload-integration"
+		userID   = "user-upload-integration"
 	)
 	store, err := database.OpenContext(t.Context(), config.Config{
 		DatabaseDriver:       "sqlite",
@@ -73,7 +73,7 @@ func TestIncomingUploadPersistsCanonicalArtifactAndSubjectInSQLite(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: workspaceID, UserID: userID}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: tenantID, UserID: userID}}
 	content := []byte("customer diagnostic log")
 	digest := sha256.Sum256(content)
 	request := runtimeext.UploadedFileRequest{
@@ -81,7 +81,7 @@ func TestIncomingUploadPersistsCanonicalArtifactAndSubjectInSQLite(t *testing.T)
 		Filename: "diagnostic.log", ContentType: "text/plain", ContentSHA256: hex.EncodeToString(digest[:]),
 		Size: int64(len(content)), Content: bytes.NewReader(content),
 	}
-	first, err := service.IngestUploaded(t.Context(), workspaceID, principal, request, policy)
+	first, err := service.IngestUploaded(t.Context(), tenantID, principal, request, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,12 +90,12 @@ func TestIncomingUploadPersistsCanonicalArtifactAndSubjectInSQLite(t *testing.T)
 	}
 	for table, want := range map[string]int{"_artifacts": 1, "_artifact_bindings": 1} {
 		var count int
-		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE workspace_id = ? AND artifact_id = ?", workspaceID, first.FileID).Scan(&count); err != nil || count != want {
+		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE tenant_id = ? AND artifact_id = ?", tenantID, first.FileID).Scan(&count); err != nil || count != want {
 			t.Fatalf("%s count=%d err=%v", table, count, err)
 		}
 	}
 	request.Content = strings.NewReader(string(content))
-	replay, err := service.IngestUploaded(t.Context(), workspaceID, principal, request, policy)
+	replay, err := service.IngestUploaded(t.Context(), tenantID, principal, request, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestIncomingUploadPersistsCanonicalArtifactAndSubjectInSQLite(t *testing.T)
 	}
 	for _, table := range []string{"_artifacts", "_artifact_bindings"} {
 		var count int
-		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE workspace_id = ? AND artifact_id = ?", workspaceID, first.FileID).Scan(&count); err != nil || count != 1 {
+		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE tenant_id = ? AND artifact_id = ?", tenantID, first.FileID).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("idempotent replay duplicated %s: count=%d err=%v", table, count, err)
 		}
 	}

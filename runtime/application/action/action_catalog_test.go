@@ -195,7 +195,7 @@ func TestActionCatalogRequiresExactOrganizationUnitDeliveryGrant(t *testing.T) {
 	descriptor.OrganizationUnitDelivery = &runtimeext.OrganizationUnitDeliveryCapability{
 		Operations:   []runtimeext.OrganizationUnitDeliveryOperation{runtimeext.OrganizationUnitDeliveryCreate},
 		NodeTypes:    []runtimeext.OrganizationUnitNodeType{runtimeext.OrganizationUnitNodeType("department")},
-		ParentSource: runtimeext.OrganizationUnitParentSourceWorkspaceCompany,
+		ParentSource: runtimeext.OrganizationUnitParentSourceTenantCompany,
 	}
 	registry := runtimeext.NewProjectExtensionRegistry()
 	if err := registry.RegisterBusinessHandler(&catalogHandler{descriptor: descriptor}); err != nil {
@@ -209,7 +209,7 @@ func TestActionCatalogRequiresExactOrganizationUnitDeliveryGrant(t *testing.T) {
 	if errors := NewActionCatalog([]definitionmodel.ActionSchema{base}, NewSystemOperationCatalog(), registry).ValidationErrors(); len(errors) != 1 || !strings.Contains(errors[0].Error(), "organization unit capability mismatch") {
 		t.Fatalf("missing manifest policy errors=%v", errors)
 	}
-	base.OrganizationUnit = &definitionmodel.ActionOrganizationUnitPolicy{Operations: []string{"create"}, NodeTypes: []string{"team"}, ParentSource: "workspace_company"}
+	base.OrganizationUnit = &definitionmodel.ActionOrganizationUnitPolicy{Operations: []string{"create"}, NodeTypes: []string{"team"}, ParentSource: "tenant_company"}
 	if errors := NewActionCatalog([]definitionmodel.ActionSchema{base}, NewSystemOperationCatalog(), registry).ValidationErrors(); len(errors) != 1 || !strings.Contains(errors[0].Error(), "organization unit capability mismatch") {
 		t.Fatalf("wrong manifest node type errors=%v", errors)
 	}
@@ -586,7 +586,7 @@ func TestActionApplicationInvokesFrozenProjectExtensionRegistry(t *testing.T) {
 
 func TestBusinessHandlerExecutorReturnsOneAtomicMutationBatchAndDurableIntent(t *testing.T) {
 	newPlan := func(operation, objectKey, recordID string, fields map[string]any) (transactionmodel.MutationPlan, recordmodel.Record, error) {
-		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{WorkspaceID: "workspace-a", ActorID: "user-a", RoleKey: "operator", Source: transactionmodel.MutationSourceAction, ActionKey: "booking.reserve", ApplicationSchemaRevision: "snapshot-1"})
+		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: "tenant-a", ActorID: "user-a", RoleKey: "operator", Source: transactionmodel.MutationSourceAction, ActionKey: "booking.reserve", ApplicationSchemaRevision: "snapshot-1"})
 		if err != nil {
 			return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 		}
@@ -630,7 +630,7 @@ func TestBusinessActionPlansConditionalDeleteAndRestoreInOneCommitBoundary(t *te
 	newPlan := func(operation, objectKey, recordID string) transactionmodel.MutationPlan {
 		t.Helper()
 		mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-			WorkspaceID: "workspace-a", Source: transactionmodel.MutationSourceAction, ActionKey: "booking.change", ApplicationSchemaRevision: "snapshot-1",
+			TenantID: "tenant-a", Source: transactionmodel.MutationSourceAction, ActionKey: "booking.change", ApplicationSchemaRevision: "snapshot-1",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -664,7 +664,7 @@ func TestBusinessActionPlansConditionalDeleteAndRestoreInOneCommitBoundary(t *te
 				return newPlan("restore", objectKey, recordID), recordmodel.Record{RecordID: recordID}, nil
 			},
 		},
-		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}},
+		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}},
 		unitOfWork: newActionTestUnitOfWork(),
 		action: definitionmodel.ActionSchema{Key: "booking.change", EffectSet: &definitionmodel.ActionEffectSet{Write: []definitionmodel.ActionObjectEffect{
 			{ObjectKey: "booking"}, {ObjectKey: "class"},

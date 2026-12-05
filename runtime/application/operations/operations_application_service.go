@@ -75,17 +75,17 @@ func (s *OperationsApplicationService) Submit(ctx context.Context, request Opera
 	if strings.TrimSpace(request.ResourceType) != definition.ResourceType {
 		return operationsmodel.OperationsReceipt{}, "", apperror.New(apperror.KindBadRequest, "backend.operations.definition_mismatch", nil, nil)
 	}
-	if definition.ExecutionScope != operationsmodel.OperationsExecutionWorkspace {
+	if definition.ExecutionScope != operationsmodel.OperationsExecutionTenant {
 		return operationsmodel.OperationsReceipt{}, "", apperror.New(apperror.KindBadRequest, "backend.operations.system_entrypoint_required", nil, nil)
 	}
 	if err := operationsAuthorize(principal, definition.ActionKey); err != nil {
 		return operationsmodel.OperationsReceipt{}, "", err
 	}
-	return s.submit(ctx, request, definition.Owner, definition.ActionKey, key, principal.UserID, operationsmodel.OperationsScope{WorkspaceID: principal.WorkspaceID, ResourceType: request.ResourceType, ResourceID: request.ResourceID})
+	return s.submit(ctx, request, definition.Owner, definition.ActionKey, key, principal.UserID, operationsmodel.OperationsScope{TenantID: principal.TenantID, ResourceType: request.ResourceType, ResourceID: request.ResourceID})
 }
 
 // SubmitSystem registers a Runtime-global operation after authenticating the
-// human operator through their workspace principal. Execution still requires
+// human operator through their tenant principal. Execution still requires
 // an explicit SystemScope through Start/Finish.
 func (s *OperationsApplicationService) SubmitSystem(ctx context.Context, request OperationsSubmitRequest, key, systemPurpose string, principal principalmodel.Principal) (operationsmodel.OperationsReceipt, operationsmodel.OperationsSubmissionDecision, error) {
 	definition, found := s.definition(request.Kind)
@@ -185,7 +185,7 @@ func (s *OperationsApplicationService) Receipt(ctx context.Context, id string, p
 	if err := operationsAuthorize(principal, operationscontract.ActionGetOperation); err != nil {
 		return operationsmodel.OperationsReceipt{}, err
 	}
-	receipt, found, err := s.repository.GetOperationsReceipt(ctx, operationsmodel.OperationsScope{WorkspaceID: principal.WorkspaceID}, strings.TrimSpace(id))
+	receipt, found, err := s.repository.GetOperationsReceipt(ctx, operationsmodel.OperationsScope{TenantID: principal.TenantID}, strings.TrimSpace(id))
 	if err != nil {
 		return operationsmodel.OperationsReceipt{}, apperror.New(apperror.KindInternal, "backend.operations.read_failed", err, nil)
 	}
@@ -202,7 +202,7 @@ func (s *OperationsApplicationService) Receipts(ctx context.Context, status oper
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	return s.repository.ListOperationsReceipts(ctx, operationsmodel.OperationsScope{WorkspaceID: principal.WorkspaceID}, status, limit)
+	return s.repository.ListOperationsReceipts(ctx, operationsmodel.OperationsScope{TenantID: principal.TenantID}, status, limit)
 }
 
 func (s *OperationsApplicationService) SearchReceipts(ctx context.Context, filter operationsmodel.OperationsReceiptFilter, principal principalmodel.Principal) (operationsmodel.OperationsReceiptPage, error) {
@@ -213,7 +213,7 @@ func (s *OperationsApplicationService) SearchReceipts(ctx context.Context, filte
 	if err := validateOperationsReceiptFilter(filter); err != nil {
 		return operationsmodel.OperationsReceiptPage{}, err
 	}
-	page, err := s.repository.SearchOperationsReceipts(ctx, operationsmodel.OperationsScope{WorkspaceID: principal.WorkspaceID}, filter)
+	page, err := s.repository.SearchOperationsReceipts(ctx, operationsmodel.OperationsScope{TenantID: principal.TenantID}, filter)
 	if err != nil {
 		return operationsmodel.OperationsReceiptPage{}, apperror.New(apperror.KindInternal, "backend.operations.read_failed", err, nil)
 	}
@@ -365,8 +365,8 @@ func (s *OperationsApplicationService) ResetLegacyReceipt(ctx context.Context, p
 }
 
 func operationsAuthorize(principal principalmodel.Principal, permission string) error {
-	if _, err := principalmodel.NewWorkspaceID(principal.WorkspaceID); err != nil {
-		return apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", errors.New("workspace is required"), nil)
+	if _, err := principalmodel.NewTenantID(principal.TenantID); err != nil {
+		return apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", errors.New("tenant is required"), nil)
 	}
 	if !principal.Known || strings.TrimSpace(principal.UserID) == "" {
 		return apperror.New(apperror.KindForbidden, "auth.permission_denied", nil, nil)

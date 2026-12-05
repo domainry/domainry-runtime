@@ -142,7 +142,7 @@ func GuardColumn(indexName string) string {
 }
 
 func ConditionalUniqueFields(policy recordvalidation.RecordConditionalUniquePolicy) []string {
-	return append([]string{"workspace_id"}, policy.Fields...)
+	return append([]string{"tenant_id"}, policy.Fields...)
 }
 
 func ConditionalUniqueCondition(renderer query.Renderer, policy recordvalidation.RecordConditionalUniquePolicy) string {

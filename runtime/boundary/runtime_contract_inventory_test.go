@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-var emptyWorkspaceComparisonPattern = regexp.MustCompile(`(?:==|!=)\s*""`)
+var emptyTenantComparisonPattern = regexp.MustCompile(`(?:==|!=)\s*""`)
 
 func TestRuntimeGeneratedIdempotencyInventoryIsCurrent(t *testing.T) {
 	repositoryRoot := filepath.Clean(filepath.Join(runtimeRoot(t), ".."))
@@ -25,25 +25,25 @@ func TestRuntimeGeneratedIdempotencyInventoryIsCurrent(t *testing.T) {
 	}
 }
 
-// TestRuntimeWorkspaceFallbackReviewBaseline makes every production-code
-// workspace fallback candidate a reviewed, line-content-bound decision. New or
+// TestRuntimeTenantFallbackReviewBaseline makes every production-code
+// tenant fallback candidate a reviewed, line-content-bound decision. New or
 // changed candidates fail this boundary until the exact baseline is reviewed;
 // removing a fallback deliberately tightens the baseline.
-func TestRuntimeWorkspaceFallbackReviewBaseline(t *testing.T) {
+func TestRuntimeTenantFallbackReviewBaseline(t *testing.T) {
 	repositoryRoot := filepath.Clean(filepath.Join(runtimeRoot(t), ".."))
-	baselinePath := filepath.Join(repositoryRoot, "docs", "architecture", "runtime-workspace-fallback-review-baseline.txt")
+	baselinePath := filepath.Join(repositoryRoot, "docs", "architecture", "runtime-tenant-fallback-review-baseline.txt")
 	expectedRaw, err := os.ReadFile(baselinePath)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	expected := nonBlankSortedLines(string(expectedRaw))
-	actual := runtimeWorkspaceFallbackFindings(t, repositoryRoot)
+	actual := runtimeTenantFallbackFindings(t, repositoryRoot)
 	if strings.Join(actual, "\n") != strings.Join(expected, "\n") {
-		t.Fatalf("Runtime workspace fallback review baseline changed; remove the fallback or explicitly review this exact list:\n%s", strings.Join(actual, "\n"))
+		t.Fatalf("Runtime tenant fallback review baseline changed; remove the fallback or explicitly review this exact list:\n%s", strings.Join(actual, "\n"))
 	}
 }
 
-func runtimeWorkspaceFallbackFindings(t *testing.T, repositoryRoot string) []string {
+func runtimeTenantFallbackFindings(t *testing.T, repositoryRoot string) []string {
 	t.Helper()
 	findings := []string{}
 	for _, relativeRoot := range []string{"runtime/application", "runtime/infrastructure"} {
@@ -65,7 +65,7 @@ func runtimeWorkspaceFallbackFindings(t *testing.T, repositoryRoot string) []str
 			for scanner.Scan() {
 				line := strings.TrimSpace(scanner.Text())
 				lower := strings.ToLower(line)
-				if !strings.Contains(lower, "workspace") || (!emptyWorkspaceComparisonPattern.MatchString(line) && !strings.Contains(lower, `"default"`)) {
+				if !strings.Contains(lower, "tenant") || (!emptyTenantComparisonPattern.MatchString(line) && !strings.Contains(lower, `"default"`)) {
 					continue
 				}
 				digest := sha256.Sum256([]byte(line))

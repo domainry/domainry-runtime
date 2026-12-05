@@ -64,7 +64,7 @@ type executionTransactionalRepositoryEdgeStub struct {
 }
 
 func initializedActionExecutionPrincipal() principalmodel.Principal {
-	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary"}}
+	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary"}}
 }
 
 func (stub *executionTransactionalRepositoryEdgeStub) BeginExecutionTransaction(context.Context) (actioncontract.ActionExecutionTransaction, error) {
@@ -93,7 +93,7 @@ func TestActionExecutionRuntimeDecisionAndRepositoryEdges(t *testing.T) {
 			if err == nil || apperror.CodeOf(err) != test.wantCode {
 				t.Fatalf("error=%v code=%q", err, apperror.CodeOf(err))
 			}
-			if test.claimErr == nil && (stub.request.Execution.WorkspaceID != "workspace-primary" || stub.request.LeaseOwner == "" || stub.request.Execution.ObjectKey != "object") {
+			if test.claimErr == nil && (stub.request.Execution.TenantID != "tenant-primary" || stub.request.LeaseOwner == "" || stub.request.Execution.ObjectKey != "object") {
 				t.Fatalf("claim request=%#v", stub.request)
 			}
 		})
@@ -106,7 +106,7 @@ func TestActionExecutionRuntimeDecisionAndRepositoryEdges(t *testing.T) {
 
 func TestActionExecutionRuntimeAuditsFingerprintConflictWithoutMutatingReceipt(t *testing.T) {
 	stored := actionmodel.ActionBusinessExecution{
-		OperationID: "receipt-1", WorkspaceID: "workspace-primary", ObjectKey: "order", RecordID: "order-1",
+		OperationID: "receipt-1", TenantID: "tenant-primary", ObjectKey: "order", RecordID: "order-1",
 		ActionKey: "order.approve", RequestFingerprint: "original-fingerprint", Status: string(idempotency.StatusSucceeded),
 	}
 	repository := &executionRepositoryEdgeStub{claim: actionmodel.ActionExecutionClaimResult{Decision: idempotency.DecisionFingerprintConflict, Execution: stored}}
@@ -116,7 +116,7 @@ func TestActionExecutionRuntimeAuditsFingerprintConflictWithoutMutatingReceipt(t
 		captured = audit
 		return nil
 	})
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "user-1", RoleKey: "manager"}, RequestID: "request-1"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary", UserID: "user-1", RoleKey: "manager"}, RequestID: "request-1"}
 	_, claim, _, err := service.BeginRecord(t.Context(), "order", "order-1", "order.approve", "raw-idempotency-key", idempotency.FingerprintInput{Payload: map[string]any{"approved": false}}, principal)
 	if apperror.CodeOf(err) != idempotency.ErrorCodeKeyReused {
 		t.Fatalf("conflict err=%v", err)
@@ -349,8 +349,8 @@ func TestActionExecutionRuntimeValueHelpers(t *testing.T) {
 	if err := decodeExecutionResult(map[string]any{"value": 1}, make(chan int)); err == nil {
 		t.Fatal("invalid decode target accepted")
 	}
-	if actionWorkspaceID(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: " workspace "}}) != "workspace" || actionWorkspaceID(principalmodel.Principal{}) != "" {
-		t.Fatal("workspace normalization changed")
+	if actionTenantID(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: " tenant "}}) != "tenant" || actionTenantID(principalmodel.Principal{}) != "" {
+		t.Fatal("tenant normalization changed")
 	}
 	if apperror.CodeOf(executionServiceError("operation", backendSentinelError{})) != "backend.internal" {
 		t.Fatal("execution service error changed")

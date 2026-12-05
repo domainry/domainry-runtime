@@ -21,31 +21,31 @@ func (s dataExchangeSubjectLifecycle) subjects() (sdk.SubjectLifecycle, error) {
 	}
 	return binding.SubjectLifecycle(), nil
 }
-func (s dataExchangeSubjectLifecycle) PreviewSubject(ctx context.Context, workspace, subject string) (json.RawMessage, error) {
+func (s dataExchangeSubjectLifecycle) PreviewSubject(ctx context.Context, tenant, subject string) (json.RawMessage, error) {
 	binding, err := s.subjects()
 	if err != nil {
 		return nil, err
 	}
-	return binding.PreviewSubject(requestcontext.WithWorkspaceID(ctx, workspace), workspace, subject)
+	return binding.PreviewSubject(requestcontext.WithTenantID(ctx, tenant), tenant, subject)
 }
-func (s dataExchangeSubjectLifecycle) ExportSubjectForRequest(ctx context.Context, _ string, workspace, subject string) (json.RawMessage, error) {
+func (s dataExchangeSubjectLifecycle) ExportSubjectForRequest(ctx context.Context, _ string, tenant, subject string) (json.RawMessage, error) {
 	binding, err := s.subjects()
 	if err != nil {
 		return nil, err
 	}
-	return binding.ExportSubject(requestcontext.WithWorkspaceID(ctx, workspace), workspace, subject)
+	return binding.ExportSubject(requestcontext.WithTenantID(ctx, tenant), tenant, subject)
 }
 func (s dataExchangeSubjectLifecycle) EraseSubjectForRequest(context.Context, string, string, string, []lifecyclemodel.LegalHold) (json.RawMessage, error) {
 	return nil, fmt.Errorf("Data Exchange erasure requires a persisted plan")
 }
-func (s dataExchangeSubjectLifecycle) PrepareSubjectErasure(ctx context.Context, request, workspace, subject string) (json.RawMessage, error) {
+func (s dataExchangeSubjectLifecycle) PrepareSubjectErasure(ctx context.Context, request, tenant, subject string) (json.RawMessage, error) {
 	binding, err := s.subjects()
 	if err != nil {
 		return nil, err
 	}
-	return binding.PrepareSubjectErasure(requestcontext.WithWorkspaceID(ctx, workspace), sdk.SubjectErasureRequest{RequestID: request, WorkspaceID: workspace, SubjectID: subject})
+	return binding.PrepareSubjectErasure(requestcontext.WithTenantID(ctx, tenant), sdk.SubjectErasureRequest{RequestID: request, TenantID: tenant, SubjectID: subject})
 }
-func (s dataExchangeSubjectLifecycle) ErasePreparedSubject(ctx context.Context, request, workspace, subject string, plan json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+func (s dataExchangeSubjectLifecycle) ErasePreparedSubject(ctx context.Context, request, tenant, subject string, plan json.RawMessage, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
 	binding, err := s.subjects()
 	if err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func (s dataExchangeSubjectLifecycle) ErasePreparedSubject(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	return binding.ErasePreparedSubject(requestcontext.WithWorkspaceID(ctx, workspace), sdk.SubjectErasureRequest{RequestID: request, WorkspaceID: workspace, SubjectID: subject, LegalHolds: evidence}, plan)
+	return binding.ErasePreparedSubject(requestcontext.WithTenantID(ctx, tenant), sdk.SubjectErasureRequest{RequestID: request, TenantID: tenant, SubjectID: subject, LegalHolds: evidence}, plan)
 }
 
 var _ contract.SubjectExecutionHandler = dataExchangeSubjectLifecycle{}

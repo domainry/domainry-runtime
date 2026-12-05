@@ -33,7 +33,7 @@ func TestActionReadEffectAuthorizationUsesOnlyAuthorizationParentACL(t *testing.
 	effects := &definitionmodel.ActionEffectSet{Read: []definitionmodel.ActionObjectEffect{{ObjectKey: child.Key}}}
 	action.EffectSet = effects
 	original := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "support-agent"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "support-agent"}},
 		accessfixture.Bundle{
 			Permissions:  []string{action.Key},
 			DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: parent.Key, Action: "ingest_email", Scope: identitysdk.DataScopeOwner, Write: true}},
@@ -103,7 +103,7 @@ func TestActionWritableDependentReadPreservesCallerParentScope(t *testing.T) {
 	}
 	action.EffectSet = effects
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "support-agent"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "support-agent"}},
 		accessfixture.Bundle{
 			Permissions: []string{action.Key, parent.Key + ".read"},
 			DataPolicies: []accessfixture.DataPolicyFixture{

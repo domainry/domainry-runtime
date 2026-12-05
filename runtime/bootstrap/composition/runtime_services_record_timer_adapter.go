@@ -31,12 +31,12 @@ func executeRecordTimer(ctx context.Context, execution recordtimerapplication.Re
 		case "resume_node":
 			processID, _ := execution.Payload["process_id"].(string)
 			nodeID, _ := execution.Payload["node_id"].(string)
-			_, err := workflows.ResumeTimerNode(ctx, execution.WorkspaceID, processID, nodeID, principal)
+			_, err := workflows.ResumeTimerNode(ctx, execution.TenantID, processID, nodeID, principal)
 			return err
 		case "approval_deadline":
 			taskID, _ := execution.Payload["task_id"].(string)
 			phase, _ := execution.Payload["phase"].(string)
-			return workflows.ProcessApprovalDeadlineTimer(ctx, execution.WorkspaceID, taskID, phase, principal)
+			return workflows.ProcessApprovalDeadlineTimer(ctx, execution.TenantID, taskID, phase, principal)
 		default:
 			return fmt.Errorf("unsupported workflow timer target %q", execution.TargetKey)
 		}
@@ -44,14 +44,14 @@ func executeRecordTimer(ctx context.Context, execution recordtimerapplication.Re
 		executionPrincipal := principal.WithExactSystemCapabilities(execution.TargetKey)
 		if strings.TrimSpace(execution.WorkloadKey) != "" {
 			resolved, err := workflows.ResolveManagedWorkloadPrincipal(ctx, workflowapplication.ManagedWorkloadExecution{
-				WorkspaceID: execution.WorkspaceID, WorkloadKey: execution.WorkloadKey, DefinitionVersionID: execution.WorkloadDefinitionVersionID,
+				TenantID: execution.TenantID, WorkloadKey: execution.WorkloadKey, DefinitionVersionID: execution.WorkloadDefinitionVersionID,
 				DefinitionVersion: execution.WorkloadDefinitionVersion, RoleKey: execution.WorkloadRoleKey, ExecutionID: execution.TimerID,
 				SourceEventID: execution.TimerID, InitiatorSubjectID: execution.WorkloadInitiatorSubjectID, IdempotencyKey: execution.IdempotencyKey,
 			})
 			if err != nil {
 				return err
 			}
-			if strings.TrimSpace(resolved.WorkspaceID) != strings.TrimSpace(execution.WorkspaceID) || !resolved.HasPermission(execution.TargetKey) {
+			if strings.TrimSpace(resolved.TenantID) != strings.TrimSpace(execution.TenantID) || !resolved.HasPermission(execution.TargetKey) {
 				return apperror.New(apperror.KindForbidden, "backend.business_job.target_denied", nil, map[string]string{"action": execution.TargetKey})
 			}
 			resolved.RequestID = requestcontext.RequestIDOrNew(ctx)
@@ -79,7 +79,7 @@ var _ recordtimerapplication.TargetRuntime = recordTimerTargetRuntimeAdapter{}
 
 func newRecordTimerTargetRuntimeAdapter(s *runtimeAssembly) recordTimerTargetRuntimeAdapter {
 	return recordTimerTargetRuntimeAdapter{execute: func(ctx context.Context, execution recordtimerapplication.RecordTimerExecution, principal principalmodel.Principal) error {
-		principal.WorkspaceID = execution.WorkspaceID
+		principal.TenantID = execution.TenantID
 		switch execution.TargetType {
 		case "workflow":
 			if s.workflowApplicationService == nil {

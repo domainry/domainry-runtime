@@ -14,7 +14,7 @@ func (e typedHandlerExecution) Identity() ExecutionIdentity {
 	return ExecutionIdentity{ActionKey: e.actionKey, ObjectKey: "order", RecordID: "order-one"}
 }
 func (typedHandlerExecution) Principal() Principal  { return Principal{Known: true} }
-func (typedHandlerExecution) Workspace() Workspace  { return Workspace{ID: "workspace"} }
+func (typedHandlerExecution) Tenant() Tenant        { return Tenant{ID: "tenant"} }
 func (typedHandlerExecution) Phase() ExecutionPhase { return ExecutionPhasePrewrite }
 func (typedHandlerExecution) QueryRecords(context.Context, RecordQuery) (RecordQueryResult, error) {
 	return RecordQueryResult{}, nil

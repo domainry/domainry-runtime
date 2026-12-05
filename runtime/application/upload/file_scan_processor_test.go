@@ -61,7 +61,7 @@ func TestFileScanProcessorRecordsCleanEvidenceForExactPNG(t *testing.T) {
 	}
 	now := time.Date(2026, 9, 12, 9, 30, 0, 0, time.UTC)
 	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{
-		fileScanCandidate("file-1", "workspace-a", "image.png", "image/png", content),
+		fileScanCandidate("file-1", "tenant-a", "image.png", "image/png", content),
 	}}
 	blobs, err := blobstore.NewLocalStore(t.TempDir())
 	if err != nil {
@@ -85,7 +85,7 @@ func TestFileScanProcessorRecordsCleanEvidenceForExactPNG(t *testing.T) {
 func TestFileScanProcessorQuarantinesUnsafeContent(t *testing.T) {
 	content := []byte("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
 	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{
-		fileScanCandidate("file-unsafe", "workspace-a", "payload.txt", "text/plain", content),
+		fileScanCandidate("file-unsafe", "tenant-a", "payload.txt", "text/plain", content),
 	}}
 	blobs, err := blobstore.NewLocalStore(t.TempDir())
 	if err != nil {
@@ -108,7 +108,7 @@ func TestFileScanProcessorFailsWhenStoredContentIdentityChanged(t *testing.T) {
 	expected := []byte("expected")
 	actual := []byte("changed")
 	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{
-		fileScanCandidate("file-changed", "workspace-a", "data.json", "application/json", expected),
+		fileScanCandidate("file-changed", "tenant-a", "data.json", "application/json", expected),
 	}}
 	blobs, err := blobstore.NewLocalStore(t.TempDir())
 	if err != nil {
@@ -129,7 +129,7 @@ func TestFileScanProcessorFailsWhenStoredContentIdentityChanged(t *testing.T) {
 
 func TestFileScanProcessorKeepsPendingOnTransientScannerFailure(t *testing.T) {
 	content := []byte("content")
-	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{fileScanCandidate("file-1", "workspace-a", "ignored", "text/plain", content)}}
+	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{fileScanCandidate("file-1", "tenant-a", "ignored", "text/plain", content)}}
 	blobs, err := blobstore.NewLocalStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestFileScanProcessorKeepsPendingOnTransientScannerFailure(t *testing.T) {
 
 func TestFileScanProcessorDrainsScannerStreamBeforeIdentityVerification(t *testing.T) {
 	content := []byte("complete immutable content")
-	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{fileScanCandidate("file-1", "workspace-a", "ignored", "text/plain", content)}}
+	store := &durableFileScanStoreStub{pending: []lifecyclecontract.FileScanEvidence{fileScanCandidate("file-1", "tenant-a", "ignored", "text/plain", content)}}
 	blobs, err := blobstore.NewLocalStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -166,22 +166,22 @@ func TestFileScanProcessorDrainsScannerStreamBeforeIdentityVerification(t *testi
 	}
 }
 
-func fileScanCandidate(fileID, workspaceID, filename, contentType string, content []byte) lifecyclecontract.FileScanEvidence {
+func fileScanCandidate(fileID, tenantID, filename, contentType string, content []byte) lifecyclecontract.FileScanEvidence {
 	digest := sha256.Sum256(content)
 	return lifecyclecontract.FileScanEvidence{
-		ArtifactID: fileID, WorkspaceID: workspaceID, Filename: filename, ContentType: contentType,
+		ArtifactID: fileID, TenantID: tenantID, Filename: filename, ContentType: contentType,
 		SHA256: hex.EncodeToString(digest[:]), Size: int64(len(content)), Status: lifecyclecontract.FileScanPending,
 	}
 }
 
 func storeScanCandidate(t *testing.T, blobs runtimefile.BlobStore, candidate lifecyclecontract.FileScanEvidence, content []byte) lifecyclecontract.FileScanEvidence {
 	t.Helper()
-	staged, err := blobs.Stage(t.Context(), runtimefile.BlobStageRequest{WorkspaceID: candidate.WorkspaceID, StageID: candidate.ArtifactID, Content: strings.NewReader(string(content)), MaxBytes: int64(len(content)) + 1})
+	staged, err := blobs.Stage(t.Context(), runtimefile.BlobStageRequest{TenantID: candidate.TenantID, StageID: candidate.ArtifactID, Content: strings.NewReader(string(content)), MaxBytes: int64(len(content)) + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	candidate.Filename = staged.ContentSHA256 + "-" + candidate.ArtifactID + ".bin"
-	if _, err := blobs.Commit(t.Context(), runtimefile.BlobCommitRequest{WorkspaceID: candidate.WorkspaceID, StageKey: staged.BlobKey, BlobKey: candidate.Filename, ContentSHA256: staged.ContentSHA256, Size: staged.Size}); err != nil {
+	if _, err := blobs.Commit(t.Context(), runtimefile.BlobCommitRequest{TenantID: candidate.TenantID, StageKey: staged.BlobKey, BlobKey: candidate.Filename, ContentSHA256: staged.ContentSHA256, Size: staged.Size}); err != nil {
 		t.Fatal(err)
 	}
 	return candidate

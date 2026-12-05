@@ -59,7 +59,7 @@ func TestOperationsControlReplayReadAndTransitionFailures(t *testing.T) {
 		putChanged *bool
 		code       string
 	}{
-		{"authorization", 0, nil, nil, "backend.workspace_scope_required"},
+		{"authorization", 0, nil, nil, "backend.tenant_scope_required"},
 		{"start", 1, nil, nil, "backend.operations.transition_failed"},
 		{"put-error", 0, errOperationsControlProbe, nil, "backend.operations.control_revision_conflict"},
 		{"put-unchanged", 0, nil, boolPointer(false), "backend.operations.control_revision_conflict"},
@@ -72,7 +72,7 @@ func TestOperationsControlReplayReadAndTransitionFailures(t *testing.T) {
 			testPrincipal := principal
 			if test.name == "authorization" {
 				testPrincipal = operationsAdminPrincipal()
-				testPrincipal.WorkspaceID = ""
+				testPrincipal.TenantID = ""
 			}
 			if _, err := service.Set(t.Context(), request, "key", testPrincipal); apperror.CodeOf(err) != test.code {
 				t.Fatalf("err=%v", err)
@@ -179,7 +179,7 @@ func TestOperationsDeadLetterReplayOwnerAndTransitionFailures(t *testing.T) {
 		actErr error
 		code   string
 	}{
-		{"authorization", 0, nil, "backend.workspace_scope_required"},
+		{"authorization", 0, nil, "backend.tenant_scope_required"},
 		{"start", 1, nil, "backend.operations.transition_failed"},
 		{"owner", 0, errors.New("owner rejected"), ""},
 		{"finish", 2, nil, "backend.operations.finish_failed"},
@@ -191,7 +191,7 @@ func TestOperationsDeadLetterReplayOwnerAndTransitionFailures(t *testing.T) {
 			_ = service.RegisterDeadLetterOwner("owner", owner)
 			testPrincipal := principal
 			if test.name == "authorization" {
-				testPrincipal.WorkspaceID = ""
+				testPrincipal.TenantID = ""
 			}
 			_, err := service.ActOnDeadLetter(t.Context(), "owner", "a", "retry", request, "key", testPrincipal)
 			if test.name == "owner" {

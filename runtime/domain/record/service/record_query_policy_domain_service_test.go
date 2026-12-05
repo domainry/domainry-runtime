@@ -36,7 +36,7 @@ func TestQueryPolicyServiceObjectPermissionErrorsRemainStructured(t *testing.T) 
 func TestQueryPolicyServiceNormalizesExplicitListQuery(t *testing.T) {
 	service := NewRecordQueryPolicyDomainService(RecordQueryPolicyDependencies{})
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}, {Key: "owner_id", Type: "user"}}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1", WorkspaceID: "workspace-1"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1", TenantID: "tenant-1"}}, accessfixture.Bundle{
 		Permissions:  []string{"customer.read"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer", Scope: "all", Read: true}},
 	})
@@ -85,17 +85,17 @@ func TestQueryPolicyServiceAuthorizesCreateCandidateThroughPersistedRelationScop
 		}},
 		FieldKey: "warehouse_id", ValueSource: "literal", Values: []string{"warehouse-north"},
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Permissions:  []string{"reservation.read", "reservation.update"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "reservation", Read: true, Write: true, Predicate: predicate}},
 	})
 	called := false
 	service := NewRecordQueryPolicyDomainService(RecordQueryPolicyDependencies{
 		Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{reservation, order} },
-		CandidateScopeMatches: func(_ context.Context, workspaceID string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression) (bool, error) {
+		CandidateScopeMatches: func(_ context.Context, tenantID string, candidate recordmodel.Record, expression recordmodel.RecordScopeExpression) (bool, error) {
 			called = true
-			if workspaceID != "workspace-a" || candidate.Data["order_id"] != "order-north" || len(expression.Path) != 1 || !reflect.DeepEqual(expression.Values, []string{"warehouse-north"}) {
-				t.Fatalf("candidate scope workspace=%s candidate=%#v expression=%#v", workspaceID, candidate, expression)
+			if tenantID != "tenant-a" || candidate.Data["order_id"] != "order-north" || len(expression.Path) != 1 || !reflect.DeepEqual(expression.Values, []string{"warehouse-north"}) {
+				t.Fatalf("candidate scope tenant=%s candidate=%#v expression=%#v", tenantID, candidate, expression)
 			}
 			return true, nil
 		},

@@ -12,7 +12,7 @@ func bootstrapTestConfig(t *testing.T) config.Config {
 	t.Helper()
 	return config.Config{
 		AppLocale:             "en-US",
-		IdentityWorkspaceID:   "workspace-primary",
+		IdentityTenantID:      "tenant-primary",
 		IdentityAudience:      "domainry-runtime",
 		DatabaseDriver:        "sqlite",
 		DBPath:                filepath.Join(t.TempDir(), "runtime.db"),

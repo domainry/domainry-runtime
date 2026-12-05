@@ -25,7 +25,7 @@ func TestCandidateScopeMatchesRemainingBooleanBranches(t *testing.T) {
 		{Operator: "not"},
 		{Operator: "not", Children: []recordmodel.RecordScopeExpression{direct("record_id", "record-1"), direct("record_id", "record-2")}},
 	} {
-		if _, err := CandidateScopeMatches(store, "workspace-a", candidate, expression, lookup); err == nil {
+		if _, err := CandidateScopeMatches(store, "tenant-a", candidate, expression, lookup); err == nil {
 			t.Fatalf("expected invalid boolean shape for %#v", expression)
 		}
 	}
@@ -37,7 +37,7 @@ func TestCandidateScopeMatchesRemainingBooleanBranches(t *testing.T) {
 			direct("record_id", "record-1"),
 		},
 	}
-	if _, err := CandidateScopeMatches(store, "workspace-a", candidate, andError, lookup); err == nil {
+	if _, err := CandidateScopeMatches(store, "tenant-a", candidate, andError, lookup); err == nil {
 		t.Fatal("expected nested and child error")
 	}
 
@@ -48,7 +48,7 @@ func TestCandidateScopeMatchesRemainingBooleanBranches(t *testing.T) {
 			direct("record_id", "record-1"),
 		},
 	}
-	if _, err := CandidateScopeMatches(store, "workspace-a", candidate, orError, lookup); err == nil {
+	if _, err := CandidateScopeMatches(store, "tenant-a", candidate, orError, lookup); err == nil {
 		t.Fatal("expected nested or child error")
 	}
 	orMatch := recordmodel.RecordScopeExpression{
@@ -58,7 +58,7 @@ func TestCandidateScopeMatchesRemainingBooleanBranches(t *testing.T) {
 			direct("record_id", "record-1"),
 		},
 	}
-	if matched, err := CandidateScopeMatches(store, "workspace-a", candidate, orMatch, lookup); err != nil || !matched {
+	if matched, err := CandidateScopeMatches(store, "tenant-a", candidate, orMatch, lookup); err != nil || !matched {
 		t.Fatalf("or match=%v err=%v", matched, err)
 	}
 	orMiss := recordmodel.RecordScopeExpression{
@@ -68,7 +68,7 @@ func TestCandidateScopeMatchesRemainingBooleanBranches(t *testing.T) {
 			direct("record_id", "missing-2"),
 		},
 	}
-	if matched, err := CandidateScopeMatches(store, "workspace-a", candidate, orMiss, lookup); err != nil || matched {
+	if matched, err := CandidateScopeMatches(store, "tenant-a", candidate, orMiss, lookup); err != nil || matched {
 		t.Fatalf("or miss=%v err=%v", matched, err)
 	}
 	notMatch := recordmodel.RecordScopeExpression{
@@ -77,13 +77,13 @@ func TestCandidateScopeMatchesRemainingBooleanBranches(t *testing.T) {
 			direct("record_id", "record-1"),
 		},
 	}
-	if matched, err := CandidateScopeMatches(store, "workspace-a", candidate, notMatch, lookup); err != nil || matched {
+	if matched, err := CandidateScopeMatches(store, "tenant-a", candidate, notMatch, lookup); err != nil || matched {
 		t.Fatalf("not match=%v err=%v", matched, err)
 	}
-	if matched, err := CandidateScopeMatches(store, "workspace-a", candidate, direct("record_id", "record-1"), lookup); err != nil || !matched {
+	if matched, err := CandidateScopeMatches(store, "tenant-a", candidate, direct("record_id", "record-1"), lookup); err != nil || !matched {
 		t.Fatalf("direct id match=%v err=%v", matched, err)
 	}
-	if _, err := CandidateScopeMatches(store, "workspace-a", candidate, unsupported, lookup); err == nil {
+	if _, err := CandidateScopeMatches(store, "tenant-a", candidate, unsupported, lookup); err == nil {
 		t.Fatal("expected unsupported candidate scope operator")
 	}
 }
@@ -108,7 +108,7 @@ func TestCandidateRelationScopeMatchesRemainingFailureBranches(t *testing.T) {
 	empty := leaf([]recordmodel.RecordScopePathSegment{forward})
 	empty.Values = nil
 	called := false
-	if matched, err := CandidateScopeMatches(store, "workspace-a", candidate, empty, func(string, ...any) (bool, error) {
+	if matched, err := CandidateScopeMatches(store, "tenant-a", candidate, empty, func(string, ...any) (bool, error) {
 		called = true
 		return true, nil
 	}); err != nil || matched || called {
@@ -119,7 +119,7 @@ func TestCandidateRelationScopeMatchesRemainingFailureBranches(t *testing.T) {
 		Direction:       "sideways",
 		TargetObjectKey: "account",
 	}})
-	if _, err := CandidateScopeMatches(store, "workspace-a", candidate, invalid, nil); err == nil || !strings.Contains(err.Error(), "unsupported compiled relation direction") {
+	if _, err := CandidateScopeMatches(store, "tenant-a", candidate, invalid, nil); err == nil || !strings.Contains(err.Error(), "unsupported compiled relation direction") {
 		t.Fatalf("invalid direction err=%v", err)
 	}
 
@@ -130,7 +130,7 @@ func TestCandidateRelationScopeMatchesRemainingFailureBranches(t *testing.T) {
 			candidate.Data["account_id"] = relationID
 		}
 		called = false
-		if matched, err := CandidateScopeMatches(store, "workspace-a", candidate, leaf([]recordmodel.RecordScopePathSegment{forward}), func(string, ...any) (bool, error) {
+		if matched, err := CandidateScopeMatches(store, "tenant-a", candidate, leaf([]recordmodel.RecordScopePathSegment{forward}), func(string, ...any) (bool, error) {
 			called = true
 			return true, nil
 		}); err != nil || matched || called {
@@ -147,12 +147,12 @@ func TestCandidateRelationScopeMatchesRemainingFailureBranches(t *testing.T) {
 		},
 	})
 	candidate.Data["account_id"] = "account-1"
-	if _, err := CandidateScopeMatches(store, "workspace-a", candidate, invalidInner, nil); err == nil {
+	if _, err := CandidateScopeMatches(store, "tenant-a", candidate, invalidInner, nil); err == nil {
 		t.Fatal("expected invalid inner relation direction")
 	}
 
 	wantLookupErr := errors.New("candidate lookup unavailable")
-	if _, err := CandidateScopeMatches(store, "workspace-a", candidate, leaf([]recordmodel.RecordScopePathSegment{forward}), func(string, ...any) (bool, error) {
+	if _, err := CandidateScopeMatches(store, "tenant-a", candidate, leaf([]recordmodel.RecordScopePathSegment{forward}), func(string, ...any) (bool, error) {
 		return false, wantLookupErr
 	}); !errors.Is(err, wantLookupErr) {
 		t.Fatalf("lookup error=%v", err)

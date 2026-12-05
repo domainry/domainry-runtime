@@ -227,7 +227,7 @@ func (host monitoringModuleHost) ExecuteControl(ctx context.Context, request mon
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorUnavailable, errors.New("Monitoring control declaration does not match Runtime Operations"))
 	}
 	identityPrincipal, ok := identitysdk.PrincipalFromContext(ctx)
-	if !ok || !identityPrincipal.Known || strings.TrimSpace(identityPrincipal.WorkspaceID) != principal.WorkspaceID || strings.TrimSpace(identityPrincipal.UserID) != principal.SubjectID ||
+	if !ok || !identityPrincipal.Known || strings.TrimSpace(identityPrincipal.TenantID) != principal.TenantID || strings.TrimSpace(identityPrincipal.UserID) != principal.SubjectID ||
 		(principal.AuthorizationRevision != "" && strings.TrimSpace(identityPrincipal.AuthorizationRevision) != principal.AuthorizationRevision) {
 		return monitoringcontract.ControlReceipt{}, monitoringcontract.NewControlError(monitoringcontract.ControlErrorDenied, nil)
 	}
@@ -339,7 +339,7 @@ func controlAuditRequest(event string, request monitoringcontract.ControlRequest
 		CausationID: principal.RequestID, Family: auditcontract.EventFamilyRuntimeOperations, Event: event,
 		ObjectKey: request.Control, RecordID: request.ResourceID,
 		Actor: auditcontract.Actor{
-			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
+			TenantID: principal.TenantID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
 			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
 		},
 		Summary: summary, Metadata: metadata,
@@ -375,7 +375,7 @@ func controlVerificationAuditRequest(request monitoringcontract.ControlRequest, 
 		Family: auditcontract.EventFamilyRuntimeOperations, Event: "monitoring.control.verification_observed",
 		ObjectKey: request.Control, RecordID: request.ResourceID,
 		Actor: auditcontract.Actor{
-			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
+			TenantID: principal.TenantID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
 			Kind: "human", RequestID: receipt.OperationID, AuthorizationRevision: principal.AuthorizationRevision,
 		},
 		Summary: "Observed source-owned Monitoring recovery verification", Metadata: metadata,
@@ -394,12 +394,12 @@ func controlVerificationAuditIdempotencyKey(request monitoringcontract.ControlRe
 	}
 	payload, _ := json.Marshal(struct {
 		Request        monitoringcontract.ControlRequest `json:"request"`
-		WorkspaceID    string                            `json:"workspace_id"`
+		TenantID       string                            `json:"tenant_id"`
 		SubjectID      string                            `json:"subject_id"`
 		IdempotencyKey string                            `json:"idempotency_key"`
 		OperationID    string                            `json:"operation_id"`
 		Evidence       evidence                          `json:"evidence"`
-	}{Request: request, WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, IdempotencyKey: idempotencyKey, OperationID: receipt.OperationID, Evidence: value})
+	}{Request: request, TenantID: principal.TenantID, SubjectID: principal.SubjectID, IdempotencyKey: idempotencyKey, OperationID: receipt.OperationID, Evidence: value})
 	digest := sha256.Sum256(payload)
 	return "monitoring-control-verification:" + hex.EncodeToString(digest[:])
 }
@@ -463,7 +463,7 @@ func traceDetailAuditRequest(request monitoringcontract.TraceDetailRequest, prin
 		Family: auditcontract.EventFamilyRuntimeOperations, Event: "monitoring.trace_detail.viewed",
 		ObjectKey: "monitoring.trace_detail", RecordID: request.OwnerExecutionID,
 		Actor: auditcontract.Actor{
-			WorkspaceID: principal.WorkspaceID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
+			TenantID: principal.TenantID, SubjectID: principal.SubjectID, RoleKey: principal.RoleKey,
 			Kind: "human", RequestID: principal.RequestID, AuthorizationRevision: principal.AuthorizationRevision,
 		},
 		Summary: "Viewed Owner-redacted sensitive trace detail", Metadata: metadata,

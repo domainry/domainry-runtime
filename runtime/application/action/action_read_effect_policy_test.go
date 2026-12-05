@@ -13,7 +13,7 @@ import (
 
 func TestActionReadOnlyReferencePreservesCallerAccessWithoutWideningWrites(t *testing.T) {
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: "workspace", UserID: "member-user",
+		Known: true, TenantID: "tenant", UserID: "member-user",
 	}}, accessfixture.Bundle{
 		Permissions: []string{"member.self_enroll", "member.read", "store.read"},
 		DataPolicies: append(

@@ -140,7 +140,7 @@ func (s *MutationPlannerApplicationService) planCanonical(ctx context.Context, p
 		requestID = requestcontext.NewRequestID()
 	}
 	mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-		WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, RoleKey: principal.RoleKey,
+		TenantID: principal.TenantID, ActorID: principal.UserID, RoleKey: principal.RoleKey,
 		Permissions: principal.PermissionKeys(),
 		Source:      invocation.Source, ActionKey: invocation.ActionKey, WorkflowKey: invocation.WorkflowKey,
 		AutomationKey: invocation.AutomationKey, RequestID: requestID, IdempotencyKey: invocation.IdempotencyKey,

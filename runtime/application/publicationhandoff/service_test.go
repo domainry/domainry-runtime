@@ -110,17 +110,17 @@ func TestWorkerContinuesProducerTraceAndStripsTelemetryPayload(t *testing.T) {
 	producerSpanContext := producerSpan.SpanContext()
 	payload := telemetry.EnsureAsyncPayload(producerContext, map[string]any{"subject": "hello"})
 	producerSpan.End()
-	traceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID("workspace-primary", "message-linked")
+	traceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID("tenant-primary", "message-linked")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{
-		MessageID: "message-linked", TraceExecutionID: traceExecutionID, DedupKey: "dedup-linked", WorkspaceID: "workspace-primary", ConnectorKey: "email", Operation: "send", Payload: payload, Status: "queued",
+		MessageID: "message-linked", TraceExecutionID: traceExecutionID, DedupKey: "dedup-linked", TenantID: "tenant-primary", ConnectorKey: "email", Operation: "send", Payload: payload, Status: "queued",
 	}}}
 	delivery := &deliveryProbe{}
 	service := NewPublicationHandoffApplicationService(Dependencies{Repository: &repository.publicationRepositoryProbe, WorkerRepository: repository, Delivery: delivery})
-	if _, err = service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-linked"}); err != nil {
+	if _, err = service.process(t.Context(), Locator{TenantID: "tenant-primary", MessageID: "message-linked"}); err != nil {
 		t.Fatal(err)
 	}
 	if !delivery.spanContext.IsValid() || delivery.spanContext.TraceID() != producerSpanContext.TraceID() || delivery.ownerExecutionID != "workflow-1" {
@@ -145,7 +145,7 @@ func TestWorkerContinuesProducerTraceAndStripsTelemetryPayload(t *testing.T) {
 	if attributes["domainry.owner"] != "runtime" || attributes["domainry.operation.key"] != monitoringmodel.RuntimePublicationExecuteOperation || attributes["domainry.execution_id"] != traceExecutionID || attributes["domainry.content.reference"] != monitoringmodel.RuntimePublicationContentReference(traceExecutionID) || attributes["domainry.attempt"] != int64(1) || attributes["domainry.outcome"] != "accepted" {
 		t.Fatalf("worker attributes=%v", attributes)
 	}
-	for _, forbidden := range []string{"workspace-primary", "message-linked", "dedup-linked", "email", "send", "hello"} {
+	for _, forbidden := range []string{"tenant-primary", "message-linked", "dedup-linked", "email", "send", "hello"} {
 		for key, value := range attributes {
 			if strings.Contains(key, forbidden) || strings.Contains(fmt.Sprint(value), forbidden) {
 				t.Fatalf("private value %q escaped into span: %v", forbidden, attributes)
@@ -160,7 +160,7 @@ func (*deliveryProbe) Query(context.Context, string) (integrationsdk.DeliveryRec
 func TestAcceptPersistsRuntimePublicationWithoutCallingOwner(t *testing.T) {
 	repository := &publicationRepositoryProbe{}
 	service := NewPublicationHandoffApplicationService(Dependencies{Repository: repository})
-	receipt, err := service.Accept(t.Context(), integrationsdk.DeliveryRequest{MessageID: "message-1", DeduplicationKey: "dedup-1", WorkspaceID: "workspace-primary", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send", Payload: json.RawMessage(`{"subject":"hello"}`)}, "scheduler")
+	receipt, err := service.Accept(t.Context(), integrationsdk.DeliveryRequest{MessageID: "message-1", DeduplicationKey: "dedup-1", TenantID: "tenant-primary", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send", Payload: json.RawMessage(`{"subject":"hello"}`)}, "scheduler")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,10 +184,10 @@ func TestDurableIntentValidationStopsAtRuntimeEnvelope(t *testing.T) {
 }
 
 func TestWorkerHandsStableIdentityToIntegrationOwner(t *testing.T) {
-	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{MessageID: "message-1", DedupKey: "dedup-1", WorkspaceID: "workspace-primary", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send", Payload: map[string]any{"subject": "hello"}, Status: "queued"}}}
+	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{MessageID: "message-1", DedupKey: "dedup-1", TenantID: "tenant-primary", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send", Payload: map[string]any{"subject": "hello"}, Status: "queued"}}}
 	delivery := &deliveryProbe{}
 	service := NewPublicationHandoffApplicationService(Dependencies{Repository: &repository.publicationRepositoryProbe, WorkerRepository: repository, Delivery: delivery})
-	if _, err := service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-1"}); err != nil {
+	if _, err := service.process(t.Context(), Locator{TenantID: "tenant-primary", MessageID: "message-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if delivery.request.MessageID != "message-1" || delivery.request.DeduplicationKey != "dedup-1" {
@@ -205,10 +205,10 @@ func (c publicationClock) Now() time.Time { return c.now }
 func TestPublicationWorkerMetricsUseOwnerIdentity(t *testing.T) {
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 	repository := &publicationWorkerProbe{
-		publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{MessageID: "message-metrics", DedupKey: "dedup-metrics", WorkspaceID: "workspace-primary", ConnectorKey: "email", Operation: "send", Payload: map[string]any{"subject": "hello"}, Status: "queued"}},
+		publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{MessageID: "message-metrics", DedupKey: "dedup-metrics", TenantID: "tenant-primary", ConnectorKey: "email", Operation: "send", Payload: map[string]any{"subject": "hello"}, Status: "queued"}},
 		due: []publicationmodel.Message{
-			{MessageID: "message-metrics", WorkspaceID: "workspace-primary", CreatedAt: now.Add(-30 * time.Second).Format(time.RFC3339Nano)},
-			{MessageID: "message-newer", WorkspaceID: "workspace-primary", CreatedAt: now.Add(-5 * time.Second).Format(time.RFC3339Nano)},
+			{MessageID: "message-metrics", TenantID: "tenant-primary", CreatedAt: now.Add(-30 * time.Second).Format(time.RFC3339Nano)},
+			{MessageID: "message-newer", TenantID: "tenant-primary", CreatedAt: now.Add(-5 * time.Second).Format(time.RFC3339Nano)},
 		},
 	}
 	service := NewPublicationHandoffApplicationService(Dependencies{
@@ -219,7 +219,7 @@ func TestPublicationWorkerMetricsUseOwnerIdentity(t *testing.T) {
 	if err != nil || len(locators) != 2 {
 		t.Fatalf("recover locators=%+v err=%v", locators, err)
 	}
-	if _, err = service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-metrics"}); err != nil {
+	if _, err = service.process(t.Context(), Locator{TenantID: "tenant-primary", MessageID: "message-metrics"}); err != nil {
 		t.Fatal(err)
 	}
 	metrics := workerplatform.OpenMetrics(t.Context())
@@ -242,9 +242,9 @@ func TestPublicationWorkerRecordsRetryAttemptByOwner(t *testing.T) {
 	previous := zap.L()
 	zap.ReplaceGlobals(zap.New(core))
 	t.Cleanup(func() { zap.ReplaceGlobals(previous) })
-	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{MessageID: "message-retry-metrics", WorkspaceID: "workspace-primary", ConnectorKey: "email", Operation: "send", Payload: map[string]any{}, Status: "queued"}}}
+	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{MessageID: "message-retry-metrics", TenantID: "tenant-primary", ConnectorKey: "email", Operation: "send", Payload: map[string]any{}, Status: "queued"}}}
 	service := NewPublicationHandoffApplicationService(Dependencies{Repository: &repository.publicationRepositoryProbe, WorkerRepository: repository, Delivery: &deliveryProbe{err: errors.New("provider unavailable")}})
-	if _, err := service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-retry-metrics"}); err == nil {
+	if _, err := service.process(t.Context(), Locator{TenantID: "tenant-primary", MessageID: "message-retry-metrics"}); err == nil {
 		t.Fatal("retry attempt unexpectedly succeeded")
 	}
 	if !repository.retryScheduled || repository.retryDelaySeconds <= 0 || repository.status == "dead_letter" {
@@ -266,14 +266,14 @@ func TestPublicationWorkerMovesTenthFailureToDeadLetter(t *testing.T) {
 	zap.ReplaceGlobals(zap.New(core))
 	t.Cleanup(func() { zap.ReplaceGlobals(previous) })
 	repository := &publicationWorkerProbe{publicationRepositoryProbe: publicationRepositoryProbe{inserted: publicationmodel.Message{
-		MessageID: "message-dead-letter", WorkspaceID: "workspace-primary", ConnectorKey: "__automation__", Operation: "rule",
+		MessageID: "message-dead-letter", TenantID: "tenant-primary", ConnectorKey: "__automation__", Operation: "rule",
 		Payload: map[string]any{}, Status: "queued", AttemptCount: maxHandoffAttempts,
 	}}}
 	service := NewPublicationHandoffApplicationService(Dependencies{
 		Repository: &repository.publicationRepositoryProbe, WorkerRepository: repository,
 		Delivery: &deliveryProbe{err: errors.New("automation execution failed")},
 	})
-	message, err := service.process(t.Context(), Locator{WorkspaceID: "workspace-primary", MessageID: "message-dead-letter"})
+	message, err := service.process(t.Context(), Locator{TenantID: "tenant-primary", MessageID: "message-dead-letter"})
 	if err != nil {
 		t.Fatal(err)
 	}

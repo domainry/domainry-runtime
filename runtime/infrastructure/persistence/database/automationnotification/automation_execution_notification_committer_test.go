@@ -240,14 +240,14 @@ func openAutomationNotificationStore(t *testing.T) *database.RuntimeStore {
 
 func automationNotificationExecution(id string) automationmodel.AutomationRuleExecution {
 	return automationmodel.AutomationRuleExecution{
-		RunID: id, WorkspaceID: "workspace-a", RuleKey: "sync-order", ObjectKey: "order", RecordID: "order-1",
+		RunID: id, TenantID: "tenant-a", RuleKey: "sync-order", ObjectKey: "order", RecordID: "order-1",
 		Phase: "after", Operation: "update", Status: "succeeded", ActorID: "user-1", Candidate: map[string]any{}, Trace: map[string]any{},
 	}
 }
 
 func automationNotificationEvent(id, sourceID string) notificationmodel.NotificationEvent {
 	return notificationmodel.NotificationEvent{
-		EventID: id, WorkspaceID: "workspace-a", Source: "automation", SourceEventID: sourceID, EventType: "automation.execution.completed",
+		EventID: id, TenantID: "tenant-a", Source: "automation", SourceEventID: sourceID, EventType: "automation.execution.completed",
 		Category: "automation", Severity: "info", RecipientUserIDs: []string{"user-1"},
 		SubjectType: "automation_rule", SubjectID: "sync-order", OccurredAt: "2026-07-28T01:00:00Z", Status: "queued",
 		CreatedAt: "2026-07-28T01:00:00Z", UpdatedAt: "2026-07-28T01:00:00Z",
@@ -257,7 +257,7 @@ func automationNotificationEvent(id, sourceID string) notificationmodel.Notifica
 func assertAutomationNotificationCounts(t *testing.T, store *database.RuntimeStore, executionID string, wantExecutions, wantEvents int) {
 	t.Helper()
 	var executions, events int
-	if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+store.TableIdentifier("_automation_runs")+" WHERE "+store.Identifier("workspace_id")+" = "+store.Placeholder(1)+" AND "+store.Identifier("run_kind")+" = "+store.Placeholder(2)+" AND "+store.Identifier("run_id")+" = "+store.Placeholder(3), "workspace-a", "rule", executionID).Scan(&executions); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+store.TableIdentifier("_automation_runs")+" WHERE "+store.Identifier("tenant_id")+" = "+store.Placeholder(1)+" AND "+store.Identifier("run_kind")+" = "+store.Placeholder(2)+" AND "+store.Identifier("run_id")+" = "+store.Placeholder(3), "tenant-a", "rule", executionID).Scan(&executions); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+store.TableIdentifier("_notification_events")).Scan(&events); err != nil {

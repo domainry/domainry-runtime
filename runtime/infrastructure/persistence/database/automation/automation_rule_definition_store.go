@@ -45,33 +45,33 @@ func (s AutomationRuleDefinitionStore) validate() error {
 	return nil
 }
 
-func (s AutomationRuleDefinitionStore) Get(ctx context.Context, workspaceID, ruleKey string) (automationmodel.AutomationRuleDefinition, bool, error) {
+func (s AutomationRuleDefinitionStore) Get(ctx context.Context, tenantID, ruleKey string) (automationmodel.AutomationRuleDefinition, bool, error) {
 	if err := s.validate(); err != nil {
 		return automationmodel.AutomationRuleDefinition{}, false, err
 	}
-	metadata, found, err := s.definitions.Get(ctx, metadatasdk.DefinitionOwnerAutomation, automationRuleDefinitionKind, automationRuleDefinitionResourceKey(workspaceID, ruleKey))
+	metadata, found, err := s.definitions.Get(ctx, metadatasdk.DefinitionOwnerAutomation, automationRuleDefinitionKind, automationRuleDefinitionResourceKey(tenantID, ruleKey))
 	if err != nil || !found {
 		return automationmodel.AutomationRuleDefinition{}, found, err
 	}
-	definition, err := decodeAutomationRuleDefinition(metadata, workspaceID, ruleKey)
+	definition, err := decodeAutomationRuleDefinition(metadata, tenantID, ruleKey)
 	return definition, err == nil, err
 }
 
-func (s AutomationRuleDefinitionStore) List(ctx context.Context, workspaceID string) ([]automationmodel.AutomationRuleDefinition, error) {
+func (s AutomationRuleDefinitionStore) List(ctx context.Context, tenantID string) ([]automationmodel.AutomationRuleDefinition, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	workspaceID = strings.TrimSpace(workspaceID)
-	if workspaceID == "" {
-		return nil, fmt.Errorf("Automation workspace is required")
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return nil, fmt.Errorf("Automation tenant is required")
 	}
-	items, err := s.definitions.List(ctx, metadatasdk.DefinitionQuery{Owner: metadatasdk.DefinitionOwnerAutomation, ResourceType: automationRuleDefinitionKind, SourceID: workspaceID})
+	items, err := s.definitions.List(ctx, metadatasdk.DefinitionQuery{Owner: metadatasdk.DefinitionOwnerAutomation, ResourceType: automationRuleDefinitionKind, SourceID: tenantID})
 	if err != nil {
 		return nil, err
 	}
 	result := make([]automationmodel.AutomationRuleDefinition, 0, len(items))
 	for _, item := range items {
-		definition, err := decodeAutomationRuleDefinition(item, workspaceID, "")
+		definition, err := decodeAutomationRuleDefinition(item, tenantID, "")
 		if err != nil {
 			return nil, err
 		}
@@ -85,18 +85,18 @@ func (s AutomationRuleDefinitionStore) Put(ctx context.Context, next automationm
 	if err := s.validate(); err != nil {
 		return automationmodel.AutomationRuleDefinition{}, false, err
 	}
-	workspaceID, ruleKey := strings.TrimSpace(next.WorkspaceID), strings.TrimSpace(next.RuleKey)
-	if workspaceID == "" || ruleKey == "" || expectedRevision < 0 {
-		return automationmodel.AutomationRuleDefinition{}, false, fmt.Errorf("Automation workspace, rule key and non-negative expected revision are required")
+	tenantID, ruleKey := strings.TrimSpace(next.TenantID), strings.TrimSpace(next.RuleKey)
+	if tenantID == "" || ruleKey == "" || expectedRevision < 0 {
+		return automationmodel.AutomationRuleDefinition{}, false, fmt.Errorf("Automation tenant, rule key and non-negative expected revision are required")
 	}
-	resourceKey := automationRuleDefinitionResourceKey(workspaceID, ruleKey)
+	resourceKey := automationRuleDefinitionResourceKey(tenantID, ruleKey)
 	current, found, err := s.definitions.Get(ctx, metadatasdk.DefinitionOwnerAutomation, automationRuleDefinitionKind, resourceKey)
 	if err != nil {
 		return automationmodel.AutomationRuleDefinition{}, false, err
 	}
 	expectedVersionID := metadatasdk.DefinitionNoCurrentVersion
 	if found {
-		stored, decodeErr := decodeAutomationRuleDefinition(current, workspaceID, ruleKey)
+		stored, decodeErr := decodeAutomationRuleDefinition(current, tenantID, ruleKey)
 		if decodeErr != nil {
 			return automationmodel.AutomationRuleDefinition{}, false, decodeErr
 		}
@@ -107,7 +107,7 @@ func (s AutomationRuleDefinitionStore) Put(ctx context.Context, next automationm
 	} else if expectedRevision != 0 {
 		return automationmodel.AutomationRuleDefinition{}, false, nil
 	}
-	next.WorkspaceID, next.RuleKey, next.Revision = workspaceID, ruleKey, expectedRevision+1
+	next.TenantID, next.RuleKey, next.Revision = tenantID, ruleKey, expectedRevision+1
 	payload, hash, err := automationRuleDefinitionPayload(next)
 	if err != nil {
 		return automationmodel.AutomationRuleDefinition{}, false, err
@@ -116,12 +116,12 @@ func (s AutomationRuleDefinitionStore) Put(ctx context.Context, next automationm
 		Owner: metadatasdk.DefinitionOwnerAutomation, ResourceType: automationRuleDefinitionKind, ResourceKey: resourceKey,
 		ExpectedCurrentVersionID: expectedVersionID, SchemaVersion: automationRuleDefinitionContractVersion + ":" + hash, SchemaHash: hash,
 		ObjectKey: ruleKey, Name: automationRuleDefinitionName(next), Payload: payload,
-		SourceKind: automationRuleDefinitionSourceKind, SourceID: workspaceID, PublishedBy: next.UpdatedBy,
+		SourceKind: automationRuleDefinitionSourceKind, SourceID: tenantID, PublishedBy: next.UpdatedBy,
 	})
 	if err != nil {
 		var metadataErr *metadatasdk.Error
 		if errors.As(err, &metadataErr) && metadataErr.Kind == metadatasdk.ErrorKindConflict {
-			latest, _, loadErr := s.Get(ctx, workspaceID, ruleKey)
+			latest, _, loadErr := s.Get(ctx, tenantID, ruleKey)
 			return latest, false, loadErr
 		}
 		return automationmodel.AutomationRuleDefinition{}, false, err
@@ -129,17 +129,17 @@ func (s AutomationRuleDefinitionStore) Put(ctx context.Context, next automationm
 	return next, true, nil
 }
 
-func decodeAutomationRuleDefinition(metadata metadatasdk.Definition, workspaceID, ruleKey string) (automationmodel.AutomationRuleDefinition, error) {
+func decodeAutomationRuleDefinition(metadata metadatasdk.Definition, tenantID, ruleKey string) (automationmodel.AutomationRuleDefinition, error) {
 	var state automationRuleDefinitionState
 	if err := database.UnmarshalTimeJSON(metadata.Payload, &state); err != nil {
 		return automationmodel.AutomationRuleDefinition{}, fmt.Errorf("decode shared Automation rule definition: %w", err)
 	}
 	definition := state.Definition
-	if state.ContractVersion != automationRuleDefinitionContractVersion || strings.TrimSpace(definition.WorkspaceID) == "" || strings.TrimSpace(definition.RuleKey) == "" || definition.Revision <= 0 || automationRuleDefinitionResourceKey(definition.WorkspaceID, definition.RuleKey) != metadata.ResourceKey || strings.TrimSpace(metadata.SourceID) != strings.TrimSpace(definition.WorkspaceID) {
+	if state.ContractVersion != automationRuleDefinitionContractVersion || strings.TrimSpace(definition.TenantID) == "" || strings.TrimSpace(definition.RuleKey) == "" || definition.Revision <= 0 || automationRuleDefinitionResourceKey(definition.TenantID, definition.RuleKey) != metadata.ResourceKey || strings.TrimSpace(metadata.SourceID) != strings.TrimSpace(definition.TenantID) {
 		return automationmodel.AutomationRuleDefinition{}, fmt.Errorf("shared Automation rule definition identity is inconsistent")
 	}
-	if strings.TrimSpace(workspaceID) != "" && strings.TrimSpace(definition.WorkspaceID) != strings.TrimSpace(workspaceID) {
-		return automationmodel.AutomationRuleDefinition{}, fmt.Errorf("shared Automation workspace is inconsistent")
+	if strings.TrimSpace(tenantID) != "" && strings.TrimSpace(definition.TenantID) != strings.TrimSpace(tenantID) {
+		return automationmodel.AutomationRuleDefinition{}, fmt.Errorf("shared Automation tenant is inconsistent")
 	}
 	if strings.TrimSpace(ruleKey) != "" && strings.TrimSpace(definition.RuleKey) != strings.TrimSpace(ruleKey) {
 		return automationmodel.AutomationRuleDefinition{}, fmt.Errorf("shared Automation rule key is inconsistent")
@@ -156,11 +156,11 @@ func automationRuleDefinitionPayload(definition automationmodel.AutomationRuleDe
 	return payload, hex.EncodeToString(digest[:]), nil
 }
 
-func automationRuleDefinitionResourceKey(workspaceID, ruleKey string) string {
+func automationRuleDefinitionResourceKey(tenantID, ruleKey string) string {
 	encode := func(value string) string {
 		return base64.RawURLEncoding.EncodeToString([]byte(strings.TrimSpace(value)))
 	}
-	return "workspace:" + encode(workspaceID) + ":rule:" + encode(ruleKey)
+	return "tenant:" + encode(tenantID) + ":rule:" + encode(ruleKey)
 }
 
 func automationRuleDefinitionName(definition automationmodel.AutomationRuleDefinition) string {

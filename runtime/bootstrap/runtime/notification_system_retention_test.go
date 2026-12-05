@@ -28,12 +28,12 @@ func TestNotificationSystemRetentionProjectsRuntimeLifecycleWithoutSQL(t *testin
 	adapter := notificationSystemRetention{retention: stub}
 	now := time.Date(2026, 8, 29, 1, 0, 0, 0, time.UTC)
 	policy := lifecyclemodel.PolicyVersion{Policy: lifecyclemodel.RetentionPolicy{Key: contract.NotificationRetentionHistoryPolicy, Version: "1", DefaultRetention: time.Hour}}
-	preview, err := adapter.Preview(t.Context(), "workspace-a", policy, now)
-	if err != nil || preview.Rows != 2 || stub.preview.WorkspaceID != "workspace-a" || stub.preview.Policy.DefaultRetentionSeconds != 3600 {
+	preview, err := adapter.Preview(t.Context(), "tenant-a", policy, now)
+	if err != nil || preview.Rows != 2 || stub.preview.TenantID != "tenant-a" || stub.preview.Policy.DefaultRetentionSeconds != 3600 {
 		t.Fatalf("preview=%+v request=%+v err=%v", preview, stub.preview, err)
 	}
 	ends := now.Add(time.Hour)
-	result, err := adapter.ProcessBatch(t.Context(), lifecyclemodel.CleanupJob{JobID: "job", WorkspaceID: "workspace-a", Operation: lifecyclemodel.OperationPurge, UpdatedAt: now}, policy, []lifecyclemodel.LegalHold{{Owner: "notification", ResourceType: "_notification_events", ResourceID: "event", StartsAt: now.Add(-time.Hour), EndsAt: &ends}}, 25)
+	result, err := adapter.ProcessBatch(t.Context(), lifecyclemodel.CleanupJob{JobID: "job", TenantID: "tenant-a", Operation: lifecyclemodel.OperationPurge, UpdatedAt: now}, policy, []lifecyclemodel.LegalHold{{Owner: "notification", ResourceType: "_notification_events", ResourceID: "event", StartsAt: now.Add(-time.Hour), EndsAt: &ends}}, 25)
 	if err != nil || result.Purged != 1 || stub.batch.Limit != 25 || len(stub.batch.Holds) != 1 || stub.batch.Holds[0].ResourceID != "event" {
 		t.Fatalf("result=%+v request=%+v err=%v", result, stub.batch, err)
 	}

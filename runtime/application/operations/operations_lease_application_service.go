@@ -69,7 +69,7 @@ func (s *OperationsLeaseApplicationService) ForceRelease(ctx context.Context, co
 		return OperationsLeaseReleaseReceipt{}, err
 	}
 	release, changed, releaseErr := s.repository.ForceReleaseOperationsLease(ctx, operationsmodel.OperationsLeaseReleaseRequest{
-		Owner: strings.TrimSpace(command.Owner), WorkspaceID: principal.WorkspaceID, ResourceID: strings.TrimSpace(command.ResourceID), ExpectedLeaseOwner: strings.TrimSpace(command.ExpectedLeaseOwner), ExpectedFencingToken: command.ExpectedFencingToken,
+		Owner: strings.TrimSpace(command.Owner), TenantID: principal.TenantID, ResourceID: strings.TrimSpace(command.ResourceID), ExpectedLeaseOwner: strings.TrimSpace(command.ExpectedLeaseOwner), ExpectedFencingToken: command.ExpectedFencingToken,
 		VerifiedStuck: command.VerifiedStuck, VerificationEvidence: strings.TrimSpace(command.VerificationEvidence), Now: s.now().UTC(),
 	})
 	if releaseErr != nil || !changed {

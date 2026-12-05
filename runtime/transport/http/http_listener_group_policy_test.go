@@ -249,7 +249,7 @@ func TestListenerRouteGroupOriginPolicy(t *testing.T) {
 	}
 }
 
-func TestListenerRouteGroupPolicyRemainingBodyProbeWorkspaceAndRetryOutcomes(t *testing.T) {
+func TestListenerRouteGroupPolicyRemainingBodyProbeTenantAndRetryOutcomes(t *testing.T) {
 	controller := capacityplatform.NewController(capacityplatform.Limits{}, nil)
 	router := &HTTPRouter{
 		listenerGroupPolicies: map[ListenerRouteGroup]ListenerRouteGroupPolicy{
@@ -277,14 +277,14 @@ func TestListenerRouteGroupPolicyRemainingBodyProbeWorkspaceAndRetryOutcomes(t *
 		t.Fatalf("probe status=%d", probeResponse.Code)
 	}
 
-	emptyWorkspaceRequest := requestWithPrincipal(
+	emptyTenantRequest := requestWithPrincipal(
 		httptest.NewRequest(http.MethodGet, "/records/customer", nil),
 		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user"}},
 	)
-	emptyWorkspaceResponse := httptest.NewRecorder()
-	handler.ServeHTTP(emptyWorkspaceResponse, emptyWorkspaceRequest)
-	if emptyWorkspaceResponse.Code != http.StatusNoContent {
-		t.Fatalf("empty workspace status=%d", emptyWorkspaceResponse.Code)
+	emptyTenantResponse := httptest.NewRecorder()
+	handler.ServeHTTP(emptyTenantResponse, emptyTenantRequest)
+	if emptyTenantResponse.Code != http.StatusNoContent {
+		t.Fatalf("empty tenant status=%d", emptyTenantResponse.Code)
 	}
 
 	cancelledContext, cancel := context.WithCancel(t.Context())

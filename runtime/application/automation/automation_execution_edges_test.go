@@ -39,7 +39,7 @@ func TestAutomationBeforeServiceAuthorizationDepthCancellationAndExecutionError(
 	service := NewAutomationBeforeApplicationService(BeforeServiceDependencies{Rules: beforeRuleRegistry{rules: []automationmodel.AutomationRuleSchema{rule}}, ExecuteRule: func(context.Context, automationmodel.AutomationRuleSchema, map[string]any, map[string]any, map[string]any, string, principalmodel.Principal) (automationprojection.AutomationRuleTrace, error) {
 		return automationprojection.AutomationRuleTrace{RuleKey: "rule"}, errAutomationFacadeProbe
 	}})
-	if _, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	principal := automationFacadePrincipal()
@@ -71,8 +71,8 @@ func TestAutomationInstructionExecutionClaimReplayFailureCompletionAndSimulation
 	request := afterInstructionRequest(func(context.Context) (automationmodel.AutomationInstructionResult, error) {
 		return automationmodel.AutomationInstructionResult{Key: "send", Type: "emit_event", Status: "success"}, nil
 	})
-	if _, err := NewAutomationInstructionExecutionApplicationService(nil).Execute(t.Context(), AutomationInstructionExecutionRequest{WorkspaceID: ""}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("workspace err=%v", err)
+	if _, err := NewAutomationInstructionExecutionApplicationService(nil).Execute(t.Context(), AutomationInstructionExecutionRequest{TenantID: ""}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("tenant err=%v", err)
 	}
 	claimError := instructionRepositoryStub{claim: func(context.Context, automationmodel.AutomationInstructionExecution, string, string) (automationmodel.AutomationInstructionExecution, bool, error) {
 		return automationmodel.AutomationInstructionExecution{}, false, errAutomationFacadeProbe
@@ -195,13 +195,13 @@ func TestAutomationInstructionExecutionPropagatesHeartbeatFailure(t *testing.T) 
 
 func TestAutomationRuleExecutionValidationConditionErrorTargetsAndAudit(t *testing.T) {
 	service := NewAutomationRuleApplicationService(nil, nil, nil)
-	base := RuleExecutionRequest{Rule: automationmodel.AutomationRuleSchema{Key: "rule", ObjectKey: "order", Trigger: automationmodel.AutomationTriggerSchema{Operation: "create"}}, Phase: "before", WorkspaceID: "workspace-1", Principal: automationFacadePrincipal(), Candidate: map[string]any{}}
-	if _, err := service.Execute(t.Context(), RuleExecutionRequest{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	base := RuleExecutionRequest{Rule: automationmodel.AutomationRuleSchema{Key: "rule", ObjectKey: "order", Trigger: automationmodel.AutomationTriggerSchema{Operation: "create"}}, Phase: "before", TenantID: "tenant-1", Principal: automationFacadePrincipal(), Candidate: map[string]any{}}
+	if _, err := service.Execute(t.Context(), RuleExecutionRequest{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	mismatch := base
-	mismatch.WorkspaceID = "other"
-	if _, err := service.Execute(t.Context(), mismatch); apperror.CodeOf(err) != "backend.workspace_scope_mismatch" {
+	mismatch.TenantID = "other"
+	if _, err := service.Execute(t.Context(), mismatch); apperror.CodeOf(err) != "backend.tenant_scope_mismatch" {
 		t.Fatalf("mismatch err=%v", err)
 	}
 	if _, err := service.Execute(nil, base); apperror.CodeOf(err) != "backend.internal" {

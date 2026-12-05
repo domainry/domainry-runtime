@@ -22,7 +22,7 @@ func (recordUpdateEmptyCodeError) ErrorCode() string              { return " " }
 func (recordUpdateEmptyCodeError) ErrorParams() map[string]string { return nil }
 
 func recordUpdateFinalPrincipal() principalmodel.Principal {
-	return recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})
+	return recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
 }
 
 func TestRecordUpdateSchedulerAndOptimisticConditionEdges(t *testing.T) {

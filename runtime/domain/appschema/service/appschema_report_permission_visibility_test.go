@@ -33,7 +33,7 @@ func TestSnapshotReportPermissionAndObjectVisibilityIntersection(t *testing.T) {
 	}
 	principal := func(permissions ...string) principalmodel.Principal {
 		return accessfixture.Attach(
-			principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}},
+			principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}},
 			accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)},
 		)
 	}

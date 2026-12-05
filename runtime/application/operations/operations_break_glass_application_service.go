@@ -54,7 +54,7 @@ func (s *OperationsApplicationService) EnableBreakGlass(ctx context.Context, com
 	if command.DurationSeconds <= 0 || time.Duration(command.DurationSeconds)*time.Second > operationspolicy.MaximumBreakGlassDuration || command.AlertTarget == "" || command.IncidentRef == "" {
 		return OperationsBreakGlassResult{}, apperror.New(apperror.KindBadRequest, "backend.operations.break_glass_command_invalid", nil, nil)
 	}
-	receipt, decision, err := s.SubmitSystem(ctx, OperationsSubmitRequest{Kind: "break_glass.enable", ResourceType: "runtime", ResourceID: principal.WorkspaceID, Reason: command.Reason, Reference: command.IncidentRef, Payload: command}, key, operationsmodel.OperationsSystemPurposeRuntimeControl, principal)
+	receipt, decision, err := s.SubmitSystem(ctx, OperationsSubmitRequest{Kind: "break_glass.enable", ResourceType: "runtime", ResourceID: principal.TenantID, Reason: command.Reason, Reference: command.IncidentRef, Payload: command}, key, operationsmodel.OperationsSystemPurposeRuntimeControl, principal)
 	if err != nil {
 		return OperationsBreakGlassResult{}, err
 	}
@@ -88,7 +88,7 @@ func (s *OperationsApplicationService) EnableBreakGlass(ctx context.Context, com
 	if generationErr != nil {
 		return s.failBreakGlass(ctx, receipt, scope, "backend.operations.id_generation_failed", generationErr)
 	}
-	grant := operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: grantID, WorkspaceID: principal.WorkspaceID, State: operationsmodel.OperationsBreakGlassActive, ActorID: principal.UserID, ApproverIDs: append([]string(nil), command.ApproverIDs...), Reason: command.Reason, IncidentRef: command.IncidentRef, AlertTarget: command.AlertTarget, AuditEventID: auditEventID, ExpiresAt: now.Add(time.Duration(command.DurationSeconds) * time.Second), Revision: 1, CreatedAt: now, UpdatedAt: now}
+	grant := operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: grantID, TenantID: principal.TenantID, State: operationsmodel.OperationsBreakGlassActive, ActorID: principal.UserID, ApproverIDs: append([]string(nil), command.ApproverIDs...), Reason: command.Reason, IncidentRef: command.IncidentRef, AlertTarget: command.AlertTarget, AuditEventID: auditEventID, ExpiresAt: now.Add(time.Duration(command.DurationSeconds) * time.Second), Revision: 1, CreatedAt: now, UpdatedAt: now}
 	if validationErr := operationspolicy.OperationsValidateBreakGlass(operationsmodel.BreakGlassGrant{ExpiresAt: grant.ExpiresAt, ApproverIDs: grant.ApproverIDs, AuditEventID: grant.AuditEventID}, grant.ActorID, now); validationErr != nil {
 		return s.failBreakGlass(ctx, receipt, scope, "backend.operations.break_glass_approval_invalid", validationErr)
 	}
@@ -138,7 +138,7 @@ func (s *OperationsApplicationService) DisableBreakGlass(ctx context.Context, gr
 		return OperationsBreakGlassResult{}, err
 	}
 	grant, found, readErr := s.breakGlass.GetOperationsBreakGlass(ctx, grantID)
-	if readErr != nil || !found || grant.WorkspaceID != principal.WorkspaceID {
+	if readErr != nil || !found || grant.TenantID != principal.TenantID {
 		return s.failBreakGlass(ctx, receipt, scope, "backend.operations.break_glass_not_found", readErr)
 	}
 	if grant.State == operationsmodel.OperationsBreakGlassRevoked {
@@ -169,7 +169,7 @@ func (s *OperationsApplicationService) ListBreakGlass(ctx context.Context, limit
 	if err := operationsAuthorize(principal, operationscontract.ActionListBreakGlass); err != nil {
 		return nil, err
 	}
-	grants, err := s.breakGlass.ListOperationsBreakGlass(ctx, principal.WorkspaceID, limit)
+	grants, err := s.breakGlass.ListOperationsBreakGlass(ctx, principal.TenantID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (s *OperationsApplicationService) currentBreakGlassGrant(ctx context.Contex
 	if err != nil {
 		return operationsmodel.OperationsBreakGlassGrant{}, apperror.New(apperror.KindInternal, "backend.operations.break_glass_read_failed", err, nil)
 	}
-	if !found || grant.WorkspaceID != principal.WorkspaceID {
+	if !found || grant.TenantID != principal.TenantID {
 		return operationsmodel.OperationsBreakGlassGrant{}, apperror.New(apperror.KindNotFound, "backend.operations.break_glass_not_found", nil, nil)
 	}
 	if grant.State == operationsmodel.OperationsBreakGlassActive && !grant.ExpiresAt.After(s.now().UTC()) {

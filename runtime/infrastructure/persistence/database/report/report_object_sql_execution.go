@@ -28,8 +28,8 @@ func (s *ReportSQLStore) ExecuteReportObjectSQL(ctx context.Context, request rep
 	if s == nil || s.store == nil || s.store.DB() == nil {
 		return reportcontract.ReportObjectSQLExecutionResult{}, fmt.Errorf("report object SQL store is unavailable")
 	}
-	if request.CrossWorkspaceAggregate {
-		request.Plan = crossWorkspaceJoinSafePlan(request.Plan)
+	if request.CrossTenantAggregate {
+		request.Plan = crossTenantJoinSafePlan(request.Plan)
 	}
 	timeout := request.Timeout
 	if timeout <= 0 {
@@ -146,19 +146,19 @@ func (s *ReportSQLStore) ExecuteReportObjectSQL(ctx context.Context, request rep
 	return result, nil
 }
 
-func crossWorkspaceJoinSafePlan(plan reportmodel.ReportObjectSQLPlan) reportmodel.ReportObjectSQLPlan {
+func crossTenantJoinSafePlan(plan reportmodel.ReportObjectSQLPlan) reportmodel.ReportObjectSQLPlan {
 	plan.Sources = append([]reportmodel.ReportObjectSQLSource(nil), plan.Sources...)
 	if len(plan.Sources) < 2 {
 		return plan
 	}
-	root := reportmodel.ReportObjectSQLExpression{Kind: "field", Alias: plan.Sources[0].Alias, FieldKey: "workspace_id", Type: "text"}
+	root := reportmodel.ReportObjectSQLExpression{Kind: "field", Alias: plan.Sources[0].Alias, FieldKey: "tenant_id", Type: "text"}
 	for index := 1; index < len(plan.Sources); index++ {
 		source := plan.Sources[index]
-		sameWorkspace := reportmodel.ReportObjectSQLExpression{Kind: "comparison", Operator: "=", Type: "boolean", Arguments: []reportmodel.ReportObjectSQLExpression{root, {Kind: "field", Alias: source.Alias, FieldKey: "workspace_id", Type: "text"}}}
+		sameTenant := reportmodel.ReportObjectSQLExpression{Kind: "comparison", Operator: "=", Type: "boolean", Arguments: []reportmodel.ReportObjectSQLExpression{root, {Kind: "field", Alias: source.Alias, FieldKey: "tenant_id", Type: "text"}}}
 		if source.On == nil {
-			source.On = &sameWorkspace
+			source.On = &sameTenant
 		} else {
-			combined := reportmodel.ReportObjectSQLExpression{Kind: "logical", Operator: "and", Type: "boolean", Arguments: []reportmodel.ReportObjectSQLExpression{*source.On, sameWorkspace}}
+			combined := reportmodel.ReportObjectSQLExpression{Kind: "logical", Operator: "and", Type: "boolean", Arguments: []reportmodel.ReportObjectSQLExpression{*source.On, sameTenant}}
 			source.On = &combined
 		}
 		plan.Sources[index] = source
@@ -187,12 +187,12 @@ func (s *ReportSQLStore) reportObjectSQLSources(ctx context.Context, tx *sql.Tx,
 // builder. The version reader adds only ordering and streams rows locally.
 func (s *ReportSQLStore) reportObjectSQLSourceSelect(ctx context.Context, tx *sql.Tx, request reportcontract.ReportObjectSQLExecutionRequest, source reportmodel.ReportObjectSQLSource) (*query.SelectBuilder, error) {
 	object, queryValue := request.Objects[source.Alias], request.Queries[source.Alias]
-	if request.CrossWorkspaceAggregate {
+	if request.CrossTenantAggregate {
 		queryValue = recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, SelectFields: append([]string(nil), source.Fields...)}
-		queryValue.SelectFields = append(queryValue.SelectFields, "workspace_id")
+		queryValue.SelectFields = append(queryValue.SelectFields, "tenant_id")
 	}
 	if queryValue.ScopeExpression != nil && querypersistence.ScopeExpressionHasRelation(*queryValue.ScopeExpression) {
-		resolved, err := querypersistence.ResolveScopeMembership(s.store, request.WorkspaceID, *queryValue.ScopeExpression, querypersistence.ScopeMembershipINThreshold, func(statement string, lookupArgs ...any) ([]string, error) {
+		resolved, err := querypersistence.ResolveScopeMembership(s.store, request.TenantID, *queryValue.ScopeExpression, querypersistence.ScopeMembershipINThreshold, func(statement string, lookupArgs ...any) ([]string, error) {
 			rows, queryErr := tx.QueryContext(ctx, statement, lookupArgs...)
 			if queryErr != nil {
 				return nil, queryErr
@@ -216,8 +216,8 @@ func (s *ReportSQLStore) reportObjectSQLSourceSelect(ctx context.Context, tx *sq
 	queryValue = recordpersistence.RecordQueryDatabaseValues(s.store.RuntimeEngine, object, queryValue)
 	projections := reportStoreSourceProjections(object.Key, queryValue.SelectFields)
 	builder := query.NewSelectBuilder(s.store.SQLRenderer, object.Key).Projections(projections...)
-	if !request.CrossWorkspaceAggregate {
-		predicate, err := querypersistence.BuildTenantPredicate(s.store, request.WorkspaceID, queryValue)
+	if !request.CrossTenantAggregate {
+		predicate, err := querypersistence.BuildTenantPredicate(s.store, request.TenantID, queryValue)
 		if err != nil {
 			return nil, fmt.Errorf("build report object SQL source %s scope: %w", source.Alias, err)
 		}

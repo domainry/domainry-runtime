@@ -16,12 +16,12 @@ type actionRecordRepositoryProbe struct {
 	commitBatch func(context.Context, string, []transactionmodel.RecordMutationCommit) error
 }
 
-func (p *actionRecordRepositoryProbe) GetRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {
-	return p.get(ctx, workspaceID, object, recordID)
+func (p *actionRecordRepositoryProbe) GetRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {
+	return p.get(ctx, tenantID, object, recordID)
 }
 
-func (p *actionRecordRepositoryProbe) ListRecords(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	return p.list(ctx, workspaceID, object, query)
+func (p *actionRecordRepositoryProbe) ListRecords(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+	return p.list(ctx, tenantID, object, query)
 }
 
 func (*actionRecordRepositoryProbe) InsertRecord(context.Context, string, definitionmodel.ObjectSchema, recordmodel.Record) error {
@@ -44,9 +44,9 @@ func (*actionRecordRepositoryProbe) CommitRecordMutation(context.Context, string
 	return nil
 }
 
-func (p *actionRecordRepositoryProbe) CommitRecordMutationBatch(ctx context.Context, workspaceID string, commits []transactionmodel.RecordMutationCommit) error {
+func (p *actionRecordRepositoryProbe) CommitRecordMutationBatch(ctx context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) error {
 	if p.commitBatch != nil {
-		return p.commitBatch(ctx, workspaceID, commits)
+		return p.commitBatch(ctx, tenantID, commits)
 	}
 	return nil
 }

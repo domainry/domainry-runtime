@@ -110,7 +110,7 @@ func TestWorkflowRemainingProjectionSchedulingAndSimulationBranches(t *testing.T
 
 func TestWorkflowApplicationResumeTimerNodeDelegates(t *testing.T) {
 	service := NewWorkflowApplicationService(WorkflowDependencies{})
-	if _, err := service.ResumeTimerNode(t.Context(), "workspace", "process", "timer", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ResumeTimerNode(t.Context(), "tenant", "process", "timer", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 }

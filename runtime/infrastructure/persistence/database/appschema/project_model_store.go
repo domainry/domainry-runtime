@@ -78,7 +78,7 @@ func (s ApplicationSchemaStore) InitializeProjectModel(ctx context.Context, scop
 }
 
 // MaterializeProjectObjects creates only physical object storage. The public
-// host uses it before Identity creates the first Workspace; the full model
+// host uses it before Identity creates the first Tenant; the full model
 // identity is recorded later after Metadata is opened by Runtime startup.
 func (s ApplicationSchemaStore) MaterializeProjectObjects(ctx context.Context, scope principalmodel.SystemScope, model projectmodel.RuntimeModel) error {
 	if err := requireMetadataInstallationScope(scope); err != nil {

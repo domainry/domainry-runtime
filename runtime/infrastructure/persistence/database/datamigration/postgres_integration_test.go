@@ -25,7 +25,7 @@ func TestSQLiteToPostgresCopyResumeVerifyAndFinalDelta(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = target.Close() })
 	const schema = "domainry_migration_contract"
-	if _, err := target.ExecContext(t.Context(), `DROP SCHEMA IF EXISTS domainry_migration_contract CASCADE; CREATE SCHEMA domainry_migration_contract; CREATE TABLE domainry_migration_contract.parent_records (id TEXT PRIMARY KEY); CREATE TABLE domainry_migration_contract.child_records (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, parent_id TEXT NOT NULL, active BOOLEAN NOT NULL, payload BYTEA)`); err != nil {
+	if _, err := target.ExecContext(t.Context(), `DROP SCHEMA IF EXISTS domainry_migration_contract CASCADE; CREATE SCHEMA domainry_migration_contract; CREATE TABLE domainry_migration_contract.parent_records (id TEXT PRIMARY KEY); CREATE TABLE domainry_migration_contract.child_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, parent_id TEXT NOT NULL, active BOOLEAN NOT NULL, payload BYTEA)`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -33,7 +33,7 @@ func TestSQLiteToPostgresCopyResumeVerifyAndFinalDelta(t *testing.T) {
 	})
 
 	source := openSQLiteInventoryFixture(t)
-	if _, err := source.ExecContext(t.Context(), `UPDATE child_records SET workspace_id = 'workspace-a' WHERE workspace_id = ''`); err != nil {
+	if _, err := source.ExecContext(t.Context(), `UPDATE child_records SET tenant_id = 'tenant-a' WHERE tenant_id = ''`); err != nil {
 		t.Fatal(err)
 	}
 	sourceInventory, err := Inspect(t.Context(), source, EngineSQLite, "")
@@ -87,7 +87,7 @@ func TestSQLiteToPostgresCopyResumeVerifyAndFinalDelta(t *testing.T) {
 		t.Fatalf("finalized target objects are not introspectable: %+v", finalChild)
 	}
 
-	if _, err := source.ExecContext(t.Context(), `UPDATE child_records SET active = 0 WHERE id = 'child-a'; INSERT INTO child_records (id, workspace_id, parent_id, active, payload) VALUES ('child-new', 'workspace-b', 'parent-a', 1, X'05')`); err != nil {
+	if _, err := source.ExecContext(t.Context(), `UPDATE child_records SET active = 0 WHERE id = 'child-a'; INSERT INTO child_records (id, tenant_id, parent_id, active, payload) VALUES ('child-new', 'tenant-b', 'parent-a', 1, X'05')`); err != nil {
 		t.Fatal(err)
 	}
 	sourceInventory, err = Inspect(t.Context(), source, EngineSQLite, "")
@@ -124,7 +124,7 @@ func TestPostgresPublicToRuntimeSchemaCopyAndVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.ExecContext(t.Context(), `DROP TABLE IF EXISTS public.runtime_legacy_records; DROP SCHEMA IF EXISTS domainry_public_migration_contract CASCADE; CREATE SCHEMA domainry_public_migration_contract; CREATE TABLE public.runtime_legacy_records (id BIGSERIAL PRIMARY KEY, workspace_id TEXT NOT NULL, payload JSONB NOT NULL); CREATE TABLE domainry_public_migration_contract.runtime_legacy_records (id BIGSERIAL PRIMARY KEY, workspace_id TEXT NOT NULL, payload JSONB NOT NULL); CREATE UNIQUE INDEX uniq_public_migration_workspace ON domainry_public_migration_contract.runtime_legacy_records(workspace_id, id); INSERT INTO public.runtime_legacy_records (id, workspace_id, payload) VALUES (41, 'workspace-a', '{"status":"ready"}'); SELECT setval('public.runtime_legacy_records_id_seq', 41, true)`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `DROP TABLE IF EXISTS public.runtime_legacy_records; DROP SCHEMA IF EXISTS domainry_public_migration_contract CASCADE; CREATE SCHEMA domainry_public_migration_contract; CREATE TABLE public.runtime_legacy_records (id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, payload JSONB NOT NULL); CREATE TABLE domainry_public_migration_contract.runtime_legacy_records (id BIGSERIAL PRIMARY KEY, tenant_id TEXT NOT NULL, payload JSONB NOT NULL); CREATE UNIQUE INDEX uniq_public_migration_tenant ON domainry_public_migration_contract.runtime_legacy_records(tenant_id, id); INSERT INTO public.runtime_legacy_records (id, tenant_id, payload) VALUES (41, 'tenant-a', '{"status":"ready"}'); SELECT setval('public.runtime_legacy_records_id_seq', 41, true)`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

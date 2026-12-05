@@ -9,14 +9,14 @@ import (
 func TestVerificationPlanDatabaseConversionAndIntegrityErrors(t *testing.T) {
 	source := openCopySQLite(t, filepath.Join(t.TempDir(), "source.db"))
 	target := openCopySQLite(t, filepath.Join(t.TempDir(), "target.db"))
-	if _, err := source.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, workspace_id TEXT, flag INTEGER); INSERT INTO records VALUES ('1', '', 2)`); err != nil {
+	if _, err := source.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, tenant_id TEXT, flag INTEGER); INSERT INTO records VALUES ('1', '', 2)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := target.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, workspace_id TEXT, flag INTEGER); INSERT INTO records VALUES ('1', '', 2)`); err != nil {
+	if _, err := target.ExecContext(t.Context(), `CREATE TABLE records (id TEXT PRIMARY KEY, tenant_id TEXT, flag INTEGER); INSERT INTO records VALUES ('1', '', 2)`); err != nil {
 		t.Fatal(err)
 	}
-	baseTable := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "id"}, {Name: "workspace_id"}, {Name: "flag"}}, PrimaryKey: []string{"id"}}
-	basePlan := TablePlan{Name: "records", CheckpointKey: []string{"id"}, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "workspace_id", Strategy: "identity"}, {Column: "flag", Strategy: "identity"}}}
+	baseTable := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "id"}, {Name: "tenant_id"}, {Name: "flag"}}, PrimaryKey: []string{"id"}}
+	basePlan := TablePlan{Name: "records", CheckpointKey: []string{"id"}, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "tenant_id", Strategy: "identity"}, {Column: "flag", Strategy: "identity"}}}
 	copier := Copier{Source: source, Target: target, SourceEngine: EngineSQLite, Plan: Plan{Source: Inventory{Tables: []TableInventory{baseTable}}, Tables: []TablePlan{basePlan}}}
 
 	badKey := copier
@@ -55,10 +55,10 @@ func TestVerificationPlanDatabaseConversionAndIntegrityErrors(t *testing.T) {
 		t.Fatalf("conversion verification error=%v", err)
 	}
 
-	withoutWorkspace := Copier{Source: source, Target: target, SourceEngine: EngineSQLite, Plan: Plan{Source: Inventory{Tables: []TableInventory{{Name: "records", Columns: []ColumnInventory{{Name: "id"}}, PrimaryKey: []string{"id"}}}}, Tables: []TablePlan{{Name: "records", CheckpointKey: []string{"id"}, WorkspaceScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}}}}}}
-	report, err := withoutWorkspace.Verify(t.Context())
-	if err != nil || report.Tables[0].SourceInvalidWorkspaces != 1 || report.Tables[0].TargetInvalidWorkspaces != 1 {
-		t.Fatalf("missing workspace report=%#v err=%v", report, err)
+	withoutTenant := Copier{Source: source, Target: target, SourceEngine: EngineSQLite, Plan: Plan{Source: Inventory{Tables: []TableInventory{{Name: "records", Columns: []ColumnInventory{{Name: "id"}}, PrimaryKey: []string{"id"}}}}, Tables: []TablePlan{{Name: "records", CheckpointKey: []string{"id"}, TenantScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}}}}}}
+	report, err := withoutTenant.Verify(t.Context())
+	if err != nil || report.Tables[0].SourceInvalidTenants != 1 || report.Tables[0].TargetInvalidTenants != 1 {
+		t.Fatalf("missing tenant report=%#v err=%v", report, err)
 	}
 
 	invalidForeign := baseTable
@@ -78,20 +78,20 @@ func TestVerificationPlanDatabaseConversionAndIntegrityErrors(t *testing.T) {
 
 func TestVerificationDigestBeyondSampleAndDuplicateKeys(t *testing.T) {
 	db := openCopySQLite(t, filepath.Join(t.TempDir(), "many.db"))
-	if _, err := db.ExecContext(t.Context(), `CREATE TABLE records (id TEXT, workspace_id TEXT)`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE records (id TEXT, tenant_id TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	for index := 0; index < 12; index++ {
 		id := strings.Repeat("0", 2-len(strings.TrimSpace(strconvInt(index)))) + strconvInt(index)
-		if _, err := db.ExecContext(t.Context(), `INSERT INTO records VALUES (?, 'workspace')`, id); err != nil {
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO records VALUES (?, 'tenant')`, id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO records VALUES ('00', 'workspace')`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO records VALUES ('00', 'tenant')`); err != nil {
 		t.Fatal(err)
 	}
-	table := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "id"}, {Name: "workspace_id"}}, PrimaryKey: []string{"id"}}
-	plan := TablePlan{Name: "records", CheckpointKey: []string{"id"}, WorkspaceScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "workspace_id", Strategy: "identity"}}}
+	table := TableInventory{Name: "records", Columns: []ColumnInventory{{Name: "id"}, {Name: "tenant_id"}}, PrimaryKey: []string{"id"}}
+	plan := TablePlan{Name: "records", CheckpointKey: []string{"id"}, TenantScoped: true, Conversions: []ConversionPlan{{Column: "id", Strategy: "identity"}, {Column: "tenant_id", Strategy: "identity"}}}
 	copier := Copier{Source: db, Plan: Plan{Source: Inventory{Tables: []TableInventory{table}}}}
 	facts, err := copier.digestTable(t.Context(), db, EngineSQLite, "", plan, false)
 	if err != nil || facts.rows != 13 || facts.keys != 12 || facts.duplicateRows != 1 || facts.sampleDigest == "" {

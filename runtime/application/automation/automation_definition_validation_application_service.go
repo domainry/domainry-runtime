@@ -21,7 +21,7 @@ func (s AutomationDefinitionValidationApplicationService) Validate(ctx context.C
 		catalog = s.Catalog()
 	}
 	if s.ListConnections != nil {
-		connections, err := s.ListConnections(ctx, principalmodel.InstallationWorkspaceID)
+		connections, err := s.ListConnections(ctx, principalmodel.InstallationTenantID)
 		if err != nil {
 			return &apperror.AppError{Kind: apperror.KindInternal, Code: "backend.internal", Params: map[string]string{"operation": "list automation connections"}, Err: err}
 		}

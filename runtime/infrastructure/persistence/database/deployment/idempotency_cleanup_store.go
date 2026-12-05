@@ -96,7 +96,7 @@ func (r RuntimeStatusStore) deleteExpiredReceiptBatch(ctx context.Context, spec 
 		return 0, err
 	}
 	eligibility := query.And(idempotencyReceiptOwnerPredicate(spec), expiry)
-	selectQuery, selectArgs, err := query.NewSelectBuilder(r.store.SQLRenderer, spec.table).Columns("id", "workspace_id").Where(query.And(query.ExistsSubquery(lease), eligibility)).OrderBy(query.Ascending("expires_at"), query.Ascending("id")).Limit(limit).Build()
+	selectQuery, selectArgs, err := query.NewSelectBuilder(r.store.SQLRenderer, spec.table).Columns("id", "tenant_id").Where(query.And(query.ExistsSubquery(lease), eligibility)).OrderBy(query.Ascending("expires_at"), query.Ascending("id")).Limit(limit).Build()
 	if err != nil {
 		return 0, err
 	}
@@ -104,11 +104,11 @@ func (r RuntimeStatusStore) deleteExpiredReceiptBatch(ctx context.Context, spec 
 	if err != nil {
 		return 0, err
 	}
-	type receiptLocator struct{ id, workspaceID string }
+	type receiptLocator struct{ id, tenantID string }
 	locators := []receiptLocator{}
 	for rows.Next() {
 		var locator receiptLocator
-		if err := rows.Scan(&locator.id, &locator.workspaceID); err != nil {
+		if err := rows.Scan(&locator.id, &locator.tenantID); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
@@ -125,20 +125,20 @@ func (r RuntimeStatusStore) deleteExpiredReceiptBatch(ctx context.Context, spec 
 	if r.beforeDeleteExpiredReceipts != nil {
 		r.beforeDeleteExpiredReceipts()
 	}
-	workspaceOrder := make([]string, 0)
-	idsByWorkspace := make(map[string][]any)
+	tenantOrder := make([]string, 0)
+	idsByTenant := make(map[string][]any)
 	for _, locator := range locators {
-		if _, exists := idsByWorkspace[locator.workspaceID]; !exists {
-			workspaceOrder = append(workspaceOrder, locator.workspaceID)
+		if _, exists := idsByTenant[locator.tenantID]; !exists {
+			tenantOrder = append(tenantOrder, locator.tenantID)
 		}
-		idsByWorkspace[locator.workspaceID] = append(idsByWorkspace[locator.workspaceID], locator.id)
+		idsByTenant[locator.tenantID] = append(idsByTenant[locator.tenantID], locator.id)
 	}
 	total := 0
-	for _, workspaceID := range workspaceOrder {
+	for _, tenantID := range tenantOrder {
 		deleteQuery, deleteArgs, buildErr := query.NewDeleteBuilder(r.store.SQLRenderer, spec.table).Where(query.And(
 			query.ExistsSubquery(lease),
-			query.Equal("workspace_id", workspaceID),
-			query.In("id", idsByWorkspace[workspaceID]...),
+			query.Equal("tenant_id", tenantID),
+			query.In("id", idsByTenant[tenantID]...),
 			eligibility,
 		)).Build()
 		if buildErr != nil {

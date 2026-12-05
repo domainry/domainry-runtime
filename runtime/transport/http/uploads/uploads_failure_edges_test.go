@@ -25,7 +25,7 @@ type uploadErrorWriter struct{ err error }
 func (writer uploadErrorWriter) Write([]byte) (int, error) { return 0, writer.err }
 
 func TestUploadRequestLimitPrefixAndWriterFailures(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 	handler := uploadTestHandler(t, principal)
 	response := httptest.NewRecorder()
 	// The default field remains 5 MiB even when the host supports explicitly
@@ -58,7 +58,7 @@ func TestUploadRequestLimitPrefixAndWriterFailures(t *testing.T) {
 }
 
 func TestUploadStorageFailureMappingAtAdapterStages(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 
 	request := func(t *testing.T, handler *UploadsHandler) *httptest.ResponseRecorder {
 		t.Helper()

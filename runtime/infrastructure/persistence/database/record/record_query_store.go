@@ -19,8 +19,8 @@ import (
 	querypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/query"
 )
 
-func (r RecordStore) ListRecords(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return recordmodel.RecordPageResult{}, err
 	}
@@ -65,7 +65,7 @@ func (r RecordStore) ListRecords(ctx context.Context, workspaceID string, object
 			defer readTx.Rollback()
 			executor = readTx
 		}
-		resolved, resolveErr := querypersistence.ResolveScopeMembership(s, workspaceID, *queryValue.ScopeExpression, querypersistence.ScopeMembershipINThreshold, func(statement string, args ...any) ([]string, error) {
+		resolved, resolveErr := querypersistence.ResolveScopeMembership(s, tenantID, *queryValue.ScopeExpression, querypersistence.ScopeMembershipINThreshold, func(statement string, args ...any) ([]string, error) {
 			rows, queryErr := executor.QueryContext(ctx, statement, args...)
 			if queryErr != nil {
 				return nil, queryErr
@@ -86,7 +86,7 @@ func (r RecordStore) ListRecords(ctx context.Context, workspaceID string, object
 		}
 		queryValue.ScopeExpression = &resolved
 	}
-	predicate, err := recordLocalizedSearchPredicate(s, workspaceID, object, queryValue)
+	predicate, err := recordLocalizedSearchPredicate(s, tenantID, object, queryValue)
 	if err != nil {
 		return recordmodel.RecordPageResult{}, err
 	}
@@ -125,7 +125,7 @@ func (r RecordStore) ListRecords(ctx context.Context, workspaceID string, object
 	}
 	var total int
 	if !queryValue.SkipTotal {
-		countSQL, countArgs, buildErr := query.NewWorkspaceSelectBuilder(s.SQLRenderer, object.Key, workspaceID).Projections(query.Project(query.CountAll())).Where(countPredicate).Build()
+		countSQL, countArgs, buildErr := query.NewTenantSelectBuilder(s.SQLRenderer, object.Key, tenantID).Projections(query.Project(query.CountAll())).Where(countPredicate).Build()
 		if buildErr != nil {
 			return recordmodel.RecordPageResult{}, buildErr
 		}
@@ -137,10 +137,10 @@ func (r RecordStore) ListRecords(ctx context.Context, workspaceID string, object
 	if queryValue.SkipTotal || strings.TrimSpace(queryValue.AfterID) != "" {
 		fetchLimit++
 	}
-	selectBuilder := query.NewWorkspaceSelectBuilder(s.SQLRenderer, object.Key, workspaceID).
+	selectBuilder := query.NewTenantSelectBuilder(s.SQLRenderer, object.Key, tenantID).
 		Projections(recordListProjections(object.Key, queryValue.SelectFields)...).
 		Where(predicate).
-		OrderBy(recordLocalizedOrders(workspaceID, object, queryValue)...).
+		OrderBy(recordLocalizedOrders(tenantID, object, queryValue)...).
 		Limit(fetchLimit)
 	if lockIntent != recordmodel.RecordQueryLockNone {
 		selectBuilder, err = s.RuntimeEngine.ApplyClaimLock(selectBuilder, lockIntent == recordmodel.RecordQueryLockForUpdateSkipLocked)
@@ -184,7 +184,7 @@ func (r RecordStore) ListRecords(ctx context.Context, workspaceID string, object
 	}
 	records, err = r.applyRecordLocalization(
 		ctx,
-		workspaceID,
+		tenantID,
 		object,
 		records,
 		queryValue.SelectFields,

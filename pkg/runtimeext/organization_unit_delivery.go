@@ -33,10 +33,10 @@ func (nodeType OrganizationUnitNodeType) Valid() bool {
 type OrganizationUnitParentSource string
 
 const (
-	// OrganizationUnitParentSourceWorkspaceCompany creates below the host-owned
+	// OrganizationUnitParentSourceTenantCompany creates below the host-owned
 	// company root. Its required delivered_organization_unit target source makes
 	// the new child the authoritative target for the remainder of this Action.
-	OrganizationUnitParentSourceWorkspaceCompany OrganizationUnitParentSource = "workspace_company"
+	OrganizationUnitParentSourceTenantCompany OrganizationUnitParentSource = "tenant_company"
 	// OrganizationUnitParentSourceTargetOrganization creates below the Action's
 	// already-authorized explicit or record-owner target. That parent remains the
 	// authoritative target for the complete UoW; the new child is returned only
@@ -45,7 +45,7 @@ const (
 )
 
 func (source OrganizationUnitParentSource) Valid() bool {
-	return source == OrganizationUnitParentSourceWorkspaceCompany || source == OrganizationUnitParentSourceTargetOrganization
+	return source == OrganizationUnitParentSourceTenantCompany || source == OrganizationUnitParentSourceTargetOrganization
 }
 
 // OrganizationUnitDeliveryCapability is compiled into one Handler. It closes
@@ -106,7 +106,7 @@ func (capability OrganizationUnitDeliveryCapability) Allows(operation Organizati
 }
 
 // OrganizationUnitDeliveryRequest carries only source-owned create facts.
-// Workspace, parent identity, bearer identity, status, hierarchy, and record
+// Tenant, parent identity, bearer identity, status, hierarchy, and record
 // ownership are supplied or derived by Runtime and Identity.
 type OrganizationUnitDeliveryRequest struct {
 	Code      string
@@ -120,7 +120,7 @@ func (request OrganizationUnitDeliveryRequest) Valid() bool {
 }
 
 // OrganizationUnit is the typed opaque reference returned to generated code.
-// It exposes no Workspace, hierarchy, bearer, or record-owner authority. In a
+// It exposes no Tenant, hierarchy, bearer, or record-owner authority. In a
 // target_organization create, receiving this reference does not retarget the
 // current Action or permit the Handler to assign records to the new child.
 type OrganizationUnit struct {

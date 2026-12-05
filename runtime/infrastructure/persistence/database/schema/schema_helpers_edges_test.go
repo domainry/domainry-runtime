@@ -38,7 +38,7 @@ func (schemaHelperStore) RuntimeRenderer() ormdialect.Renderer {
 }
 
 func TestSchemaHelperValueShapes(t *testing.T) {
-	if got := quotedColumnDefinitions(schemaHelperStore{}, []string{"id", "name TEXT NOT NULL", "PRIMARY KEY (workspace_id, id)"}); got != `"id", "name" normalized:TEXT NOT NULL, PRIMARY KEY ("workspace_id", "id")` {
+	if got := quotedColumnDefinitions(schemaHelperStore{}, []string{"id", "name TEXT NOT NULL", "PRIMARY KEY (tenant_id, id)"}); got != `"id", "name" normalized:TEXT NOT NULL, PRIMARY KEY ("tenant_id", "id")` {
 		t.Fatalf("quoted definitions=%q", got)
 	}
 }

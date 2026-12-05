@@ -24,7 +24,7 @@ func recordFacadeAuthorizationService() *RecordApplicationService {
 	}
 }
 
-func TestRecordFacadeRejectsUnknownWorkspaceBeforeDependencies(t *testing.T) {
+func TestRecordFacadeRejectsUnknownTenantBeforeDependencies(t *testing.T) {
 	service := recordFacadeAuthorizationService()
 	principal := principalmodel.Principal{}
 	tests := []struct {
@@ -71,7 +71,7 @@ func TestRecordFacadeRejectsUnknownWorkspaceBeforeDependencies(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			err := test.call()
-			if apperror.CodeOf(err) != "backend.workspace_scope_required" {
+			if apperror.CodeOf(err) != "backend.tenant_scope_required" {
 				t.Fatalf("err=%v code=%q", err, apperror.CodeOf(err))
 			}
 		})
@@ -102,7 +102,7 @@ func TestCreateRecordIdempotentResultReportsAcquireAndReplay(t *testing.T) {
 		ExecutionRuntime: runtime,
 	})
 	service := &RecordApplicationService{queryPolicy: queryPolicy, create: create, recordMutationExecution: runtime}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}, RequestID: "request-a"})
 
 	first, replayed, err := service.CreateRecordIdempotentResult(t.Context(), object.Key, map[string]any{"name": "Acme"}, "create-key", principal)
 	if err != nil || replayed || first.RecordID != "customer-1" || executions.commitCalls != 1 {
@@ -119,7 +119,7 @@ func TestCreateRecordIdempotentResultRuntimeUnavailableAndBeginFailure(t *testin
 	queryPolicy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{
 		Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{object} },
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	service := &RecordApplicationService{queryPolicy: queryPolicy}
 	if _, _, err := service.CreateRecordIdempotentResult(t.Context(), object.Key, map[string]any{"name": "Acme"}, "key", principal); apperror.CodeOf(err) != "backend.idempotency.receipt_unavailable" {
 		t.Fatalf("missing runtime err=%v", err)

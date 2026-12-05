@@ -13,13 +13,13 @@ import (
 	"strings"
 )
 
-func (r RecordStore) GetRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) GetRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return recordmodel.Record{}, false, err
 	}
 	s := r.store
-	queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(s.SQLRenderer, object.Key, workspaceID).Projections(query.Project(query.Star())).Where(query.Equal(recordBusinessIDColumn(object.Key), recordID)).Limit(1).Build()
+	queryValue, args, buildErr := query.NewTenantSelectBuilder(s.SQLRenderer, object.Key, tenantID).Projections(query.Project(query.Star())).Where(query.Equal(recordBusinessIDColumn(object.Key), recordID)).Limit(1).Build()
 	if buildErr != nil {
 		return recordmodel.Record{}, false, buildErr
 	}
@@ -38,8 +38,8 @@ func (r RecordStore) GetRecord(ctx context.Context, workspaceID string, object d
 	return records[0], true, nil
 }
 
-func (r RecordStore) InsertRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) InsertRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (r RecordStore) InsertRecord(ctx context.Context, workspaceID string, objec
 			values = append(values, dbFieldValue(s.RuntimeEngine, field, value))
 		}
 	}
-	builder, buildErr := s.SubjectEvidenceInsertBuilder(workspaceID, object.Key, columns, values, s.SubjectResourceWriteAllowed(workspaceID, object.Key, record.RecordID))
+	builder, buildErr := s.SubjectEvidenceInsertBuilder(tenantID, object.Key, columns, values, s.SubjectResourceWriteAllowed(tenantID, object.Key, record.RecordID))
 	if buildErr != nil {
 		return buildErr
 	}
@@ -79,13 +79,13 @@ func (r RecordStore) InsertRecord(ctx context.Context, workspaceID string, objec
 	return nil
 }
 
-func (r RecordStore) UpdateRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) UpdateRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return err
 	}
 	s := r.store
-	builder := query.NewWorkspaceUpdateBuilder(s.SQLRenderer, object.Key, workspaceID).Set("updated_at", recordTimestampDBValue(s.RuntimeEngine, record.UpdatedAt))
+	builder := query.NewTenantUpdateBuilder(s.SQLRenderer, object.Key, tenantID).Set("updated_at", recordTimestampDBValue(s.RuntimeEngine, record.UpdatedAt))
 	if err := applyRecordUpdateBuilder(builder, record, record.Deleted); err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (r RecordStore) UpdateRecord(ctx context.Context, workspaceID string, objec
 			builder.Set(field.Key, dbFieldValue(s.RuntimeEngine, field, value))
 		}
 	}
-	queryValue, args, buildErr := builder.Where(query.And(query.Equal(recordBusinessIDColumn(object.Key), record.RecordID), s.SubjectRecordWriteAllowed(workspaceID, object.Key, record.RecordID, record.UpdateBy))).Build()
+	queryValue, args, buildErr := builder.Where(query.And(query.Equal(recordBusinessIDColumn(object.Key), record.RecordID), s.SubjectRecordWriteAllowed(tenantID, object.Key, record.RecordID, record.UpdateBy))).Build()
 	if buildErr != nil {
 		return buildErr
 	}
@@ -113,13 +113,13 @@ func (r RecordStore) UpdateRecord(ctx context.Context, workspaceID string, objec
 	return nil
 }
 
-func (r RecordStore) UpdateRecordWhere(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, record recordmodel.Record, conditions map[string]any) (bool, error) {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) UpdateRecordWhere(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, record recordmodel.Record, conditions map[string]any) (bool, error) {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
 	s := r.store
-	builder := query.NewWorkspaceUpdateBuilder(s.SQLRenderer, object.Key, workspaceID).Set("updated_at", recordTimestampDBValue(s.RuntimeEngine, record.UpdatedAt))
+	builder := query.NewTenantUpdateBuilder(s.SQLRenderer, object.Key, tenantID).Set("updated_at", recordTimestampDBValue(s.RuntimeEngine, record.UpdatedAt))
 	if err := applyRecordUpdateBuilder(builder, record, record.Deleted); err != nil {
 		return false, err
 	}
@@ -131,7 +131,7 @@ func (r RecordStore) UpdateRecordWhere(ctx context.Context, workspaceID string, 
 			builder.Set(field.Key, dbFieldValue(s.RuntimeEngine, field, value))
 		}
 	}
-	predicates := []query.Predicate{query.Equal(recordBusinessIDColumn(object.Key), record.RecordID), s.SubjectRecordWriteAllowed(workspaceID, object.Key, record.RecordID, record.UpdateBy)}
+	predicates := []query.Predicate{query.Equal(recordBusinessIDColumn(object.Key), record.RecordID), s.SubjectRecordWriteAllowed(tenantID, object.Key, record.RecordID, record.UpdateBy)}
 	keys := make([]string, 0, len(conditions))
 	for key := range conditions {
 		keys = append(keys, key)
@@ -155,8 +155,8 @@ func (r RecordStore) UpdateRecordWhere(ctx context.Context, workspaceID string, 
 	return affected == 1, nil
 }
 
-func (r RecordStore) DeleteRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, recordID string) error {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) DeleteRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordID string) error {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (r RecordStore) DeleteRecord(ctx context.Context, workspaceID string, objec
 		return fmt.Errorf("begin record delete: %w", err)
 	}
 	defer tx.Rollback()
-	queryValue, args, buildErr := query.NewWorkspaceDeleteBuilder(s.SQLRenderer, object.Key, workspaceID).Where(query.And(query.Equal(recordBusinessIDColumn(object.Key), recordID), s.SubjectRecordWriteAllowed(workspaceID, object.Key, recordID, ""))).Build()
+	queryValue, args, buildErr := query.NewTenantDeleteBuilder(s.SQLRenderer, object.Key, tenantID).Where(query.And(query.Equal(recordBusinessIDColumn(object.Key), recordID), s.SubjectRecordWriteAllowed(tenantID, object.Key, recordID, ""))).Build()
 	if buildErr != nil {
 		return buildErr
 	}
@@ -182,7 +182,7 @@ func (r RecordStore) DeleteRecord(ctx context.Context, workspaceID string, objec
 		return sql.ErrNoRows
 	}
 	if len(recordmodel.RecordLocalizedFieldKeys(object)) > 0 {
-		if err := r.deleteRecordLocalizedValuesTx(ctx, tx, workspaceID, object.Key, recordID); err != nil {
+		if err := r.deleteRecordLocalizedValuesTx(ctx, tx, tenantID, object.Key, recordID); err != nil {
 			return err
 		}
 	}
@@ -192,8 +192,8 @@ func (r RecordStore) DeleteRecord(ctx context.Context, workspaceID string, objec
 	return nil
 }
 
-func (r RecordStore) UniqueExists(ctx context.Context, workspaceID, objectKey, fieldKey, currentID string, value any) (bool, error) {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) UniqueExists(ctx context.Context, tenantID, objectKey, fieldKey, currentID string, value any) (bool, error) {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -202,7 +202,7 @@ func (r RecordStore) UniqueExists(ctx context.Context, workspaceID, objectKey, f
 	if strings.TrimSpace(currentID) != "" {
 		predicate = query.And(predicate, query.NotEqual(recordBusinessIDColumn(objectKey), currentID))
 	}
-	queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(s.SQLRenderer, objectKey, workspaceID).Columns(recordBusinessIDColumn(objectKey)).Where(predicate).Limit(1).Build()
+	queryValue, args, buildErr := query.NewTenantSelectBuilder(s.SQLRenderer, objectKey, tenantID).Columns(recordBusinessIDColumn(objectKey)).Where(predicate).Limit(1).Build()
 	if buildErr != nil {
 		return false, buildErr
 	}

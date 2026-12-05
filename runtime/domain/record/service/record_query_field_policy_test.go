@@ -25,9 +25,9 @@ type fieldQueryRepositoryProbe struct {
 	calls int
 }
 
-func (p *fieldQueryRepositoryProbe) ListRecords(ctx context.Context, workspace string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+func (p *fieldQueryRepositoryProbe) ListRecords(ctx context.Context, tenant string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
 	p.calls++
-	return p.readRepositoryProbe.ListRecords(ctx, workspace, object, query)
+	return p.readRepositoryProbe.ListRecords(ctx, tenant, object, query)
 }
 
 func fieldQueryFixture() (definitionmodel.ObjectSchema, principalmodel.Principal, *fieldQueryRepositoryProbe, *RecordReadDomainService) {

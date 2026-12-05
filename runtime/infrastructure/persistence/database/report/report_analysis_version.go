@@ -41,7 +41,7 @@ func (s *ReportSQLStore) ReadReportAnalysisSourceVersion(ctx context.Context, re
 		columns := reportStoreSourceColumns(scope.SelectFields)
 		source := model.ReportObjectSQLSource{Alias: alias, ObjectKey: object.Key, Fields: columns}
 		queries := map[string]recordmodel.RecordListQuery{alias: scope}
-		builder, err := s.reportObjectSQLSourceSelect(ctx, tx, reportcontract.ReportObjectSQLExecutionRequest{WorkspaceID: request.WorkspaceID, Objects: request.Objects, Queries: queries}, source)
+		builder, err := s.reportObjectSQLSourceSelect(ctx, tx, reportcontract.ReportObjectSQLExecutionRequest{TenantID: request.TenantID, Objects: request.Objects, Queries: queries}, source)
 		if err != nil {
 			return model.ReportSnapshotSourceVersion{}, err
 		}

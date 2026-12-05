@@ -10,7 +10,7 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/base"
 )
 
-func TestSubjectInsertKeepsWorkspaceAndOwnershipBoundAcrossSQLDialects(t *testing.T) {
+func TestSubjectInsertKeepsTenantAndOwnershipBoundAcrossSQLDialects(t *testing.T) {
 	for _, name := range []ormdialect.Name{ormdialect.SQLite, ormdialect.Postgres, ormdialect.MySQL} {
 		t.Run(string(name), func(t *testing.T) {
 			dialect, err := ormdialect.New(name)
@@ -20,7 +20,7 @@ func TestSubjectInsertKeepsWorkspaceAndOwnershipBoundAcrossSQLDialects(t *testin
 			renderer := dialect.WithSchema("runtime_schema")
 			store := &RuntimeStore{SQLDatabase: &base.SQLDatabase{SQLRenderer: renderer}}
 			store.BindSubjectLifecyclePersistence()
-			builder, err := store.SubjectEvidenceInsertBuilder("workspace-a", "_automation_runs",
+			builder, err := store.SubjectEvidenceInsertBuilder("tenant-a", "_automation_runs",
 				[]string{"id", "actor_id", "object_key", "record_id", "candidate_json"},
 				[]any{"execution-1", "alice", "member_profile", "profile-alice", `{"name":"private' --"}`})
 			if err != nil {
@@ -30,7 +30,7 @@ func TestSubjectInsertKeepsWorkspaceAndOwnershipBoundAcrossSQLDialects(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.HasPrefix(statement, "INSERT INTO "+renderer.Table("_automation_runs")+" ("+renderer.Identifier("workspace_id")) || !strings.Contains(statement, renderer.Table("_subject_steps")) || !strings.Contains(statement, renderer.Table("_subject_requests")) || strings.Contains(statement, "subject_erasure_fences") || strings.Contains(statement, "private") || len(args) < 6 || args[0] != "workspace-a" || args[5] != `{"name":"private' --"}` {
+			if !strings.HasPrefix(statement, "INSERT INTO "+renderer.Table("_automation_runs")+" ("+renderer.Identifier("tenant_id")) || !strings.Contains(statement, renderer.Table("_subject_steps")) || !strings.Contains(statement, renderer.Table("_subject_requests")) || strings.Contains(statement, "subject_erasure_fences") || strings.Contains(statement, "private") || len(args) < 6 || args[0] != "tenant-a" || args[5] != `{"name":"private' --"}` {
 				t.Fatalf("ownership insert lost scope or bindings: %s %#v", statement, args)
 			}
 			for _, value := range []string{"runtime_evidence", "erase_plan", "lifecycle", "erase_fence", "profile-alice", "alice"} {
@@ -42,15 +42,15 @@ func TestSubjectInsertKeepsWorkspaceAndOwnershipBoundAcrossSQLDialects(t *testin
 					t.Fatal("ownership binding missing", value)
 				}
 			}
-			update, _, err := query.NewWorkspaceUpdateBuilder(renderer, "_automation_runs", "workspace-a").Set("result_json", "{}").Where(store.SubjectEvidenceWriteAllowed("workspace-a", "_automation_runs", "execution-1")).Build()
+			update, _, err := query.NewTenantUpdateBuilder(renderer, "_automation_runs", "tenant-a").Set("result_json", "{}").Where(store.SubjectEvidenceWriteAllowed("tenant-a", "_automation_runs", "execution-1")).Build()
 			if err != nil || !strings.Contains(update, renderer.Table("_subject_steps")) || !strings.Contains(update, renderer.Identifier("payload_json")) {
 				t.Fatalf("fence lost shared Lifecycle plan lookup: %s %v", update, err)
 			}
 			if _, err := store.SubjectEvidenceInsertBuilder("", "member_profile", []string{"id"}, []any{"alice"}); err == nil {
-				t.Fatal("empty workspace accepted")
+				t.Fatal("empty tenant accepted")
 			}
-			if _, err := store.SubjectEvidenceInsertBuilder("workspace-a", "member_profile", []string{"workspace_id"}, []any{"workspace-b"}); err == nil {
-				t.Fatal("caller could override insert workspace")
+			if _, err := store.SubjectEvidenceInsertBuilder("tenant-a", "member_profile", []string{"tenant_id"}, []any{"tenant-b"}); err == nil {
+				t.Fatal("caller could override insert tenant")
 			}
 		})
 	}

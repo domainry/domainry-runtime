@@ -156,8 +156,8 @@ func inspectSQLiteTable(ctx context.Context, db *sql.DB, name string) (TableInve
 		if primaryKey > 0 {
 			table.PrimaryKey = append(table.PrimaryKey, columnName)
 		}
-		if columnName == "workspace_id" {
-			table.WorkspaceScoped = true
+		if columnName == "tenant_id" {
+			table.TenantScoped = true
 		}
 		if strings.Contains(column.Type, "BLOB") {
 			table.LargeObjectColumns = append(table.LargeObjectColumns, columnName)
@@ -177,9 +177,9 @@ func inspectSQLiteTable(ctx context.Context, db *sql.DB, name string) (TableInve
 	sort.Slice(table.PrimaryKey, func(i, j int) bool {
 		return primaryKeyPosition(table.Columns, table.PrimaryKey[i]) < primaryKeyPosition(table.Columns, table.PrimaryKey[j])
 	})
-	if table.WorkspaceScoped {
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+quoted+" WHERE "+quote("workspace_id")+" IS NULL OR TRIM(CAST("+quote("workspace_id")+" AS TEXT)) = ''").Scan(&table.InvalidWorkspaceRows); err != nil {
-			return TableInventory{}, fmt.Errorf("validate workspace scope for %s: %w", name, err)
+	if table.TenantScoped {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+quoted+" WHERE "+quote("tenant_id")+" IS NULL OR TRIM(CAST("+quote("tenant_id")+" AS TEXT)) = ''").Scan(&table.InvalidTenantRows); err != nil {
+			return TableInventory{}, fmt.Errorf("validate tenant scope for %s: %w", name, err)
 		}
 	}
 	if err := inspectSQLiteIndexes(ctx, db, &table); err != nil {

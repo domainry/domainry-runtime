@@ -13,9 +13,9 @@ const (
 )
 
 // OperationsScope makes tenant and runtime-global operation boundaries
-// explicit. Exactly one of WorkspaceID and SystemPurpose must be set.
+// explicit. Exactly one of TenantID and SystemPurpose must be set.
 type OperationsScope struct {
-	WorkspaceID   string `json:"workspace_id,omitempty"`
+	TenantID      string `json:"tenant_id,omitempty"`
 	SystemPurpose string `json:"system_purpose,omitempty"`
 	ResourceType  string `json:"resource_type"`
 	ResourceID    string `json:"resource_id,omitempty"`

@@ -209,9 +209,9 @@ func (gateway integrationRuntimeConnectorGateway) Call(ctx context.Context, exec
 	if gateway.operations == nil {
 		return ConnectorCallResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorUnavailable, Code: "backend.connector.gateway_unavailable", Message: "Integration Operations are unavailable"}
 	}
-	identity, workspace, principal := execution.Identity(), execution.Workspace(), execution.Principal()
-	if !identity.Valid() || !workspace.Valid() {
-		return ConnectorCallResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.connector.execution_identity_invalid", Message: "Connector execution identity and Workspace are required"}
+	identity, tenant, principal := execution.Identity(), execution.Tenant(), execution.Principal()
+	if !identity.Valid() || !tenant.Valid() {
+		return ConnectorCallResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.connector.execution_identity_invalid", Message: "Connector execution identity and Tenant are required"}
 	}
 	capability := runtimeext.ActionConnectorCapability{
 		ConnectorKey: strings.TrimSpace(request.ConnectorKey), ConnectionKey: strings.TrimSpace(request.ConnectionKey),
@@ -238,7 +238,7 @@ func (gateway integrationRuntimeConnectorGateway) Call(ctx context.Context, exec
 	}
 	result, err := gateway.operations.Call(ctx, integrationsdk.ProviderCallRequest{
 		Source:    integrationsdk.InvocationSource{ExecutionID: identity.ExecutionID, ObjectKey: identity.ObjectKey, RecordID: identity.RecordID},
-		RequestID: requestID, WorkspaceID: workspace.ID,
+		RequestID: requestID, TenantID: tenant.ID,
 		ConnectorKey: capability.ConnectorKey, ConnectionKey: capability.ConnectionKey, Operation: capability.OperationKey,
 		Payload: append(json.RawMessage(nil), request.Payload...), PersistenceMode: persistence, MaskedDestination: maskedDestination,
 		ActorID: strings.TrimSpace(principal.UserID), RoleKey: strings.TrimSpace(principal.RoleKey),
@@ -253,9 +253,9 @@ func (gateway integrationRuntimeConnectorGateway) ReadConnectionAccount(ctx cont
 	if gateway.accountReads == nil {
 		return ConnectionAccountReadResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorUnavailable, Code: "backend.connector.account_read_unavailable", Message: "Integration account reads are unavailable"}
 	}
-	identity, workspace, principal := execution.Identity(), execution.Workspace(), execution.Principal()
-	if !identity.Valid() || !workspace.Valid() || strings.TrimSpace(principal.UserID) == "" {
-		return ConnectionAccountReadResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.connector.execution_identity_invalid", Message: "Account read execution identity, Workspace and user are required"}
+	identity, tenant, principal := execution.Identity(), execution.Tenant(), execution.Principal()
+	if !identity.Valid() || !tenant.Valid() || strings.TrimSpace(principal.UserID) == "" {
+		return ConnectionAccountReadResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.connector.execution_identity_invalid", Message: "Account read execution identity, Tenant and user are required"}
 	}
 	connectionKey := strings.TrimSpace(request.ConnectionKey)
 	operation := integrationsdk.ConnectionAccountReadOperation{Operation: strings.TrimSpace(request.OperationKey), ContractSHA256: strings.TrimSpace(request.ContractSHA256)}
@@ -268,7 +268,7 @@ func (gateway integrationRuntimeConnectorGateway) ReadConnectionAccount(ctx cont
 	}
 	defer lease.Release()
 	subject := integrationsdk.ConnectionAccountSubject{
-		WorkspaceID: workspace.ID, UserID: strings.TrimSpace(principal.UserID),
+		TenantID: tenant.ID, UserID: strings.TrimSpace(principal.UserID),
 		Access: integrationsdk.ConnectionAccountAccess{Personal: true},
 	}
 	if _, err := gateway.accountReads.AuthorizeConnectionAccountRead(ctx, subject, connectionKey, operation); err != nil {
@@ -297,9 +297,9 @@ func (gateway integrationRuntimeConnectorGateway) WriteConnectionAccount(ctx con
 	if gateway.accountWrites == nil {
 		return ConnectionAccountWriteResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorUnavailable, Code: "backend.connector.account_write_unavailable", Message: "Integration account writes are unavailable"}
 	}
-	identity, workspace, principal := execution.Identity(), execution.Workspace(), execution.Principal()
-	if !identity.Valid() || !workspace.Valid() || strings.TrimSpace(principal.UserID) == "" {
-		return ConnectionAccountWriteResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.connector.execution_identity_invalid", Message: "Account write execution identity, Workspace and user are required"}
+	identity, tenant, principal := execution.Identity(), execution.Tenant(), execution.Principal()
+	if !identity.Valid() || !tenant.Valid() || strings.TrimSpace(principal.UserID) == "" {
+		return ConnectionAccountWriteResult{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.connector.execution_identity_invalid", Message: "Account write execution identity, Tenant and user are required"}
 	}
 	connectionKey := strings.TrimSpace(request.ConnectionKey)
 	operation := integrationsdk.ConnectionAccountWriteOperation{Operation: strings.TrimSpace(request.OperationKey), ContractSHA256: strings.TrimSpace(request.ContractSHA256)}
@@ -312,8 +312,8 @@ func (gateway integrationRuntimeConnectorGateway) WriteConnectionAccount(ctx con
 	}
 	defer lease.Release()
 	subject := integrationsdk.ConnectionAccountSubject{
-		WorkspaceID: workspace.ID, UserID: strings.TrimSpace(principal.UserID),
-		Access: integrationsdk.ConnectionAccountAccess{Personal: !request.Workspace, Workspace: request.Workspace},
+		TenantID: tenant.ID, UserID: strings.TrimSpace(principal.UserID),
+		Access: integrationsdk.ConnectionAccountAccess{Personal: !request.Tenant, Tenant: request.Tenant},
 	}
 	access, err := gateway.accountWrites.AuthorizeConnectionAccountWrite(ctx, subject, connectionKey, operation)
 	if err != nil {
@@ -340,15 +340,15 @@ func knowledgeDocumentAuthority(runtimeID string, execution runtimeext.ActionExe
 	if execution == nil {
 		return knowledgesdk.Authority{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: runtimeext.ConnectorActionExecutionRequiredErrorCode, Message: "Knowledge ActionExecution is required"}
 	}
-	identity, workspace, principal := execution.Identity(), execution.Workspace(), execution.Principal()
-	if !identity.Valid() || !workspace.Valid() || strings.TrimSpace(runtimeID) == "" || strings.TrimSpace(principal.UserID) == "" || strings.TrimSpace(principal.RoleKey) == "" {
-		return knowledgesdk.Authority{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.knowledge.execution_identity_invalid", Message: "Knowledge execution identity, Runtime, Workspace, user and role are required"}
+	identity, tenant, principal := execution.Identity(), execution.Tenant(), execution.Principal()
+	if !identity.Valid() || !tenant.Valid() || strings.TrimSpace(runtimeID) == "" || strings.TrimSpace(principal.UserID) == "" || strings.TrimSpace(principal.RoleKey) == "" {
+		return knowledgesdk.Authority{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.knowledge.execution_identity_invalid", Message: "Knowledge execution identity, Runtime, Tenant, user and role are required"}
 	}
 	if execution.Phase() != runtimeext.ExecutionPhasePrewrite {
 		return knowledgesdk.Authority{}, &runtimeext.BusinessError{Class: runtimeext.BusinessErrorInternal, Code: "backend.knowledge.call_after_write_forbidden", Message: "Knowledge operations must run before business record writes"}
 	}
 	return knowledgesdk.Authority{
-		Known: true, RuntimeID: strings.TrimSpace(runtimeID), WorkspaceID: workspace.ID,
+		Known: true, RuntimeID: strings.TrimSpace(runtimeID), TenantID: tenant.ID,
 		UserID: strings.TrimSpace(principal.UserID), RoleKey: strings.TrimSpace(principal.RoleKey),
 	}, nil
 }

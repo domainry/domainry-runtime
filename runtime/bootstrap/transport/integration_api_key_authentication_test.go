@@ -33,7 +33,7 @@ func (s *apiKeyPrincipalResolverStub) Resolve(_ context.Context, request identit
 
 func TestIntegrationAPIKeyPrincipalProviderIntersectsCurrentIdentityAuthority(t *testing.T) {
 	key := integrationsdk.APIKey{
-		Key: "sales-reader", WorkspaceID: "workspace-a", ActorID: "service-a", RoleKey: "sales",
+		Key: "sales-reader", TenantID: "tenant-a", ActorID: "service-a", RoleKey: "sales",
 		Scopes: []string{"account.read"}, Status: "active", UpdatedAt: "2026-09-29T08:00:00Z",
 	}
 	resolver := &apiKeyPrincipalResolverStub{resolution: apiKeyPrincipalResolution()}
@@ -42,7 +42,7 @@ func TestIntegrationAPIKeyPrincipalProviderIntersectsCurrentIdentityAuthority(t 
 	}
 	provider := &integrationAPIKeyPrincipalProvider{authentication: apiKeyAuthenticationStub{key: key}, principals: resolver}
 
-	principal, authenticatedKey, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "workspace-a", "request-a")
+	principal, authenticatedKey, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "tenant-a", "request-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,19 +84,19 @@ func TestIntegrationAPIKeyPrincipalProviderFailsClosedForStaleIdentityAndInvalid
 		key        integrationsdk.APIKey
 		resolution identitysdk.PrincipalResolution
 	}{
-		{name: "wrong workspace", key: integrationsdk.APIKey{Key: "key", WorkspaceID: "workspace-b", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}, resolution: apiKeyPrincipalResolution()},
-		{name: "wildcard scope", key: integrationsdk.APIKey{Key: "key", WorkspaceID: "workspace-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.*"}, Status: "active"}, resolution: apiKeyPrincipalResolution()},
-		{name: "human actor", key: integrationsdk.APIKey{Key: "key", WorkspaceID: "workspace-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}, resolution: func() identitysdk.PrincipalResolution {
+		{name: "wrong tenant", key: integrationsdk.APIKey{Key: "key", TenantID: "tenant-b", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}, resolution: apiKeyPrincipalResolution()},
+		{name: "wildcard scope", key: integrationsdk.APIKey{Key: "key", TenantID: "tenant-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.*"}, Status: "active"}, resolution: apiKeyPrincipalResolution()},
+		{name: "human actor", key: integrationsdk.APIKey{Key: "key", TenantID: "tenant-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}, resolution: func() identitysdk.PrincipalResolution {
 			value := apiKeyPrincipalResolution()
 			value.Principal.User.AccountType = "human"
 			return value
 		}()},
-		{name: "revoked actor", key: integrationsdk.APIKey{Key: "key", WorkspaceID: "workspace-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}, resolution: func() identitysdk.PrincipalResolution {
+		{name: "revoked actor", key: integrationsdk.APIKey{Key: "key", TenantID: "tenant-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}, resolution: func() identitysdk.PrincipalResolution {
 			value := apiKeyPrincipalResolution()
 			value.Principal.Known = false
 			return value
 		}()},
-		{name: "role changed", key: integrationsdk.APIKey{Key: "key", WorkspaceID: "workspace-a", ActorID: "service-a", RoleKey: "administrator", Scopes: []string{"account.read"}, Status: "active"}, resolution: apiKeyPrincipalResolution()},
+		{name: "role changed", key: integrationsdk.APIKey{Key: "key", TenantID: "tenant-a", ActorID: "service-a", RoleKey: "administrator", Scopes: []string{"account.read"}, Status: "active"}, resolution: apiKeyPrincipalResolution()},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -104,7 +104,7 @@ func TestIntegrationAPIKeyPrincipalProviderFailsClosedForStaleIdentityAndInvalid
 				authentication: apiKeyAuthenticationStub{key: test.key},
 				principals:     &apiKeyPrincipalResolverStub{resolution: test.resolution},
 			}
-			if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "workspace-a", "request-a"); err == nil || apperror.KindOf(err) != apperror.KindForbidden {
+			if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "tenant-a", "request-a"); err == nil || apperror.KindOf(err) != apperror.KindForbidden {
 				t.Fatalf("expected forbidden failure, got %v", err)
 			}
 		})
@@ -112,17 +112,17 @@ func TestIntegrationAPIKeyPrincipalProviderFailsClosedForStaleIdentityAndInvalid
 }
 
 func TestIntegrationAPIKeyPrincipalProviderRateLimitsPerKey(t *testing.T) {
-	key := integrationsdk.APIKey{Key: "key", WorkspaceID: "workspace-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}
+	key := integrationsdk.APIKey{Key: "key", TenantID: "tenant-a", ActorID: "service-a", RoleKey: "sales", Scopes: []string{"account.read"}, Status: "active"}
 	provider := &integrationAPIKeyPrincipalProvider{
 		authentication:     apiKeyAuthenticationStub{key: key},
 		principals:         &apiKeyPrincipalResolverStub{resolution: apiKeyPrincipalResolution()},
 		rateLimiter:        ratelimit.NewMemoryLimiter(10),
 		rateLimitPerMinute: 1,
 	}
-	if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "workspace-a", "request-a"); err != nil {
+	if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "tenant-a", "request-a"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "workspace-a", "request-b"); err == nil || apperror.CodeOf(err) != "backend.integration.api_key.rate_limited" || apperror.KindOf(err) != apperror.KindRateLimited {
+	if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "tenant-a", "request-b"); err == nil || apperror.CodeOf(err) != "backend.integration.api_key.rate_limited" || apperror.KindOf(err) != apperror.KindRateLimited {
 		t.Fatalf("expected stable per-key rate limit, got %v", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestIntegrationAPIKeyPrincipalProviderPreservesAuthenticationAvailability(t
 		authentication: apiKeyAuthenticationStub{err: integrationsdk.ErrAPIKeyAuthenticationUnavailable},
 		principals:     &apiKeyPrincipalResolverStub{resolution: apiKeyPrincipalResolution()},
 	}
-	if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "workspace-a", "request-a"); err == nil || apperror.KindOf(err) != apperror.KindUnavailable || apperror.CodeOf(err) != "backend.integration.api_key_authentication_unavailable" {
+	if _, _, err := provider.PrincipalFromIntegrationAPIKey(t.Context(), "itg_private", "tenant-a", "request-a"); err == nil || apperror.KindOf(err) != apperror.KindUnavailable || apperror.CodeOf(err) != "backend.integration.api_key_authentication_unavailable" {
 		t.Fatalf("expected availability error, got %v", err)
 	}
 }
@@ -143,8 +143,8 @@ func apiKeyPrincipalResolution() identitysdk.PrincipalResolution {
 		AuthorizationRevision: "identity-revision",
 		ExpiresAt:             time.Now().UTC().Add(time.Hour),
 		Subject: identitysdk.Subject{
-			WorkspaceID: "workspace-a",
-			SubjectID:   "service-a",
+			TenantID:  "tenant-a",
+			SubjectID: "service-a",
 		},
 		FunctionGrants: []identitysdk.FunctionGrant{
 			{Resource: "account", Action: "read", Effect: identitysdk.EffectAllow},
@@ -175,7 +175,7 @@ func apiKeyPrincipalResolution() identitysdk.PrincipalResolution {
 		Principal: identitysdk.Principal{
 			ContractVersion:       identitysdk.PrincipalContextContractVersion,
 			Known:                 true,
-			WorkspaceID:           "workspace-a",
+			TenantID:              "tenant-a",
 			UserID:                "service-a",
 			RoleKey:               "sales",
 			AuthorizationRevision: "identity-revision",

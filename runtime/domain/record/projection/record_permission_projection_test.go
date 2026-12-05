@@ -13,7 +13,7 @@ import (
 
 func TestRecordFeaturePermissionProjectionPublishesSDKDecisions(t *testing.T) {
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-a"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-a"}},
 		accessfixture.Bundle{
 			Key: "operator", Permissions: []string{"case.read", "case.update", "case.approve", "case.export", "workflow.approval.run"},
 			DataPolicies:  []accessfixture.DataPolicyFixture{{ObjectKey: "case", Scope: "all", Read: true, Write: true}},

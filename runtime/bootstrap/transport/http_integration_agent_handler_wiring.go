@@ -146,8 +146,8 @@ func connectionAccountSubjectForPrincipal(principal identitysdk.Principal, permi
 	if separator <= 0 || separator == len(permissionKey)-1 || !principal.Known || principal.AccessBundle == nil {
 		return integrationsdk.ConnectionAccountSubject{}, fmt.Errorf("Integration account subject is unavailable")
 	}
-	workspaceID, userID := strings.TrimSpace(principal.WorkspaceID), strings.TrimSpace(principal.UserID)
-	if workspaceID == "" || userID == "" || strings.TrimSpace(string(principal.AccessBundle.Subject.WorkspaceID)) != workspaceID || strings.TrimSpace(string(principal.AccessBundle.Subject.SubjectID)) != userID {
+	tenantID, userID := strings.TrimSpace(principal.TenantID), strings.TrimSpace(principal.UserID)
+	if tenantID == "" || userID == "" || strings.TrimSpace(string(principal.AccessBundle.Subject.TenantID)) != tenantID || strings.TrimSpace(string(principal.AccessBundle.Subject.SubjectID)) != userID {
 		return integrationsdk.ConnectionAccountSubject{}, fmt.Errorf("Integration account subject does not match the principal")
 	}
 	resource, action := permissionKey[:separator], permissionKey[separator+1:]
@@ -157,20 +157,20 @@ func connectionAccountSubjectForPrincipal(principal identitysdk.Principal, permi
 		if shared {
 			ownerUserID = ""
 		}
-		decision, err := identityevaluator.Evaluate(*principal.AccessBundle, identitysdk.AccessRequest{ObjectKey: resource, Action: action}, identitysdk.ResourceFacts{"workspace_id": workspaceID, "owner_user_id": ownerUserID}, time.Now().UTC())
+		decision, err := identityevaluator.Evaluate(*principal.AccessBundle, identitysdk.AccessRequest{ObjectKey: resource, Action: action}, identitysdk.ResourceFacts{"tenant_id": tenantID, "owner_user_id": ownerUserID}, time.Now().UTC())
 		if err != nil {
 			return integrationsdk.ConnectionAccountSubject{}, err
 		}
 		if shared {
-			access.Workspace = decision.Allowed
+			access.Tenant = decision.Allowed
 		} else {
 			access.Personal = decision.Allowed
 		}
 	}
-	if !access.Personal && !access.Workspace {
+	if !access.Personal && !access.Tenant {
 		return integrationsdk.ConnectionAccountSubject{}, fmt.Errorf("Integration connection account scope is denied")
 	}
-	return integrationsdk.ConnectionAccountSubject{WorkspaceID: workspaceID, UserID: userID, Access: access}, nil
+	return integrationsdk.ConnectionAccountSubject{TenantID: tenantID, UserID: userID, Access: access}, nil
 }
 
 func validateAgentAuthorizationProjection(binding agentsdk.Binding) error {
@@ -192,7 +192,7 @@ func (a *httpServerAssembly) bindAgentApplicationHost() {
 	}
 	if err := BindAgentApplicationHost(AgentApplicationHostDependencies{
 		RuntimeID:   a.dependencies.RuntimeInstanceID,
-		Application: identitysdk.ApplicationScope{WorkspaceID: identitysdk.WorkspaceID(a.dependencies.Config.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(a.dependencies.Config.IdentityAudience)},
+		Application: identitysdk.ApplicationScope{TenantID: identitysdk.TenantID(a.dependencies.Config.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(a.dependencies.Config.IdentityAudience)},
 		Binding:     a.dependencies.AgentBinding, Integration: a.dependencies.IntegrationBinding, Records: a.dependencies.Records, Principals: a.principals,
 		RateLimiter: a.dependencies.RateLimiter, IntegrationSecretKey: a.dependencies.Config.IntegrationSecretKey,
 		IdentityIssuer:           a.dependencies.IdentityBinding.Descriptor().Issuer,
@@ -290,14 +290,14 @@ type runtimeAgentTaskHost struct {
 	workflows     *workflowapplication.WorkflowApplicationService
 }
 
-func (h runtimeAgentTaskHost) scopedContext(ctx context.Context, workspaceID string) context.Context {
-	return identityscope.WithScope(requestcontext.WithWorkspaceID(ctx, workspaceID), h.application)
+func (h runtimeAgentTaskHost) scopedContext(ctx context.Context, tenantID string) context.Context {
+	return identityscope.WithScope(requestcontext.WithTenantID(ctx, tenantID), h.application)
 }
 
 func (h runtimeAgentTaskHost) AuthorizeTask(ctx context.Context, request agentmodulehost.TaskAuthorizationRequest) (agentmodulehost.TaskAuthorization, error) {
-	ctx = h.scopedContext(ctx, request.WorkspaceID)
+	ctx = h.scopedContext(ctx, request.TenantID)
 	initiator := principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: request.Identity.Initiator.WorkspaceID, UserID: request.Identity.Initiator.UserID,
+		Known: true, TenantID: request.Identity.Initiator.TenantID, UserID: request.Identity.Initiator.UserID,
 		RoleKey: request.Identity.Initiator.RoleKey, AuthorizationRevision: request.Identity.Initiator.AuthorizationRevision,
 	}}
 	objects, actions, outcomes := []string(nil), []string(nil), []string(nil)
@@ -324,13 +324,13 @@ func (h runtimeAgentTaskHost) IssueTaskCredential(ctx context.Context, request a
 		return "", apperror.New(apperror.KindUnavailable, "agent.task.credential_unavailable", nil, nil)
 	}
 	return h.credentials.Issue(ctx, agentapplication.AgentTaskCredentialClaims{
-		WorkspaceID: request.WorkspaceID, ProcessID: request.ProcessID, TaskRunID: request.TaskRunID,
+		TenantID: request.TenantID, ProcessID: request.ProcessID, TaskRunID: request.TaskRunID,
 		Principal: request.Principal.Reference(), AllowedTools: append([]string(nil), request.AllowedTools...),
 	}, time.Duration(request.TTLSeconds)*time.Second)
 }
 
 func (h runtimeAgentTaskHost) InvokeTaskTool(ctx context.Context, request agentmodulehost.TaskToolRequest) (agentmodulehost.TaskToolResult, error) {
-	ctx = h.scopedContext(ctx, request.WorkspaceID)
+	ctx = h.scopedContext(ctx, request.TenantID)
 	if h.tools == nil {
 		return agentmodulehost.TaskToolResult{}, apperror.New(apperror.KindUnavailable, "agent.tool.gateway_unavailable", nil, nil)
 	}
@@ -340,11 +340,11 @@ func (h runtimeAgentTaskHost) InvokeTaskTool(ctx context.Context, request agentm
 		objects, actions, outcomes = previous.AllowedObjects, previous.AllowedActions, previous.AllowedOutcomes
 	}
 	initiator := principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, WorkspaceID: request.Identity.Initiator.WorkspaceID, UserID: request.Identity.Initiator.UserID,
+		Known: true, TenantID: request.Identity.Initiator.TenantID, UserID: request.Identity.Initiator.UserID,
 		RoleKey: request.Identity.Initiator.RoleKey, AuthorizationRevision: request.Identity.Initiator.AuthorizationRevision,
 	}}
 	result, err := h.tools.Invoke(ctx, agentapplication.AgentToolInvocationRequest{
-		Credential: request.Credential, WorkspaceID: request.WorkspaceID, ProcessID: request.ProcessID, TaskRunID: request.TaskRunID,
+		Credential: request.Credential, TenantID: request.TenantID, ProcessID: request.ProcessID, TaskRunID: request.TaskRunID,
 		Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: request.Identity.Mode, PrincipalKey: request.Identity.ServicePrincipalKey},
 		ExpectedRotationVersion: request.Identity.ServiceRotationVersion, TaskKey: request.TaskKey, TaskVersion: request.TaskVersion,
 		NodeAllowedObjects: objects, NodeAllowedActions: actions, NodeAllowedOutcomes: outcomes,
@@ -357,12 +357,12 @@ func (h runtimeAgentTaskHost) InvokeTaskTool(ctx context.Context, request agentm
 }
 
 func (h runtimeAgentTaskHost) CompleteWorkflowTask(ctx context.Context, request agentmodulehost.WorkflowTaskCompletion) error {
-	ctx = h.scopedContext(ctx, request.WorkspaceID)
+	ctx = h.scopedContext(ctx, request.TenantID)
 	if h.workflows == nil {
 		return apperror.New(apperror.KindUnavailable, "agent.task.workflow_unavailable", nil, nil)
 	}
 	return h.workflows.CompleteAgentTask(ctx, workflowapplication.WorkflowAgentTaskCompletion{
-		WorkspaceID: request.WorkspaceID, TaskRunID: request.TaskRunID, ProcessID: request.ProcessID, NodeInstanceID: request.NodeInstanceID,
+		TenantID: request.TenantID, TaskRunID: request.TaskRunID, ProcessID: request.ProcessID, NodeInstanceID: request.NodeInstanceID,
 		TaskKey: request.TaskKey, TaskVersion: request.TaskVersion, Identity: request.Identity, Status: request.Status,
 		Outcome: request.Outcome, Output: request.Output, ErrorCode: request.ErrorCode, Evidence: request.Evidence,
 	})
@@ -565,7 +565,7 @@ func (h runtimeAgentInteractiveHost) ResolveTaskAttachmentSource(ctx context.Con
 	}
 	fileID, ok := record.Data[fieldKey].(string)
 	fileID = strings.TrimSpace(fileID)
-	if !ok || record.Deleted || record.RecordID != recordID || record.WorkspaceID != principal.WorkspaceID || fileID == "" {
+	if !ok || record.Deleted || record.RecordID != recordID || record.TenantID != principal.TenantID || fileID == "" {
 		return agentsdk.TaskAttachment{}, runtimeAgentSDKError(apperror.New(apperror.KindForbidden, "agent.task.attachment_source_denied", nil, nil))
 	}
 	filename := strings.TrimSpace(source.Filename)
@@ -577,7 +577,7 @@ func (h runtimeAgentInteractiveHost) ResolveTaskAttachmentSource(ctx context.Con
 		}
 	}
 	resolved, err := h.attachmentFiles.Open(ctx, uploadapplication.AgentTaskAttachmentFileRequest{
-		WorkspaceID: principal.WorkspaceID, OwnerUserID: record.OwnerUserID,
+		TenantID: principal.TenantID, OwnerUserID: record.OwnerUserID,
 		ObjectKey: objectKey, RecordID: recordID, FieldKey: fieldKey, FileID: fileID,
 		Filename: filename, MaxBytes: agentsdk.TaskAttachmentMaxBytes,
 	})
@@ -630,14 +630,14 @@ func (h runtimeAgentInteractiveHost) WakeAgentTask(context.Context, string, stri
 
 func runtimeAgentPrincipal(value agentmodulehost.Principal) principalmodel.Principal {
 	return principalmodel.Principal{
-		Principal: identitysdk.Principal{Known: value.Known, WorkspaceID: strings.TrimSpace(value.WorkspaceID), UserID: strings.TrimSpace(value.UserID), RoleKey: strings.TrimSpace(value.RoleKey), AuthorizationRevision: strings.TrimSpace(value.AuthorizationRevision)},
+		Principal: identitysdk.Principal{Known: value.Known, TenantID: strings.TrimSpace(value.TenantID), UserID: strings.TrimSpace(value.UserID), RoleKey: strings.TrimSpace(value.RoleKey), AuthorizationRevision: strings.TrimSpace(value.AuthorizationRevision)},
 		RequestID: strings.TrimSpace(value.RequestID), CausationID: strings.TrimSpace(value.CausationID),
 	}
 }
 
 func runtimeAgentHostPrincipal(value principalmodel.Principal) agentmodulehost.Principal {
 	return agentmodulehost.Principal{
-		Known: value.Known, WorkspaceID: value.WorkspaceID, UserID: value.UserID, RoleKey: value.RoleKey,
+		Known: value.Known, TenantID: value.TenantID, UserID: value.UserID, RoleKey: value.RoleKey,
 		AuthorizationRevision: value.AuthorizationRevision, RequestID: value.RequestID,
 		CausationID: value.CausationID,
 	}

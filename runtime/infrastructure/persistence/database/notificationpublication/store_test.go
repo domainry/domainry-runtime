@@ -25,10 +25,10 @@ func TestInsertIntentParticipatesInCallerTransaction(t *testing.T) {
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.BindNotificationSaaSPublications(database.NotificationSaaSPublicationScope{WorkspaceID: "workspace-a", ApplicationKey: "runtime-a"}); err != nil {
+	if err := store.BindNotificationSaaSPublications(database.NotificationSaaSPublicationScope{TenantID: "tenant-a", ApplicationKey: "runtime-a"}); err != nil {
 		t.Fatal(err)
 	}
-	intent := notificationmodel.NotificationIntent{WorkspaceID: "workspace-a", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z", Variables: map[string]any{"name": "A"}}
+	intent := notificationmodel.NotificationIntent{TenantID: "tenant-a", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z", Variables: map[string]any{"name": "A"}}
 	publication := NewPublicationOutboxStore(store)
 
 	tx, err := store.DB().BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelSerializable})
@@ -55,12 +55,12 @@ func TestInsertIntentParticipatesInCallerTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPublicationCount(t, store, 1)
-	var workspace, application, source, payload, fingerprint, status string
-	if err := store.DB().QueryRowContext(t.Context(), "SELECT workspace_id,application_key,source_event_id,intent_json,request_fingerprint,status FROM _publication_outbox WHERE message_id=?", messageID).Scan(&workspace, &application, &source, &payload, &fingerprint, &status); err != nil {
+	var tenant, application, source, payload, fingerprint, status string
+	if err := store.DB().QueryRowContext(t.Context(), "SELECT tenant_id,application_key,source_event_id,intent_json,request_fingerprint,status FROM _publication_outbox WHERE message_id=?", messageID).Scan(&tenant, &application, &source, &payload, &fingerprint, &status); err != nil {
 		t.Fatal(err)
 	}
-	if workspace != intent.WorkspaceID || application != "runtime-a" || source != intent.SourceEventID || fingerprint == "" || status != "queued" || payload == "" {
-		t.Fatalf("stored scope/payload is incomplete: %q %q %q %q %q", workspace, application, source, fingerprint, status)
+	if tenant != intent.TenantID || application != "runtime-a" || source != intent.SourceEventID || fingerprint == "" || status != "queued" || payload == "" {
+		t.Fatalf("stored scope/payload is incomplete: %q %q %q %q %q", tenant, application, source, fingerprint, status)
 	}
 }
 
@@ -121,7 +121,7 @@ func TestRelayRetriesUnknownOutcomeWithStableIntentIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_publication", WorkspaceID: intent.WorkspaceID, TaskID: messageID}
+	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_publication", TenantID: intent.TenantID, TaskID: messageID}
 	if worked, err := relay.Process(t.Context(), locator); err != nil || !worked {
 		t.Fatalf("first relay worked=%v err=%v", worked, err)
 	}
@@ -164,7 +164,7 @@ func TestRelaySchedulesTimeoutAsUnknownOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := relay.Process(t.Context(), workerplatform.DurableTaskLocator{WorkspaceID: intent.WorkspaceID, TaskID: messageID}); err != nil || !worked {
+	if worked, err := relay.Process(t.Context(), workerplatform.DurableTaskLocator{TenantID: intent.TenantID, TaskID: messageID}); err != nil || !worked {
 		t.Fatalf("timeout worked=%v err=%v", worked, err)
 	}
 	var status, code, next string
@@ -193,7 +193,7 @@ func TestRelayFencesConcurrentDuplicateWorkers(t *testing.T) {
 	publisher := &blockingPublisher{entered: make(chan struct{}), release: make(chan struct{})}
 	first, _ := NewRelay(publication, publisher, "runtime-a", clock)
 	second, _ := NewRelay(publication, publisher, "runtime-b", clock)
-	locator := workerplatform.DurableTaskLocator{WorkspaceID: intent.WorkspaceID, TaskID: messageID}
+	locator := workerplatform.DurableTaskLocator{TenantID: intent.TenantID, TaskID: messageID}
 	firstResult := make(chan error, 1)
 	go func() {
 		worked, processErr := first.Process(t.Context(), locator)
@@ -230,7 +230,7 @@ func TestRelayRejectsLateCompletionFromExpiredLease(t *testing.T) {
 	}
 	clock := &relayClock{now: time.Date(2026, 8, 28, 1, 0, 0, 0, time.UTC)}
 	first, _ := NewRelay(publication, &publisherStub{}, "runtime-old", clock)
-	locator := workerplatform.DurableTaskLocator{WorkspaceID: intent.WorkspaceID, TaskID: messageID}
+	locator := workerplatform.DurableTaskLocator{TenantID: intent.TenantID, TaskID: messageID}
 	stale, ok, err := first.claim(t.Context(), locator)
 	if err != nil || !ok {
 		t.Fatalf("old claim ok=%v err=%v", ok, err)
@@ -266,7 +266,7 @@ func TestRelayDeadLettersNonRetryableRemoteRejection(t *testing.T) {
 	clock := &relayClock{now: time.Date(2026, 8, 28, 1, 0, 0, 0, time.UTC)}
 	publisher := &publisherStub{errs: []error{&notificationsdk.Error{Code: "notification.intent_invalid", Retryable: false}}}
 	relay, _ := NewRelay(publication, publisher, "runtime-a", clock)
-	if _, err := relay.Process(t.Context(), workerplatform.DurableTaskLocator{WorkspaceID: intent.WorkspaceID, TaskID: messageID}); err != nil {
+	if _, err := relay.Process(t.Context(), workerplatform.DurableTaskLocator{TenantID: intent.TenantID, TaskID: messageID}); err != nil {
 		t.Fatal(err)
 	}
 	var status, code, terminal string
@@ -289,7 +289,7 @@ func TestRelayRecoversExpiredLeaseAfterProcessRestart(t *testing.T) {
 			_ = store.Close()
 			t.Fatal(err)
 		}
-		if err := store.BindNotificationSaaSPublications(database.NotificationSaaSPublicationScope{WorkspaceID: "workspace-a", ApplicationKey: "runtime-a"}); err != nil {
+		if err := store.BindNotificationSaaSPublications(database.NotificationSaaSPublicationScope{TenantID: "tenant-a", ApplicationKey: "runtime-a"}); err != nil {
 			_ = store.Close()
 			t.Fatal(err)
 		}
@@ -297,7 +297,7 @@ func TestRelayRecoversExpiredLeaseAfterProcessRestart(t *testing.T) {
 	}
 
 	store := open()
-	intent := notificationmodel.NotificationIntent{WorkspaceID: "workspace-a", SourceEventID: "record-restart:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
+	intent := notificationmodel.NotificationIntent{TenantID: "tenant-a", SourceEventID: "record-restart:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
 	publication := NewPublicationOutboxStore(store)
 	tx, err := store.DB().BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
@@ -315,7 +315,7 @@ func TestRelayRecoversExpiredLeaseAfterProcessRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_publication", WorkspaceID: intent.WorkspaceID, TaskID: messageID}
+	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_publication", TenantID: intent.TenantID, TaskID: messageID}
 	claimed, ok, err := first.claim(t.Context(), locator)
 	if err != nil || !ok || claimed.FencingToken != 1 {
 		t.Fatalf("initial claim=%+v ok=%v err=%v", claimed, ok, err)
@@ -366,7 +366,7 @@ func TestRelayDeadLettersAfterBoundedUnknownOutcomeRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := relay.Process(t.Context(), workerplatform.DurableTaskLocator{WorkspaceID: intent.WorkspaceID, TaskID: messageID}); err != nil || !worked {
+	if worked, err := relay.Process(t.Context(), workerplatform.DurableTaskLocator{TenantID: intent.TenantID, TaskID: messageID}); err != nil || !worked {
 		t.Fatalf("last retry worked=%v err=%v", worked, err)
 	}
 	var status, code string
@@ -390,10 +390,10 @@ func openPublicationStore(t *testing.T) (*database.RuntimeStore, PublicationOutb
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.BindNotificationSaaSPublications(database.NotificationSaaSPublicationScope{WorkspaceID: "workspace-a", ApplicationKey: "runtime-a"}); err != nil {
+	if err := store.BindNotificationSaaSPublications(database.NotificationSaaSPublicationScope{TenantID: "tenant-a", ApplicationKey: "runtime-a"}); err != nil {
 		t.Fatal(err)
 	}
-	return store, NewPublicationOutboxStore(store), notificationmodel.NotificationIntent{WorkspaceID: "workspace-a", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
+	return store, NewPublicationOutboxStore(store), notificationmodel.NotificationIntent{TenantID: "tenant-a", SourceEventID: "record-a:created", EventType: "record.created", OccurredAt: "2026-08-28T00:00:00Z"}
 }
 
 func assertPublicationCount(t *testing.T, store *database.RuntimeStore, want int) {

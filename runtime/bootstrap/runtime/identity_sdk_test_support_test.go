@@ -91,18 +91,18 @@ func (runtimeIdentityPrincipalResolverStub) Resolve(ctx context.Context, request
 	if roleKey == "" {
 		roleKey = "admin"
 	}
-	workspaceID := requestcontext.WorkspaceID(ctx)
-	if workspaceID == "" {
-		workspaceID = "workspace-primary"
+	tenantID := requestcontext.TenantID(ctx)
+	if tenantID == "" {
+		tenantID = "tenant-primary"
 	}
 	principal := identitysdk.Principal{
-		Known: true, WorkspaceID: workspaceID, UserID: string(request.SubjectID), RoleKey: roleKey, OrgID: "sales-org",
+		Known: true, TenantID: tenantID, UserID: string(request.SubjectID), RoleKey: roleKey, OrgID: "sales-org",
 		Permissions: []string{"runtime.appschema.validate_application_definition"}, AuthorizationRevision: "test-authorization",
 	}
 	bundle := identitysdk.AccessBundle{
 		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "test-authorization", ExpiresAt: time.Now().Add(time.Hour),
-		Subject:        identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(workspaceID), SubjectID: request.SubjectID, OrgID: "sales-org"},
-		FunctionGrants: []identitysdk.FunctionGrant{{Resource: "workspace", Action: "admin", Effect: identitysdk.EffectAllow}},
+		Subject:        identitysdk.Subject{TenantID: identitysdk.TenantID(tenantID), SubjectID: request.SubjectID, OrgID: "sales-org"},
+		FunctionGrants: []identitysdk.FunctionGrant{{Resource: "tenant", Action: "admin", Effect: identitysdk.EffectAllow}},
 	}
 	principal.AccessBundle = &bundle
 	return identitysdk.PrincipalResolution{Principal: principal, AccessBundle: bundle}, nil

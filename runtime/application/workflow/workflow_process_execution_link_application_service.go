@@ -26,7 +26,7 @@ func (s *WorkflowApplicationService) failedWorkflowProcessExecution(
 ) workflowmodel.WorkflowExecution {
 	now := time.Now().UTC()
 	execution := workflowmodel.WorkflowExecution{
-		WorkspaceID: process.WorkspaceID,
+		TenantID:    process.TenantID,
 		ExecutionID: workflowProcessID(ctx, "execution"), OperationID: process.OperationID, WorkflowKey: workflow.Key, Name: workflow.Name, Trigger: trigger,
 		Status: "running", ActionType: "workflow_graph", Action: workflowpolicy.WorkflowCloneMap(workflow.Action), Payload: workflowpolicy.WorkflowCloneMap(payload),
 		Result:    map[string]any{"process_id": process.ProcessID, "definition_hash": process.DefinitionHash},
@@ -35,7 +35,7 @@ func (s *WorkflowApplicationService) failedWorkflowProcessExecution(
 		Attempt: attempt, MaxAttempts: workflowpolicy.WorkflowMaxAttempts(workflow), CreatedAt: process.CreatedAt, UpdatedAt: now.Format(time.RFC3339),
 	}
 	workflowpolicy.WorkflowMarkFailed(&execution, workflow, processErr, now)
-	nodes, _ := s.processRepo.ListNodes(ctx, process.WorkspaceID, process.ProcessID)
+	nodes, _ := s.processRepo.ListNodes(ctx, process.TenantID, process.ProcessID)
 	for index := len(nodes) - 1; index >= 0; index-- {
 		if nodes[index].ErrorCode == "" && nodes[index].Status != "configuration_error" {
 			continue
@@ -52,7 +52,7 @@ func (s *WorkflowApplicationService) syncWorkflowExecutionWithProcess(ctx contex
 	if process.ProcessID == "" || s == nil || s.workerRepo == nil {
 		return nil
 	}
-	execution, ok, err := s.workerRepo.GetExecutionByProcessID(ctx, process.WorkspaceID, process.ProcessID)
+	execution, ok, err := s.workerRepo.GetExecutionByProcessID(ctx, process.TenantID, process.ProcessID)
 	if err != nil || !ok {
 		return err
 	}
@@ -80,5 +80,5 @@ func (s *WorkflowApplicationService) syncWorkflowExecutionWithProcess(ctx contex
 		execution.LastError = ""
 		execution.NextRunAt = ""
 	}
-	return s.workerRepo.UpdateExecution(ctx, process.WorkspaceID, execution)
+	return s.workerRepo.UpdateExecution(ctx, process.TenantID, execution)
 }

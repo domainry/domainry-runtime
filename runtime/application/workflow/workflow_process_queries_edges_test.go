@@ -44,18 +44,18 @@ type workflowProcessStoreEdgeStub struct {
 	batchNodeCalls     int
 }
 
-func (s *workflowProcessStoreEdgeStub) InsertProcess(ctx context.Context, workspaceID string, process workflowmodel.WorkflowProcessInstance) error {
+func (s *workflowProcessStoreEdgeStub) InsertProcess(ctx context.Context, tenantID string, process workflowmodel.WorkflowProcessInstance) error {
 	if s.insertProcessErr != nil {
 		return s.insertProcessErr
 	}
-	return s.workflowExecutionProcessStub.InsertProcess(ctx, workspaceID, process)
+	return s.workflowExecutionProcessStub.InsertProcess(ctx, tenantID, process)
 }
 
-func (s *workflowProcessStoreEdgeStub) InsertNode(ctx context.Context, workspaceID string, node workflowmodel.WorkflowNodeInstance) error {
+func (s *workflowProcessStoreEdgeStub) InsertNode(ctx context.Context, tenantID string, node workflowmodel.WorkflowNodeInstance) error {
 	if s.insertNodeErr != nil {
 		return s.insertNodeErr
 	}
-	return s.workflowExecutionProcessStub.InsertNode(ctx, workspaceID, node)
+	return s.workflowExecutionProcessStub.InsertNode(ctx, tenantID, node)
 }
 
 func (s *workflowProcessStoreEdgeStub) UpdateNode(_ context.Context, _ string, node workflowmodel.WorkflowNodeInstance) error {
@@ -104,29 +104,29 @@ func workflowTasksContainAssignee(tasks []workflowmodel.WorkflowTask, processID,
 	return false
 }
 
-func (s *workflowProcessStoreEdgeStub) GetProcess(ctx context.Context, workspaceID, id string) (workflowmodel.WorkflowProcessInstance, bool, error) {
+func (s *workflowProcessStoreEdgeStub) GetProcess(ctx context.Context, tenantID, id string) (workflowmodel.WorkflowProcessInstance, bool, error) {
 	if s.getProcessErr != nil {
 		return workflowmodel.WorkflowProcessInstance{}, false, s.getProcessErr
 	}
-	return s.workflowExecutionProcessStub.GetProcess(ctx, workspaceID, id)
+	return s.workflowExecutionProcessStub.GetProcess(ctx, tenantID, id)
 }
 
-func (s *workflowProcessStoreEdgeStub) UpdateProcess(ctx context.Context, workspaceID string, process workflowmodel.WorkflowProcessInstance) error {
+func (s *workflowProcessStoreEdgeStub) UpdateProcess(ctx context.Context, tenantID string, process workflowmodel.WorkflowProcessInstance) error {
 	if s.updateProcessDelay > 0 {
 		time.Sleep(s.updateProcessDelay)
 	}
 	if s.updateProcessErr != nil {
 		return s.updateProcessErr
 	}
-	return s.workflowExecutionProcessStub.UpdateProcess(ctx, workspaceID, process)
+	return s.workflowExecutionProcessStub.UpdateProcess(ctx, tenantID, process)
 }
 
-func (s *workflowProcessStoreEdgeStub) ListNodes(ctx context.Context, workspaceID, processID string) ([]workflowmodel.WorkflowNodeInstance, error) {
+func (s *workflowProcessStoreEdgeStub) ListNodes(ctx context.Context, tenantID, processID string) ([]workflowmodel.WorkflowNodeInstance, error) {
 	s.listNodesCalls++
 	if s.listNodesErr != nil {
 		return nil, s.listNodesErr
 	}
-	return s.workflowExecutionProcessStub.ListNodes(ctx, workspaceID, processID)
+	return s.workflowExecutionProcessStub.ListNodes(ctx, tenantID, processID)
 }
 
 func (s *workflowProcessStoreEdgeStub) ListNodesForProcesses(_ context.Context, _ string, processIDs []string) ([]workflowmodel.WorkflowNodeInstance, error) {
@@ -173,12 +173,12 @@ func workflowProcessQueryService(store *workflowProcessStoreEdgeStub, identity i
 }
 
 func workflowProcessQueryPrincipal() principalmodel.Principal {
-	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace"}}
+	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant"}}
 }
 
 func TestWorkflowProcessSummaryAssigneeAndVisibilityOutcomes(t *testing.T) {
 	process := workflowmodel.WorkflowProcessInstance{
-		ProcessID: "process", WorkspaceID: "workspace", InitiatorID: "initiator", Status: "waiting", UpdatedAt: time.Now().Add(-time.Minute).Format(time.RFC3339Nano),
+		ProcessID: "process", TenantID: "tenant", InitiatorID: "initiator", Status: "waiting", UpdatedAt: time.Now().Add(-time.Minute).Format(time.RFC3339Nano),
 		CurrentNodeIDs: []string{"named", "unnamed"}, Result: map[string]any{"retry_count": 2}, Variables: map[string]any{"approval_decision": " approved "},
 		DefinitionSnapshot: definitionmodel.WorkflowSchema{Graph: &definitionmodel.WorkflowGraphSchema{Nodes: []definitionmodel.WorkflowGraphNode{{ID: "named", Name: "Named"}, {ID: "unnamed"}, {ID: "failed", Name: "Failed"}}}},
 	}
@@ -247,10 +247,10 @@ func TestWorkflowProcessSummaryAssigneeAndVisibilityOutcomes(t *testing.T) {
 
 func TestWorkflowProcessListAndMyTasksAuthorizationFilterAndFailureOutcomes(t *testing.T) {
 	principal := workflowProcessQueryPrincipal()
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", InitiatorID: principal.UserID}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", InitiatorID: principal.UserID}
 	store := &workflowProcessStoreEdgeStub{workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{"process": process}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}, listProcesses: []workflowmodel.WorkflowProcessInstance{process}, tasks: []workflowmodel.WorkflowTask{{TaskID: "task", AssigneeUserID: principal.UserID}}}
 	service := workflowProcessQueryService(store, workflowIdentityEdgeStub{user: identitysdk.User{Name: "User"}, found: true})
-	if _, err := service.WorkflowProcesses(t.Context(), principalmodel.Principal{}, workflowmodel.WorkflowProcessFilter{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.WorkflowProcesses(t.Context(), principalmodel.Principal{}, workflowmodel.WorkflowProcessFilter{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("process authorization=%v", err)
 	}
 	items, err := service.WorkflowProcesses(t.Context(), principal, workflowmodel.WorkflowProcessFilter{WorkflowKey: " flow ", ObjectKey: " order ", RecordID: " record ", Status: " waiting ", InitiatorID: " user ", ApproverID: " user "})
@@ -272,12 +272,12 @@ func TestWorkflowProcessListAndMyTasksAuthorizationFilterAndFailureOutcomes(t *t
 		t.Fatalf("list error=%v", err)
 	}
 	store.listProcessesErr = nil
-	store.listProcesses = []workflowmodel.WorkflowProcessInstance{{ProcessID: "hidden", WorkspaceID: "workspace", InitiatorID: "other"}}
+	store.listProcesses = []workflowmodel.WorkflowProcessInstance{{ProcessID: "hidden", TenantID: "tenant", InitiatorID: "other"}}
 	store.tasks = nil
 	if items, err := service.WorkflowProcesses(t.Context(), principal, workflowmodel.WorkflowProcessFilter{}); err != nil || len(items) != 0 {
 		t.Fatalf("hidden items=%v err=%v", items, err)
 	}
-	if _, err := service.MyWorkflowTasks(t.Context(), principalmodel.Principal{}, "", 10); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.MyWorkflowTasks(t.Context(), principalmodel.Principal{}, "", 10); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("task authorization=%v", err)
 	}
 	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "task", AssigneeUserID: principal.UserID}}
@@ -296,8 +296,8 @@ func TestWorkflowProcessListAndMyTasksAuthorizationFilterAndFailureOutcomes(t *t
 
 func TestWorkflowProcessListLoadsFailedNodesInOneBatch(t *testing.T) {
 	principal := workflowProcessQueryPrincipal()
-	first := workflowmodel.WorkflowProcessInstance{ProcessID: "first", WorkspaceID: "workspace", InitiatorID: principal.UserID, Status: "failed"}
-	second := workflowmodel.WorkflowProcessInstance{ProcessID: "second", WorkspaceID: "workspace", InitiatorID: principal.UserID, Status: "configuration_error"}
+	first := workflowmodel.WorkflowProcessInstance{ProcessID: "first", TenantID: "tenant", InitiatorID: principal.UserID, Status: "failed"}
+	second := workflowmodel.WorkflowProcessInstance{ProcessID: "second", TenantID: "tenant", InitiatorID: principal.UserID, Status: "configuration_error"}
 	store := &workflowProcessStoreEdgeStub{
 		workflowExecutionProcessStub: workflowExecutionProcessStub{nodes: map[string][]workflowmodel.WorkflowNodeInstance{
 			"first":  {{ProcessID: "first", NodeID: "one", Status: "failed"}},
@@ -316,11 +316,11 @@ func TestWorkflowProcessListLoadsFailedNodesInOneBatch(t *testing.T) {
 
 func TestWorkflowProcessDetailLookupVisibilityAndChildFailureOutcomes(t *testing.T) {
 	principal := workflowProcessQueryPrincipal()
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", InitiatorID: principal.UserID}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", InitiatorID: principal.UserID}
 	base := func() *workflowProcessStoreEdgeStub {
 		return &workflowProcessStoreEdgeStub{workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{"process": process}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{"process": {{NodeInstanceID: "node"}}}}, tasks: []workflowmodel.WorkflowTask{{TaskID: "task"}}, events: []workflowmodel.WorkflowProcessEvent{{EventID: "event"}}}
 	}
-	if _, err := workflowProcessQueryService(base(), nil).WorkflowProcess(t.Context(), "process", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := workflowProcessQueryService(base(), nil).WorkflowProcess(t.Context(), "process", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	store := base()
@@ -334,7 +334,7 @@ func TestWorkflowProcessDetailLookupVisibilityAndChildFailureOutcomes(t *testing
 		t.Fatalf("not found=%v", err)
 	}
 	store = base()
-	store.processes["process"] = workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", InitiatorID: "other"}
+	store.processes["process"] = workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", InitiatorID: "other"}
 	store.tasks = nil
 	if _, err := workflowProcessQueryService(store, nil).WorkflowProcess(t.Context(), "process", principal); apperror.CodeOf(err) != "backend.workflow.process_access_denied" {
 		t.Fatalf("access error=%v", err)
@@ -358,7 +358,7 @@ func TestWorkflowProcessDetailLookupVisibilityAndChildFailureOutcomes(t *testing
 	}
 }
 
-func (s *workflowProcessStoreEdgeStub) ClaimWorkflowTimer(ctx context.Context, workspaceID string, process workflowmodel.WorkflowProcessInstance, node workflowmodel.WorkflowNodeInstance, expectedUpdatedAt string) (bool, error) {
+func (s *workflowProcessStoreEdgeStub) ClaimWorkflowTimer(ctx context.Context, tenantID string, process workflowmodel.WorkflowProcessInstance, node workflowmodel.WorkflowNodeInstance, expectedUpdatedAt string) (bool, error) {
 	current, ok := s.processes[process.ProcessID]
 	if !ok || current.Status != "waiting" || current.UpdatedAt != expectedUpdatedAt {
 		return false, nil
@@ -366,9 +366,9 @@ func (s *workflowProcessStoreEdgeStub) ClaimWorkflowTimer(ctx context.Context, w
 	if s.updateProcessErr != nil {
 		return false, s.updateProcessErr
 	}
-	if err := s.UpdateNode(ctx, workspaceID, node); err != nil {
+	if err := s.UpdateNode(ctx, tenantID, node); err != nil {
 		return false, err
 	}
-	err := s.UpdateProcess(ctx, workspaceID, process)
+	err := s.UpdateProcess(ctx, tenantID, process)
 	return err == nil, err
 }

@@ -25,7 +25,7 @@ func TestRecordQueryFilterProjectionAndLockOwnerContract(t *testing.T) {
 		{RecordID: "b", CreatedAt: now, UpdatedAt: now, Data: map[string]any{"status": "ready", "priority": 10, "secret": "hidden-b"}},
 		{RecordID: "c", CreatedAt: now, UpdatedAt: now, Data: map[string]any{"status": "done", "priority": 20, "secret": "hidden-c"}},
 	} {
-		if err := repository.InsertRecord(t.Context(), "workspace-primary", object, record); err != nil {
+		if err := repository.InsertRecord(t.Context(), "tenant-primary", object, record); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestRecordQueryFilterProjectionAndLockOwnerContract(t *testing.T) {
 		{Operator: "eq", Field: "status", Value: "ready"},
 		{Operator: "gte", Field: "priority", Value: "5"},
 	}}
-	page, err := repository.ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, FilterExpression: filter, Sort: []recordmodel.RecordSortRule{{Field: "priority", Direction: "desc"}}, SelectFields: []string{"status"}, LockIntent: recordmodel.RecordQueryLockNone})
+	page, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, FilterExpression: filter, Sort: []recordmodel.RecordSortRule{{Field: "priority", Direction: "desc"}}, SelectFields: []string{"status"}, LockIntent: recordmodel.RecordQueryLockNone})
 	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.Items[0].RecordID != "b" || page.Items[0].Data["status"] != "ready" {
 		t.Fatalf("page=%+v err=%v", page, err)
 	}
@@ -41,7 +41,7 @@ func TestRecordQueryFilterProjectionAndLockOwnerContract(t *testing.T) {
 		t.Fatalf("projection leaked unselected field: %#v", page.Items[0].Data)
 	}
 	for _, lockIntent := range []string{recordmodel.RecordQueryLockForUpdate, recordmodel.RecordQueryLockForUpdateSkipLocked, "unknown"} {
-		if _, err := repository.ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, LockIntent: lockIntent}); err == nil {
+		if _, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, LockIntent: lockIntent}); err == nil {
 			t.Fatalf("ordinary list accepted transactional lock intent %q", lockIntent)
 		}
 	}

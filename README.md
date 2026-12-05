@@ -44,7 +44,7 @@ projection ports. Metadata migrations, tables, definition reads, localization
 exports and dictionary endpoints are not implemented by Runtime.
 
 Project business code enters Runtime only through
-`runtimehost.Options.ProjectExtensions`. Business Handlers, Workspace bootstrap
+`runtimehost.Options.ProjectExtensions`. Business Handlers, Tenant bootstrap
 participants, and Workflow assignee resolvers publish descriptors, freeze at
 startup, and contribute to the Runtime release identity. Deployment
 infrastructure is separate: `runtimehost.Options.BlobStore` and `FileScanner`

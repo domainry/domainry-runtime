@@ -162,12 +162,12 @@ func (h runtimeIntegrationModuleHost) SecretCipher() integrationmodulehost.Secre
 	return h
 }
 func (h runtimeIntegrationModuleHost) RuntimeTriggers() integrationsdk.TriggerSink { return h.triggers }
-func (h runtimeIntegrationModuleHost) EncryptSecretMaterial(ctx context.Context, workspaceID, secretKey, plaintext string) (string, error) {
-	return (secrets.Cipher{Keys: h.store.SecretKeyProvider(), Purpose: "integration-secret"}).Encrypt(ctx, workspaceID, secretKey, []byte(plaintext))
+func (h runtimeIntegrationModuleHost) EncryptSecretMaterial(ctx context.Context, tenantID, secretKey, plaintext string) (string, error) {
+	return (secrets.Cipher{Keys: h.store.SecretKeyProvider(), Purpose: "integration-secret"}).Encrypt(ctx, tenantID, secretKey, []byte(plaintext))
 }
-func (h runtimeIntegrationModuleHost) DecryptSecretMaterial(ctx context.Context, workspaceID, secretKey, encoded string) (string, error) {
+func (h runtimeIntegrationModuleHost) DecryptSecretMaterial(ctx context.Context, tenantID, secretKey, encoded string) (string, error) {
 	if strings.HasPrefix(encoded, secrets.EnvelopeVersion+":") {
-		plain, err := (secrets.Cipher{Keys: h.store.SecretKeyProvider(), Purpose: "integration-secret"}).Decrypt(ctx, workspaceID, secretKey, encoded)
+		plain, err := (secrets.Cipher{Keys: h.store.SecretKeyProvider(), Purpose: "integration-secret"}).Decrypt(ctx, tenantID, secretKey, encoded)
 		if err != nil {
 			return "", err
 		}
@@ -189,7 +189,7 @@ func (h runtimeIntegrationModuleHost) DecryptSecretMaterial(ctx context.Context,
 	if err != nil || len(raw) < aead.NonceSize() {
 		return "", fmt.Errorf("Integration secret ciphertext is invalid")
 	}
-	plain, err := aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], []byte(workspaceID+"\x00"+secretKey))
+	plain, err := aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], []byte(tenantID+"\x00"+secretKey))
 	if err != nil {
 		return "", fmt.Errorf("decrypt Integration secret material: %w", err)
 	}

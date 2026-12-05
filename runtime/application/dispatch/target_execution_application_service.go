@@ -165,7 +165,7 @@ func (s *TargetExecutionApplicationService) Execute(ctx context.Context, request
 		limit = 25
 	}
 	principal := request.Principal
-	principal.WorkspaceID = dispatchWorkspaceID(principal)
+	principal.TenantID = dispatchTenantID(principal)
 	executionID := strings.TrimSpace(request.ExecutionID)
 
 	switch strings.TrimSpace(request.Target.Owner) {
@@ -261,12 +261,12 @@ func (s *TargetExecutionApplicationService) Execute(ctx context.Context, request
 	}
 }
 
-func dispatchWorkspaceID(principal principalmodel.Principal) string {
-	if workspaceID, err := principalmodel.NewWorkspaceID(principal.WorkspaceID); err == nil {
-		return workspaceID.String()
+func dispatchTenantID(principal principalmodel.Principal) string {
+	if tenantID, err := principalmodel.NewTenantID(principal.TenantID); err == nil {
+		return tenantID.String()
 	}
 	if principal.SystemScope.Valid() {
-		return principalmodel.InstallationWorkspaceID
+		return principalmodel.InstallationTenantID
 	}
 	return ""
 }

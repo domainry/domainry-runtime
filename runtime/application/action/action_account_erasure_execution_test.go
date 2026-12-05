@@ -43,7 +43,7 @@ func accountErasureTestExecution(t *testing.T) (*businessActionExecution, *ident
 			t.Fatal("queue was outside Action transaction")
 		}
 		*approval = trusted
-		return lifecyclemodel.SubjectRequest{RequestID: trusted.RequestID, WorkspaceID: trusted.WorkspaceID, Status: lifecyclemodel.SubjectRequestApproved, UpdatedAt: time.Now()}, nil
+		return lifecyclemodel.SubjectRequest{RequestID: trusted.RequestID, TenantID: trusted.TenantID, Status: lifecyclemodel.SubjectRequestApproved, UpdatedAt: time.Now()}, nil
 	}
 	t.Cleanup(func() { e.unitOfWork.rollBack(t.Context()) })
 	return e, delivery, records, approval
@@ -59,7 +59,7 @@ func TestAccountErasureStagesTrustedSubjectAndDisablesInSameActionTransaction(t 
 	if err != nil || receipt.Completed || receipt.Status != "approved" || approval.RequestID == "" || receipt.RequestID != approval.RequestID {
 		t.Fatalf("receipt=%+v approval=%+v err=%v", receipt, approval, err)
 	}
-	if approval.SubjectID != "subject-1" || approval.RequestedBy != "subject-1" || approval.ApprovedBy != "actor-1" || approval.WorkspaceID != "workspace-a" || approval.OwnerOrgID != "store-north" || approval.ApprovalID != "approval-1" {
+	if approval.SubjectID != "subject-1" || approval.RequestedBy != "subject-1" || approval.ApprovedBy != "actor-1" || approval.TenantID != "tenant-a" || approval.OwnerOrgID != "store-north" || approval.ApprovalID != "approval-1" {
 		t.Fatalf("untrusted provenance=%+v", approval)
 	}
 	if delivery.calls != 1 || delivery.request.User.Operation != identitysdk.HandlerUserDisable || delivery.request.User.User.UserID != "subject-1" || delivery.request.AccessToken != "trusted-token" || delivery.request.ProfileBinding.ExpectedVersion != 7 {
@@ -142,10 +142,10 @@ func TestAccountErasureReceiptUsesExactProfileProvenanceAfterRelationCleared(t *
 			e, _, records, _ := accountErasureTestExecution(t)
 			records["employee_profile"].Data["identity_user_id"] = nil
 			e.dependencies.GetAccountErasure = func(_ context.Context, reference lifecyclecontract.AccountErasureReference) (lifecyclemodel.SubjectRequest, error) {
-				if reference.WorkspaceID != "workspace-a" || reference.OwnerOrgID != "store-north" || reference.ProfileID != "profile-1" || reference.BindingKey != "employee" || reference.ObjectKey != "employee_profile" {
+				if reference.TenantID != "tenant-a" || reference.OwnerOrgID != "store-north" || reference.ProfileID != "profile-1" || reference.BindingKey != "employee" || reference.ObjectKey != "employee_profile" {
 					t.Fatalf("reference=%+v", reference)
 				}
-				return lifecyclemodel.SubjectRequest{RequestID: reference.RequestID, WorkspaceID: reference.WorkspaceID, Status: status, BackupPending: true}, nil
+				return lifecyclemodel.SubjectRequest{RequestID: reference.RequestID, TenantID: reference.TenantID, Status: status, BackupPending: true}, nil
 			}
 			receipt, err := e.GetAccountErasure(t.Context(), runtimeext.AccountErasureGetRequest{RequestID: "queued-1", ProfileID: "profile-1"})
 			if err != nil || receipt.Completed != (status == lifecyclemodel.SubjectRequestSucceeded) || !receipt.BackupPending {

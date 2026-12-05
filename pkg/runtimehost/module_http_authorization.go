@@ -134,7 +134,7 @@ func modulePermissionDeniedAuditEvent(route modulehttp.Route, request *http.Requ
 	}
 	return modulehttp.AuditEvent{
 		Event: "auth_api_denied", ObjectKey: objectKey, RecordID: moduleRouteRecordID(routeTemplate, request),
-		WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, RoleKey: principal.RoleKey,
+		TenantID: principal.TenantID, ActorID: principal.UserID, RoleKey: principal.RoleKey,
 		Summary: "Identity API permission denied",
 		Metadata: map[string]any{
 			"action_key": route.Action.Key, "permission_key": permissionKey,
@@ -221,13 +221,13 @@ func requireSignedModuleRequest(services identitysdk.ApplicationServiceTokenVeri
 
 // signedModuleRequestIdentity projects exact source-declared permissions onto
 // a verified machine identity. Every permission receives the canonical `all`
-// record scope, but the bundle remains bounded by the signed token Workspace,
+// record scope, but the bundle remains bounded by the signed token Tenant,
 // subject, revision and expiry. No Role or user assignment is synthesized.
 func signedModuleRequestIdentity(service identitysdk.ApplicationServicePrincipal, permissions []string, now time.Time) (identitysdk.RequestIdentity, error) {
 	principal := identitysdk.Principal{
 		ContractVersion:       identitysdk.PrincipalContextContractVersion,
 		Known:                 true,
-		WorkspaceID:           string(service.Application.WorkspaceID),
+		TenantID:              string(service.Application.TenantID),
 		UserID:                string(service.SubjectID),
 		AuthorizationRevision: string(service.AuthorizationRevision),
 	}
@@ -239,8 +239,8 @@ func signedModuleRequestIdentity(service identitysdk.ApplicationServicePrincipal
 		AuthorizationRevision: service.AuthorizationRevision,
 		ExpiresAt:             service.ExpiresAt,
 		Subject: identitysdk.Subject{
-			WorkspaceID: service.Application.WorkspaceID,
-			SubjectID:   service.SubjectID,
+			TenantID:  service.Application.TenantID,
+			SubjectID: service.SubjectID,
 		},
 	}
 	resources := map[identitysdk.ResourceType]bool{}

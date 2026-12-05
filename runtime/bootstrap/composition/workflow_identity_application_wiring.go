@@ -102,7 +102,7 @@ func (s runtimeWorkflowRecordTimers) ScheduleWorkflowWaitTimer(ctx context.Conte
 		}
 		calendar = catalog
 	}
-	timer, err := s.recordTimers.Schedule(ctx, request.WorkspaceID, schedule, recordmodel.Record{RecordID: request.RecordID, Data: sourceData}, calendar, request.CreatedAt, principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, fmt.Sprintf("schedule workflow timer %s", request.NodeID)))
+	timer, err := s.recordTimers.Schedule(ctx, request.TenantID, schedule, recordmodel.Record{RecordID: request.RecordID, Data: sourceData}, calendar, request.CreatedAt, principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, fmt.Sprintf("schedule workflow timer %s", request.NodeID)))
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +115,7 @@ func (s runtimeWorkflowRecordTimers) ScheduleWorkflowApprovalDeadlineTimer(ctx c
 		return "", fmt.Errorf("unsupported workflow approval deadline phase %q", phase)
 	}
 	payload, _ := json.Marshal(map[string]any{"process_id": request.ProcessID, "node_id": request.NodeID, "task_id": request.TaskID, "phase": phase})
-	timer, err := s.recordTimers.Schedule(ctx, request.WorkspaceID, recordtimerapplication.RecordTimerSchedule{
+	timer, err := s.recordTimers.Schedule(ctx, request.TenantID, recordtimerapplication.RecordTimerSchedule{
 		TimerKey: request.TaskID + ":" + phase, ObjectKey: "workflow_task", RecordID: request.TaskID,
 		Purpose: "approval_" + phase, ScheduleMode: "absolute", DueAt: request.DueAt, Timezone: "UTC",
 		TargetType: "workflow", TargetKey: "approval_deadline", PayloadJSON: string(payload), Sequence: request.CreatedAt.UnixNano(),

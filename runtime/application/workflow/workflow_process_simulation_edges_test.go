@@ -12,7 +12,7 @@ import (
 )
 
 func TestWorkflowSimulateNodeTypeAndOutcomeMatrix(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant"}}
 	process := workflowmodel.WorkflowProcessInstance{Variables: map[string]any{"amount": 10}, InitiatorID: "user"}
 	actionExists := true
 	engine := NewWorkflowProcessRuntime(WorkflowDependencies{
@@ -82,10 +82,10 @@ func TestWorkflowSimulateNodeTypeAndOutcomeMatrix(t *testing.T) {
 
 func TestWorkflowSimulationAuthorizationAndGraphValidation(t *testing.T) {
 	engine := NewWorkflowProcessRuntime(WorkflowDependencies{}).ProcessEngine()
-	if _, err := engine.Simulate(t.Context(), definitionmodel.WorkflowSchema{}, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := engine.Simulate(t.Context(), definitionmodel.WorkflowSchema{}, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization error=%v", err)
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant"}}
 	if _, err := engine.Simulate(t.Context(), definitionmodel.WorkflowSchema{}, nil, principal); err == nil {
 		t.Fatal("expected graph validation error")
 	}

@@ -79,10 +79,10 @@ func TestRuntimeStorageReadinessRequiresWritablePostgres(t *testing.T) {
 }
 
 type recordOperationFixture struct {
-	id, workspace, status, key, fingerprint string
-	leaseOwner, leaseExpires, expiresAt     string
-	errorCode, createdAt, updatedAt         string
-	fencingToken                            int64
+	id, tenant, status, key, fingerprint string
+	leaseOwner, leaseExpires, expiresAt  string
+	errorCode, createdAt, updatedAt      string
+	fencingToken                         int64
 }
 
 func insertRecordOperationFixture(t *testing.T, store *database.RuntimeStore, value recordOperationFixture) {
@@ -97,12 +97,12 @@ func insertRecordOperationFixture(t *testing.T, store *database.RuntimeStore, va
 		value.fencingToken = 1
 	}
 	statement := store.InsertStatement("_operations", []string{
-		"operation_id", "workspace_id", "owner", "kind", "action_key", "resource_type", "resource_id", "idempotency_key", "request_fingerprint", "requested_by", "reason", "reference",
+		"operation_id", "tenant_id", "owner", "kind", "action_key", "resource_type", "resource_id", "idempotency_key", "request_fingerprint", "requested_by", "reason", "reference",
 		"status", "status_url", "result_json", "metadata_json", "error_code", "failure_class", "next_action", "related_ids_json", "evidence_json",
 		"lease_owner", "lease_expires_at", "fencing_token", "expires_at", "created_at", "started_at", "finished_at", "updated_at",
 	})
 	if _, err := store.DB().ExecContext(t.Context(), statement,
-		value.id, value.workspace, "record", "record.mutation", "create", "customer", "", value.id, value.fingerprint, "admin", "", value.key,
+		value.id, value.tenant, "record", "record.mutation", "create", "customer", "", value.id, value.fingerprint, "admin", "", value.key,
 		value.status, "/operations/"+value.id, "{}", `{"response_status":409}`, value.errorCode, "", "", "[]", "[]",
 		value.leaseOwner, timevalue.Millis(value.leaseExpires), value.fencingToken, timevalue.Millis(value.expiresAt), timevalue.Millis(value.createdAt), timevalue.Millis(value.createdAt), int64(0), timevalue.Millis(value.updatedAt),
 	); err != nil {
@@ -110,47 +110,47 @@ func insertRecordOperationFixture(t *testing.T, store *database.RuntimeStore, va
 	}
 }
 
-func TestDeploymentStoreWorkspaceIsolationContract(t *testing.T) {
+func TestDeploymentStoreTenantIsolationContract(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 7, 19, 18, 0, 0, 0, time.UTC)
-	insertReceipt := func(id, workspaceID string) {
+	insertReceipt := func(id, tenantID string) {
 		t.Helper()
-		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, workspace: workspaceID, status: string(idempotency.StatusFailedTerminal), errorCode: "failed", expiresAt: now.Add(time.Hour).Format(time.RFC3339Nano), createdAt: now.Format(time.RFC3339Nano), updatedAt: now.Format(time.RFC3339Nano)})
+		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, tenant: tenantID, status: string(idempotency.StatusFailedTerminal), errorCode: "failed", expiresAt: now.Add(time.Hour).Format(time.RFC3339Nano), createdAt: now.Format(time.RFC3339Nano), updatedAt: now.Format(time.RFC3339Nano)})
 	}
-	insertReceipt("receipt-a", "workspace-a")
-	insertReceipt("receipt-b", "workspace-b")
+	insertReceipt("receipt-a", "tenant-a")
+	insertReceipt("receipt-b", "tenant-b")
 	repository := NewRuntimeStatusStore(store)
 
-	statusA, err := repository.IdempotencyOperationalStatus(t.Context(), "workspace-a", now)
+	statusA, err := repository.IdempotencyOperationalStatus(t.Context(), "tenant-a", now)
 	if err != nil || statusA.BacklogTotal != 1 {
-		t.Fatalf("workspace A status=%#v err=%v", statusA, err)
+		t.Fatalf("tenant A status=%#v err=%v", statusA, err)
 	}
-	receiptsA, err := repository.ListIdempotencyReceipts(t.Context(), "workspace-a", "", 10)
-	if err != nil || len(receiptsA) != 1 || receiptsA[0].OperationID != "receipt-a" || receiptsA[0].WorkspaceID != "workspace-a" {
-		t.Fatalf("workspace A receipts=%#v err=%v", receiptsA, err)
+	receiptsA, err := repository.ListIdempotencyReceipts(t.Context(), "tenant-a", "", 10)
+	if err != nil || len(receiptsA) != 1 || receiptsA[0].OperationID != "receipt-a" || receiptsA[0].TenantID != "tenant-a" {
+		t.Fatalf("tenant A receipts=%#v err=%v", receiptsA, err)
 	}
-	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "workspace-b", "record", "receipt-a"); err != nil || changed {
-		t.Fatalf("cross-workspace reset changed=%v err=%v", changed, err)
+	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "tenant-b", "record", "receipt-a"); err != nil || changed {
+		t.Fatalf("cross-tenant reset changed=%v err=%v", changed, err)
 	}
-	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "workspace-a", "record", "receipt-a"); err != nil || !changed {
-		t.Fatalf("workspace A reset changed=%v err=%v", changed, err)
+	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "tenant-a", "record", "receipt-a"); err != nil || !changed {
+		t.Fatalf("tenant A reset changed=%v err=%v", changed, err)
 	}
 
-	if _, err := repository.IdempotencyOperationalStatus(t.Context(), "", now); !errors.Is(err, principalmodel.ErrWorkspaceIDRequired) {
-		t.Fatalf("missing workspace status error=%v", err)
+	if _, err := repository.IdempotencyOperationalStatus(t.Context(), "", now); !errors.Is(err, principalmodel.ErrTenantIDRequired) {
+		t.Fatalf("missing tenant status error=%v", err)
 	}
-	if _, err := repository.ListIdempotencyReceipts(t.Context(), "", "", 10); !errors.Is(err, principalmodel.ErrWorkspaceIDRequired) {
-		t.Fatalf("missing workspace list error=%v", err)
+	if _, err := repository.ListIdempotencyReceipts(t.Context(), "", "", 10); !errors.Is(err, principalmodel.ErrTenantIDRequired) {
+		t.Fatalf("missing tenant list error=%v", err)
 	}
-	if _, err := repository.RetryIdempotencyReceipt(t.Context(), "", "record", "receipt-a"); !errors.Is(err, principalmodel.ErrWorkspaceIDRequired) {
-		t.Fatalf("missing workspace retry error=%v", err)
+	if _, err := repository.RetryIdempotencyReceipt(t.Context(), "", "record", "receipt-a"); !errors.Is(err, principalmodel.ErrTenantIDRequired) {
+		t.Fatalf("missing tenant retry error=%v", err)
 	}
-	if _, err := repository.ResetIdempotencyReceipt(t.Context(), "", "record", "receipt-a"); !errors.Is(err, principalmodel.ErrWorkspaceIDRequired) {
-		t.Fatalf("missing workspace reset error=%v", err)
+	if _, err := repository.ResetIdempotencyReceipt(t.Context(), "", "record", "receipt-a"); !errors.Is(err, principalmodel.ErrTenantIDRequired) {
+		t.Fatalf("missing tenant reset error=%v", err)
 	}
 	if _, err := repository.IdempotencyOperationalStatusForSystem(t.Context(), principalmodel.SystemScope{}, now); !errors.Is(err, principalmodel.ErrSystemScopeRequired) {
 		t.Fatalf("missing system scope status error=%v", err)
@@ -161,43 +161,43 @@ func TestDeploymentStoreWorkspaceIsolationContract(t *testing.T) {
 	}
 }
 
-func TestIdempotencyOperationalStatusAggregatesWorkspaceBacklogConflictsAndCleanup(t *testing.T) {
+func TestIdempotencyOperationalStatusAggregatesTenantBacklogConflictsAndCleanup(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 7, 19, 16, 0, 0, 0, time.UTC)
-	insertReceipt := func(id, workspace, receiptStatus, leaseExpiresAt string) {
+	insertReceipt := func(id, tenant, receiptStatus, leaseExpiresAt string) {
 		t.Helper()
-		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, workspace: workspace, status: receiptStatus, leaseOwner: "worker", leaseExpires: leaseExpiresAt, expiresAt: now.Add(time.Hour).Format(time.RFC3339Nano), createdAt: now.Format(time.RFC3339Nano), updatedAt: now.Format(time.RFC3339Nano)})
+		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, tenant: tenant, status: receiptStatus, leaseOwner: "worker", leaseExpires: leaseExpiresAt, expiresAt: now.Add(time.Hour).Format(time.RFC3339Nano), createdAt: now.Format(time.RFC3339Nano), updatedAt: now.Format(time.RFC3339Nano)})
 	}
-	insertReceipt("processing-expired", "workspace-a", string(idempotency.StatusProcessing), now.Add(-time.Minute).Format(time.RFC3339Nano))
-	insertReceipt("retryable", "workspace-a", string(idempotency.StatusFailedRetryable), "")
-	insertReceipt("other-workspace", "workspace-b", string(idempotency.StatusSucceeded), "")
-	store.ObserveIdempotency(t.Context(), "workspace-a", "record.create", idempotency.OutcomeConflict)
-	store.ObserveIdempotency(t.Context(), "workspace-b", "record.create", idempotency.OutcomeConflict)
+	insertReceipt("processing-expired", "tenant-a", string(idempotency.StatusProcessing), now.Add(-time.Minute).Format(time.RFC3339Nano))
+	insertReceipt("retryable", "tenant-a", string(idempotency.StatusFailedRetryable), "")
+	insertReceipt("other-tenant", "tenant-b", string(idempotency.StatusSucceeded), "")
+	store.ObserveIdempotency(t.Context(), "tenant-a", "record.create", idempotency.OutcomeConflict)
+	store.ObserveIdempotency(t.Context(), "tenant-b", "record.create", idempotency.OutcomeConflict)
 	for index := 0; index < 5; index++ {
-		store.ObserveIdempotency(t.Context(), "workspace-a", "record.create", idempotency.OutcomeLeaseLost)
+		store.ObserveIdempotency(t.Context(), "tenant-a", "record.create", idempotency.OutcomeLeaseLost)
 	}
-	store.ObserveIdempotency(t.Context(), "workspace-a", "record.create", idempotency.OutcomeDuplicateSideEffect)
+	store.ObserveIdempotency(t.Context(), "tenant-a", "record.create", idempotency.OutcomeDuplicateSideEffect)
 	for index := 0; index < 20; index++ {
-		store.ObserveIdempotency(t.Context(), "workspace-a", "record.create", idempotency.OutcomeAcquired)
+		store.ObserveIdempotency(t.Context(), "tenant-a", "record.create", idempotency.OutcomeAcquired)
 	}
 	for index := 0; index < 100; index++ {
-		store.ObserveIdempotency(t.Context(), "workspace-a", "record.create", idempotency.OutcomeReplayed)
+		store.ObserveIdempotency(t.Context(), "tenant-a", "record.create", idempotency.OutcomeReplayed)
 	}
 	leaseInsert := store.InsertStatement("_worker_scopes", []string{"owner", "scope_key", "lease_owner", "lease_expires_at", "fencing_token", "last_started_at", "last_completed_at", "checkpoint", "last_error", "updated_at"})
 	if _, err := store.DB().ExecContext(t.Context(), leaseInsert, "idempotency_cleanup", "receipts", "runtime-a", now.Add(time.Minute).UnixMilli(), 9, now.UnixMilli(), int64(0), 3, "", now.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 
-	status, err := NewRuntimeStatusStore(store).IdempotencyOperationalStatus(t.Context(), "workspace-a", now)
+	status, err := NewRuntimeStatusStore(store).IdempotencyOperationalStatus(t.Context(), "tenant-a", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if status.BacklogTotal != 2 || status.Backlog[string(idempotency.StatusProcessing)] != 1 || status.Backlog[string(idempotency.StatusFailedRetryable)] != 1 {
-		t.Fatalf("workspace backlog=%#v total=%d", status.Backlog, status.BacklogTotal)
+		t.Fatalf("tenant backlog=%#v total=%d", status.Backlog, status.BacklogTotal)
 	}
 	if status.Conflicts != 1 || status.ExpiredLeases != 1 {
 		t.Fatalf("conflicts=%d expired_leases=%d", status.Conflicts, status.ExpiredLeases)
@@ -225,7 +225,7 @@ func TestIdempotencyCleanupLeasePreventsConcurrentDeletionAndFencesReclaim(t *te
 	now := time.Date(2026, 7, 19, 14, 0, 0, 0, time.UTC)
 	insertReceipt := func(id, status string, expiresAt time.Time) {
 		t.Helper()
-		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, workspace: "workspace-a", status: status, expiresAt: expiresAt.Format(time.RFC3339Nano), createdAt: now.Add(-time.Hour).Format(time.RFC3339Nano), updatedAt: now.Add(-time.Hour).Format(time.RFC3339Nano)})
+		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, tenant: "tenant-a", status: status, expiresAt: expiresAt.Format(time.RFC3339Nano), createdAt: now.Add(-time.Hour).Format(time.RFC3339Nano), updatedAt: now.Add(-time.Hour).Format(time.RFC3339Nano)})
 	}
 	insertReceipt("expired-success", "succeeded", now.Add(-time.Minute))
 	insertReceipt("expired-processing", "processing", now.Add(-time.Minute))
@@ -261,15 +261,15 @@ func TestIdempotencyCleanupRevalidatesEligibilityAfterSelection(t *testing.T) {
 	now := time.Date(2026, 9, 7, 15, 0, 0, 0, time.UTC)
 	insertReceipt := func(id, status string) {
 		t.Helper()
-		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, workspace: "workspace-a", status: status, expiresAt: now.Add(-time.Minute).Format(time.RFC3339Nano), createdAt: now.Add(-time.Hour).Format(time.RFC3339Nano), updatedAt: now.Add(-time.Hour).Format(time.RFC3339Nano)})
+		insertRecordOperationFixture(t, store, recordOperationFixture{id: id, tenant: "tenant-a", status: status, expiresAt: now.Add(-time.Minute).Format(time.RFC3339Nano), createdAt: now.Add(-time.Hour).Format(time.RFC3339Nano), updatedAt: now.Add(-time.Hour).Format(time.RFC3339Nano)})
 	}
 	insertReceipt("selected-then-reclaimed", string(idempotency.StatusFailedRetryable))
 	insertReceipt("expired-terminal", string(idempotency.StatusFailedTerminal))
 
 	repository := NewRuntimeStatusStore(store)
 	repository.beforeDeleteExpiredReceipts = func() {
-		statement := `UPDATE _operations SET status = ?, expires_at = ?, lease_owner = ?, lease_expires_at = ?, fencing_token = fencing_token + 1 WHERE workspace_id = ? AND owner = 'record' AND operation_id = ?`
-		if _, err := store.DB().ExecContext(t.Context(), statement, string(idempotency.StatusProcessing), int64(0), "runtime-submit", now.Add(time.Minute).UnixMilli(), "workspace-a", "selected-then-reclaimed"); err != nil {
+		statement := `UPDATE _operations SET status = ?, expires_at = ?, lease_owner = ?, lease_expires_at = ?, fencing_token = fencing_token + 1 WHERE tenant_id = ? AND owner = 'record' AND operation_id = ?`
+		if _, err := store.DB().ExecContext(t.Context(), statement, string(idempotency.StatusProcessing), int64(0), "runtime-submit", now.Add(time.Minute).UnixMilli(), "tenant-a", "selected-then-reclaimed"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -279,11 +279,11 @@ func TestIdempotencyCleanupRevalidatesEligibilityAfterSelection(t *testing.T) {
 	}
 	var status string
 	var expiresAt int64
-	if err = store.DB().QueryRowContext(t.Context(), `SELECT status, expires_at FROM _operations WHERE workspace_id = ? AND owner = 'record' AND operation_id = ?`, "workspace-a", "selected-then-reclaimed").Scan(&status, &expiresAt); err != nil || status != string(idempotency.StatusProcessing) || expiresAt != 0 {
+	if err = store.DB().QueryRowContext(t.Context(), `SELECT status, expires_at FROM _operations WHERE tenant_id = ? AND owner = 'record' AND operation_id = ?`, "tenant-a", "selected-then-reclaimed").Scan(&status, &expiresAt); err != nil || status != string(idempotency.StatusProcessing) || expiresAt != 0 {
 		t.Fatalf("reclaimed receipt status=%q expires_at=%d err=%v", status, expiresAt, err)
 	}
 	var terminalCount int
-	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id = ? AND owner = 'record' AND operation_id = ?`, "workspace-a", "expired-terminal").Scan(&terminalCount); err != nil || terminalCount != 0 {
+	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id = ? AND owner = 'record' AND operation_id = ?`, "tenant-a", "expired-terminal").Scan(&terminalCount); err != nil || terminalCount != 0 {
 		t.Fatalf("expired terminal count=%d err=%v", terminalCount, err)
 	}
 }
@@ -298,7 +298,7 @@ func TestReportExportPrepareReceiptsAreVisibleAndUseUnifiedCleanup(t *testing.T)
 	receipts := reportpersistence.NewReportExportPrepareReceiptStore(store)
 	claim, err := receipts.TryBeginReportExportPrepare(t.Context(), reportmodel.ReportExportPrepareClaimRequest{
 		Receipt: reportmodel.ReportExportPrepareReceipt{
-			WorkspaceID: "workspace-a", RequesterUserID: "requester-a", UseCase: reportmodel.ReportExportPrepareUseCase,
+			TenantID: "tenant-a", RequesterUserID: "requester-a", UseCase: reportmodel.ReportExportPrepareUseCase,
 			ReportKey: "revenue", ObjectKey: "customer", AuditID: "audit-a", CallerKey: "private-caller-key",
 		},
 		RequestFingerprint: "private-request-fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now.Add(-time.Hour),
@@ -307,14 +307,14 @@ func TestReportExportPrepareReceiptsAreVisibleAndUseUnifiedCleanup(t *testing.T)
 		t.Fatal(err)
 	}
 	receipt, err := receipts.SaveReportExportPreparePayload(t.Context(), reportmodel.ReportExportPreparePayload{
-		WorkspaceID: "workspace-a", OperationID: claim.Receipt.OperationID, PayloadJSON: `{"receipt":"report"}`, BusinessJobKey: "business-a",
+		TenantID: "tenant-a", OperationID: claim.Receipt.OperationID, PayloadJSON: `{"receipt":"report"}`, BusinessJobKey: "business-a",
 		LeaseOwner: claim.Receipt.LeaseOwner, FencingToken: claim.Receipt.FencingToken, Now: now.Add(-time.Hour),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = receipts.CompleteReportExportPrepare(t.Context(), reportmodel.ReportExportPrepareCompletion{
-		WorkspaceID: "workspace-a", OperationID: receipt.OperationID, JobID: "job-a", LeaseOwner: receipt.LeaseOwner,
+		TenantID: "tenant-a", OperationID: receipt.OperationID, JobID: "job-a", LeaseOwner: receipt.LeaseOwner,
 		FencingToken: receipt.FencingToken, Now: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute),
 	}); err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestReportExportPrepareReceiptsAreVisibleAndUseUnifiedCleanup(t *testing.T)
 	for index, terminal := range []bool{false, true} {
 		claim, claimErr := receipts.TryBeginReportExportPrepare(t.Context(), reportmodel.ReportExportPrepareClaimRequest{
 			Receipt: reportmodel.ReportExportPrepareReceipt{
-				WorkspaceID: "workspace-a", RequesterUserID: "requester-a", UseCase: reportmodel.ReportExportPrepareUseCase,
+				TenantID: "tenant-a", RequesterUserID: "requester-a", UseCase: reportmodel.ReportExportPrepareUseCase,
 				ReportKey: "revenue", ObjectKey: "customer", AuditID: fmt.Sprintf("audit-failure-%d", index), CallerKey: fmt.Sprintf("caller-failure-%d", index),
 			},
 			RequestFingerprint: fmt.Sprintf("fingerprint-failure-%d", index), LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now.Add(-time.Hour),
@@ -331,14 +331,14 @@ func TestReportExportPrepareReceiptsAreVisibleAndUseUnifiedCleanup(t *testing.T)
 			t.Fatal(claimErr)
 		}
 		failureReceipt, saveErr := receipts.SaveReportExportPreparePayload(t.Context(), reportmodel.ReportExportPreparePayload{
-			WorkspaceID: "workspace-a", OperationID: claim.Receipt.OperationID, PayloadJSON: fmt.Sprintf(`{"receipt":%q}`, claim.Receipt.OperationID), BusinessJobKey: fmt.Sprintf("business-failure-%d", index),
+			TenantID: "tenant-a", OperationID: claim.Receipt.OperationID, PayloadJSON: fmt.Sprintf(`{"receipt":%q}`, claim.Receipt.OperationID), BusinessJobKey: fmt.Sprintf("business-failure-%d", index),
 			LeaseOwner: claim.Receipt.LeaseOwner, FencingToken: claim.Receipt.FencingToken, Now: now.Add(-time.Hour),
 		})
 		if saveErr != nil {
 			t.Fatal(saveErr)
 		}
 		failure := reportmodel.ReportExportPrepareFailure{
-			WorkspaceID: "workspace-a", OperationID: failureReceipt.OperationID, LeaseOwner: failureReceipt.LeaseOwner,
+			TenantID: "tenant-a", OperationID: failureReceipt.OperationID, LeaseOwner: failureReceipt.LeaseOwner,
 			FencingToken: failureReceipt.FencingToken, ErrorCode: "backend.report.export_failure", Now: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute),
 		}
 		if terminal {
@@ -352,7 +352,7 @@ func TestReportExportPrepareReceiptsAreVisibleAndUseUnifiedCleanup(t *testing.T)
 	}
 
 	statusStore := NewRuntimeStatusStore(store)
-	listed, err := statusStore.ListIdempotencyReceipts(t.Context(), "workspace-a", "succeeded", 50)
+	listed, err := statusStore.ListIdempotencyReceipts(t.Context(), "tenant-a", "succeeded", 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,11 +371,11 @@ func TestReportExportPrepareReceiptsAreVisibleAndUseUnifiedCleanup(t *testing.T)
 	if err != nil || cleaned.Deleted != 3 {
 		t.Fatalf("cleanup=%#v err=%v", cleaned, err)
 	}
-	if _, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), "workspace-a", receipt.OperationID); err != nil || found {
+	if _, found, err := receipts.GetReportExportPrepareReceipt(t.Context(), "tenant-a", receipt.OperationID); err != nil || found {
 		t.Fatalf("expired report receipt found=%v err=%v", found, err)
 	}
 	var remaining int
-	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id = ? AND owner = 'report'`, "workspace-a").Scan(&remaining); err != nil || remaining != 0 {
+	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id = ? AND owner = 'report'`, "tenant-a").Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("remaining report receipts=%d err=%v", remaining, err)
 	}
 }
@@ -387,9 +387,9 @@ func TestRuntimeStatusStoreListsSanitizedReceiptsAndGuardsTransitions(t *testing
 		t.Fatal(err)
 	}
 	now := "2026-07-19T12:00:00Z"
-	insertRecordOperationFixture(t, store, recordOperationFixture{id: "receipt-1", workspace: "workspace-a", status: "failed_terminal", key: "raw-private-key", fingerprint: "raw-fingerprint", leaseOwner: "owner-a", leaseExpires: now, fencingToken: 4, expiresAt: now, errorCode: "failed", createdAt: now, updatedAt: now})
+	insertRecordOperationFixture(t, store, recordOperationFixture{id: "receipt-1", tenant: "tenant-a", status: "failed_terminal", key: "raw-private-key", fingerprint: "raw-fingerprint", leaseOwner: "owner-a", leaseExpires: now, fencingToken: 4, expiresAt: now, errorCode: "failed", createdAt: now, updatedAt: now})
 	repository := NewRuntimeStatusStore(store)
-	receipts, err := repository.ListIdempotencyReceipts(t.Context(), "workspace-a", "", 10)
+	receipts, err := repository.ListIdempotencyReceipts(t.Context(), "tenant-a", "", 10)
 	if err != nil || len(receipts) != 1 {
 		t.Fatalf("receipts=%#v err=%v", receipts, err)
 	}
@@ -397,19 +397,19 @@ func TestRuntimeStatusStoreListsSanitizedReceiptsAndGuardsTransitions(t *testing
 	if receipts[0].Scope != "record.create" || receipts[0].Status != "failed_terminal" || strings.Contains(encoded, "raw-private-key") || strings.Contains(encoded, "raw-fingerprint") {
 		t.Fatalf("unsafe receipt=%#v", receipts[0])
 	}
-	if changed, err := repository.RetryIdempotencyReceipt(t.Context(), "workspace-a", "record", "receipt-1"); err != nil || changed {
+	if changed, err := repository.RetryIdempotencyReceipt(t.Context(), "tenant-a", "record", "receipt-1"); err != nil || changed {
 		t.Fatalf("terminal receipt retry changed=%v err=%v", changed, err)
 	}
-	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "workspace-b", "record", "receipt-1"); err != nil || changed {
-		t.Fatalf("cross-workspace reset changed=%v err=%v", changed, err)
+	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "tenant-b", "record", "receipt-1"); err != nil || changed {
+		t.Fatalf("cross-tenant reset changed=%v err=%v", changed, err)
 	}
-	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "workspace-a", "record", "receipt-1"); err != nil || !changed {
+	if changed, err := repository.ResetIdempotencyReceipt(t.Context(), "tenant-a", "record", "receipt-1"); err != nil || !changed {
 		t.Fatalf("reset changed=%v err=%v", changed, err)
 	}
-	if changed, err := repository.RetryIdempotencyReceipt(t.Context(), "workspace-a", "record", "receipt-1"); err != nil || !changed {
+	if changed, err := repository.RetryIdempotencyReceipt(t.Context(), "tenant-a", "record", "receipt-1"); err != nil || !changed {
 		t.Fatalf("retry changed=%v err=%v", changed, err)
 	}
-	receipts, err = repository.ListIdempotencyReceipts(t.Context(), "workspace-a", "failed_retryable", 10)
+	receipts, err = repository.ListIdempotencyReceipts(t.Context(), "tenant-a", "failed_retryable", 10)
 	if err != nil || len(receipts) != 1 || receipts[0].FencingToken != 6 {
 		t.Fatalf("transitioned receipts=%#v err=%v", receipts, err)
 	}

@@ -15,18 +15,18 @@ import (
 )
 
 func TestPrincipalContextIgnoresUntrustedScopeHeadersAndUsesRequestSources(t *testing.T) {
-	base := httptest.NewRequest(http.MethodGet, "/workspaces/path-workspace/records?workspace_id=query-workspace", nil)
-	base.SetPathValue("workspaceID", "path-workspace")
-	base.Header.Set("X-Workspace-ID", " header-workspace ")
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-original", OrgID: "store-1", OrgScopeIDs: []string{"region-1", "store-1"}}}
+	base := httptest.NewRequest(http.MethodGet, "/tenants/path-tenant/records?tenant_id=query-tenant", nil)
+	base.SetPathValue("tenantID", "path-tenant")
+	base.Header.Set("X-Tenant-ID", " header-tenant ")
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-original", OrgID: "store-1", OrgScopeIDs: []string{"region-1", "store-1"}}}
 	request := requestWithPrincipal(base, principal)
 	fromContext, ok := principalFromContext(request)
-	if !ok || fromContext.UserID != "user-1" || requestcontext.WorkspaceID(request.Context()) != "workspace-original" || requestcontext.ActorID(request.Context()) != "user-1" {
+	if !ok || fromContext.UserID != "user-1" || requestcontext.TenantID(request.Context()) != "tenant-original" || requestcontext.ActorID(request.Context()) != "user-1" {
 		t.Fatalf("context principal=%+v ok=%v", fromContext, ok)
 	}
 	router := &HTTPRouter{}
 	resolved := router.principalFromRequest(request)
-	if !resolved.Known || resolved.WorkspaceID != "header-workspace" || resolved.OrgID != "store-1" || len(resolved.OrgScopeIDs) != 2 {
+	if !resolved.Known || resolved.TenantID != "header-tenant" || resolved.OrgID != "store-1" || len(resolved.OrgScopeIDs) != 2 {
 		t.Fatalf("resolved principal=%+v", resolved)
 	}
 	if router.actorIDFromRequest(request) != "user-1" {
@@ -37,27 +37,27 @@ func TestPrincipalContextIgnoresUntrustedScopeHeadersAndUsesRequestSources(t *te
 		t.Fatal("unknown principal reported as authenticated")
 	}
 
-	if explicitWorkspaceIDFromRequest(base) != "header-workspace" || workspaceIDFromRequest(base) != "header-workspace" {
-		t.Fatal("workspace header precedence failed")
+	if explicitTenantIDFromRequest(base) != "header-tenant" || tenantIDFromRequest(base) != "header-tenant" {
+		t.Fatal("tenant header precedence failed")
 	}
-	base.Header.Del("X-Workspace-ID")
-	if explicitWorkspaceIDFromRequest(base) != "query-workspace" {
-		t.Fatal("workspace query fallback failed")
+	base.Header.Del("X-Tenant-ID")
+	if explicitTenantIDFromRequest(base) != "query-tenant" {
+		t.Fatal("tenant query fallback failed")
 	}
 	base.URL.RawQuery = ""
-	if explicitWorkspaceIDFromRequest(base) != "path-workspace" {
-		t.Fatal("workspace path fallback failed")
+	if explicitTenantIDFromRequest(base) != "path-tenant" {
+		t.Fatal("tenant path fallback failed")
 	}
 	empty := httptest.NewRequest(http.MethodGet, "/", nil)
-	if workspaceIDFromRequest(empty) != "workspace-primary" || explicitWorkspaceIDFromRequest(empty) != "" {
-		t.Fatal("request did not use the initialized installation workspace")
+	if tenantIDFromRequest(empty) != "tenant-primary" || explicitTenantIDFromRequest(empty) != "" {
+		t.Fatal("request did not use the initialized installation tenant")
 	}
-	if authenticatedWorkspaceMatchesRequest(principalmodel.Principal{}, empty) || !authenticatedWorkspaceMatchesRequest(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1"}}, empty) {
-		t.Fatal("workspace authentication default mismatch")
+	if authenticatedTenantMatchesRequest(principalmodel.Principal{}, empty) || !authenticatedTenantMatchesRequest(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1"}}, empty) {
+		t.Fatal("tenant authentication default mismatch")
 	}
-	empty.Header.Set("X-Workspace-ID", "workspace-2")
-	if authenticatedWorkspaceMatchesRequest(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1"}}, empty) || !authenticatedWorkspaceMatchesRequest(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-2"}}, empty) {
-		t.Fatal("workspace authentication target mismatch")
+	empty.Header.Set("X-Tenant-ID", "tenant-2")
+	if authenticatedTenantMatchesRequest(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1"}}, empty) || !authenticatedTenantMatchesRequest(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-2"}}, empty) {
+		t.Fatal("tenant authentication target mismatch")
 	}
 }
 
@@ -104,7 +104,7 @@ func TestCloneAndAuditPrincipalContext(t *testing.T) {
 		t.Fatal("metadata map clone was not isolated")
 	}
 	router := &HTTPRouter{}
-	request := requestWithPrincipal(httptest.NewRequest(http.MethodGet, "/", nil), principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "auditor", WorkspaceID: "workspace-1"}})
+	request := requestWithPrincipal(httptest.NewRequest(http.MethodGet, "/", nil), principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "auditor", TenantID: "tenant-1"}})
 	request = request.WithContext(requestcontext.WithRequestID(request.Context(), "request-1"))
 	principal := router.auditPrincipalFromRequest(request)
 	if principal.UserID != "auditor" || principal.RequestID != "request-1" {
@@ -113,7 +113,7 @@ func TestCloneAndAuditPrincipalContext(t *testing.T) {
 	request = httptest.NewRequest(http.MethodGet, "/", nil)
 	request.Header.Set("X-User-ID", "anonymous-user")
 	principal = router.auditPrincipalFromRequest(request)
-	if principal.Known || principal.UserID != "anonymous-user" || principal.WorkspaceID != "workspace-primary" || principal.RequestID == "" {
+	if principal.Known || principal.UserID != "anonymous-user" || principal.TenantID != "tenant-primary" || principal.RequestID == "" {
 		t.Fatalf("anonymous audit principal=%+v", principal)
 	}
 }

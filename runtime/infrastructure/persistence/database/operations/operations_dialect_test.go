@@ -15,7 +15,7 @@ import (
 )
 
 // TestOperationsContractAcrossRealDialects proves that the durable command
-// ledger has the same replay, conflict, workspace-isolation and multi-instance
+// ledger has the same replay, conflict, tenant-isolation and multi-instance
 // semantics on every supported database. Local runs always cover SQLite. A
 // production gate sets RUNTIME_REQUIRE_REAL_DIALECTS=1 so absent PostgreSQL or
 // MySQL infrastructure is a failure instead of a misleading skipped success.
@@ -53,9 +53,9 @@ func TestOperationsContractAcrossRealDialects(t *testing.T) {
 			defer second.Close()
 
 			suffix := fmt.Sprintf("%s-%d", testCase.name, time.Now().UTC().UnixNano())
-			workspaceA, workspaceB := "operations-a-"+suffix, "operations-b-"+suffix
-			defer deleteOperationsDialectRows(t, first, workspaceA, workspaceB)
-			assertConcurrentOperationsReplayAndIsolation(t, NewOperationsStore(first), NewOperationsStore(second), workspaceA, workspaceB)
+			tenantA, tenantB := "operations-a-"+suffix, "operations-b-"+suffix
+			defer deleteOperationsDialectRows(t, first, tenantA, tenantB)
+			assertConcurrentOperationsReplayAndIsolation(t, NewOperationsStore(first), NewOperationsStore(second), tenantA, tenantB)
 		})
 	}
 }
@@ -69,14 +69,14 @@ func openOperationsDialectStore(t *testing.T, cfg config.Config) *database.Runti
 	return store
 }
 
-func assertConcurrentOperationsReplayAndIsolation(t *testing.T, first, second OperationsStore, workspaceA, workspaceB string) {
+func assertConcurrentOperationsReplayAndIsolation(t *testing.T, first, second OperationsStore, tenantA, tenantB string) {
 	t.Helper()
 	now := time.Now().UTC()
 	receipt := operationsmodel.OperationsReceipt{Command: operationsmodel.OperationsCommand{
-		OperationID: "operation-" + workspaceA, Owner: "persistence", Kind: "backup.create", ActionKey: "runtime.operations.create_backup",
-		Scope:          operationsmodel.OperationsScope{WorkspaceID: workspaceA, ResourceType: "database"},
+		OperationID: "operation-" + tenantA, Owner: "persistence", Kind: "backup.create", ActionKey: "runtime.operations.create_backup",
+		Scope:          operationsmodel.OperationsScope{TenantID: tenantA, ResourceType: "database"},
 		IdempotencyKey: "shared-command", RequestFingerprint: "same-fingerprint", RequestedBy: "operator", Reason: "dialect contract", Status: operationsmodel.OperationsStatusCreated, CreatedAt: now, UpdatedAt: now,
-	}, StatusURL: "/operations/operation-" + workspaceA}
+	}, StatusURL: "/operations/operation-" + tenantA}
 
 	start := make(chan struct{})
 	decisions := make(chan operationsmodel.OperationsSubmissionDecision, 2)
@@ -115,24 +115,24 @@ func assertConcurrentOperationsReplayAndIsolation(t *testing.T, first, second Op
 	}
 
 	changed := receipt
-	changed.Command.OperationID = "conflict-" + workspaceA
+	changed.Command.OperationID = "conflict-" + tenantA
 	changed.Command.RequestFingerprint = "different-fingerprint"
 	if _, decision, err := second.RegisterOperationsCommand(t.Context(), changed); err != nil || decision != operationsmodel.OperationsSubmissionConflict {
 		t.Fatalf("fingerprint conflict decision=%q err=%v", decision, err)
 	}
-	if _, found, err := first.GetOperationsReceipt(t.Context(), operationsmodel.OperationsScope{WorkspaceID: workspaceB}, receipt.Command.OperationID); err != nil || found {
-		t.Fatalf("workspace B observed workspace A operation: found=%v err=%v", found, err)
+	if _, found, err := first.GetOperationsReceipt(t.Context(), operationsmodel.OperationsScope{TenantID: tenantB}, receipt.Command.OperationID); err != nil || found {
+		t.Fatalf("tenant B observed tenant A operation: found=%v err=%v", found, err)
 	}
 	if persisted, found, err := second.GetOperationsReceipt(t.Context(), receipt.Command.Scope, receipt.Command.OperationID); err != nil || !found || persisted.Command.OperationID != receipt.Command.OperationID {
 		t.Fatalf("second instance cannot observe durable operation: persisted=%+v found=%v err=%v", persisted, found, err)
 	}
 }
 
-func deleteOperationsDialectRows(t *testing.T, store *database.RuntimeStore, workspaceIDs ...string) {
+func deleteOperationsDialectRows(t *testing.T, store *database.RuntimeStore, tenantIDs ...string) {
 	t.Helper()
-	for _, workspaceID := range workspaceIDs {
-		if _, err := store.DB().ExecContext(t.Context(), "DELETE FROM "+store.TableIdentifier("_operations")+" WHERE "+store.Identifier("workspace_id")+" = "+store.Placeholder(1), workspaceID); err != nil {
-			t.Errorf("delete dialect evidence for %s: %v", workspaceID, err)
+	for _, tenantID := range tenantIDs {
+		if _, err := store.DB().ExecContext(t.Context(), "DELETE FROM "+store.TableIdentifier("_operations")+" WHERE "+store.Identifier("tenant_id")+" = "+store.Placeholder(1), tenantID); err != nil {
+			t.Errorf("delete dialect evidence for %s: %v", tenantID, err)
 		}
 	}
 }

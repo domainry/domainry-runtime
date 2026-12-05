@@ -17,7 +17,7 @@ func TestBusinessActionConversationRecoveryNeverReclaimsExistingExecution(t *tes
 	}
 	repo := NewActionBusinessExecutionStore(store)
 	now := time.Now().UTC()
-	request := actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "customer", RecordID: "c1", ActionKey: "customer.rename", IdempotencyKey: "conversation-call", ActorID: "operator"}, RequestFingerprint: "original", LeaseOwner: "original-worker", LeaseTTL: time.Second, Now: now, PreventReclaim: true}
+	request := actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "customer", RecordID: "c1", ActionKey: "customer.rename", IdempotencyKey: "conversation-call", ActorID: "operator"}, RequestFingerprint: "original", LeaseOwner: "original-worker", LeaseTTL: time.Second, Now: now, PreventReclaim: true}
 	first, err := repo.TryBeginExecution(t.Context(), request)
 	if err != nil || first.Decision != idempotency.DecisionAcquired {
 		t.Fatal(first, err)
@@ -38,9 +38,9 @@ func TestBusinessActionConversationRecoveryNeverReclaimsExistingExecution(t *tes
 		t.Fatal("lookup changed receipt", read, found, err)
 	}
 	missing := request.Execution
-	missing.WorkspaceID = "workspace-b"
+	missing.TenantID = "tenant-b"
 	if _, found, err := repo.FindExecution(t.Context(), missing); err != nil || found {
-		t.Fatal("cross-workspace receipt lookup", found, err)
+		t.Fatal("cross-tenant receipt lookup", found, err)
 	}
 	completion := actionmodel.ActionExecutionCompletion{Execution: first.Execution, OperationID: first.Execution.OperationID, LeaseOwner: first.Execution.LeaseOwner, FencingToken: first.Execution.FencingToken, Result: map[string]any{"status": "failed"}, ErrorCode: "connector_unknown", Retryable: true, ResponseStatus: 503, Now: now.Add(time.Second), ExpiresAt: now.Add(time.Hour)}
 	if _, err := repo.CompleteExecution(t.Context(), completion); err != nil {

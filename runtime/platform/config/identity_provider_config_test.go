@@ -7,7 +7,7 @@ import (
 
 func TestRuntimeValidatesOnlyIdentityApplicationScope(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
-	t.Setenv("IDENTITY_WORKSPACE_ID", "workspace-a")
+	t.Setenv("IDENTITY_TENANT_ID", "tenant-a")
 	t.Setenv("IDENTITY_AUDIENCE", "runtime-app")
 	cfg := FromEnv()
 	if err := cfg.Validate(); err != nil {
@@ -19,15 +19,15 @@ func TestRuntimeValidatesOnlyIdentityApplicationScope(t *testing.T) {
 		}
 	}
 
-	withoutWorkspace := cfg
-	withoutWorkspace.IdentityWorkspaceID = ""
-	if err := withoutWorkspace.Validate(); err != nil {
-		t.Fatalf("durable installation workspace may be unresolved before database startup: %v", err)
+	withoutTenant := cfg
+	withoutTenant.IdentityTenantID = ""
+	if err := withoutTenant.Validate(); err != nil {
+		t.Fatalf("durable installation tenant may be unresolved before database startup: %v", err)
 	}
 	reserved := cfg
-	reserved.IdentityWorkspaceID = "default"
-	if err := reserved.Validate(); err == nil || !strings.Contains(err.Error(), "IDENTITY_WORKSPACE_ID") {
-		t.Fatalf("reserved workspace error=%v", err)
+	reserved.IdentityTenantID = "default"
+	if err := reserved.Validate(); err == nil || !strings.Contains(err.Error(), "IDENTITY_TENANT_ID") {
+		t.Fatalf("reserved tenant error=%v", err)
 	}
 	withoutAudience := cfg
 	withoutAudience.IdentityAudience = ""

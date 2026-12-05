@@ -18,9 +18,9 @@ func ownedOrganizationFixture(t *testing.T) (RecordCreateDependencies, principal
 	t.Helper()
 	parent := definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	child := definitionmodel.ObjectSchema{Key: "event", AuthorizationParent: &definitionmodel.ObjectAuthorizationParent{ObjectKey: "case", RelationField: "case"}, Fields: []definitionmodel.FieldSchema{{Key: "case", Type: "relation", Required: true, Validation: definitionmodel.FieldValidation{Target: "case"}}, {Key: "body", Type: "text"}}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "reviewer", OrgID: "reviewer-home"}}, accessfixture.Bundle{Permissions: []string{"case.review"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "reviewer", OrgID: "reviewer-home"}}, accessfixture.Bundle{Permissions: []string{"case.review"}})
 	invocation := recordmutation.MutationInvocation{Source: transactionmodel.MutationSourceAction, ActionKey: "case.review", ActionResource: "case", ActionOperation: "review", EffectAuthority: map[string][]string{"event": {"case", "body"}}}
-	owners := map[string]map[string]recordmodel.Record{"case": {"one": {WorkspaceID: "workspace", RecordID: "one", OwnerOrgID: "support-one"}, "two": {WorkspaceID: "workspace", RecordID: "two", OwnerOrgID: "support-two"}}}
+	owners := map[string]map[string]recordmodel.Record{"case": {"one": {TenantID: "tenant", RecordID: "one", OwnerOrgID: "support-one"}, "two": {TenantID: "tenant", RecordID: "two", OwnerOrgID: "support-two"}}}
 	policy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{parent, child} }})
 	dependencies := recordCreateEdgeDependencies(&createRepositoryProbe{})
 	dependencies.Objects = func() map[string]definitionmodel.ObjectSchema {
@@ -42,7 +42,7 @@ func TestOwnedCreateInheritsExactParentOrganizationAcrossRootsAndKeepsActor(t *t
 			t.Fatal(err)
 		}
 		commit := plan.CanonicalCommit().Record
-		if created.OwnerOrgID != owners["case"][id].OwnerOrgID || commit.OwnerOrgID != created.OwnerOrgID || commit.OwnerUserID != "reviewer" || commit.CreateBy != "reviewer" || commit.WorkspaceID != "workspace" {
+		if created.OwnerOrgID != owners["case"][id].OwnerOrgID || commit.OwnerOrgID != created.OwnerOrgID || commit.OwnerUserID != "reviewer" || commit.CreateBy != "reviewer" || commit.TenantID != "tenant" {
 			t.Fatal("child ownership or actor was replaced", created, commit)
 		}
 	}

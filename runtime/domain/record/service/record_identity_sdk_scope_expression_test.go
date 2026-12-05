@@ -16,7 +16,7 @@ import (
 func TestSDKDataScopeCompilerTreatsAllAsNoAdditionalPredicate(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "case"}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, UserID: "user-1", WorkspaceID: "workspace-1",
+		Known: true, UserID: "user-1", TenantID: "tenant-1",
 	}}, accessfixture.Bundle{
 		Permissions:  []string{"case.read", "case.update"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "case", Scope: "all", Read: true, Write: true}},
@@ -33,7 +33,7 @@ func TestSDKDataScopeCompilerTreatsAllAsNoAdditionalPredicate(t *testing.T) {
 func TestSDKDataScopeCompilerUsesAdmittedAuthorizationInstant(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "case"}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, UserID: "user-1", WorkspaceID: "workspace-1",
+		Known: true, UserID: "user-1", TenantID: "tenant-1",
 	}}, accessfixture.Bundle{Permissions: []string{"case.read"}})
 	now := time.Now().UTC()
 	principal.AccessBundle.ExpiresAt = now.Add(-time.Minute)
@@ -52,7 +52,7 @@ func TestSDKDataScopeCompilerUsesAdmittedAuthorizationInstant(t *testing.T) {
 func TestSDKDataScopeCompilerRetainsDenyPredicateUnderAll(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "case"}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, UserID: "user-1", WorkspaceID: "workspace-1",
+		Known: true, UserID: "user-1", TenantID: "tenant-1",
 	}}, accessfixture.Bundle{
 		Permissions:  []string{"case.read"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "case", Scope: "all", Read: true}},

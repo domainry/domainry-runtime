@@ -16,7 +16,7 @@ func (h *ReportModuleQueryHost) AuthorizeSharedReportResultScope(ctx context.Con
 	denied := func() error {
 		return stableReportHostError(&apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.permission.denied"})
 	}
-	if h == nil || h.dependencies.Access == nil || producer.Principal.WorkspaceID != reader.Principal.WorkspaceID {
+	if h == nil || h.dependencies.Access == nil || producer.Principal.TenantID != reader.Principal.TenantID {
 		return denied()
 	}
 	source, err := h.reportSourceVersionRequest(ctx, report, RuntimePrincipalFromReportSubject(producer))
@@ -27,7 +27,7 @@ func (h *ReportModuleQueryHost) AuthorizeSharedReportResultScope(ctx context.Con
 	if err != nil {
 		return stableReportHostError(err)
 	}
-	if source.WorkspaceID != target.WorkspaceID || !reflect.DeepEqual(source.Objects, target.Objects) || len(source.Queries) != len(target.Queries) {
+	if source.TenantID != target.TenantID || !reflect.DeepEqual(source.Objects, target.Objects) || len(source.Queries) != len(target.Queries) {
 		return denied()
 	}
 	for alias, original := range source.Queries {

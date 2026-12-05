@@ -31,19 +31,19 @@ func TestS3StoreAgainstConfiguredEndpoint(t *testing.T) {
 	}
 	content := []byte("domainry-runtime-s3-integration")
 	staged, err := store.Stage(t.Context(), runtimefile.BlobStageRequest{
-		WorkspaceID: "integration-workspace",
-		StageID:     fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
-		Content:     bytes.NewReader(content),
-		MaxBytes:    int64(len(content)),
+		TenantID: "integration-tenant",
+		StageID:  fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
+		Content:  bytes.NewReader(content),
+		MaxBytes: int64(len(content)),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	blobKey := staged.ContentSHA256 + "-integration.bin"
-	defer func() { _ = store.Delete(t.Context(), "integration-workspace", staged.BlobKey) }()
-	defer func() { _ = store.Delete(t.Context(), "integration-workspace", blobKey) }()
+	defer func() { _ = store.Delete(t.Context(), "integration-tenant", staged.BlobKey) }()
+	defer func() { _ = store.Delete(t.Context(), "integration-tenant", blobKey) }()
 	committed, err := store.Commit(t.Context(), runtimefile.BlobCommitRequest{
-		WorkspaceID:   "integration-workspace",
+		TenantID:      "integration-tenant",
 		StageKey:      staged.BlobKey,
 		BlobKey:       blobKey,
 		ContentSHA256: staged.ContentSHA256,
@@ -55,7 +55,7 @@ func TestS3StoreAgainstConfiguredEndpoint(t *testing.T) {
 	if committed.Size != int64(len(content)) || committed.ContentSHA256 != staged.ContentSHA256 {
 		t.Fatalf("committed=%+v staged=%+v", committed, staged)
 	}
-	reader, err := store.Open(t.Context(), "integration-workspace", blobKey)
+	reader, err := store.Open(t.Context(), "integration-tenant", blobKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,10 +64,10 @@ func TestS3StoreAgainstConfiguredEndpoint(t *testing.T) {
 	if readErr != nil || closeErr != nil || !bytes.Equal(loaded, content) {
 		t.Fatalf("loaded=%q readErr=%v closeErr=%v", loaded, readErr, closeErr)
 	}
-	if err = store.Delete(t.Context(), "integration-workspace", blobKey); err != nil {
+	if err = store.Delete(t.Context(), "integration-tenant", blobKey); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Stat(t.Context(), "integration-workspace", blobKey); !errors.Is(err, runtimefile.ErrBlobNotFound) {
+	if _, err = store.Stat(t.Context(), "integration-tenant", blobKey); !errors.Is(err, runtimefile.ErrBlobNotFound) {
 		t.Fatalf("deleted blob stat err=%v", err)
 	}
 }

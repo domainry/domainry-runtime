@@ -47,7 +47,7 @@ func (s *ActionApplicationService) authorizeInvocationReceipt(ctx context.Contex
 // original owner for receipt scope and the actual reader for object permission;
 // it never queries an invocation, acquires a claim or authorizes execution.
 func (s *ActionApplicationService) AgentSharedActionReceiptDefinition(ctx context.Context, key string, reader, producer principalmodel.Principal) (definitionmodel.ActionSchema, error) {
-	if !reader.Known || !producer.Known || reader.UserID == "" || producer.UserID == "" || reader.WorkspaceID == "" || producer.WorkspaceID != reader.WorkspaceID {
+	if !reader.Known || !producer.Known || reader.UserID == "" || producer.UserID == "" || reader.TenantID == "" || producer.TenantID != reader.TenantID {
 		return definitionmodel.ActionSchema{}, receiptReadDenied()
 	}
 	entry, ok := s.dependencies.Catalog.Entry(key)
@@ -69,7 +69,7 @@ func (s *ActionApplicationService) authorizeInvocationReceiptOwner(ctx context.C
 	}
 	key := actioncontract.ReceiptReadActionKey(action.Key)
 	decision, err := evaluator.Evaluate(*p.AccessBundle, identitysdk.AccessRequest{ObjectKey: strings.TrimSuffix(key, ".read"), Action: "read"}, identitysdk.ResourceFacts{
-		"owner_user_id": ownerUserID, "workspace_id": p.WorkspaceID,
+		"owner_user_id": ownerUserID, "tenant_id": p.TenantID,
 		"object_key": in.ObjectKey, "record_id": in.RecordID, "action_key": in.ActionKey,
 	}, time.Now().UTC())
 	if err != nil || !decision.Allowed {
@@ -90,7 +90,7 @@ func (s *ActionApplicationService) authorizeInvocationReceiptOwner(ctx context.C
 // including references a consumer may later truncate from its presentation.
 func (s *ActionApplicationService) ReadInvocationReceipt(ctx context.Context, in actionmodel.ActionInvocation) (ActionInvocationReceipt, error) {
 	// Reading uses Principal as the actual reader, never command run-as grants.
-	if in.RunAs.Known || !in.Principal.Known || in.Actor.Known && (in.Actor.UserID != in.Principal.UserID || in.Actor.WorkspaceID != in.Principal.WorkspaceID) {
+	if in.RunAs.Known || !in.Principal.Known || in.Actor.Known && (in.Actor.UserID != in.Principal.UserID || in.Actor.TenantID != in.Principal.TenantID) {
 		return ActionInvocationReceipt{}, receiptReadDenied()
 	}
 	in = ActionNormalizeInvocation(in)
@@ -101,7 +101,7 @@ func (s *ActionApplicationService) ReadInvocationReceipt(ctx context.Context, in
 // Producer locates the immutable execution ledger. Principal remains the
 // actual reader, whose receipt policy is evaluated against the original actor.
 func (s *ActionApplicationService) ReadSharedInvocationReceipt(ctx context.Context, in actionmodel.ActionInvocation, producer principalmodel.Principal) (ActionInvocationReceipt, error) {
-	if in.RunAs.Known || !in.Principal.Known || !producer.Known || in.Principal.UserID == "" || producer.UserID == "" || in.Principal.WorkspaceID == "" || producer.WorkspaceID != in.Principal.WorkspaceID || in.Actor.Known && (in.Actor.UserID != producer.UserID || in.Actor.WorkspaceID != producer.WorkspaceID) {
+	if in.RunAs.Known || !in.Principal.Known || !producer.Known || in.Principal.UserID == "" || producer.UserID == "" || in.Principal.TenantID == "" || producer.TenantID != in.Principal.TenantID || in.Actor.Known && (in.Actor.UserID != producer.UserID || in.Actor.TenantID != producer.TenantID) {
 		return ActionInvocationReceipt{}, receiptReadDenied()
 	}
 	in.Actor = producer

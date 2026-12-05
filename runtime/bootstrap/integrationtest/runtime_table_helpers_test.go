@@ -17,7 +17,7 @@ func planToProduceCreateTable(t *testing.T, store *persistence.RuntimeStore, obj
 	}
 	statement, args, err := recordschema.NewTable(store.SQLRenderer, object.Key).
 		Columns(columns...).
-		Unique("workspace_id", "id").
+		Unique("tenant_id", "id").
 		Build()
 	if err != nil {
 		t.Fatalf("build table %s: %v", object.Key, err)

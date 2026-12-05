@@ -331,24 +331,24 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 		}
 	}
 	if s.dependencies.ValidateUnique != nil {
-		if err := s.dependencies.ValidateUnique(ctx, principal.WorkspaceID, objectKey, object, "", data); err != nil {
+		if err := s.dependencies.ValidateUnique(ctx, principal.TenantID, objectKey, object, "", data); err != nil {
 			return recordCreatePlannedMutation{}, err
 		}
 	}
 	if s.dependencies.ValidateDuplicate != nil {
-		if err := s.dependencies.ValidateDuplicate(ctx, principal.WorkspaceID, object, "", data); err != nil {
+		if err := s.dependencies.ValidateDuplicate(ctx, principal.TenantID, object, "", data); err != nil {
 			return recordCreatePlannedMutation{}, err
 		}
 	}
 	now := recordCanonicalMutationTimestamp(s.now(), "")
 	record := recordmodel.Record{
-		WorkspaceID: principal.WorkspaceID,
-		RecordID:    recordID,
-		Data:        recordvalidation.RecordCloneData(data),
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		CreateBy:    principal.UserID,
-		UpdateBy:    principal.UserID,
+		TenantID:  principal.TenantID,
+		RecordID:  recordID,
+		Data:      recordvalidation.RecordCloneData(data),
+		CreatedAt: now,
+		UpdatedAt: now,
+		CreateBy:  principal.UserID,
+		UpdateBy:  principal.UserID,
 	}
 	// Persist the exact ownership candidate that was authorized above. Action
 	// creates may target an authorized store different from the actor's own
@@ -411,7 +411,7 @@ func (s *RecordCreateApplicationService) auditIdempotency(ctx context.Context, e
 
 func claimAuditFacts(claim recordmodel.RecordMutationClaimResult, scope, status string) idempotency.AuditFacts {
 	return idempotency.AuditFacts{
-		WorkspaceID: claim.Execution.WorkspaceID, Scope: scope, Key: claim.Execution.IdempotencyKey,
+		TenantID: claim.Execution.TenantID, Scope: scope, Key: claim.Execution.IdempotencyKey,
 		RequestFingerprint: claim.Execution.RequestFingerprint, Status: status, FencingToken: claim.Execution.FencingToken,
 	}
 }

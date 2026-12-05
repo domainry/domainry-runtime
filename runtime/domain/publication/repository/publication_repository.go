@@ -21,8 +21,8 @@ type Reader interface {
 
 type WorkerRepository interface {
 	ListDueOutbox(ctx context.Context, scope principalmodel.SystemScope, limit int, now string) ([]publicationmodel.Message, error)
-	ClaimOutbox(ctx context.Context, workspaceID, messageID, owner, now string) (publicationmodel.Message, bool, error)
-	HeartbeatOutbox(ctx context.Context, workspaceID, messageID, expectedLeaseOwner string, expectedFencingToken int64, now string) (publicationmodel.Message, error)
-	UpdateOutboxStatus(ctx context.Context, workspaceID, messageID, expectedLeaseOwner string, expectedFencingToken int64, status, responseRef, errorText, now string) (publicationmodel.Message, error)
-	ScheduleOutboxRetry(ctx context.Context, workspaceID, messageID, expectedLeaseOwner string, expectedFencingToken int64, delaySeconds int, errorText, now string) (publicationmodel.Message, error)
+	ClaimOutbox(ctx context.Context, tenantID, messageID, owner, now string) (publicationmodel.Message, bool, error)
+	HeartbeatOutbox(ctx context.Context, tenantID, messageID, expectedLeaseOwner string, expectedFencingToken int64, now string) (publicationmodel.Message, error)
+	UpdateOutboxStatus(ctx context.Context, tenantID, messageID, expectedLeaseOwner string, expectedFencingToken int64, status, responseRef, errorText, now string) (publicationmodel.Message, error)
+	ScheduleOutboxRetry(ctx context.Context, tenantID, messageID, expectedLeaseOwner string, expectedFencingToken int64, delaySeconds int, errorText, now string) (publicationmodel.Message, error)
 }

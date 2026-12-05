@@ -51,7 +51,7 @@ func TestRecordDomainServiceDelegatesOwnerOperations(t *testing.T) {
 		},
 	})
 	service := NewRecordDomainService(RecordDomainServiceDependencies{Repository: repository, Reader: reader, References: references})
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", Known: true}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", Known: true}}
 	if page, err := service.ListRecords(t.Context(), customer.Key, recordmodel.RecordListQuery{}, principal); err != nil || page.Total != 1 {
 		t.Fatalf("list page=%#v err=%v", page, err)
 	}
@@ -104,10 +104,10 @@ func TestRecordValidationFacadeDelegatesEmptyPolicySet(t *testing.T) {
 	if err := service.ValidateDomainPolicies(t.Context(), object, nil, map[string]any{}, "customer-1", "update", principal); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.ValidateDuplicateIdentity(t.Context(), "workspace", object, "customer-1", map[string]any{}); err != nil {
+	if err := service.ValidateDuplicateIdentity(t.Context(), "tenant", object, "customer-1", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.ValidateUnique(t.Context(), "workspace", object.Key, object, "customer-1", map[string]any{}); err != nil {
+	if err := service.ValidateUnique(t.Context(), "tenant", object.Key, object, "customer-1", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ValidateStateMachinePolicies(object, nil, map[string]any{}, principal); err != nil {

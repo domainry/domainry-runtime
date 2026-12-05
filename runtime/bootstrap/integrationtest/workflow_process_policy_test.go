@@ -33,7 +33,7 @@ func TestWorkflowActionContinuePolicyRecordsFailureAndContinues(t *testing.T) {
 	if err != nil || process.Status != "completed" {
 		t.Fatalf("expected continue policy to finish process, process=%#v err=%v", process, err)
 	}
-	nodes, _ := workflowProcessStore(store).ListNodes(t.Context(), "workspace-primary", process.ProcessID)
+	nodes, _ := workflowProcessStore(store).ListNodes(t.Context(), "tenant-primary", process.ProcessID)
 	failedActionIndex := -1
 	for index := range nodes {
 		if nodes[index].NodeID == "notify" {
@@ -66,7 +66,7 @@ func TestWorkflowManagerResolverUsesIdentityUserReportingLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "workspace-primary", process.ProcessID, "line_manager", "open", 10)
+	tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "tenant-primary", process.ProcessID, "line_manager", "open", 10)
 	if err != nil || len(tasks) != 1 || tasks[0].AssigneeUserID != "line_manager" {
 		t.Fatalf("expected reporting-line manager approval task, tasks=%#v err=%v", tasks, err)
 	}
@@ -100,5 +100,5 @@ func workflowPolicyTestRuntimeWithIdentity(t *testing.T, workflow definitionmode
 }
 
 func workflowPolicyPrincipal(userID, workflowKey string) principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: userID, WorkspaceID: "workspace-primary"}}, accessfixture.Bundle{Key: "employee", Permissions: []string{"workflow." + workflowKey + ".run"}})
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: userID, TenantID: "tenant-primary"}}, accessfixture.Bundle{Key: "employee", Permissions: []string{"workflow." + workflowKey + ".run"}})
 }

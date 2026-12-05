@@ -14,7 +14,7 @@ const ReportExportPrepareUseCase = "report.export.prepare"
 type ReportExportPrepareReceipt struct {
 	ID                    int64
 	OperationID           string
-	WorkspaceID           string
+	TenantID              string
 	RequesterUserID       string
 	UseCase               string
 	ReportKey             string
@@ -55,7 +55,7 @@ type ReportExportPrepareClaimResult struct {
 }
 
 type ReportExportPreparePayload struct {
-	WorkspaceID    string
+	TenantID       string
 	OperationID    string
 	PayloadJSON    string
 	BusinessJobKey string
@@ -65,7 +65,7 @@ type ReportExportPreparePayload struct {
 }
 
 type ReportExportPrepareCompletion struct {
-	WorkspaceID  string
+	TenantID     string
 	OperationID  string
 	JobID        string
 	LeaseOwner   string
@@ -75,7 +75,7 @@ type ReportExportPrepareCompletion struct {
 }
 
 type ReportExportPrepareFailure struct {
-	WorkspaceID  string
+	TenantID     string
 	OperationID  string
 	LeaseOwner   string
 	FencingToken int64
@@ -86,7 +86,7 @@ type ReportExportPrepareFailure struct {
 
 type ReportExportCompletionBinding struct {
 	OperationID           string
-	WorkspaceID           string
+	TenantID              string
 	RequesterUserID       string
 	ReportKey             string
 	ObjectKey             string

@@ -75,7 +75,7 @@ func agentWorkflowInvocationKey(workflowKey, callerKey string, principal princip
 	}
 	return idempotency.Fingerprint(idempotency.FingerprintInput{
 		UseCase: "workflow.agent.start", ResourceType: "workflow", TargetID: workflowKey,
-		Payload: map[string]any{"workspace_id": principal.WorkspaceID, "user_id": principal.UserID, "caller_key": callerKey},
+		Payload: map[string]any{"tenant_id": principal.TenantID, "user_id": principal.UserID, "caller_key": callerKey},
 	})
 }
 
@@ -122,12 +122,12 @@ func (s *WorkflowApplicationService) inspectAgentWorkflowInvocation(ctx context.
 	if err != nil {
 		return workflowmodel.WorkflowExecution{}, false, err
 	}
-	receipt, found, err := s.workerRepo.(workflowExecutionReceiptReader).FindExecutionReceipt(ctx, principal.WorkspaceID, workflow.Key, key)
+	receipt, found, err := s.workerRepo.(workflowExecutionReceiptReader).FindExecutionReceipt(ctx, principal.TenantID, workflow.Key, key)
 	if err != nil || !found {
 		return workflowmodel.WorkflowExecution{}, found, err
 	}
 	fingerprint, err := workflowExecutionFingerprint(workflow, data, "agent", 1)
-	if err != nil || receipt.RequestFingerprint != fingerprint || receipt.WorkspaceID != principal.WorkspaceID || receipt.WorkflowKey != workflow.Key || receipt.IdempotencyKey != key {
+	if err != nil || receipt.RequestFingerprint != fingerprint || receipt.TenantID != principal.TenantID || receipt.WorkflowKey != workflow.Key || receipt.IdempotencyKey != key {
 		return workflowmodel.WorkflowExecution{}, true, conflict(idempotency.ErrorCodeKeyReused)
 	}
 	if receipt.Status != string(idempotency.StatusSucceeded) {
@@ -137,11 +137,11 @@ func (s *WorkflowApplicationService) inspectAgentWorkflowInvocation(ctx context.
 	if err != nil || !expires.After(time.Now().UTC()) || receipt.ExecutionID == "" {
 		return workflowmodel.WorkflowExecution{}, true, conflict(idempotency.ErrorCodeReceiptUnavailable)
 	}
-	execution, found, err := s.workerRepo.GetExecution(ctx, principal.WorkspaceID, receipt.ExecutionID)
+	execution, found, err := s.workerRepo.GetExecution(ctx, principal.TenantID, receipt.ExecutionID)
 	if err != nil {
 		return workflowmodel.WorkflowExecution{}, true, err
 	}
-	if !found || execution.ExecutionID != receipt.ExecutionID || execution.ActorID != principal.UserID || execution.WorkspaceID != principal.WorkspaceID || execution.WorkflowKey != workflow.Key || execution.IdempotencyKey != key || execution.Trigger != "agent" || execution.ProcessID == "" {
+	if !found || execution.ExecutionID != receipt.ExecutionID || execution.ActorID != principal.UserID || execution.TenantID != principal.TenantID || execution.WorkflowKey != workflow.Key || execution.IdempotencyKey != key || execution.Trigger != "agent" || execution.ProcessID == "" {
 		return workflowmodel.WorkflowExecution{}, true, conflict(idempotency.ErrorCodeReceiptUnavailable)
 	}
 	return execution, true, nil

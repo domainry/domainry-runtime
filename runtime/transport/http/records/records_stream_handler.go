@@ -14,7 +14,7 @@ import (
 )
 
 // businessRecordSync is deliberately content-free. It only tells an
-// authenticated Business Workspace client to refetch its already-authorized
+// authenticated Business Tenant client to refetch its already-authorized
 // read models; record data and object identities never cross this stream.
 type businessRecordSync struct {
 	Cursor    string `json:"cursor"`
@@ -79,15 +79,15 @@ func (h *RecordsHandler) streamBusinessRecords(w http.ResponseWriter, r *http.Re
 }
 
 func (h *RecordsHandler) businessRecordSyncState(r *http.Request) (businessRecordSync, error) {
-	// The stream publishes only an opaque workspace cursor. Requiring the
+	// The stream publishes only an opaque tenant cursor. Requiring the
 	// identity.audit.view permission here would make ordinary business actors
 	// unable to receive record invalidations even though they can read the
 	// affected records through their own object permissions and data scope.
 	queryScope, err := principalmodel.QueryScopeForPrincipal(h.principal(r))
-	if err != nil || !queryScope.WorkspaceID().Valid() {
-		return businessRecordSync{}, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+	if err != nil || !queryScope.TenantID().Valid() {
+		return businessRecordSync{}, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
-	events, err := h.audit.ListAuditEvents(r.Context(), queryScope.WorkspaceID().String(), auditmodel.AuditEventQuery{Limit: 1})
+	events, err := h.audit.ListAuditEvents(r.Context(), queryScope.TenantID().String(), auditmodel.AuditEventQuery{Limit: 1})
 	if err != nil {
 		return businessRecordSync{}, err
 	}

@@ -13,7 +13,7 @@ import (
 
 func LifecycleExecutor(store *database.RuntimeStore, archives lifecyclecontract.ArchiveStore) lifecyclecontract.OwnerLifecycleExecutor {
 	specs := operationsLifecycleSpecs()
-	specs = append(specs, lifecyclepersistence.RelationalCleanupSpec{PolicyKey: "operations.break_glass.v1", Table: sharedoperation.BreakGlassTableName, IDColumn: "id", TenantColumn: "workspace_id", TimeColumn: "expires_at"})
+	specs = append(specs, lifecyclepersistence.RelationalCleanupSpec{PolicyKey: "operations.break_glass.v1", Table: sharedoperation.BreakGlassTableName, IDColumn: "id", TenantColumn: "tenant_id", TimeColumn: "expires_at"})
 	return lifecyclepersistence.NewRelationalOwnerExecutor(store, archives, "operations", specs...)
 }
 
@@ -24,14 +24,14 @@ func operationsLifecycleSpecs() []lifecyclepersistence.RelationalCleanupSpec {
 		operationsmodel.OperationsRetentionLegalAudit,
 	} {
 		for _, scope := range []operationsmodel.OperationsExecutionScope{
-			operationsmodel.OperationsExecutionWorkspace,
+			operationsmodel.OperationsExecutionTenant,
 			operationsmodel.OperationsExecutionSystem,
 		} {
 			definitions := operationsLifecycleDefinitions(retentionClass, scope)
 			if len(definitions) == 0 {
 				continue
 			}
-			tenantColumn := "workspace_id"
+			tenantColumn := "tenant_id"
 			if scope == operationsmodel.OperationsExecutionSystem {
 				tenantColumn = ""
 			}
@@ -45,7 +45,7 @@ func operationsLifecycleSpecs() []lifecyclepersistence.RelationalCleanupSpec {
 					EligibleStatuses: []string{string(status)}, RetentionGroup: string(status),
 					AdditionalPredicate: operationsLifecyclePredicate(definitions, scope),
 					ReferenceChecks: []lifecyclepersistence.RelationalReferenceCheck{
-						{Table: foundationartifact.BindingTableName, TenantColumn: "workspace_id", ReferenceColumn: "resource_id", FixedColumn: "owner", FixedValue: foundationartifact.OwnerOperations},
+						{Table: foundationartifact.BindingTableName, TenantColumn: "tenant_id", ReferenceColumn: "resource_id", FixedColumn: "owner", FixedValue: foundationartifact.OwnerOperations},
 						{Table: sharedoperation.TableName, TenantColumn: tenantColumn, ReferenceColumn: "parent_operation_id"},
 					},
 				})
@@ -74,7 +74,7 @@ func operationsLifecyclePredicate(definitions []operationsmodel.OperationsDefini
 		}
 		predicate := query.Or(identities...)
 		if scope == operationsmodel.OperationsExecutionSystem {
-			predicate = query.And(predicate, query.Equal("workspace_id", ""), query.NotEqual("system_purpose", ""))
+			predicate = query.And(predicate, query.Equal("tenant_id", ""), query.NotEqual("system_purpose", ""))
 		}
 		return predicate
 	}

@@ -20,8 +20,8 @@ func workflowTerminalFixture(mode string, next *definitionmodel.WorkflowGraphNod
 		nodes = append(nodes, *next)
 		edges = append(edges, definitionmodel.WorkflowGraphEdge{Source: "approval", Target: next.ID, Branch: "approved"})
 	}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace-1", WorkflowKey: "flow", WorkflowName: "Flow", InitiatorID: "admin", Status: "waiting", CurrentNodeIDs: []string{"approval"}, Variables: map[string]any{}, Result: map[string]any{}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: nodes, Edges: edges}}}
-	task := workflowmodel.WorkflowTask{TaskID: "task", WorkspaceID: "workspace-1", ProcessID: "process", NodeID: "approval", AssigneeUserID: "admin", Status: "open", Sequence: 1}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant-1", WorkflowKey: "flow", WorkflowName: "Flow", InitiatorID: "admin", Status: "waiting", CurrentNodeIDs: []string{"approval"}, Variables: map[string]any{}, Result: map[string]any{}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: nodes, Edges: edges}}}
+	task := workflowmodel.WorkflowTask{TaskID: "task", TenantID: "tenant-1", ProcessID: "process", NodeID: "approval", AssigneeUserID: "admin", Status: "open", Sequence: 1}
 	return process, task
 }
 
@@ -63,7 +63,7 @@ func TestDecideTerminalWorkflowTaskValidationAndLookupOutcomes(t *testing.T) {
 	}
 	store, decisions := base()
 	runtime := workflowTerminalRuntime(store, decisions, nil, nil)
-	if _, _, err := runtime.DecideTerminalTask(t.Context(), "task", workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := runtime.DecideTerminalTask(t.Context(), "task", workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	if _, handled, err := decideTerminalWorkflowTaskWithContext(t.Context(), runtime, "task", workflowmodel.WorkflowTaskDecisionRequest{Decision: "bad"}, principal); !handled || apperror.CodeOf(err) != "backend.workflow.task_decision_invalid" {
@@ -216,7 +216,7 @@ func TestLegacyWorkflowProcessEngineDecideTaskSuccessAndFailures(t *testing.T) {
 	if err != nil || actual.Status != "completed" || actual.Variables["approval_decision"] != "approved" || actual.Variables["approval_comment"] != "ok" {
 		t.Fatalf("actual=%+v err=%v", actual, err)
 	}
-	if _, err := workflowEngineEdge(base(), nil, nil).DecideTask(t.Context(), "task", request, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := workflowEngineEdge(base(), nil, nil).DecideTask(t.Context(), "task", request, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	if _, err := workflowEngineEdge(base(), nil, nil).DecideTask(t.Context(), "task", workflowmodel.WorkflowTaskDecisionRequest{Decision: "bad"}, principal); apperror.CodeOf(err) != "backend.workflow.task_decision_invalid" {

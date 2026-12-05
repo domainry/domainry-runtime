@@ -50,8 +50,8 @@ type TableInventory struct {
 	Indexes                []IndexInventory      `json:"indexes,omitempty"`
 	ForeignKeys            []ForeignInventory    `json:"foreign_keys,omitempty"`
 	Constraints            []ConstraintInventory `json:"constraints,omitempty"`
-	WorkspaceScoped        bool                  `json:"workspace_scoped"`
-	InvalidWorkspaceRows   int64                 `json:"invalid_workspace_rows,omitempty"`
+	TenantScoped           bool                  `json:"tenant_scoped"`
+	InvalidTenantRows      int64                 `json:"invalid_tenant_rows,omitempty"`
 	LargeObjectColumns     []string              `json:"large_object_columns,omitempty"`
 	MaximumLargeObjectSize int64                 `json:"maximum_large_object_size,omitempty"`
 }
@@ -94,7 +94,7 @@ type Plan struct {
 	Warnings                 []string       `json:"warnings,omitempty"`
 	RequiresStopWriteCutover bool           `json:"requires_stop_write_cutover"`
 	RequiresIsolatedRollback bool           `json:"requires_isolated_target_rollback"`
-	ForbidsWorkspaceFallback bool           `json:"forbids_workspace_fallback"`
+	ForbidsTenantFallback    bool           `json:"forbids_tenant_fallback"`
 	HighCostIndexesAfterCopy bool           `json:"high_cost_indexes_after_copy"`
 	ConstraintsAfterCopy     bool           `json:"constraints_after_copy"`
 	PreviewGroups            []PreviewGroup `json:"preview_groups"`
@@ -124,7 +124,7 @@ type TablePlan struct {
 	MissingTarget       bool               `json:"missing_target"`
 	MissingColumns      []string           `json:"missing_columns,omitempty"`
 	ConflictingTypes    []string           `json:"conflicting_types,omitempty"`
-	WorkspaceScoped     bool               `json:"workspace_scoped"`
+	TenantScoped        bool               `json:"tenant_scoped"`
 	BatchCopyEligible   bool               `json:"batch_copy_eligible"`
 	DeferredIndexes     []IndexInventory   `json:"deferred_indexes,omitempty"`
 	DeferredForeignKeys []ForeignInventory `json:"deferred_foreign_keys,omitempty"`

@@ -21,22 +21,22 @@ func openWorkflowWorkerEdgeStore(t *testing.T) WorkflowWorkerStore {
 	return NewWorkflowWorkerStore(store)
 }
 
-func TestWorkflowContinuationRecoveryDiscoversRegisteredWorkspaces(t *testing.T) {
+func TestWorkflowContinuationRecoveryDiscoversRegisteredTenants(t *testing.T) {
 	repository := openWorkflowWorkerEdgeStore(t)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	for _, workspaceID := range []string{"workspace-a", "workspace-b"} {
-		execution := workflowWorkerEdgeExecution("execution-" + workspaceID)
-		execution.WorkspaceID, execution.Status, execution.UpdatedAt = workspaceID, "pending", now
-		if err := repository.InsertExecution(t.Context(), workspaceID, execution); err != nil {
+	for _, tenantID := range []string{"tenant-a", "tenant-b"} {
+		execution := workflowWorkerEdgeExecution("execution-" + tenantID)
+		execution.TenantID, execution.Status, execution.UpdatedAt = tenantID, "pending", now
+		if err := repository.InsertExecution(t.Context(), tenantID, execution); err != nil {
 			t.Fatal(err)
 		}
 	}
 	scope := principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "recover workflow continuations")
-	workspaces, err := repository.ListWorkflowContinuationWorkspaces(t.Context(), scope, 10)
-	if err != nil || len(workspaces) != 2 || workspaces[0] != "workspace-a" || workspaces[1] != "workspace-b" {
-		t.Fatalf("workspaces=%#v err=%v", workspaces, err)
+	tenants, err := repository.ListWorkflowContinuationTenants(t.Context(), scope, 10)
+	if err != nil || len(tenants) != 2 || tenants[0] != "tenant-a" || tenants[1] != "tenant-b" {
+		t.Fatalf("tenants=%#v err=%v", tenants, err)
 	}
-	if _, err := repository.ListWorkflowContinuationWorkspaces(t.Context(), principalmodel.SystemScope{}, 10); err == nil {
+	if _, err := repository.ListWorkflowContinuationTenants(t.Context(), principalmodel.SystemScope{}, 10); err == nil {
 		t.Fatal("unscoped workflow continuation recovery was accepted")
 	}
 }
@@ -53,57 +53,57 @@ func TestWorkflowWorkerExecutionCRUDAndBoundaryEdges(t *testing.T) {
 	repository := openWorkflowWorkerEdgeStore(t)
 	execution := workflowWorkerEdgeExecution("execution-edge")
 	if err := repository.InsertExecution(t.Context(), " ", execution); err == nil {
-		t.Fatal("blank workspace accepted")
+		t.Fatal("blank tenant accepted")
 	}
 	invalid := execution
 	invalid.Action = map[string]any{"invalid": make(chan int)}
-	if err := repository.InsertExecution(t.Context(), "workspace-a", invalid); err == nil {
+	if err := repository.InsertExecution(t.Context(), "tenant-a", invalid); err == nil {
 		t.Fatal("invalid execution JSON accepted")
 	}
-	if err := repository.InsertExecution(t.Context(), " workspace-a ", execution); err != nil {
+	if err := repository.InsertExecution(t.Context(), " tenant-a ", execution); err != nil {
 		t.Fatal(err)
 	}
-	if got, found, err := repository.GetExecution(t.Context(), "workspace-a", execution.ExecutionID); err != nil || !found || got.WorkspaceID != "workspace-a" || got.OperationID != "operation-1" {
+	if got, found, err := repository.GetExecution(t.Context(), "tenant-a", execution.ExecutionID); err != nil || !found || got.TenantID != "tenant-a" || got.OperationID != "operation-1" {
 		t.Fatalf("execution=%+v found=%v error=%v", got, found, err)
 	}
-	if _, found, err := repository.GetExecution(t.Context(), "workspace-a", "missing"); err != nil || found {
+	if _, found, err := repository.GetExecution(t.Context(), "tenant-a", "missing"); err != nil || found {
 		t.Fatalf("missing found=%v error=%v", found, err)
 	}
 	if _, _, err := repository.GetExecution(t.Context(), " ", execution.ExecutionID); err == nil {
-		t.Fatal("blank get workspace accepted")
+		t.Fatal("blank get tenant accepted")
 	}
 	for _, limit := range []int{0, 1001} {
-		if values, err := repository.ListExecutions(t.Context(), "workspace-a", limit); err != nil || len(values) != 1 {
+		if values, err := repository.ListExecutions(t.Context(), "tenant-a", limit); err != nil || len(values) != 1 {
 			t.Fatalf("limit=%d values=%v error=%v", limit, values, err)
 		}
 	}
 	if _, err := repository.ListExecutions(t.Context(), " ", 1); err == nil {
-		t.Fatal("blank list workspace accepted")
+		t.Fatal("blank list tenant accepted")
 	}
 	execution.Status = "running"
-	if err := repository.UpdateExecution(t.Context(), "workspace-a", execution); err != nil {
+	if err := repository.UpdateExecution(t.Context(), "tenant-a", execution); err != nil {
 		t.Fatal(err)
 	}
 	if err := repository.UpdateExecution(t.Context(), " ", execution); err == nil {
-		t.Fatal("blank update workspace accepted")
+		t.Fatal("blank update tenant accepted")
 	}
 	invalid = execution
 	invalid.Result = map[string]any{"invalid": make(chan int)}
-	if err := repository.UpdateExecution(t.Context(), "workspace-a", invalid); err == nil {
+	if err := repository.UpdateExecution(t.Context(), "tenant-a", invalid); err == nil {
 		t.Fatal("invalid update JSON accepted")
 	}
 	missing := execution
 	missing.ExecutionID = "missing"
-	if err := repository.UpdateExecution(t.Context(), "workspace-a", missing); err == nil {
+	if err := repository.UpdateExecution(t.Context(), "tenant-a", missing); err == nil {
 		t.Fatal("missing execution updated")
 	}
-	if won, err := repository.UpdateExecutionWhere(t.Context(), "workspace-a", execution, map[string]any{"status": "running"}); err != nil || !won {
+	if won, err := repository.UpdateExecutionWhere(t.Context(), "tenant-a", execution, map[string]any{"status": "running"}); err != nil || !won {
 		t.Fatalf("conditional update won=%v error=%v", won, err)
 	}
 	if _, err := repository.UpdateExecutionWhere(t.Context(), " ", execution, nil); err == nil {
-		t.Fatal("blank conditional workspace accepted")
+		t.Fatal("blank conditional tenant accepted")
 	}
-	if _, err := repository.UpdateExecutionWhere(t.Context(), "workspace-a", invalid, nil); err == nil {
+	if _, err := repository.UpdateExecutionWhere(t.Context(), "tenant-a", invalid, nil); err == nil {
 		t.Fatal("invalid conditional JSON accepted")
 	}
 }
@@ -111,41 +111,41 @@ func TestWorkflowWorkerExecutionCRUDAndBoundaryEdges(t *testing.T) {
 func TestWorkflowWorkerCancellationAndScanFailureEdges(t *testing.T) {
 	repository := openWorkflowWorkerEdgeStore(t)
 	execution := workflowWorkerEdgeExecution("execution-corrupt")
-	if err := repository.InsertExecution(t.Context(), "workspace-a", execution); err != nil {
+	if err := repository.InsertExecution(t.Context(), "tenant-a", execution); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repository.store.DB().ExecContext(t.Context(), `UPDATE _workflow_executions SET attempt = 'invalid' WHERE execution_id = ?`, execution.ExecutionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := repository.GetExecution(t.Context(), "workspace-a", execution.ExecutionID); err == nil {
+	if _, _, err := repository.GetExecution(t.Context(), "tenant-a", execution.ExecutionID); err == nil {
 		t.Fatal("corrupt execution scanned")
 	}
-	if _, err := repository.ListExecutions(t.Context(), "workspace-a", 1); err == nil {
+	if _, err := repository.ListExecutions(t.Context(), "tenant-a", 1); err == nil {
 		t.Fatal("corrupt execution listed")
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	checks := map[string]func() error{
 		"get execution": func() error {
-			_, _, err := repository.GetExecution(cancelled, "workspace-a", execution.ExecutionID)
+			_, _, err := repository.GetExecution(cancelled, "tenant-a", execution.ExecutionID)
 			return err
 		},
-		"list execution": func() error { _, err := repository.ListExecutions(cancelled, "workspace-a", 1); return err },
+		"list execution": func() error { _, err := repository.ListExecutions(cancelled, "tenant-a", 1); return err },
 		"conditional update": func() error {
-			_, err := repository.UpdateExecutionWhere(cancelled, "workspace-a", workflowWorkerEdgeExecution("x"), nil)
+			_, err := repository.UpdateExecutionWhere(cancelled, "tenant-a", workflowWorkerEdgeExecution("x"), nil)
 			return err
 		},
-		"list task":   func() error { _, err := repository.ListTasks(cancelled, "workspace-a", "", "", "", 1); return err },
-		"get process": func() error { _, _, err := repository.GetProcess(cancelled, "workspace-a", "process"); return err },
+		"list task":   func() error { _, err := repository.ListTasks(cancelled, "tenant-a", "", "", "", 1); return err },
+		"get process": func() error { _, _, err := repository.GetProcess(cancelled, "tenant-a", "process"); return err },
 		"list events": func() error {
-			_, err := repository.ListProcessEvents(cancelled, "workspace-a", "process", 1)
+			_, err := repository.ListProcessEvents(cancelled, "tenant-a", "process", 1)
 			return err
 		},
 		"insert event": func() error {
-			return repository.InsertProcessEvent(cancelled, "workspace-a", workflowmodel.WorkflowProcessEvent{EventID: "event"})
+			return repository.InsertProcessEvent(cancelled, "tenant-a", workflowmodel.WorkflowProcessEvent{EventID: "event"})
 		},
 		"update task": func() error {
-			return repository.UpdateTask(cancelled, "workspace-a", workflowmodel.WorkflowTask{TaskID: "task"})
+			return repository.UpdateTask(cancelled, "tenant-a", workflowmodel.WorkflowTask{TaskID: "task"})
 		},
 	}
 	for name, check := range checks {
@@ -164,47 +164,47 @@ func TestWorkflowWorkerTaskDeadlineAndEventEdges(t *testing.T) {
 		ProcessID: "process-edge", WorkflowKey: "approval", WorkflowName: "Approval", DefinitionVersionID: "version", DefinitionVersion: 1,
 		DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "approval"}, InitiatorID: "user", Status: "running", Variables: map[string]any{}, Result: map[string]any{}, CreatedAt: "now", UpdatedAt: "now",
 	}
-	if err := processStore.InsertProcess(t.Context(), "workspace-a", process); err != nil {
+	if err := processStore.InsertProcess(t.Context(), "tenant-a", process); err != nil {
 		t.Fatal(err)
 	}
 	task := workflowmodel.WorkflowTask{TaskID: "task-edge", ProcessID: process.ProcessID, NodeInstanceID: "node", NodeID: "approve", Title: "Approve", Status: "open", DueAt: "2026-07-20T01:00:00Z", CreatedAt: "now", UpdatedAt: "now"}
-	if err := processStore.InsertTask(t.Context(), "workspace-a", task); err != nil {
+	if err := processStore.InsertTask(t.Context(), "tenant-a", task); err != nil {
 		t.Fatal(err)
 	}
 	for _, limit := range []int{0, 501} {
-		if values, err := repository.ListTasks(t.Context(), "workspace-a", " ", " ", " ", limit); err != nil || len(values) != 1 {
+		if values, err := repository.ListTasks(t.Context(), "tenant-a", " ", " ", " ", limit); err != nil || len(values) != 1 {
 			t.Fatalf("limit=%d tasks=%v error=%v", limit, values, err)
 		}
 	}
 	if _, err := repository.ListTasks(t.Context(), " ", "", "", "", 1); err == nil {
-		t.Fatal("blank task workspace accepted")
+		t.Fatal("blank task tenant accepted")
 	}
-	if _, found, err := repository.GetProcess(t.Context(), "workspace-a", "missing"); err != nil || found {
+	if _, found, err := repository.GetProcess(t.Context(), "tenant-a", "missing"); err != nil || found {
 		t.Fatalf("missing process found=%v error=%v", found, err)
 	}
 	if _, _, err := repository.GetProcess(t.Context(), " ", process.ProcessID); err == nil {
-		t.Fatal("blank process workspace accepted")
+		t.Fatal("blank process tenant accepted")
 	}
 	event := workflowmodel.WorkflowProcessEvent{EventID: "event-edge", ProcessID: process.ProcessID, Event: "created", Metadata: map[string]any{"ok": true}, CreatedAt: "now"}
-	if err := repository.InsertProcessEvent(t.Context(), "workspace-a", event); err != nil {
+	if err := repository.InsertProcessEvent(t.Context(), "tenant-a", event); err != nil {
 		t.Fatal(err)
 	}
 	for _, limit := range []int{0, 1001} {
-		if events, err := repository.ListProcessEvents(t.Context(), "workspace-a", process.ProcessID, limit); err != nil || len(events) != 1 {
+		if events, err := repository.ListProcessEvents(t.Context(), "tenant-a", process.ProcessID, limit); err != nil || len(events) != 1 {
 			t.Fatalf("limit=%d events=%v error=%v", limit, events, err)
 		}
 	}
 	if _, err := repository.ListProcessEvents(t.Context(), " ", process.ProcessID, 1); err == nil {
-		t.Fatal("blank event workspace accepted")
+		t.Fatal("blank event tenant accepted")
 	}
 	if err := repository.InsertProcessEvent(t.Context(), " ", event); err == nil {
-		t.Fatal("blank event insert workspace accepted")
+		t.Fatal("blank event insert tenant accepted")
 	}
 	if err := repository.UpdateTask(t.Context(), " ", task); err == nil {
-		t.Fatal("blank task update workspace accepted")
+		t.Fatal("blank task update tenant accepted")
 	}
 	task.TaskID = "missing"
-	if err := repository.UpdateTask(t.Context(), "workspace-a", task); err == nil {
+	if err := repository.UpdateTask(t.Context(), "tenant-a", task); err == nil {
 		t.Fatal("missing task updated")
 	}
 }

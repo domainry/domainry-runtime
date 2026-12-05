@@ -16,7 +16,7 @@ func LifecycleExecutor(store *database.RuntimeStore, archives lifecyclecontract.
 
 func recordLifecycleSpecs(objects ...definitionmodel.ObjectSchema) []lifecyclepersistence.RelationalCleanupSpec {
 	specs := []lifecyclepersistence.RelationalCleanupSpec{{
-		PolicyKey: "execution.idempotency_receipt.v1", Table: sharedoperation.TableName, IDColumn: "id", TenantColumn: "workspace_id", TimeColumn: "expires_at", StatusColumn: "status", IneligibleStatuses: []string{"pending", "processing"},
+		PolicyKey: "execution.idempotency_receipt.v1", Table: sharedoperation.TableName, IDColumn: "id", TenantColumn: "tenant_id", TimeColumn: "expires_at", StatusColumn: "status", IneligibleStatuses: []string{"pending", "processing"},
 		AdditionalPredicate: func(string) query.Predicate { return query.Equal("owner", "record") },
 	}}
 	available := make(map[string]bool, len(objects))
@@ -25,9 +25,9 @@ func recordLifecycleSpecs(objects ...definitionmodel.ObjectSchema) []lifecyclepe
 	}
 	if available["record_timer"] && available["record_timer_event"] {
 		specs = append(specs, lifecyclepersistence.RelationalCleanupSpec{
-			PolicyKey: "record.object.default.v1", Table: "record_timer", IDColumn: "id", TenantColumn: "workspace_id", TimeColumn: "updated_at", StatusColumn: "status",
+			PolicyKey: "record.object.default.v1", Table: "record_timer", IDColumn: "id", TenantColumn: "tenant_id", TimeColumn: "updated_at", StatusColumn: "status",
 			EligibleStatuses: []string{"fired", "cancelled", "superseded", "failed"},
-			ChildCollections: []lifecyclepersistence.RelationalChildCollection{{Table: "record_timer_event", IDColumn: "id", TenantColumn: "workspace_id", ParentColumn: "record_timer_id"}},
+			ChildCollections: []lifecyclepersistence.RelationalChildCollection{{Table: "record_timer_event", IDColumn: "id", TenantColumn: "tenant_id", ParentColumn: "record_timer_id"}},
 		})
 	}
 	for _, object := range objects {
@@ -35,8 +35,8 @@ func recordLifecycleSpecs(objects ...definitionmodel.ObjectSchema) []lifecyclepe
 			continue
 		}
 		specs = append(specs, lifecyclepersistence.RelationalCleanupSpec{
-			PolicyKey: "record.object.default.v1", Table: object.Key, IDColumn: "id", TenantColumn: "workspace_id", TimeColumn: "deleted_at", StatusColumn: "status", EligibleStatuses: []string{"deleted"},
-			ReferenceChecks: []lifecyclepersistence.RelationalReferenceCheck{{Table: "_workflow_process_instances", TenantColumn: "workspace_id", ReferenceColumn: "record_id", FixedColumn: "object_key", FixedValue: object.Key}},
+			PolicyKey: "record.object.default.v1", Table: object.Key, IDColumn: "id", TenantColumn: "tenant_id", TimeColumn: "deleted_at", StatusColumn: "status", EligibleStatuses: []string{"deleted"},
+			ReferenceChecks: []lifecyclepersistence.RelationalReferenceCheck{{Table: "_workflow_process_instances", TenantColumn: "tenant_id", ReferenceColumn: "record_id", FixedColumn: "object_key", FixedValue: object.Key}},
 		})
 	}
 	return specs

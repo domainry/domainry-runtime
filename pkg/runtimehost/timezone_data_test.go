@@ -24,7 +24,7 @@ func TestRuntimeHostApplicationTimeZones(t *testing.T) {
 		{"UTC", "2026-09-06T21:00:00Z", "2026-09-06T21:00:00Z"},
 	} {
 		t.Run(test.zone+"/"+test.instant, func(t *testing.T) {
-			transform := runtimeext.CrossWorkspaceAggregateDateBucketTransform{Grain: "hour", TimeZone: test.zone}
+			transform := runtimeext.CrossTenantAggregateDateBucketTransform{Grain: "hour", TimeZone: test.zone}
 			if !transform.Valid() {
 				t.Fatalf("application time zone rejected by Runtime descriptor: %s", test.zone)
 			}
@@ -42,7 +42,7 @@ func TestRuntimeHostApplicationTimeZones(t *testing.T) {
 		})
 	}
 	for _, zone := range []string{"Not/AZone", "Local", "+09:00", ""} {
-		if (runtimeext.CrossWorkspaceAggregateDateBucketTransform{Grain: "hour", TimeZone: zone}).Valid() {
+		if (runtimeext.CrossTenantAggregateDateBucketTransform{Grain: "hour", TimeZone: zone}).Valid() {
 			t.Errorf("invalid application time zone accepted: %q", zone)
 		}
 	}

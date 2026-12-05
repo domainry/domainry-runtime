@@ -28,7 +28,7 @@ func (s *WorkflowApplicationService) workflowAgentRetryPrincipal(ctx context.Con
 	if s.workerRepo == nil || len(nodes) > 2000 || len(graph.Nodes) > 2000 || len(graph.Edges) > 4000 {
 		return denied()
 	}
-	e, found, err := s.workerRepo.GetExecutionByProcessID(ctx, p.WorkspaceID, p.ProcessID)
+	e, found, err := s.workerRepo.GetExecutionByProcessID(ctx, p.TenantID, p.ProcessID)
 	if err != nil {
 		return principalmodel.Principal{}, nil, err
 	}
@@ -46,7 +46,7 @@ func (s *WorkflowApplicationService) workflowAgentRetryPrincipal(ctx context.Con
 	if !slices.Contains([]string{"failed", "dead_letter", "configuration_error"}, e.Status) || e.LeaseOwner != "" {
 		return denied()
 	}
-	if e.WorkspaceID != p.WorkspaceID || e.ProcessID != p.ProcessID || e.WorkflowKey != p.WorkflowKey || e.ObjectKey != p.ObjectKey || e.RecordID != p.RecordID || e.Result["resume_process_id"] != p.ProcessID || e.Result["resume_explicit"] != true {
+	if e.TenantID != p.TenantID || e.ProcessID != p.ProcessID || e.WorkflowKey != p.WorkflowKey || e.ObjectKey != p.ObjectKey || e.RecordID != p.RecordID || e.Result["resume_process_id"] != p.ProcessID || e.Result["resume_explicit"] != true {
 		return denied()
 	}
 	runID, _ := e.Result["agent_task_run_id"].(string)
@@ -66,7 +66,7 @@ func (s *WorkflowApplicationService) workflowAgentRetryPrincipal(ctx context.Con
 			source = n
 		}
 	}
-	if source == nil || failed == nil || source.WorkspaceID != p.WorkspaceID || source.ProcessID != p.ProcessID || failed.WorkspaceID != p.WorkspaceID || failed.ProcessID != p.ProcessID {
+	if source == nil || failed == nil || source.TenantID != p.TenantID || source.ProcessID != p.ProcessID || failed.TenantID != p.TenantID || failed.ProcessID != p.ProcessID {
 		return denied()
 	}
 	for _, n := range nodes {
@@ -145,7 +145,7 @@ func (s *WorkflowApplicationService) syncRecoveredAgentContinuation(ctx context.
 	for _, k := range []string{"dead_lettered", "retry_scheduled", "retry_after", "retry_delay_seconds", "last_error", "last_error_code"} {
 		delete(execution.Result, k)
 	}
-	updated, err := s.workerRepo.UpdateExecutionWhere(ctx, process.WorkspaceID, execution, expected)
+	updated, err := s.workerRepo.UpdateExecutionWhere(ctx, process.TenantID, execution, expected)
 	if err != nil {
 		return err
 	}

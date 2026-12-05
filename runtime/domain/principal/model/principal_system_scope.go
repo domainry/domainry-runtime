@@ -15,7 +15,7 @@ const (
 )
 
 // SystemScope makes a non-tenant execution boundary explicit. It must never be
-// inferred from an empty WorkspaceID.
+// inferred from an empty TenantID.
 type SystemScope struct {
 	Kind    SystemScopeKind
 	Purpose string

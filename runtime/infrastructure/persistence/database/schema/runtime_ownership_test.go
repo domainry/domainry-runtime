@@ -21,7 +21,7 @@ func TestRuntimeSchemaOwnershipMatchesEveryFreshTableAndPrimaryKey(t *testing.T)
 	database := &schemaCaptureDB{}
 	store := &schemaCaptureStore{db: database, driver: "sqlite", profile: engine, renderer: engine.SQLDialect().WithSchema("")}
 	for _, ensure := range []func() error{
-		func() error { return EnsureWorkspaceProvisioningSchema(t.Context(), store) },
+		func() error { return EnsureTenantProvisioningSchema(t.Context(), store) },
 		func() error { return EnsureApplicationSchema(t.Context(), store) },
 		func() error { return EnsureEvidenceSchema(t.Context(), store) },
 		func() error { return EnsureWorkflowProcessSchema(t.Context(), store) },

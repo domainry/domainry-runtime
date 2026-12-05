@@ -21,16 +21,16 @@ func NewWorkflowTaskNotificationStore(store *database.RuntimeStore) WorkflowTask
 	return WorkflowTaskNotificationStore{store: store, decisions: NewWorkflowDecisionStore(store), notifications: notificationpersistence.NewInboxEventWriter(store)}
 }
 
-func (s WorkflowTaskNotificationStore) CommitWorkflowTaskNotification(ctx context.Context, workspaceID string, task workflowmodel.WorkflowTask, event notificationmodel.NotificationEvent) error {
-	return s.commitWorkflowTaskNotification(ctx, workspaceID, task, event, false)
+func (s WorkflowTaskNotificationStore) CommitWorkflowTaskNotification(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask, event notificationmodel.NotificationEvent) error {
+	return s.commitWorkflowTaskNotification(ctx, tenantID, task, event, false)
 }
 
-func (s WorkflowTaskNotificationStore) CommitWorkflowTaskOpeningNotification(ctx context.Context, workspaceID string, task workflowmodel.WorkflowTask, event notificationmodel.NotificationEvent) error {
-	return s.commitWorkflowTaskNotification(ctx, workspaceID, task, event, true)
+func (s WorkflowTaskNotificationStore) CommitWorkflowTaskOpeningNotification(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask, event notificationmodel.NotificationEvent) error {
+	return s.commitWorkflowTaskNotification(ctx, tenantID, task, event, true)
 }
 
-func (s WorkflowTaskNotificationStore) CommitWorkflowTaskReminderNotification(ctx context.Context, workspaceID string, processEvent workflowmodel.WorkflowProcessEvent, event notificationmodel.NotificationEvent) error {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (s WorkflowTaskNotificationStore) CommitWorkflowTaskReminderNotification(ctx context.Context, tenantID string, processEvent workflowmodel.WorkflowProcessEvent, event notificationmodel.NotificationEvent) error {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func (s WorkflowTaskNotificationStore) CommitWorkflowTaskReminderNotification(ct
 		return fmt.Errorf("begin workflow task reminder notification: %w", err)
 	}
 	defer tx.Rollback()
-	processEvent.WorkspaceID, event.WorkspaceID = workspaceID, workspaceID
+	processEvent.TenantID, event.TenantID = tenantID, tenantID
 	if err := s.decisions.insertEventTx(ctx, tx, processEvent); err != nil {
 		return err
 	}
@@ -53,8 +53,8 @@ func (s WorkflowTaskNotificationStore) CommitWorkflowTaskReminderNotification(ct
 	return nil
 }
 
-func (s WorkflowTaskNotificationStore) CommitWorkflowTaskEscalationNotification(ctx context.Context, workspaceID string, task workflowmodel.WorkflowTask, processEvent workflowmodel.WorkflowProcessEvent, events []notificationmodel.NotificationEvent) error {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (s WorkflowTaskNotificationStore) CommitWorkflowTaskEscalationNotification(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask, processEvent workflowmodel.WorkflowProcessEvent, events []notificationmodel.NotificationEvent) error {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (s WorkflowTaskNotificationStore) CommitWorkflowTaskEscalationNotification(
 		return fmt.Errorf("begin workflow task escalation notification: %w", err)
 	}
 	defer tx.Rollback()
-	task.WorkspaceID, processEvent.WorkspaceID = workspaceID, workspaceID
+	task.TenantID, processEvent.TenantID = tenantID, tenantID
 	if err := s.decisions.updateTaskTx(ctx, tx, task); err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (s WorkflowTaskNotificationStore) CommitWorkflowTaskEscalationNotification(
 		return err
 	}
 	for _, event := range events {
-		event.WorkspaceID = workspaceID
+		event.TenantID = tenantID
 		if err := s.notifications.InsertEventTx(ctx, tx, event); err != nil {
 			return err
 		}
@@ -80,14 +80,14 @@ func (s WorkflowTaskNotificationStore) CommitWorkflowTaskEscalationNotification(
 		return fmt.Errorf("commit workflow task escalation notification: %w", err)
 	}
 	for _, event := range events {
-		event.WorkspaceID = workspaceID
+		event.TenantID = tenantID
 		s.notifications.PublishCommittedEventWakeup(event)
 	}
 	return nil
 }
 
-func (s WorkflowTaskNotificationStore) commitWorkflowTaskNotification(ctx context.Context, workspaceID string, task workflowmodel.WorkflowTask, event notificationmodel.NotificationEvent, update bool) error {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (s WorkflowTaskNotificationStore) commitWorkflowTaskNotification(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask, event notificationmodel.NotificationEvent, update bool) error {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (s WorkflowTaskNotificationStore) commitWorkflowTaskNotification(ctx contex
 		return fmt.Errorf("begin workflow task notification: %w", err)
 	}
 	defer tx.Rollback()
-	task.WorkspaceID, event.WorkspaceID = workspaceID, workspaceID
+	task.TenantID, event.TenantID = tenantID, tenantID
 	var taskErr error
 	if update {
 		taskErr = s.decisions.updateTaskTx(ctx, tx, task)

@@ -53,7 +53,7 @@ func (s *BusinessPrincipalApplicationService) ResolveBusinessPrincipal(ctx conte
 		if !ok {
 			return principalmodel.Principal{}, businessPrincipalError(apperror.KindInternal, "backend.identity.business_profile_contract_invalid", fmt.Errorf("unknown profile object %q", extension.ObjectKey))
 		}
-		page, err := s.dependencies.Records.ListRecords(ctx, principal.WorkspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{extension.IdentityRelationField: principal.UserID}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
+		page, err := s.dependencies.Records.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{extension.IdentityRelationField: principal.UserID}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
 		if err != nil {
 			return principalmodel.Principal{}, businessPrincipalError(apperror.KindInternal, "backend.identity.business_profile_resolution_failed", err)
 		}
@@ -96,7 +96,7 @@ func (s *BusinessPrincipalApplicationService) ResolveBusinessPrincipal(ctx conte
 		principal.BusinessClaims = selectedCopy.Claims
 	}
 	revision, err := idempotency.Fingerprint(idempotency.FingerprintInput{
-		UseCase: "identity.business_principal", ResourceType: principal.WorkspaceID, TargetID: principal.UserID,
+		UseCase: "identity.business_principal", ResourceType: principal.TenantID, TargetID: principal.UserID,
 		Payload: map[string]any{"base_authorization_revision": principal.AuthorizationRevision, "business_profiles": revisions, "active_business_profile": principal.ActiveBusinessProfile},
 	})
 	if err != nil {

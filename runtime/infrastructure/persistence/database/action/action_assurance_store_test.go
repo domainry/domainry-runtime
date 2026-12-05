@@ -23,7 +23,7 @@ func TestActionAssuranceStoreConsumesGrantExactlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := NewActionAssuranceStore(store)
-	grant := actionmodel.ActionAssuranceGrant{ID: "grant-1", TokenHash: "hash", WorkspaceID: "workspace-a", UserID: "user-a", ActionKey: "payment.refund", ObjectKey: "payment", RecordID: "payment-1", PayloadDigest: "digest", Methods: []string{"otp", "recent_reauth"}, ApprovalVersion: "7", ApprovalHash: "approval-hash", IssuedAt: "2026-07-21T10:00:00Z", ExpiresAt: "2026-07-21T10:05:00Z"}
+	grant := actionmodel.ActionAssuranceGrant{ID: "grant-1", TokenHash: "hash", TenantID: "tenant-a", UserID: "user-a", ActionKey: "payment.refund", ObjectKey: "payment", RecordID: "payment-1", PayloadDigest: "digest", Methods: []string{"otp", "recent_reauth"}, ApprovalVersion: "7", ApprovalHash: "approval-hash", IssuedAt: "2026-07-21T10:00:00Z", ExpiresAt: "2026-07-21T10:05:00Z"}
 	if err := repository.SaveActionAssuranceGrant(t.Context(), grant); err != nil {
 		t.Fatal(err)
 	}
@@ -32,10 +32,10 @@ func TestActionAssuranceStoreConsumesGrantExactlyOnce(t *testing.T) {
 		t.Fatalf("loaded=%#v found=%v err=%v", loaded, found, err)
 	}
 	now := time.Date(2026, 7, 21, 10, 1, 0, 0, time.UTC)
-	if consumed, err := repository.ConsumeActionAssuranceGrant(t.Context(), grant.WorkspaceID, grant.ID, now); err != nil || !consumed {
+	if consumed, err := repository.ConsumeActionAssuranceGrant(t.Context(), grant.TenantID, grant.ID, now); err != nil || !consumed {
 		t.Fatalf("first consume=%v err=%v", consumed, err)
 	}
-	if consumed, err := repository.ConsumeActionAssuranceGrant(t.Context(), grant.WorkspaceID, grant.ID, now); err != nil || consumed {
+	if consumed, err := repository.ConsumeActionAssuranceGrant(t.Context(), grant.TenantID, grant.ID, now); err != nil || consumed {
 		t.Fatalf("second consume=%v err=%v", consumed, err)
 	}
 	loaded, found, err = repository.GetActionAssuranceGrant(t.Context(), grant.ID)
@@ -51,7 +51,7 @@ func TestActionAssuranceStoreFailureEdges(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = base.Close() })
 	wantErr := errors.New("assurance store failure")
-	grant := actionmodel.ActionAssuranceGrant{ID: "grant", WorkspaceID: "workspace", Methods: []string{"otp"}}
+	grant := actionmodel.ActionAssuranceGrant{ID: "grant", TenantID: "tenant", Methods: []string{"otp"}}
 
 	scripted := func(state *actionDBState) (ActionAssuranceStore, func()) {
 		db := sql.OpenDB(actionConnector{state: state})
@@ -64,7 +64,7 @@ func TestActionAssuranceStoreFailureEdges(t *testing.T) {
 	}
 	closeDB()
 
-	columns := []string{"id", "token_hash", "workspace_id", "user_id", "action_key", "object_key", "record_id", "payload_digest", "methods_json", "approval_version", "approval_hash", "issued_at", "expires_at", "consumed_at"}
+	columns := []string{"id", "token_hash", "tenant_id", "user_id", "action_key", "object_key", "record_id", "payload_digest", "methods_json", "approval_version", "approval_hash", "issued_at", "expires_at", "consumed_at"}
 	repository, closeDB = scripted(&actionDBState{querySteps: []actionQueryStep{{columns: columns}}})
 	if loaded, found, err := repository.GetActionAssuranceGrant(t.Context(), "missing"); err != nil || found || loaded.ID != "" {
 		t.Fatalf("missing grant=%#v found=%v err=%v", loaded, found, err)
@@ -77,7 +77,7 @@ func TestActionAssuranceStoreFailureEdges(t *testing.T) {
 	}
 	closeDB()
 
-	row := []driver.Value{"grant", "hash", "workspace", "user", "action", "object", "record", "digest", "{", "", "", "", "", ""}
+	row := []driver.Value{"grant", "hash", "tenant", "user", "action", "object", "record", "digest", "{", "", "", "", "", ""}
 	repository, closeDB = scripted(&actionDBState{querySteps: []actionQueryStep{{columns: columns, rows: [][]driver.Value{row}}}})
 	if _, _, err := repository.GetActionAssuranceGrant(t.Context(), "grant"); err == nil {
 		t.Fatal("invalid methods JSON accepted")
@@ -86,7 +86,7 @@ func TestActionAssuranceStoreFailureEdges(t *testing.T) {
 
 	for _, step := range []actionExecStep{{err: wantErr}, {rowsErr: wantErr}} {
 		repository, closeDB = scripted(&actionDBState{execSteps: []actionExecStep{step}})
-		if _, err := repository.ConsumeActionAssuranceGrant(t.Context(), "workspace", "grant", time.Now()); !errors.Is(err, wantErr) {
+		if _, err := repository.ConsumeActionAssuranceGrant(t.Context(), "tenant", "grant", time.Now()); !errors.Is(err, wantErr) {
 			t.Fatalf("consume error=%v for step=%#v", err, step)
 		}
 		closeDB()

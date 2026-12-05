@@ -85,8 +85,8 @@ func TestSQLiteTableStageErrors(t *testing.T) {
 		{name: "columns query", results: sqliteTablePrefix(inventoryScriptResult{err: errInventoryCatalogTest})},
 		{name: "columns scan", results: sqliteTablePrefix(inventoryRows([]string{"name"}, []driver.Value{"id"}))},
 		{name: "columns stream", results: sqliteTablePrefix(inventoryScriptResult{columns: emptyColumns.columns, rowsErr: errInventoryCatalogTest})},
-		{name: "workspace validation", results: sqliteTablePrefix(
-			inventoryRows(emptyColumns.columns, []driver.Value{int64(0), "workspace_id", "TEXT", int64(1), nil, int64(0)}),
+		{name: "tenant validation", results: sqliteTablePrefix(
+			inventoryRows(emptyColumns.columns, []driver.Value{int64(0), "tenant_id", "TEXT", int64(1), nil, int64(0)}),
 			inventoryScriptResult{err: errInventoryCatalogTest},
 		)},
 		{name: "indexes", results: sqliteTablePrefix(emptyColumns, inventoryScriptResult{err: errInventoryCatalogTest})},

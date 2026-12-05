@@ -41,7 +41,7 @@ func RecordCompileSDKDataScopeExpression(object definitionmodel.ObjectSchema, ob
 	if filter.Unrestricted {
 		if deny == nil {
 			// Canonical `all` is the absence of an additional data-scope
-			// predicate. Workspace and caller filters remain mandatory.
+			// predicate. Tenant and caller filters remain mandatory.
 			return nil, nil, true
 		}
 		return &recordmodel.RecordScopeExpression{Operator: "not", Children: []recordmodel.RecordScopeExpression{*deny}}, nil, true

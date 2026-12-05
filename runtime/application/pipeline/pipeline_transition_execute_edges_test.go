@@ -41,7 +41,7 @@ func pipelineExecuteFixtureWithCommit(t *testing.T, commitErr error) (*PipelineT
 }
 
 func TestPipelineTransitionExecuteBoundariesAndHappyPaths(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user-1"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "user-1"}}, accessfixture.Bundle{
 		Permissions:  []string{"pipeline_item.read", "pipeline_item.update", "pipeline_item.advance", "pipeline_item.reopen"},
 		DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"pipeline_item.read", "pipeline_item.update", "pipeline_item.advance", "pipeline_item.reopen"}, "all"),
 	})
@@ -135,20 +135,20 @@ func TestPipelineTransitionHelpersAndNilOptionalPorts(t *testing.T) {
 }
 
 func TestPipelineTransitionDestinationAndReopenEdges(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}}
 	service, object, record := pipelineExecuteFixture(t)
-	stage, err := service.destinationStage(t.Context(), principal.WorkspaceID, "", "stage-old", map[string]any{"to_stage": "stage-new"})
+	stage, err := service.destinationStage(t.Context(), principal.TenantID, "", "stage-old", map[string]any{"to_stage": "stage-new"})
 	if err != nil || stage.RecordID != "stage-new" {
 		t.Fatalf("derived destination=%+v err=%v", stage, err)
 	}
-	stage, err = service.destinationStage(t.Context(), principal.WorkspaceID, "", "stage-old", nil)
+	stage, err = service.destinationStage(t.Context(), principal.TenantID, "", "stage-old", nil)
 	if err != nil || stage.RecordID != "stage-new" {
 		t.Fatalf("next destination=%+v err=%v", stage, err)
 	}
-	if _, err := service.destinationStage(t.Context(), principal.WorkspaceID, "pipeline-1", "missing", nil); err == nil {
+	if _, err := service.destinationStage(t.Context(), principal.TenantID, "pipeline-1", "missing", nil); err == nil {
 		t.Fatal("missing current stage unexpectedly succeeded")
 	}
-	if _, err := service.destinationStage(t.Context(), principal.WorkspaceID, "pipeline-1", "stage-old", map[string]any{"to_stage": "missing"}); err == nil {
+	if _, err := service.destinationStage(t.Context(), principal.TenantID, "pipeline-1", "stage-old", map[string]any{"to_stage": "missing"}); err == nil {
 		t.Fatal("missing target stage unexpectedly succeeded")
 	}
 	if _, err := service.advance(t.Context(), object, record, record.Data, definitionmodel.ActionSchema{Key: "pipeline_item.advance"}, map[string]any{"to_stage": "stage-old"}, principal); apperror.CodeOf(err) != "backend.pipeline.same_stage" {
@@ -167,7 +167,7 @@ func TestPipelineTransitionDestinationAndReopenEdges(t *testing.T) {
 
 func TestPipelineTransitionDirectCommitFailures(t *testing.T) {
 	wantErr := errors.New("commit unavailable")
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "user-1"}}
 	service, object, record := pipelineExecuteFixtureWithCommit(t, wantErr)
 	action := definitionmodel.ActionSchema{Key: "pipeline_item.advance", ObjectKey: object.Key}
 	if _, err := service.Execute(t.Context(), object.Key, record.RecordID, action, map[string]any{"to_stage": "stage-new"}, principal); !errors.Is(err, wantErr) {

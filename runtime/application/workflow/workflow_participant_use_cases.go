@@ -277,7 +277,7 @@ func (s *WorkflowApplicationService) BusinessTeamWorkflowTasks(ctx context.Conte
 	if limit > 500 {
 		limit = 500
 	}
-	tasks, err := s.processRepo.ListTasks(ctx, principal.WorkspaceID, "", "", status, limit)
+	tasks, err := s.processRepo.ListTasks(ctx, principal.TenantID, "", "", status, limit)
 	if err != nil {
 		return nil, internalError("list team workflow tasks", err)
 	}

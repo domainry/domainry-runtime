@@ -34,7 +34,7 @@ registered owner rows in `_worker_scopes`.
 
 `_data_exchange_jobs`, `_data_exchange_job_chunks`; Data Exchange output
 metadata and job bindings use shared `_artifacts` / `_artifact_bindings`, and
-workspace discovery uses registered owner rows in `_worker_scopes`.
+tenant discovery uses registered owner rows in `_worker_scopes`.
 
 ### Identity
 
@@ -140,9 +140,9 @@ Lifecycle policy-version table.
 `_notification_deliveries` uses typed `delivery` and `reservation` rows so
 channel lease/retry state and recipient/channel/template/dedupe claims retain
 their different query contracts without private sibling tables.
-Notification workspace freeze/import/cutover state uses shared
+Notification tenant freeze/import/cutover state uses shared
 `_operation_controls` rows under system purpose `notification_migration` and
-kind `workspace_cutover`, with the workspace ID as owner and revision CAS for
+kind `tenant_cutover`, with the tenant ID as owner and revision CAS for
 cross-instance fencing.
 Retention payloads are written through Lifecycle's shared ArchiveStore; there
 is no Notification-owned archive table or archive row in portable bundles.
@@ -152,7 +152,7 @@ distinguishes `delivery_preference` and `saved_view` rows by setting kind and
 key.
 
 Delivery policy is a typed shared Definition under owner `notification`, kind
-`delivery_policy`, keyed by workspace. Policy writes use the current Definition
+`delivery_policy`, keyed by tenant. Policy writes use the current Definition
 version as their compare-and-swap token; Notification owns no private policy
 table.
 
@@ -277,7 +277,7 @@ physical table name.
 
 `_operations`, `_operation_controls`, `_operation_break_glass_grants`.
 Action executions, Dispatch callbacks, Record mutations, Workflow start-command
-receipts, Report export preparation, Workspace administration, and Workspace
+receipts, Report export preparation, Tenant administration, and Tenant
 provisioning are owner/kind-scoped rows in `_operations`. Database retirement
 current state is a runtime-global `operations/database_retirement` row in the
 same store; none owns a separate receipt/state table. Operation result evidence
@@ -328,7 +328,7 @@ the JSON result.
   `_identity_portability_write_fence_events`: these were retired compatibility
   names, not current Identity-owned persistence. They are not recreated under
   new names. Portability write-fence state is owned by
-  `_identity_workspace_write_fences`, while durable evidence is written to
+  `_identity_tenant_write_fences`, while durable evidence is written to
   `_audit_events`.
 - `_identity_definition_versions`: this was a legacy bridge into the shared
   definition-version store, not a current Identity table. Shared versions live

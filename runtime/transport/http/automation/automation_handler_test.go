@@ -66,15 +66,15 @@ type automationDefinitionStoreStub struct {
 	definitions map[string]automationmodel.AutomationRuleDefinition
 }
 
-func (s *automationDefinitionStoreStub) Get(_ context.Context, workspaceID, ruleKey string) (automationmodel.AutomationRuleDefinition, bool, error) {
-	definition, found := s.definitions[workspaceID+"/"+ruleKey]
+func (s *automationDefinitionStoreStub) Get(_ context.Context, tenantID, ruleKey string) (automationmodel.AutomationRuleDefinition, bool, error) {
+	definition, found := s.definitions[tenantID+"/"+ruleKey]
 	return definition, found, nil
 }
 
-func (s *automationDefinitionStoreStub) List(_ context.Context, workspaceID string) ([]automationmodel.AutomationRuleDefinition, error) {
+func (s *automationDefinitionStoreStub) List(_ context.Context, tenantID string) ([]automationmodel.AutomationRuleDefinition, error) {
 	result := []automationmodel.AutomationRuleDefinition{}
 	for _, definition := range s.definitions {
-		if definition.WorkspaceID == workspaceID {
+		if definition.TenantID == tenantID {
 			result = append(result, definition)
 		}
 	}
@@ -82,7 +82,7 @@ func (s *automationDefinitionStoreStub) List(_ context.Context, workspaceID stri
 }
 
 func (s *automationDefinitionStoreStub) Put(_ context.Context, definition automationmodel.AutomationRuleDefinition, expectedRevision int) (automationmodel.AutomationRuleDefinition, bool, error) {
-	key := definition.WorkspaceID + "/" + definition.RuleKey
+	key := definition.TenantID + "/" + definition.RuleKey
 	current, found := s.definitions[key]
 	if found && current.Revision != expectedRevision || !found && expectedRevision != 0 {
 		return current, false, nil
@@ -128,7 +128,7 @@ func newAutomationHandlerFixture() *automationHandlerFixture {
 	executions := &automationExecutionRepositoryStub{items: []automationmodel.AutomationRuleExecution{{RunID: "execution-1", RuleKey: "welcome", Status: "succeeded"}}}
 	metadata := &automationMetadataStub{}
 	definitions := &automationDefinitionStoreStub{definitions: map[string]automationmodel.AutomationRuleDefinition{}}
-	principal := accessfixture.AttachPointer(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Key: "automation-manager", Permissions: append([]string(nil), automationHTTPPermissions...)})
+	principal := accessfixture.AttachPointer(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Key: "automation-manager", Permissions: append([]string(nil), automationHTTPPermissions...)})
 	capture := &automationHandlerCapture{}
 	fixture := &automationHandlerFixture{registry: registry, executions: executions, metadata: metadata, definitions: definitions, capture: capture, principal: principal}
 	service := automationapplication.NewAutomationApplicationService(automationapplication.AutomationApplicationDependencies{

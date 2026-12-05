@@ -38,8 +38,8 @@ import (
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
+	tenantaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/tenantaggregate/contract"
 	workflowcontract "github.com/domainry/domainry-runtime/runtime/domain/workflow/contract"
-	workspaceaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/workspaceaggregate/contract"
 )
 
 // RuntimeServices is the immutable facade exported by the composition root.
@@ -156,10 +156,10 @@ type RuntimeServicesDependencies struct {
 	ReadKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
 	BindKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileBindingRequest) error
 	ValidateFileReferences              func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
-	WorkspaceAggregateCatalog           workspaceaggregatecontract.Catalog
-	WorkspaceActiveResolver             workspaceaggregatecontract.ActiveResolver
-	WorkspaceUsageResolver              workspaceaggregatecontract.UsageResolver
-	WorkspaceAggregateRepository        workspaceaggregatecontract.Repository
+	TenantAggregateCatalog              tenantaggregatecontract.Catalog
+	TenantActiveResolver                tenantaggregatecontract.ActiveResolver
+	TenantUsageResolver                 tenantaggregatecontract.UsageResolver
+	TenantAggregateRepository           tenantaggregatecontract.Repository
 	PrepareOutboxPayload                publicationhandoff.PayloadPreparer
 	RuntimeStatus                       deploymentrepository.DeploymentRuntimeStatusRepository
 	Notifications                       NotificationRenderer
@@ -167,8 +167,8 @@ type RuntimeServicesDependencies struct {
 	IdentityHandlerDeliveryBinder       identitysdk.HandlerDeliveryUnitOfWorkBinder
 	AccountErasures                     lifecyclecontract.AccountErasures
 	OrganizationUnitDeliveryBinder      organizationunit.UnitOfWorkBinder
-	WorkspaceIdentityUsageBinder        identitysdk.WorkspaceIdentityUsageUnitOfWorkBinder
-	WorkspaceIdentityUsageCursor        actionapplication.WorkspaceIdentityUsageCursorCodec
+	TenantIdentityUsageBinder           identitysdk.TenantIdentityUsageUnitOfWorkBinder
+	TenantIdentityUsageCursor           actionapplication.TenantIdentityUsageCursorCodec
 	Worker                              workerplatform.Dependencies
 }
 

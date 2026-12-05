@@ -113,8 +113,8 @@ func (h notificationSDKModuleHost) Migrations() modulehost.MigrationRegistrar { 
 func (h notificationSDKModuleHost) Dialect() modulehost.Dialect {
 	return notificationSDKDialect{h.store}
 }
-func (h notificationSDKModuleHost) WorkspaceScope() modulehost.WorkspaceScope {
-	return notificationSDKWorkspaceScope{}
+func (h notificationSDKModuleHost) TenantScope() modulehost.TenantScope {
+	return notificationSDKTenantScope{}
 }
 func (h notificationSDKModuleHost) QueueScopes() modulehost.QueueScopeIndex {
 	return notificationSDKQueueScopes{h.store}
@@ -132,8 +132,8 @@ func (h notificationSDKModuleHost) WorkNotifier() modulehost.WorkNotifier {
 func (h notificationSDKModuleHost) RecipientResolver() modulehost.RecipientResolver {
 	return notificationSDKRecipientResolver{h.projection}
 }
-func (h notificationSDKModuleHost) FindNativePushToken(ctx context.Context, workspaceID, userID, provider string) (string, bool, error) {
-	return h.nativePush.FindNativePushToken(ctx, workspaceID, userID, provider)
+func (h notificationSDKModuleHost) FindNativePushToken(ctx context.Context, tenantID, userID, provider string) (string, bool, error) {
+	return h.nativePush.FindNativePushToken(ctx, tenantID, userID, provider)
 }
 func (h notificationSDKModuleHost) AudienceResolver() modulehost.AudienceResolver {
 	return notificationSDKWorkflowAudience{h.workflow}
@@ -156,18 +156,18 @@ func (d notificationSDKDialect) Insert(table string, columns []string) string {
 	return d.store.InsertStatement(table, columns)
 }
 
-type notificationSDKWorkspaceScope struct{}
+type notificationSDKTenantScope struct{}
 
-func (notificationSDKWorkspaceScope) Context(ctx context.Context, workspaceID string) context.Context {
-	return requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(workspaceID))
+func (notificationSDKTenantScope) Context(ctx context.Context, tenantID string) context.Context {
+	return requestcontext.WithTenantID(ctx, strings.TrimSpace(tenantID))
 }
 
 type notificationSDKQueueScopes struct{ store *persistence.RuntimeStore }
 
-func (q notificationSDKQueueScopes) Register(ctx context.Context, executor modulehost.Executor, kind, workspaceID, updatedAt string) error {
-	return q.store.RegisterWorkerQueueScope(ctx, executor, kind, workspaceID, updatedAt)
+func (q notificationSDKQueueScopes) Register(ctx context.Context, executor modulehost.Executor, kind, tenantID, updatedAt string) error {
+	return q.store.RegisterWorkerQueueScope(ctx, executor, kind, tenantID, updatedAt)
 }
-func (q notificationSDKQueueScopes) Workspaces(ctx context.Context, queryer modulehost.Queryer, kind string, limit int) ([]string, error) {
+func (q notificationSDKQueueScopes) Tenants(ctx context.Context, queryer modulehost.Queryer, kind string, limit int) ([]string, error) {
 	return q.store.WorkerQueueScopePage(ctx, queryer, kind, limit)
 }
 
@@ -175,17 +175,17 @@ type notificationSDKWorkNotifier struct{ broker *workerplatform.WakeupBroker }
 
 func (n notificationSDKWorkNotifier) Notify(_ context.Context, work modulehost.WorkLocator) {
 	if n.broker != nil {
-		n.broker.Publish(workerplatform.DurableTaskLocator{QueueKind: work.Kind, WorkspaceID: work.WorkspaceID, TaskID: work.TaskID})
+		n.broker.Publish(workerplatform.DurableTaskLocator{QueueKind: work.Kind, TenantID: work.TenantID, TaskID: work.TaskID})
 	}
 }
 
 type notificationSDKRecipientResolver struct{ projection identitysdk.Projection }
 
-func (d notificationSDKRecipientResolver) FindRecipient(ctx context.Context, workspaceID, userID string) (modulehost.Recipient, bool, error) {
+func (d notificationSDKRecipientResolver) FindRecipient(ctx context.Context, tenantID, userID string) (modulehost.Recipient, bool, error) {
 	if d.projection == nil {
 		return modulehost.Recipient{}, false, nil
 	}
-	user, found, err := d.projection.FindUser(requestcontext.WithWorkspaceID(ctx, workspaceID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
+	user, found, err := d.projection.FindUser(requestcontext.WithTenantID(ctx, tenantID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
 	return modulehost.Recipient{ID: user.UserID, Email: user.Email, Locale: user.Locale, Timezone: user.Timezone}, found, err
 }
 
@@ -195,7 +195,7 @@ func (a notificationSDKWorkflowAudience) ResolveAudience(ctx context.Context, ke
 	if strings.TrimSpace(key) != hostsurfacemodel.NotificationAudienceResolverWorkflowTaskAssignee || a.lookup == nil {
 		return nil, &apperror.AppError{Kind: apperror.KindUnavailable, Code: "backend.notification.inbox_audience_resolver_unavailable"}
 	}
-	task, found, err := a.lookup(ctx, event.WorkspaceID, event.SubjectID)
+	task, found, err := a.lookup(ctx, event.TenantID, event.SubjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -210,12 +210,12 @@ type notificationSDKDeliveryMetrics struct {
 	clock      modulehost.Clock
 }
 
-func (m notificationSDKDeliveryMetrics) Metrics(ctx context.Context, workspaceID, since string) (contract.NotificationDeliveryMetrics, error) {
+func (m notificationSDKDeliveryMetrics) Metrics(ctx context.Context, tenantID, since string) (contract.NotificationDeliveryMetrics, error) {
 	if m.operations == nil {
 		return contract.NotificationDeliveryMetrics{}, fmt.Errorf("Integration owner operations are unavailable for Notification delivery metrics")
 	}
 	invocations, err := m.operations.ListInvocations(ctx, integrationsdk.InvocationQuery{
-		WorkspaceID: strings.TrimSpace(workspaceID),
+		TenantID:    strings.TrimSpace(tenantID),
 		CreatedFrom: strings.TrimSpace(since),
 		Limit:       500,
 	})
@@ -361,8 +361,8 @@ func (g *notificationSDKDeliveryGateway) Dispatch(ctx context.Context, request m
 	if createdAt == "" {
 		createdAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	message, err := g.repository.InsertOutbox(ctx, request.WorkspaceID, publicationmodel.Message{
-		WorkspaceID: request.WorkspaceID, ConnectorKey: request.ConnectorKey, ConnectionKey: request.ConnectionKey,
+	message, err := g.repository.InsertOutbox(ctx, request.TenantID, publicationmodel.Message{
+		TenantID: request.TenantID, ConnectorKey: request.ConnectorKey, ConnectionKey: request.ConnectionKey,
 		Operation: request.Operation, Status: "queued", Payload: payload, EventID: request.EventID,
 		DedupKey: request.DedupeKey, CreatedBy: "notification", CreatedAt: createdAt,
 	})

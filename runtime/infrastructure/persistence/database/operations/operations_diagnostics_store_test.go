@@ -19,7 +19,7 @@ func TestOperationsDiagnosticsSnapshotUsesBoundedRegisteredSections(t *testing.T
 	if err := runtimeStore.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	request := operationsmodel.OperationsDiagnosticsRequest{WorkspaceID: "workspace-a", InstanceID: "runtime-1", Sections: []string{"schema_migration", "db_pool", "worker_lease", "queue_lag", "dlq", "backup_age"}, Page: 1, PageSize: 10, Now: time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)}
+	request := operationsmodel.OperationsDiagnosticsRequest{TenantID: "tenant-a", InstanceID: "runtime-1", Sections: []string{"schema_migration", "db_pool", "worker_lease", "queue_lag", "dlq", "backup_age"}, Page: 1, PageSize: 10, Now: time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)}
 	snapshot, err := NewOperationsStore(runtimeStore).OperationsDiagnosticsSnapshot(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)

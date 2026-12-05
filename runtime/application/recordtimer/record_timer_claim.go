@@ -11,7 +11,7 @@ import (
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
-func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context, workspaceID string, now time.Time, limit int, scope principalmodel.SystemScope) ([]RecordTimerLease, error) {
+func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context, tenantID string, now time.Time, limit int, scope principalmodel.SystemScope) ([]RecordTimerLease, error) {
 	if _, err := principalmodel.NewSystemCommandScope(scope); err != nil {
 		return nil, recordTimerError(apperror.KindForbidden, "backend.system_scope_required", err)
 	}
@@ -32,7 +32,7 @@ func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context
 		Filters: map[string]any{"status": "scheduled", "due_at__lte": now.UTC().Format(time.RFC3339Nano)},
 		Sort:    []recordmodel.RecordSortRule{{Field: "priority", Direction: "desc"}, {Field: "sequence", Direction: "asc"}, {Field: "created_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}},
 	}
-	page, err := s.repository.ListRecords(ctx, workspaceID, object, query)
+	page, err := s.repository.ListRecords(ctx, tenantID, object, query)
 	if err != nil {
 		return nil, recordTimerInternalError("list due record timers", err)
 	}
@@ -40,7 +40,7 @@ func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context
 	if len(candidates) < limit {
 		query.PageSize = limit - len(candidates)
 		query.Filters = map[string]any{"status": "leased", "due_at__lte": now.UTC().Format(time.RFC3339Nano), "lease_expires_at__lte": now.UTC().Format(time.RFC3339Nano)}
-		expired, expiredErr := s.repository.ListRecords(ctx, workspaceID, object, query)
+		expired, expiredErr := s.repository.ListRecords(ctx, tenantID, object, query)
 		if expiredErr != nil {
 			return nil, recordTimerInternalError("list expired record timer leases", expiredErr)
 		}
@@ -65,7 +65,7 @@ func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context
 	if len(claimCommits) == 0 {
 		return nil, nil
 	}
-	if err := s.repository.CommitRecordMutationBatch(ctx, workspaceID, claimCommits); err == nil {
+	if err := s.repository.CommitRecordMutationBatch(ctx, tenantID, claimCommits); err == nil {
 		return leases, nil
 	}
 	leases = leases[:0]
@@ -82,7 +82,7 @@ func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context
 			{Operation: "update", Object: object, Record: updated, Conditions: conditions},
 			eventCommit,
 		}
-		if commitErr := s.repository.CommitRecordMutationBatch(ctx, workspaceID, commits); commitErr == nil {
+		if commitErr := s.repository.CommitRecordMutationBatch(ctx, tenantID, commits); commitErr == nil {
 			leases = append(leases, lease)
 		}
 	}

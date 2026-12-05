@@ -58,7 +58,7 @@ func TestIdempotencyClaimIsAtomicAcrossSQLDialects(t *testing.T) {
 				go func(worker int) {
 					defer wait.Done()
 					result, claimErr := repository.TryBeginRecordMutation(t.Context(), recordmodel.RecordMutationClaimRequest{
-						Execution:          recordmodel.RecordMutationExecution{WorkspaceID: key, Operation: "create", ObjectKey: "customer", IdempotencyKey: key},
+						Execution:          recordmodel.RecordMutationExecution{TenantID: key, Operation: "create", ObjectKey: "customer", IdempotencyKey: key},
 						RequestFingerprint: "same-fingerprint", LeaseOwner: fmt.Sprintf("runtime-%d", worker), LeaseTTL: time.Minute, Now: now,
 					})
 					if claimErr != nil {

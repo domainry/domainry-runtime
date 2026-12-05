@@ -10,7 +10,7 @@ import (
 type ActionBusinessExecution struct {
 	ID                 int64          `json:"id"`
 	OperationID        string         `json:"operation_id"`
-	WorkspaceID        string         `json:"workspace_id,omitempty"`
+	TenantID           string         `json:"tenant_id,omitempty"`
 	ObjectKey          string         `json:"object_key"`
 	RecordID           string         `json:"record_id,omitempty"`
 	ActionKey          string         `json:"action_key"`

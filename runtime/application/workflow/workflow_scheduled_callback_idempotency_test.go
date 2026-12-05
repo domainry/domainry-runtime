@@ -13,7 +13,7 @@ import (
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 )
 
-func TestScheduledWorkflowUsesActiveWorkspaceCatalogOnlyForInstallationCallback(t *testing.T) {
+func TestScheduledWorkflowUsesActiveTenantCatalogOnlyForInstallationCallback(t *testing.T) {
 	now := time.Date(2026, time.September, 7, 4, 5, 6, 0, time.UTC)
 	workflow := definitionmodel.WorkflowSchema{
 		Key: "reconcile", Name: "Reconcile", Enabled: true,
@@ -27,26 +27,26 @@ func TestScheduledWorkflowUsesActiveWorkspaceCatalogOnlyForInstallationCallback(
 		}},
 	}
 	service := workflowRecordExecutionService(worker, workflow)
-	service.workloadWorkspaceCatalog = func(context.Context) ([]string, error) { return []string{"workspace-a", "workspace-b"}, nil }
+	service.workloadTenantCatalog = func(context.Context) ([]string, error) { return []string{"tenant-a", "tenant-b"}, nil }
 	system := principalmodel.NewSystemPrincipal("scheduler", principalmodel.NewSystemScope(principalmodel.SystemScopeInstallation, "scheduled callback"))
-	system.WorkspaceID = "workspace-a"
+	system.TenantID = "tenant-a"
 	result, err := service.ProcessDueWorkflowExecutionsForScheduledWindowWithKey(t.Context(), "scheduled:reconcile", now, 1, system, "window")
 	if err != nil || result.Processed != 2 {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	var scopes []string
 	for _, request := range worker.claimRequests {
-		scopes = append(scopes, request.Receipt.WorkspaceID)
+		scopes = append(scopes, request.Receipt.TenantID)
 	}
-	if !slices.Equal(scopes, []string{"workspace-a", "workspace-b"}) ||
+	if !slices.Equal(scopes, []string{"tenant-a", "tenant-b"}) ||
 		worker.claimRequests[0].Receipt.IdempotencyKey != worker.claimRequests[1].Receipt.IdempotencyKey {
 		t.Fatalf("unexpected scoped claims: %+v", worker.claimRequests)
 	}
 	operator := workflowExecutionPrincipal()
-	operator.WorkspaceID = "workspace-a"
-	if result, err := service.ProcessDueWorkflowExecutionsForScheduledWindowWithKey(t.Context(), "scheduled:reconcile", now, 1, operator, "workspace-window"); err != nil || result.Processed != 1 ||
-		len(worker.claimRequests) != 3 || worker.claimRequests[2].Receipt.WorkspaceID != "workspace-a" {
-		t.Fatalf("workspace operation escaped its scope: result=%+v claims=%+v error=%v", result, worker.claimRequests, err)
+	operator.TenantID = "tenant-a"
+	if result, err := service.ProcessDueWorkflowExecutionsForScheduledWindowWithKey(t.Context(), "scheduled:reconcile", now, 1, operator, "tenant-window"); err != nil || result.Processed != 1 ||
+		len(worker.claimRequests) != 3 || worker.claimRequests[2].Receipt.TenantID != "tenant-a" {
+		t.Fatalf("tenant operation escaped its scope: result=%+v claims=%+v error=%v", result, worker.claimRequests, err)
 	}
 }
 
@@ -62,7 +62,7 @@ func TestScheduledCallbackKeyClosesWorkflowReceiptCrashWindow(t *testing.T) {
 		workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}},
 		updateWhereResult:           true,
 		claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{
-			OperationID: "receipt-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
+			OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
 		}},
 	}
 	service := workflowRecordExecutionService(worker, workflow)
@@ -80,7 +80,7 @@ func TestScheduledCallbackKeyClosesWorkflowReceiptCrashWindow(t *testing.T) {
 		t.Fatal("callback key did not produce a Workflow owner receipt key")
 	}
 	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{
-		OperationID: "receipt-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, ExecutionID: first[0].ExecutionID,
+		OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, ExecutionID: first[0].ExecutionID,
 	}}
 	replayed, err := service.processScheduledWorkflowExecutionsForTargetWindowWithKey(t.Context(), "scheduled:activate", 1, principal, now, now, "callback-key-1")
 	if err != nil || len(replayed) != 1 || replayed[0].ExecutionID != first[0].ExecutionID || replayed[0].Status != "duplicate" || len(worker.inserted) != 1 || len(worker.claimRequests) != 2 || worker.claimRequests[1].Receipt.IdempotencyKey != firstKey || worker.claimRequests[1].RequestFingerprint != worker.claimRequests[0].RequestFingerprint {
@@ -88,7 +88,7 @@ func TestScheduledCallbackKeyClosesWorkflowReceiptCrashWindow(t *testing.T) {
 	}
 
 	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{
-		OperationID: "receipt-2", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
+		OperationID: "receipt-2", TenantID: principal.TenantID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
 	}}
 	second, err := service.processScheduledWorkflowExecutionsForTargetWindowWithKey(t.Context(), "scheduled:activate", 1, principal, now, now, "callback-key-2")
 	if err != nil || len(second) != 1 || len(worker.claimRequests) != 3 || worker.claimRequests[2].Receipt.IdempotencyKey == firstKey {

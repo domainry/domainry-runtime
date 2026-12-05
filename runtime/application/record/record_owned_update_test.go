@@ -22,12 +22,12 @@ func TestOwnedUpdateUsesExactAuthorizedParentDespiteDifferentChildOwner(t *testi
 			child := definitionmodel.ObjectSchema{Key: "work", AuthorizationParent: &definitionmodel.ObjectAuthorizationParent{ObjectKey: parent.Key, RelationField: "case"}, Fields: []definitionmodel.FieldSchema{
 				{Key: "case", Type: "relation", Required: true, Validation: definitionmodel.FieldValidation{Target: parent.Key}}, {Key: "status", Type: "text"}, {Key: "revision", Type: "integer"},
 			}}
-			original := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "ingress"}}, accessfixture.Bundle{Permissions: []string{"case_link.resume"}})
+			original := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "ingress"}}, accessfixture.Bundle{Permissions: []string{"case_link.resume"}})
 			original.AccessBundle.DataPolicies = []identitysdk.DataPolicy{{Key: "resume.own", Resource: "case_link", Action: "resume", Effect: identitysdk.EffectAllow, Predicate: identitysdk.Predicate{Fact: "owner_user_id", Operator: identitysdk.OperatorEqual, Value: "$subject.id"}}}
-			owner := recordmodel.Record{WorkspaceID: "workspace-a", RecordID: "case-a", OwnerUserID: "ingress"}
-			before := recordmodel.Record{WorkspaceID: "workspace-a", RecordID: "work-a", OwnerUserID: "agent", UpdatedAt: "2026-11-14T00:00:00Z", Data: map[string]any{"case": owner.RecordID, "status": "waiting", "revision": int64(1)}}
+			owner := recordmodel.Record{TenantID: "tenant-a", RecordID: "case-a", OwnerUserID: "ingress"}
+			before := recordmodel.Record{TenantID: "tenant-a", RecordID: "work-a", OwnerUserID: "agent", UpdatedAt: "2026-11-14T00:00:00Z", Data: map[string]any{"case": owner.RecordID, "status": "waiting", "revision": int64(1)}}
 			policy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{parent, child} }})
-			for _, scenario := range []string{"allowed", "direct child scope", "foreign parent", "no parent plan", "foreign workspace", "deleted parent", "undeclared effect", "outside Action", "source denied", "child denied", "child row denied", "hook redirects parent", "self effect redirects parent"} {
+			for _, scenario := range []string{"allowed", "direct child scope", "foreign parent", "no parent plan", "foreign tenant", "deleted parent", "undeclared effect", "outside Action", "source denied", "child denied", "child row denied", "hook redirects parent", "self effect redirects parent"} {
 				t.Run(scenario, func(t *testing.T) {
 					principal, currentOwner, current := original, owner, before
 					current.Data = map[string]any{"case": owner.RecordID, "status": "waiting", "revision": int64(1)}
@@ -37,8 +37,8 @@ func TestOwnedUpdateUsesExactAuthorizedParentDespiteDifferentChildOwner(t *testi
 						current.OwnerUserID = principal.UserID
 					case "foreign parent":
 						current.Data["case"] = "case-b"
-					case "foreign workspace":
-						currentOwner.WorkspaceID = "workspace-b"
+					case "foreign tenant":
+						currentOwner.TenantID = "tenant-b"
 					case "deleted parent":
 						currentOwner.Deleted = true
 					case "undeclared effect":

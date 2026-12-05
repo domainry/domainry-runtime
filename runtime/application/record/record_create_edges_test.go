@@ -39,11 +39,11 @@ func TestCreateClaimedUsesExistingClaimWithoutBeginningAnother(t *testing.T) {
 	claim := recordmodel.RecordMutationClaimResult{
 		Decision: idempotency.DecisionAcquired,
 		Execution: recordmodel.RecordMutationExecution{
-			OperationID: "execution-1", WorkspaceID: "workspace-a", LeaseOwner: "request-a", FencingToken: 7,
+			OperationID: "execution-1", TenantID: "tenant-a", LeaseOwner: "request-a", FencingToken: 7,
 		},
 	}
 
-	record, err := service.CreateClaimed(t.Context(), "customer", map[string]any{"name": "Acme"}, claim, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	record, err := service.CreateClaimed(t.Context(), "customer", map[string]any{"name": "Acme"}, claim, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestCreateClaimedUsesExistingClaimWithoutBeginningAnother(t *testing.T) {
 
 func TestCreateIdempotentRequiresExecutionRuntime(t *testing.T) {
 	service := NewRecordCreateApplicationService(recordCreateEdgeDependencies(&createRepositoryProbe{}))
-	_, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"name": "Acme"}, "create-key", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	_, err := service.CreateIdempotent(t.Context(), "customer", map[string]any{"name": "Acme"}, "create-key", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if apperror.CodeOf(err) != "backend.idempotency.receipt_unavailable" {
 		t.Fatalf("err=%v code=%q", err, apperror.CodeOf(err))
 	}
@@ -69,12 +69,12 @@ func TestCreatePrefersRelationAwareCandidateScopeAuthorization(t *testing.T) {
 		return false
 	}
 	dependencies.CanWriteCandidate = func(_ context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, candidate recordmodel.Record) (bool, error) {
-		if principal.WorkspaceID != "workspace-a" || object.Key != "customer" || candidate.RecordID != "customer-1" || candidate.Data["name"] != "Acme" {
+		if principal.TenantID != "tenant-a" || object.Key != "customer" || candidate.RecordID != "customer-1" || candidate.Data["name"] != "Acme" {
 			t.Fatalf("principal=%#v object=%#v candidate=%#v", principal, object, candidate)
 		}
 		return true, nil
 	}
-	record, err := NewRecordCreateApplicationService(dependencies).Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}))
+	record, err := NewRecordCreateApplicationService(dependencies).Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil || record.RecordID != "customer-1" || fallbackCalled {
 		t.Fatalf("record=%#v fallback=%v err=%v", record, fallbackCalled, err)
 	}
@@ -82,7 +82,7 @@ func TestCreatePrefersRelationAwareCandidateScopeAuthorization(t *testing.T) {
 	dependencies.CanWriteCandidate = func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) (bool, error) {
 		return false, nil
 	}
-	if _, err := NewRecordCreateApplicationService(dependencies).Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})); apperror.CodeOf(err) != "backend.record.owner_write_denied" {
+	if _, err := NewRecordCreateApplicationService(dependencies).Create(t.Context(), "customer", map[string]any{"name": "Acme"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})); apperror.CodeOf(err) != "backend.record.owner_write_denied" {
 		t.Fatalf("candidate scope denial err=%v", err)
 	}
 }
@@ -93,7 +93,7 @@ func TestCreateDependencyFailuresStopBeforeCommit(t *testing.T) {
 		"write scope", "replay", "before", "cancelled after before", "relations",
 		"policies", "unique", "duplicate", "workflow",
 	}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 
 	for _, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestCreateDependencyFailuresStopBeforeCommit(t *testing.T) {
 }
 
 func TestPlanCreateMutationCoversInputAuthorizationReplayAndPlannerEdges(t *testing.T) {
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
 	failure := errors.New("dependency failed")
 
 	t.Run("object lookup", func(t *testing.T) {

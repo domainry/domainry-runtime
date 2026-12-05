@@ -14,7 +14,7 @@ import (
 
 func (s *DeploymentRuntimeStatusApplicationService) workflowMetrics(ctx context.Context) (map[string]any, error) {
 	configured := len(s.schema.SchemaForPrincipal(ctx, principalmodel.Principal{}).Workflows)
-	executions, err := s.workflow.ListExecutions(ctx, principalmodel.InstallationWorkspaceID, 500)
+	executions, err := s.workflow.ListExecutions(ctx, principalmodel.InstallationTenantID, 500)
 	if err != nil {
 		return deploymentprojection.DeploymentWorkflowMetrics(configured, nil, time.Now().UTC()), err
 	}
@@ -30,7 +30,7 @@ func (s *DeploymentRuntimeStatusApplicationService) businessActionMetrics(ctx co
 		// is intentionally not mirrored into Runtime monitoring state.
 		return deploymentprojection.DeploymentBusinessActionMetrics(configured, nil, limit), nil
 	}
-	invocations, err := s.delivery.ListInvocations(ctx, principalmodel.InstallationWorkspaceID, "", "", "", "", limit)
+	invocations, err := s.delivery.ListInvocations(ctx, principalmodel.InstallationTenantID, "", "", "", "", limit)
 	if err != nil {
 		return deploymentprojection.DeploymentBusinessActionMetrics(configured, nil, limit), err
 	}
@@ -53,7 +53,7 @@ func (s *DeploymentRuntimeStatusApplicationService) businessRecordCounts(ctx con
 	schemaObjects := append([]definitionmodel.ObjectSchema(nil), s.schema.SchemaForPrincipal(ctx, principalmodel.Principal{}).Objects...)
 	sort.Slice(schemaObjects, func(i, j int) bool { return schemaObjects[i].Key < schemaObjects[j].Key })
 	for _, object := range schemaObjects {
-		page, err := s.records.ListRecords(ctx, principalmodel.InstallationWorkspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+		page, err := s.records.ListRecords(ctx, principalmodel.InstallationTenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err

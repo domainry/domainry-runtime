@@ -72,62 +72,62 @@ func (s *uploadBlobStoreStub) Stage(_ context.Context, request runtimefile.BlobS
 	}
 	digest := sha256.Sum256(content)
 	key := "stage-" + request.StageID
-	s.content[request.WorkspaceID+"\x00"+key] = append([]byte(nil), content...)
-	return runtimefile.BlobInfo{WorkspaceID: request.WorkspaceID, BlobKey: key, ContentSHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
+	s.content[request.TenantID+"\x00"+key] = append([]byte(nil), content...)
+	return runtimefile.BlobInfo{TenantID: request.TenantID, BlobKey: key, ContentSHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
 }
 
 func (s *uploadBlobStoreStub) Commit(_ context.Context, request runtimefile.BlobCommitRequest) (runtimefile.BlobInfo, error) {
 	if s.commitErr != nil {
 		return runtimefile.BlobInfo{}, s.commitErr
 	}
-	stageIdentity := request.WorkspaceID + "\x00" + request.StageKey
+	stageIdentity := request.TenantID + "\x00" + request.StageKey
 	content, ok := s.content[stageIdentity]
 	if !ok {
 		return runtimefile.BlobInfo{}, runtimefile.ErrBlobNotFound
 	}
 	delete(s.content, stageIdentity)
-	s.content[request.WorkspaceID+"\x00"+request.BlobKey] = append([]byte(nil), content...)
-	return runtimefile.BlobInfo{WorkspaceID: request.WorkspaceID, BlobKey: request.BlobKey, ContentSHA256: request.ContentSHA256, Size: request.Size}, nil
+	s.content[request.TenantID+"\x00"+request.BlobKey] = append([]byte(nil), content...)
+	return runtimefile.BlobInfo{TenantID: request.TenantID, BlobKey: request.BlobKey, ContentSHA256: request.ContentSHA256, Size: request.Size}, nil
 }
 
-func (s *uploadBlobStoreStub) Open(_ context.Context, workspaceID, blobKey string) (io.ReadCloser, error) {
-	content, ok := s.content[workspaceID+"\x00"+blobKey]
+func (s *uploadBlobStoreStub) Open(_ context.Context, tenantID, blobKey string) (io.ReadCloser, error) {
+	content, ok := s.content[tenantID+"\x00"+blobKey]
 	if !ok {
 		return nil, runtimefile.ErrBlobNotFound
 	}
 	return io.NopCloser(bytes.NewReader(content)), nil
 }
 
-func (s *uploadBlobStoreStub) Stat(_ context.Context, workspaceID, blobKey string) (runtimefile.BlobInfo, error) {
-	content, ok := s.content[workspaceID+"\x00"+blobKey]
+func (s *uploadBlobStoreStub) Stat(_ context.Context, tenantID, blobKey string) (runtimefile.BlobInfo, error) {
+	content, ok := s.content[tenantID+"\x00"+blobKey]
 	if !ok {
 		return runtimefile.BlobInfo{}, runtimefile.ErrBlobNotFound
 	}
 	digest := sha256.Sum256(content)
-	return runtimefile.BlobInfo{WorkspaceID: workspaceID, BlobKey: blobKey, ContentSHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
+	return runtimefile.BlobInfo{TenantID: tenantID, BlobKey: blobKey, ContentSHA256: hex.EncodeToString(digest[:]), Size: int64(len(content))}, nil
 }
 
-func (s *uploadBlobStoreStub) Delete(_ context.Context, workspaceID, blobKey string) error {
-	delete(s.content, workspaceID+"\x00"+blobKey)
+func (s *uploadBlobStoreStub) Delete(_ context.Context, tenantID, blobKey string) error {
+	delete(s.content, tenantID+"\x00"+blobKey)
 	return nil
 }
 
-func putUploadBlob(t *testing.T, handler *UploadsHandler, workspaceID, blobKey string, content []byte) runtimefile.BlobInfo {
+func putUploadBlob(t *testing.T, handler *UploadsHandler, tenantID, blobKey string, content []byte) runtimefile.BlobInfo {
 	t.Helper()
 	blobs := handler.blobs.(*uploadBlobStoreStub)
-	blobs.content[workspaceID+"\x00"+blobKey] = append([]byte(nil), content...)
-	info, err := blobs.Stat(t.Context(), workspaceID, blobKey)
+	blobs.content[tenantID+"\x00"+blobKey] = append([]byte(nil), content...)
+	info, err := blobs.Stat(t.Context(), tenantID, blobKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return info
 }
 
-func (s *uploadFileScanStoreStub) FindFileScan(_ context.Context, workspaceID, fileID string) (lifecyclecontract.FileScanEvidence, error) {
+func (s *uploadFileScanStoreStub) FindFileScan(_ context.Context, tenantID, fileID string) (lifecyclecontract.FileScanEvidence, error) {
 	if s.err != nil {
 		return lifecyclecontract.FileScanEvidence{}, s.err
 	}
-	evidence, ok := s.byID[workspaceID+"\x00"+fileID]
+	evidence, ok := s.byID[tenantID+"\x00"+fileID]
 	if !ok {
 		return lifecyclecontract.FileScanEvidence{}, sql.ErrNoRows
 	}
@@ -138,7 +138,7 @@ func (s *uploadFileScanStoreStub) RecordFileScan(_ context.Context, evidence lif
 	if s.byID == nil {
 		s.byID = map[string]lifecyclecontract.FileScanEvidence{}
 	}
-	s.byID[evidence.WorkspaceID+"\x00"+evidence.ArtifactID] = evidence
+	s.byID[evidence.TenantID+"\x00"+evidence.ArtifactID] = evidence
 	return s.err
 }
 
@@ -156,7 +156,7 @@ func uploadTestHandler(t *testing.T, principal principalmodel.Principal) *Upload
 	t.Helper()
 	records := runtimetestkit.NewRuntimeServices(t.Context(), runtimetestkit.RuntimeServicesConfig{ProjectKey: "uploads", SchemaVersion: "1", Objects: uploadTestObjects()})
 	return NewUploadsHandler(UploadsDependencies{
-		Access: uploadapplication.NewUploadAccessApplicationService(records.Applications().Schema, records.Applications().Audit, uploadTestRecordQuery{}), Subjects: uploadapplication.NewUploadSubjectRegistry(uploadSubjectTestMemory{}), Scans: uploadapplication.NewFileScanReceiptVerifier(&uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{"workspace-a\x00asset.txt": {ArtifactID: "asset.txt", WorkspaceID: "workspace-a", Filename: "asset.txt", ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean}, "workspace-a\x00file.txt": {ArtifactID: "file.txt", WorkspaceID: "workspace-a", Filename: "file.txt", ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean}}}, bytes.Repeat([]byte("k"), 32)), Blobs: newUploadBlobStoreStub(), Principal: func(*http.Request) principalmodel.Principal { return principal },
+		Access: uploadapplication.NewUploadAccessApplicationService(records.Applications().Schema, records.Applications().Audit, uploadTestRecordQuery{}), Subjects: uploadapplication.NewUploadSubjectRegistry(uploadSubjectTestMemory{}), Scans: uploadapplication.NewFileScanReceiptVerifier(&uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{"tenant-a\x00asset.txt": {ArtifactID: "asset.txt", TenantID: "tenant-a", Filename: "asset.txt", ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean}, "tenant-a\x00file.txt": {ArtifactID: "file.txt", TenantID: "tenant-a", Filename: "file.txt", ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean}}}, bytes.Repeat([]byte("k"), 32)), Blobs: newUploadBlobStoreStub(), Principal: func(*http.Request) principalmodel.Principal { return principal },
 		WriteJSON: func(w http.ResponseWriter, status int, value any) {
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(value)
@@ -189,7 +189,7 @@ func uploadTestObjects() []definitionmodel.ObjectSchema {
 }
 
 func TestUploadHonorsExplicitFieldLimitAboveDefault(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "uploader", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "uploader", TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 	handler := uploadTestHandler(t, principal)
 	objects := uploadTestObjects()
 	objects[0].Fields[0].Config["max_size_bytes"] = 25 << 20
@@ -274,7 +274,7 @@ func TestUploadFileAuthorizationAndValidation(t *testing.T) {
 		t.Fatalf("unknown upload status=%d code=%q", response.Code, response.Header().Get("X-Error-Code"))
 	}
 
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update", "asset.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("document.update", "asset.update"))
 	handler := uploadTestHandler(t, principal)
 	for _, test := range []struct {
 		name   string
@@ -296,7 +296,7 @@ func TestUploadFileAuthorizationAndValidation(t *testing.T) {
 		})
 	}
 
-	denied := uploadTestHandler(t, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, uploadTestRole("document.read")))
+	denied := uploadTestHandler(t, accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, uploadTestRole("document.read")))
 	response = httptest.NewRecorder()
 	denied.uploadFile(response, multipartUploadRequest(t, "/uploads?object_key=document&field_key=file_url", "file.txt", []byte("hello")))
 	if response.Code != http.StatusForbidden || response.Header().Get("X-Error-Code") != "backend.upload.permission_denied" {
@@ -366,7 +366,7 @@ func TestUploadFileAuthorizationAndValidation(t *testing.T) {
 }
 
 func TestUploadReadFailureAndDetectedContentType(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 	handler := uploadTestHandler(t, principal)
 	handler.blobs.(*uploadBlobStoreStub).stageErr = errors.New("read failed")
 	response := httptest.NewRecorder()
@@ -393,7 +393,7 @@ func TestUploadReadFailureAndDetectedContentType(t *testing.T) {
 }
 
 func TestUploadFileSuccessAndStorageFailure(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 	handler := uploadTestHandler(t, principal)
 	response := httptest.NewRecorder()
 	handler.uploadFile(response, multipartUploadRequest(t, "/uploads?object_key=document&field_key=file_url", "note.txt", []byte("hello upload")))
@@ -407,7 +407,7 @@ func TestUploadFileSuccessAndStorageFailure(t *testing.T) {
 	if payload.FileID == "" || payload.SHA256 == "" || payload.ScanStatus != lifecyclecontract.FileScanPending || payload.Filename == "" || payload.ContentType != "application/octet-stream" || payload.Size != int64(len("hello upload")) {
 		t.Fatalf("upload response=%#v", payload)
 	}
-	if _, err := handler.blobs.Stat(t.Context(), principal.WorkspaceID, payload.Filename); err != nil {
+	if _, err := handler.blobs.Stat(t.Context(), principal.TenantID, payload.Filename); err != nil {
 		t.Fatal(err)
 	}
 	handler.blobs.(*uploadBlobStoreStub).commitErr = errors.New("commit failed")
@@ -419,7 +419,7 @@ func TestUploadFileSuccessAndStorageFailure(t *testing.T) {
 }
 
 func TestRepeatedUploadGetsDistinctRegisteredFileIdentity(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 	handler := uploadTestHandler(t, principal)
 	registry := &uploadArtifactStoreStub{}
 	handler.artifacts = registry
@@ -445,13 +445,13 @@ func TestRepeatedUploadGetsDistinctRegisteredFileIdentity(t *testing.T) {
 }
 
 func TestUploadFileRegistersLifecycleEvidenceAndRemovesUnregisteredContent(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("document.update"))
 	handler := uploadTestHandler(t, principal)
 	registry := &uploadArtifactStoreStub{}
 	handler.artifacts = registry
 	response := httptest.NewRecorder()
 	handler.uploadFile(response, multipartUploadRequest(t, "/uploads?object_key=document&field_key=file_url", "note.txt", []byte("registered upload")))
-	if response.Code != http.StatusCreated || registry.artifact.ArtifactID == "" || registry.artifact.WorkspaceID != "workspace-a" || registry.artifact.ObjectKey != "document" || registry.artifact.FieldKey != "file_url" || registry.artifact.Filename == "" || registry.artifact.SHA256 == "" {
+	if response.Code != http.StatusCreated || registry.artifact.ArtifactID == "" || registry.artifact.TenantID != "tenant-a" || registry.artifact.ObjectKey != "document" || registry.artifact.FieldKey != "file_url" || registry.artifact.Filename == "" || registry.artifact.SHA256 == "" {
 		t.Fatalf("status=%d artifact=%#v", response.Code, registry.artifact)
 	}
 
@@ -461,17 +461,17 @@ func TestUploadFileRegistersLifecycleEvidenceAndRemovesUnregisteredContent(t *te
 	if response.Code != http.StatusInternalServerError || response.Header().Get("X-Error-Code") != "backend.upload.register_failed" {
 		t.Fatalf("status=%d code=%q", response.Code, response.Header().Get("X-Error-Code"))
 	}
-	if _, err := handler.blobs.Stat(t.Context(), principal.WorkspaceID, registry.artifact.Filename); !errors.Is(err, runtimefile.ErrBlobNotFound) {
+	if _, err := handler.blobs.Stat(t.Context(), principal.TenantID, registry.artifact.Filename); !errors.Is(err, runtimefile.ErrBlobNotFound) {
 		t.Fatalf("unregistered content remains: %v", err)
 	}
 }
 
 func TestServeUploadedFileAndDownloadAuthorization(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("asset.read"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("asset.read"))
 	handler := uploadTestHandler(t, principal)
-	info := putUploadBlob(t, handler, principal.WorkspaceID, "asset.txt", []byte("asset"))
+	info := putUploadBlob(t, handler, principal.TenantID, "asset.txt", []byte("asset"))
 	handler.scans = uploadapplication.NewFileScanReceiptVerifier(&uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{
-		"workspace-a\x00asset.txt": {ArtifactID: "asset.txt", WorkspaceID: "workspace-a", Filename: "asset.txt", ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean, SHA256: info.ContentSHA256, Size: info.Size, ContentType: "text/plain"},
+		"tenant-a\x00asset.txt": {ArtifactID: "asset.txt", TenantID: "tenant-a", Filename: "asset.txt", ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean, SHA256: info.ContentSHA256, Size: info.Size, ContentType: "text/plain"},
 	}}, bytes.Repeat([]byte("k"), 32))
 	request := httptest.NewRequest(http.MethodGet, "/uploads/asset.txt?object_key=asset&field_key=file_url&record_id=asset.txt", nil)
 	request.SetPathValue("fileID", "asset.txt")
@@ -508,14 +508,14 @@ func TestServeUploadedFileAndDownloadAuthorization(t *testing.T) {
 
 }
 
-func TestServeUploadedFileResolvesOpaqueFileIdentityInsideWorkspace(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("asset.read"))
+func TestServeUploadedFileResolvesOpaqueFileIdentityInsideTenant(t *testing.T) {
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("asset.read"))
 	handler := uploadTestHandler(t, principal)
 	storageFilename := "content-addressed-storage-name.zip"
-	info := putUploadBlob(t, handler, principal.WorkspaceID, storageFilename, []byte("archive"))
+	info := putUploadBlob(t, handler, principal.TenantID, storageFilename, []byte("archive"))
 	store := &uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{
-		"workspace-a\x00derived-export": {
-			ArtifactID: "derived-export", WorkspaceID: "workspace-a", Filename: storageFilename,
+		"tenant-a\x00derived-export": {
+			ArtifactID: "derived-export", TenantID: "tenant-a", Filename: storageFilename,
 			ObjectKey: "asset", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean, SHA256: info.ContentSHA256, Size: info.Size, ContentType: "application/zip",
 		},
 	}}
@@ -540,13 +540,13 @@ func TestServeUploadedFileResolvesOpaqueFileIdentityInsideWorkspace(t *testing.T
 
 func TestServeUploadedFileAcceptsExactActionDownloadTicketWithoutNativeRecordGrant(t *testing.T) {
 	now := time.Date(2026, 9, 13, 5, 6, 7, 0, time.UTC)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "listed-member", WorkspaceID: "workspace-a"}}, uploadTestRole("document.read"))
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "listed-member", TenantID: "tenant-a"}}, uploadTestRole("document.read"))
 	handler := uploadTestHandler(t, principal)
 	storageFilename := "stored-document.pdf"
-	info := putUploadBlob(t, handler, principal.WorkspaceID, storageFilename, []byte("authorized bytes"))
+	info := putUploadBlob(t, handler, principal.TenantID, storageFilename, []byte("authorized bytes"))
 	store := &uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{
-		"workspace-a\x00opaque-document-file": {
-			ArtifactID: "opaque-document-file", WorkspaceID: "workspace-a", Filename: storageFilename,
+		"tenant-a\x00opaque-document-file": {
+			ArtifactID: "opaque-document-file", TenantID: "tenant-a", Filename: storageFilename,
 			ObjectKey: "document_upload", FieldKey: "file_url", Status: lifecyclecontract.FileScanClean, SHA256: info.ContentSHA256, Size: info.Size, ContentType: "application/pdf",
 		},
 	}}
@@ -556,7 +556,7 @@ func TestServeUploadedFileAcceptsExactActionDownloadTicketWithoutNativeRecordGra
 		t.Fatal(err)
 	}
 	handler.tickets = tickets
-	ticket, err := tickets.Issue(t.Context(), "workspace-a", principal.UserID, principal.EffectiveAuthorizationRevision(), runtimeext.FileDownloadRequest{
+	ticket, err := tickets.Issue(t.Context(), "tenant-a", principal.UserID, principal.EffectiveAuthorizationRevision(), runtimeext.FileDownloadRequest{
 		FileVerificationRequest: runtimeext.FileVerificationRequest{FileID: "opaque-document-file", ContentSHA256: strings.Repeat("a", 64), ScanReceipt: "receipt"},
 		Binding:                 runtimeext.FileRecordBinding{ObjectKey: "document_file_version", RecordID: "version-1", FileIDField: "runtime_file_id"},
 	})
@@ -565,7 +565,7 @@ func TestServeUploadedFileAcceptsExactActionDownloadTicketWithoutNativeRecordGra
 	}
 	request := httptest.NewRequest(http.MethodGet, ticket.ProtectedDownload, nil)
 	signedPrincipal, presented, err := handler.AuthenticateSignedRequest(request)
-	if err != nil || !presented || !signedPrincipal.Known || signedPrincipal.WorkspaceID != "workspace-a" || signedPrincipal.UserID != principal.UserID || signedPrincipal.EffectiveAuthorizationRevision() != principal.EffectiveAuthorizationRevision() {
+	if err != nil || !presented || !signedPrincipal.Known || signedPrincipal.TenantID != "tenant-a" || signedPrincipal.UserID != principal.UserID || signedPrincipal.EffectiveAuthorizationRevision() != principal.EffectiveAuthorizationRevision() {
 		t.Fatalf("signed principal=%#v presented=%v err=%v", signedPrincipal, presented, err)
 	}
 	handler.principal = func(*http.Request) principalmodel.Principal { return signedPrincipal }
@@ -585,7 +585,7 @@ func TestServeUploadedFileAcceptsExactActionDownloadTicketWithoutNativeRecordGra
 		}
 	}
 
-	other := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "other-member", WorkspaceID: "workspace-a"}}, uploadTestRole("document.read"))
+	other := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "other-member", TenantID: "tenant-a"}}, uploadTestRole("document.read"))
 	handler.principal = func(*http.Request) principalmodel.Principal { return other }
 	request = httptest.NewRequest(http.MethodGet, ticket.ProtectedDownload, nil)
 	request.SetPathValue("fileID", "opaque-document-file")
@@ -596,20 +596,20 @@ func TestServeUploadedFileAcceptsExactActionDownloadTicketWithoutNativeRecordGra
 	}
 }
 
-func TestUploadStorageIsIsolatedByWorkspace(t *testing.T) {
-	principalA := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u", WorkspaceID: "workspace-a"}}, uploadTestRole("document.update", "asset.read"))
+func TestUploadStorageIsIsolatedByTenant(t *testing.T) {
+	principalA := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u", TenantID: "tenant-a"}}, uploadTestRole("document.update", "asset.read"))
 	handlerA := uploadTestHandler(t, principalA)
 	response := httptest.NewRecorder()
 	handlerA.uploadFile(response, multipartUploadRequest(t, "/uploads?object_key=document&field_key=file_url", "same.txt", []byte("same content")))
 	if response.Code != http.StatusCreated {
-		t.Fatalf("workspace-a upload status=%d", response.Code)
+		t.Fatalf("tenant-a upload status=%d", response.Code)
 	}
 	var payload uploadResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
 
-	principalB := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u", WorkspaceID: "workspace-b"}}, uploadTestRole("asset.read"))
+	principalB := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u", TenantID: "tenant-b"}}, uploadTestRole("asset.read"))
 	handlerB := uploadTestHandler(t, principalB)
 	handlerB.blobs = handlerA.blobs
 	request := httptest.NewRequest(http.MethodGet, "/uploads/"+payload.Filename+"?object_key=asset&field_key=file_url", nil)
@@ -617,7 +617,7 @@ func TestUploadStorageIsIsolatedByWorkspace(t *testing.T) {
 	response = httptest.NewRecorder()
 	handlerB.serveUploadedFile(response, request)
 	if response.Code != http.StatusForbidden {
-		t.Fatalf("workspace-b must not read workspace-a upload, status=%d", response.Code)
+		t.Fatalf("tenant-b must not read tenant-a upload, status=%d", response.Code)
 	}
 }
 
@@ -654,11 +654,11 @@ func (handoffReviewRecord) GetRecord(context.Context, string, string, principalm
 func TestServeUploadedFileRejectsNonCleanRecordBoundDownloads(t *testing.T) {
 	for _, status := range []string{"clean", "pending", "quarantined", "failed"} {
 		t.Run(status, func(t *testing.T) {
-			principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", WorkspaceID: "workspace-a"}}, uploadTestRole("asset.read"))
+			principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "u1", TenantID: "tenant-a"}}, uploadTestRole("asset.read"))
 			handler := uploadTestHandler(t, principal)
 			handler.access = uploadapplication.NewUploadAccessApplicationService(handoffReviewCatalog{}, handoffReviewAudit{}, handoffReviewRecord{})
-			info := putUploadBlob(t, handler, principal.WorkspaceID, "review.png", []byte("review bytes"))
-			store := &uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{"workspace-a\x00review-file": {ArtifactID: "review-file", WorkspaceID: "workspace-a", Filename: "review.png", ObjectKey: "asset", FieldKey: "file_url", Status: status, SHA256: info.ContentSHA256, Size: info.Size, ContentType: "image/png"}}}
+			info := putUploadBlob(t, handler, principal.TenantID, "review.png", []byte("review bytes"))
+			store := &uploadFileScanStoreStub{byID: map[string]lifecyclecontract.FileScanEvidence{"tenant-a\x00review-file": {ArtifactID: "review-file", TenantID: "tenant-a", Filename: "review.png", ObjectKey: "asset", FieldKey: "file_url", Status: status, SHA256: info.ContentSHA256, Size: info.Size, ContentType: "image/png"}}}
 			handler.scans = uploadapplication.NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32))
 			request := httptest.NewRequest(http.MethodGet, "/uploads/review-file?object_key=asset&field_key=file_url&record_id=own-record", nil)
 			request.SetPathValue("fileID", "review-file")
@@ -680,12 +680,12 @@ func TestServeUploadedFileRejectsNonCleanRecordBoundDownloads(t *testing.T) {
 type uploadSubjectTestMemory map[string]uploadapplication.UploadSubjectBinding
 
 func (s uploadSubjectTestMemory) InsertUploadSubject(_ context.Context, value uploadapplication.UploadSubjectBinding) error {
-	s[value.WorkspaceID+"\x00"+value.FileID] = value
+	s[value.TenantID+"\x00"+value.FileID] = value
 	return nil
 }
-func (s uploadSubjectTestMemory) FindUploadSubject(_ context.Context, workspace, id string) (uploadapplication.UploadSubjectBinding, error) {
+func (s uploadSubjectTestMemory) FindUploadSubject(_ context.Context, tenant, id string) (uploadapplication.UploadSubjectBinding, error) {
 	for _, value := range s {
-		if value.WorkspaceID == workspace && (value.FileID == id || value.Filename == id) {
+		if value.TenantID == tenant && (value.FileID == id || value.Filename == id) {
 			return value, nil
 		}
 	}

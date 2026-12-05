@@ -26,9 +26,9 @@
     "objects": ["account", "distributor", "proposal", "proposal_line", "project", "quote", "sales_order", "fulfillment", "customer_case", "product_issue"],
     "actions": ["proposal.submit", "proposal.match_project", "proposal.price_batch", "proposal.convert_order", "fulfillment.retry", "customer_case.aggregate_issue"],
     "roles": ["sales_rep", "project_manager", "pricing_operator", "fulfillment_operator", "support_agent", "quality_engineer"],
-    "capabilities": ["object_metadata", "business_action", "workflow", "transactional_outbox", "idempotency", "worker_lease", "audit", "workspace_isolation"]
+    "capabilities": ["object_metadata", "business_action", "workflow", "transactional_outbox", "idempotency", "worker_lease", "audit", "tenant_isolation"]
   },
   "synthetic_data_policy": "Use fictional organizations, products, people, identifiers, prices, and provider payloads; never copy customer data or branding into generated records.",
-  "acceptance_axes": ["permission", "idempotency", "transaction", "workspace", "async_execution", "external_side_effect", "failure_recovery", "audit"],
+  "acceptance_axes": ["permission", "idempotency", "transaction", "tenant", "async_execution", "external_side_effect", "failure_recovery", "audit"],
   "forbidden_production_tokens": ["schneider", "proposal_bulk_fulfillment_case"]
 }

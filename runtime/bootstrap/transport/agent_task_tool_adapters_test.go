@@ -15,11 +15,11 @@ import (
 )
 
 func TestAgentTaskHostCarriesApplicationScopeIntoBackgroundWorker(t *testing.T) {
-	host := runtimeAgentTaskHost{application: identitysdk.ApplicationScope{WorkspaceID: "identity-workspace", ApplicationKey: "aurora"}}
-	ctx := host.scopedContext(context.Background(), "business-workspace")
+	host := runtimeAgentTaskHost{application: identitysdk.ApplicationScope{TenantID: "identity-tenant", ApplicationKey: "aurora"}}
+	ctx := host.scopedContext(context.Background(), "business-tenant")
 	scope, ok := identityscope.ScopeFromContext(ctx)
-	if !ok || scope != host.application || requestcontext.WorkspaceID(ctx) != "business-workspace" {
-		t.Fatalf("background task host lost Identity or business Workspace scope: scope=%+v found=%t workspace=%s", scope, ok, requestcontext.WorkspaceID(ctx))
+	if !ok || scope != host.application || requestcontext.TenantID(ctx) != "business-tenant" {
+		t.Fatalf("background task host lost Identity or business Tenant scope: scope=%+v found=%t tenant=%s", scope, ok, requestcontext.TenantID(ctx))
 	}
 }
 
@@ -33,7 +33,7 @@ func (s agentCursorRecordService) ListRecords(ctx context.Context, object string
 }
 
 func TestAgentQueryForwardsCursorWithoutChangingRecordAuthorization(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "agent-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "agent-a"}}
 	scope := agentapplication.AgentToolFieldScope{VisibleFields: map[string][]string{"evidence": {"status"}}}
 	filters := map[string]any{"support_case": "case-a", "case_investigation": "investigation-a"}
 	calls := 0

@@ -35,7 +35,7 @@ func (s *RecordTimerApplicationService) failedRecordTimer(ctx context.Context, i
 	if err != nil {
 		return recordmodel.Record{}, err
 	}
-	record, found, err := s.repository.GetRecord(ctx, principal.WorkspaceID, object, id)
+	record, found, err := s.repository.GetRecord(ctx, principal.TenantID, object, id)
 	if err != nil {
 		return recordmodel.Record{}, recordTimerInternalError("get failed record timer", err)
 	}
@@ -90,7 +90,7 @@ func (s *RecordTimerApplicationService) transitionRecordTimerFailure(ctx context
 		{Operation: "update", Object: object, Record: record, Conditions: map[string]any{"status": "failed", "fencing_token": record.Data["fencing_token"]}},
 		eventCommit,
 	}
-	if err := s.repository.CommitRecordMutationBatch(ctx, principal.WorkspaceID, commits); err != nil {
+	if err := s.repository.CommitRecordMutationBatch(ctx, principal.TenantID, commits); err != nil {
 		return recordmodel.Record{}, recordTimerInternalError("transition failed record timer", err)
 	}
 	return record, nil

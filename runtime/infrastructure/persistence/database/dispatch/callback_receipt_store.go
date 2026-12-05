@@ -67,7 +67,7 @@ func (s *CallbackReceiptStore) tryBeginCallbackOnce(ctx context.Context, request
 	receipt.CreatedAt, receipt.UpdatedAt = now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)
 	ledger := sharedoperation.NewSQLStore(s.store.DB(), s.store.SQLRenderer)
 	if inserted, insertErr := ledger.InsertRecord(ctx, callbackRecord(receipt)); insertErr == nil && inserted {
-		s.store.ObserveIdempotency(ctx, receipt.WorkspaceID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeAcquired)
+		s.store.ObserveIdempotency(ctx, receipt.TenantID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeAcquired)
 		return dispatchmodel.CallbackClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
 	} else {
 		current, found, findErr := s.findCallbackByScope(ctx, receipt)
@@ -81,7 +81,7 @@ func (s *CallbackReceiptStore) tryBeginCallbackOnce(ctx context.Context, request
 			Status: idempotency.Status(current.Status), Fingerprint: current.BodySHA256, Lease: callbackReceiptLease(current),
 		}, receipt.BodySHA256, now)
 		if decision != idempotency.DecisionAcquired {
-			s.store.ObserveIdempotency(ctx, receipt.WorkspaceID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeForDecision(decision, false))
+			s.store.ObserveIdempotency(ctx, receipt.TenantID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeForDecision(decision, false))
 			return dispatchmodel.CallbackClaimResult{Decision: decision, Receipt: current}, nil
 		}
 		return s.reclaimCallback(ctx, receipt, now, leaseTTL)
@@ -114,10 +114,10 @@ func (s *CallbackReceiptStore) reclaimCallback(ctx context.Context, requested di
 		return dispatchmodel.CallbackClaimResult{}, fmt.Errorf("dispatch callback receipt disappeared during reclaim")
 	}
 	if changed {
-		s.store.ObserveIdempotency(ctx, requested.WorkspaceID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeReclaimed)
+		s.store.ObserveIdempotency(ctx, requested.TenantID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeReclaimed)
 		return dispatchmodel.CallbackClaimResult{Decision: idempotency.DecisionAcquired, Receipt: current}, nil
 	}
-	s.store.ObserveIdempotency(ctx, requested.WorkspaceID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeInProgress)
+	s.store.ObserveIdempotency(ctx, requested.TenantID, dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeInProgress)
 	return dispatchmodel.CallbackClaimResult{Decision: idempotency.DecisionInProgress, Receipt: current}, nil
 }
 
@@ -136,7 +136,7 @@ func (s *CallbackReceiptStore) HeartbeatCallback(ctx context.Context, heartbeat 
 	leaseExpiresAt := now.Add(heartbeat.LeaseTTL).Format(time.RFC3339Nano)
 	token := heartbeat.FencingToken
 	return sharedoperation.NewSQLStore(s.store.DB(), s.store.SQLRenderer).PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: strings.TrimSpace(heartbeat.WorkspaceID), OperationID: strings.TrimSpace(heartbeat.OperationID),
+		TenantID: strings.TrimSpace(heartbeat.TenantID), OperationID: strings.TrimSpace(heartbeat.OperationID),
 		Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind, Status: string(idempotency.StatusProcessing),
 		LeaseOwner: strings.TrimSpace(heartbeat.LeaseOwner), FencingToken: &token, LeaseExpiresAfter: nowText,
 	}, sharedoperation.RecordChanges{LeaseExpiresAt: &leaseExpiresAt, UpdatedAt: &nowText})
@@ -156,14 +156,14 @@ func (s *CallbackReceiptStore) CompleteCallback(ctx context.Context, completion 
 	updatedAt, expiresAt := now.Format(time.RFC3339Nano), completion.ExpiresAt.UTC().Format(time.RFC3339Nano)
 	token := completion.FencingToken
 	changed, err := sharedoperation.NewSQLStore(s.store.DB(), s.store.SQLRenderer).PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: strings.TrimSpace(completion.WorkspaceID), OperationID: strings.TrimSpace(completion.OperationID),
+		TenantID: strings.TrimSpace(completion.TenantID), OperationID: strings.TrimSpace(completion.OperationID),
 		Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind, Status: string(idempotency.StatusProcessing),
 		LeaseOwner: strings.TrimSpace(completion.LeaseOwner), FencingToken: &token,
 	}, sharedoperation.RecordChanges{
 		Status: &status, ResultJSON: &rawResult, LeaseOwner: &empty, LeaseExpiresAt: &empty,
 		UpdatedAt: &updatedAt, ExpiresAt: &expiresAt,
 	})
-	return s.requireFencedWrite(ctx, completion.WorkspaceID, completion.OperationID, changed, err)
+	return s.requireFencedWrite(ctx, completion.TenantID, completion.OperationID, changed, err)
 }
 
 func (s *CallbackReceiptStore) FailCallbackRetryable(ctx context.Context, failure dispatchmodel.CallbackFailure) error {
@@ -174,22 +174,22 @@ func (s *CallbackReceiptStore) FailCallbackRetryable(ctx context.Context, failur
 	status, errorCode, failureClass, empty := string(idempotency.StatusFailedRetryable), "dispatch.callback_retryable", "retryable", ""
 	updatedAt, expiresAt, token := now.Format(time.RFC3339Nano), failure.ExpiresAt.UTC().Format(time.RFC3339Nano), failure.FencingToken
 	changed, err := sharedoperation.NewSQLStore(s.store.DB(), s.store.SQLRenderer).PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: strings.TrimSpace(failure.WorkspaceID), OperationID: strings.TrimSpace(failure.OperationID),
+		TenantID: strings.TrimSpace(failure.TenantID), OperationID: strings.TrimSpace(failure.OperationID),
 		Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind, Status: string(idempotency.StatusProcessing),
 		LeaseOwner: strings.TrimSpace(failure.LeaseOwner), FencingToken: &token,
 	}, sharedoperation.RecordChanges{
 		Status: &status, ErrorCode: &errorCode, FailureClass: &failureClass, LeaseOwner: &empty, LeaseExpiresAt: &empty,
 		UpdatedAt: &updatedAt, ExpiresAt: &expiresAt,
 	})
-	return s.requireFencedWrite(ctx, failure.WorkspaceID, failure.OperationID, changed, err)
+	return s.requireFencedWrite(ctx, failure.TenantID, failure.OperationID, changed, err)
 }
 
-func (s *CallbackReceiptStore) requireFencedWrite(ctx context.Context, workspaceID, receiptID string, changed bool, err error) error {
+func (s *CallbackReceiptStore) requireFencedWrite(ctx context.Context, tenantID, receiptID string, changed bool, err error) error {
 	if err != nil {
 		return err
 	}
 	if !changed {
-		s.store.ObserveIdempotency(ctx, strings.TrimSpace(workspaceID), dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeLeaseLost)
+		s.store.ObserveIdempotency(ctx, strings.TrimSpace(tenantID), dispatchmodel.CallbackExecutionUseCase, idempotency.OutcomeLeaseLost)
 		return mutation.MutationConflict("dispatch_callback_receipt", strings.TrimSpace(receiptID), mutation.MutationConflictLeaseLost, nil)
 	}
 	return nil
@@ -206,7 +206,7 @@ func (s *CallbackReceiptStore) findCallbackByScope(ctx context.Context, scope di
 
 func normalizeCallbackClaim(request dispatchmodel.CallbackClaimRequest) (dispatchmodel.CallbackReceipt, time.Time, time.Duration, error) {
 	receipt := request.Receipt
-	values := []*string{&receipt.WorkspaceID, &receipt.RuntimeID, &receipt.Method, &receipt.Path, &receipt.IdempotencyKey, &receipt.BodySHA256, &receipt.ExecutionID}
+	values := []*string{&receipt.TenantID, &receipt.RuntimeID, &receipt.Method, &receipt.Path, &receipt.IdempotencyKey, &receipt.BodySHA256, &receipt.ExecutionID}
 	for _, value := range values {
 		if strings.TrimSpace(*value) == "" || strings.TrimSpace(*value) != *value {
 			return dispatchmodel.CallbackReceipt{}, time.Time{}, 0, fmt.Errorf("dispatch callback receipt identity is incomplete")
@@ -215,8 +215,8 @@ func normalizeCallbackClaim(request dispatchmodel.CallbackClaimRequest) (dispatc
 	if len(receipt.IdempotencyKey) > 191 || len(receipt.BodySHA256) != sha256.Size*2 {
 		return dispatchmodel.CallbackReceipt{}, time.Time{}, 0, fmt.Errorf("dispatch callback receipt identity is invalid")
 	}
-	if _, err := principalmodel.NewWorkspaceID(receipt.WorkspaceID); err != nil {
-		return dispatchmodel.CallbackReceipt{}, time.Time{}, 0, fmt.Errorf("dispatch callback workspace is invalid: %w", err)
+	if _, err := principalmodel.NewTenantID(receipt.TenantID); err != nil {
+		return dispatchmodel.CallbackReceipt{}, time.Time{}, 0, fmt.Errorf("dispatch callback tenant is invalid: %w", err)
 	}
 	if receipt.Method != strings.ToUpper(receipt.Method) || !strings.HasPrefix(receipt.Path, "/") || strings.ContainsAny(receipt.Path, "?#") || pathpkg.Clean(receipt.Path) != receipt.Path {
 		return dispatchmodel.CallbackReceipt{}, time.Time{}, 0, fmt.Errorf("dispatch callback request scope is invalid")
@@ -241,14 +241,14 @@ func callbackReceiptLease(receipt dispatchmodel.CallbackReceipt) idempotency.Lea
 }
 
 func callbackOperationID(receipt dispatchmodel.CallbackReceipt) (string, error) {
-	return entityid.Derive("op", "runtime.dispatch-callback", receipt.WorkspaceID, receipt.RuntimeID, receipt.Method, receipt.Path, receipt.IdempotencyKey)
+	return entityid.Derive("op", "runtime.dispatch-callback", receipt.TenantID, receipt.RuntimeID, receipt.Method, receipt.Path, receipt.IdempotencyKey)
 }
 
 func callbackRecord(receipt dispatchmodel.CallbackReceipt) sharedoperation.Record {
 	metadata, _ := json.Marshal(callbackOperationMetadata{RuntimeID: receipt.RuntimeID, Method: receipt.Method, Path: receipt.Path, IdempotencyKey: receipt.IdempotencyKey, ExecutionID: receipt.ExecutionID})
 	result, _ := json.Marshal(callbackOperationResult{DownstreamID: receipt.DownstreamID, DownstreamOwner: receipt.DownstreamOwner, DownstreamStatus: receipt.DownstreamStatus})
 	return sharedoperation.Record{
-		OperationID: receipt.OperationID, WorkspaceID: receipt.WorkspaceID, Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind,
+		OperationID: receipt.OperationID, TenantID: receipt.TenantID, Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind,
 		ActionKey: dispatchCallbackActionKey, ResourceType: "dispatch_callback", ResourceID: receipt.ExecutionID,
 		IdempotencyKey: receipt.OperationID, RequestFingerprint: receipt.BodySHA256, RequestedBy: receipt.RuntimeID,
 		Reason: receipt.Method, Reference: receipt.Path, Status: receipt.Status, StatusURL: "/operations/" + receipt.OperationID,
@@ -260,7 +260,7 @@ func callbackRecord(receipt dispatchmodel.CallbackReceipt) sharedoperation.Recor
 
 func callbackRecordFilter(receipt dispatchmodel.CallbackReceipt) sharedoperation.RecordFilter {
 	operationID, _ := callbackOperationID(receipt)
-	return sharedoperation.RecordFilter{WorkspaceID: strings.TrimSpace(receipt.WorkspaceID), OperationID: operationID, Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind}
+	return sharedoperation.RecordFilter{TenantID: strings.TrimSpace(receipt.TenantID), OperationID: operationID, Owner: dispatchCallbackOwner, Kind: dispatchCallbackKind}
 }
 
 type callbackOperationMetadata struct {
@@ -279,7 +279,7 @@ type callbackOperationResult struct {
 
 func callbackReceipt(record sharedoperation.Record) (dispatchmodel.CallbackReceipt, error) {
 	receipt := dispatchmodel.CallbackReceipt{
-		OperationID: record.OperationID, WorkspaceID: record.WorkspaceID, BodySHA256: record.RequestFingerprint, Status: record.Status,
+		OperationID: record.OperationID, TenantID: record.TenantID, BodySHA256: record.RequestFingerprint, Status: record.Status,
 		LeaseOwner: record.LeaseOwner, LeaseExpiresAt: record.LeaseExpiresAt, FencingToken: record.FencingToken,
 		ExpiresAt: record.ExpiresAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 	}

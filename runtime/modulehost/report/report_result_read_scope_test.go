@@ -37,7 +37,7 @@ func TestReportResultReadScopeIncludesHiddenPredicatesButNotExecutionRevision(t 
 	host := NewReportModuleQueryHost(ReportModuleQueryHostDependencies{Access: p})
 	r := model.ReportSchema{ObjectSQLV1: &model.ReportObjectSQLSchema{SQL: `SELECT s.record_id AS id FROM sale s LIMIT 10`, ResultSchema: []model.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}}
 	var subject model.ReportSubject
-	subject.Principal.WorkspaceID = "workspace"
+	subject.Principal.TenantID = "tenant"
 	subject.Principal.UserID = "user"
 	subject.AccessScopeHash = "revision-one"
 	initial, err := host.ReadReportResultScope(t.Context(), r, subject)

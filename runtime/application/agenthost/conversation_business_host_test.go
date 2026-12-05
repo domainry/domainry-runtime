@@ -33,7 +33,7 @@ type businessPrincipalResolver struct {
 	mu        sync.Mutex
 	principal principalmodel.Principal
 	request   identitysdk.PrincipalResolutionRequest
-	workspace string
+	tenant    string
 	checks    int
 }
 
@@ -42,7 +42,7 @@ func (r *businessPrincipalResolver) Resolve(ctx context.Context, request identit
 	defer r.mu.Unlock()
 	r.checks++
 	r.request = request
-	r.workspace = requestcontext.WorkspaceID(ctx)
+	r.tenant = requestcontext.TenantID(ctx)
 	return agentPrincipalResolution(r.principal), nil
 }
 func (r *businessPrincipalResolver) revoke() {
@@ -78,9 +78,9 @@ func (r *businessReadProbe) ListRecords(ctx context.Context, key string, query r
 
 func newConversationBusinessFixture(t *testing.T, extraObjects ...definitionmodel.ObjectSchema) (*ConversationBusinessHost, *businessPrincipalResolver, *businessReadProbe, agentsdk.ConversationAuthority) {
 	t.Helper()
-	a := agentsdk.ConversationAuthority{Known: true, RuntimeID: "business-runtime", WorkspaceID: "business-workspace", UserID: "operator", RoleKey: "staff"}
+	a := agentsdk.ConversationAuthority{Known: true, RuntimeID: "business-runtime", TenantID: "business-tenant", UserID: "operator", RoleKey: "staff"}
 	attachmentUpload := agentsdk.ConversationAttachmentPermission("attachments_upload")
-	p := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: a.WorkspaceID, UserID: a.UserID, OrgID: "store-a", OrgScopeIDs: []string{"region-a", "store-a"}, SupportOrgID: "support-a", SupportOrgScopeIDs: []string{"support-region", "support-a"}}}, accessfixture.Bundle{
+	p := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: a.TenantID, UserID: a.UserID, OrgID: "store-a", OrgScopeIDs: []string{"region-a", "store-a"}, SupportOrgID: "support-a", SupportOrgScopeIDs: []string{"support-region", "support-a"}}}, accessfixture.Bundle{
 		Key: "staff", Permissions: []string{"customer.read", attachmentUpload.Key, agentsdk.ConversationToolActionPrefix + "business_catalog", agentsdk.ConversationToolActionPrefix + "query_records", agentsdk.ConversationToolActionPrefix + "get_record", agentsdk.ConversationToolActionPrefix + "crm_search_accounts"},
 		DataPolicies: []accessfixture.DataPolicyFixture{
 			{ObjectKey: "customer", Action: "read", Scope: identitysdk.DataScopeOwner, Read: true},
@@ -128,10 +128,10 @@ func newConversationBusinessFixture(t *testing.T, extraObjects ...definitionmode
 		}
 	}
 	repository := recordstore.NewRecordStore(store)
-	for _, row := range []struct{ id, name, owner, workspace string }{
-		{"own-1", "Alpha", a.UserID, a.WorkspaceID}, {"own-2", "Beta", a.UserID, a.WorkspaceID}, {"other-owner", "Hidden", "colleague", a.WorkspaceID}, {"other-workspace", "Hidden workspace", a.UserID, "other-workspace"},
+	for _, row := range []struct{ id, name, owner, tenant string }{
+		{"own-1", "Alpha", a.UserID, a.TenantID}, {"own-2", "Beta", a.UserID, a.TenantID}, {"other-owner", "Hidden", "colleague", a.TenantID}, {"other-tenant", "Hidden tenant", a.UserID, "other-tenant"},
 	} {
-		err := repository.InsertRecord(t.Context(), row.workspace, object, recordmodel.Record{RecordID: row.id, OwnerUserID: row.owner, CreatedAt: "2026-09-10T01:00:00Z", UpdatedAt: "2026-09-10T01:00:00Z", Data: map[string]any{"name": row.name, "amount": int64(9007199254740993), "account": "PRIVATE-ACCOUNT-6789", "secret": "PRIVATE-SECRET"}})
+		err := repository.InsertRecord(t.Context(), row.tenant, object, recordmodel.Record{RecordID: row.id, OwnerUserID: row.owner, CreatedAt: "2026-09-10T01:00:00Z", UpdatedAt: "2026-09-10T01:00:00Z", Data: map[string]any{"name": row.name, "amount": int64(9007199254740993), "account": "PRIVATE-ACCOUNT-6789", "secret": "PRIVATE-SECRET"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func newConversationBusinessFixture(t *testing.T, extraObjects ...definitionmode
 		return out
 	}}), repository: repository, object: object}
 	schema := appschemaapplication.NewApplicationSchemaQueryApplicationService(businessSchemaSnapshot{appschemamodel.ApplicationSchemaSnapshot{Objects: objects}}, nil)
-	host, err := NewConversationBusinessHost(a.RuntimeID, identitysdk.ApplicationScope{WorkspaceID: identitysdk.WorkspaceID(a.WorkspaceID), ApplicationKey: "domainry-runtime"}, resolver, schema, reads)
+	host, err := NewConversationBusinessHost(a.RuntimeID, identitysdk.ApplicationScope{TenantID: identitysdk.TenantID(a.TenantID), ApplicationKey: "domainry-runtime"}, resolver, schema, reads)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,19 +229,19 @@ func TestConversationBusinessRuntimeReadsApplyScopesMaskingAndExactIntegers(t *t
 	if strings.Contains(string(raw), "PRIVATE-") || strings.Contains(string(raw), "secret") {
 		t.Fatal("unreadable or unmasked values returned")
 	}
-	for _, id := range []string{"other-owner", "other-workspace"} {
+	for _, id := range []string{"other-owner", "other-tenant"} {
 		if _, err := host.GetBusinessRecord(t.Context(), agentsdk.ConversationBusinessGet{ObjectKey: "customer", RecordID: id}, a); err == nil {
 			t.Fatal("unauthorized record returned", id)
 		}
 	}
-	for _, change := range []func(*agentsdk.ConversationAuthority){func(v *agentsdk.ConversationAuthority) { v.WorkspaceID = "other" }, func(v *agentsdk.ConversationAuthority) { v.RuntimeID = "other" }, func(v *agentsdk.ConversationAuthority) { v.UserID = "other" }} {
+	for _, change := range []func(*agentsdk.ConversationAuthority){func(v *agentsdk.ConversationAuthority) { v.TenantID = "other" }, func(v *agentsdk.ConversationAuthority) { v.RuntimeID = "other" }, func(v *agentsdk.ConversationAuthority) { v.UserID = "other" }} {
 		bad := a
 		change(&bad)
 		if _, err := host.BusinessCatalog(t.Context(), agentsdk.ConversationBusinessCatalogQuery{}, bad); err == nil {
 			t.Fatal("principal boundary ignored")
 		}
 	}
-	if resolver.workspace != string(host.application.WorkspaceID) {
+	if resolver.tenant != string(host.application.TenantID) {
 		t.Fatal("identity application scope omitted")
 	}
 }
@@ -281,7 +281,7 @@ func TestConversationBusinessCursorTraversesNullsTiesAndSelectedFields(t *testin
 		id   string
 		name any
 	}{{"own-3", "Alpha"}, {"own-4", nil}, {"own-5", nil}, {"own-6", ""}} {
-		if err := reads.repository.InsertRecord(t.Context(), a.WorkspaceID, reads.object, recordmodel.Record{RecordID: item.id, OwnerUserID: a.UserID, CreatedAt: "2026-09-10T01:00:00Z", UpdatedAt: "2026-09-10T01:00:00Z", Data: map[string]any{"name": item.name, "amount": int64(9007199254740993)}}); err != nil {
+		if err := reads.repository.InsertRecord(t.Context(), a.TenantID, reads.object, recordmodel.Record{RecordID: item.id, OwnerUserID: a.UserID, CreatedAt: "2026-09-10T01:00:00Z", UpdatedAt: "2026-09-10T01:00:00Z", Data: map[string]any{"name": item.name, "amount": int64(9007199254740993)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -330,7 +330,7 @@ func TestConversationBusinessRevalidatesCurrentIdentityAndWholeEvidence(t *testi
 	}
 	input, _ := json.Marshal(q)
 	data, _ := json.Marshal(record)
-	e := agentsdk.ConversationBusinessEvidence{Version: 1, Source: host.BusinessSourceIdentity(), ScopeSHA256: conversationBusinessDigest([]string{host.source, a.RuntimeID, a.WorkspaceID, a.UserID}), Operation: "get_record", Input: input, Data: data}
+	e := agentsdk.ConversationBusinessEvidence{Version: 1, Source: host.BusinessSourceIdentity(), ScopeSHA256: conversationBusinessDigest([]string{host.source, a.RuntimeID, a.TenantID, a.UserID}), Operation: "get_record", Input: input, Data: data}
 	if err := host.RevalidateBusiness(t.Context(), e, a); err != nil {
 		t.Fatal(err)
 	}

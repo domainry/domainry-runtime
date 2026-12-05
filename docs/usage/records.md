@@ -1,10 +1,10 @@
 # When should I model a Runtime Object and use CRUD?
 
-Runtime owns ordinary persistence, typed validation, workspace isolation, record identity, ownership, versioning, and CRUD. The project Model declares only business Objects and business fields.
+Runtime owns ordinary persistence, typed validation, tenant isolation, record identity, ownership, versioning, and CRUD. The project Model declares only business Objects and business fields.
 
 ## Problems solved
 
-- Provides governed persistence, validation, relations, closed structured-field semantics, Workspace isolation, and ordinary CRUD without building a project-local data framework.
+- Provides governed persistence, validation, relations, closed structured-field semantics, Tenant isolation, and ordinary CRUD without building a project-local data framework.
 
 ## Business scenarios
 
@@ -12,7 +12,7 @@ Runtime owns ordinary persistence, typed validation, workspace isolation, record
 - Relating one project-owned Object to another while Runtime owns identity, versioning, and audit timestamps.
 - Attaching one file or a bounded file list to a business record with field-level MIME, size, count, scan, authorization, export, and lifecycle rules.
 - Persisting a canonical set of selected values or a bounded JSON integration snapshot without inventing delimiter conventions or database-specific behavior.
-- Enforcing Workspace-scoped composite uniqueness such as “store + external order number” without a check-then-insert race.
+- Enforcing Tenant-scoped composite uniqueness such as “store + external order number” without a check-then-insert race.
 
 ## Use when
 
@@ -21,7 +21,7 @@ Runtime owns ordinary persistence, typed validation, workspace isolation, record
 
 ## Do not use when
 
-- Do not declare Runtime-owned fields such as `id`, `version`, `workspace_id`, `owner_user_id`, `owner_org_id`, `created_at`, or `updated_at`.
+- Do not declare Runtime-owned fields such as `id`, `version`, `tenant_id`, `owner_user_id`, `owner_org_id`, `created_at`, or `updated_at`.
 - Do not use an Object to copy Identity users, organization trees, Inbox items, schedules, or external connections.
 
 ## How to use
@@ -38,9 +38,9 @@ Use `json` only for a bounded opaque object or array whose members do not need R
 
 | Business requirement | Adapt with | Concrete implementation | Wrong adaptation |
 | --- | --- | --- | --- |
-| Staff create, view, edit, and list customer accounts. | Runtime Object CRUD | Declare a `customer` Object with only business fields and enable the required CRUD capabilities; Runtime supplies identity, Workspace, ownership, version, and timestamps. | Building a project repository/controller framework or declaring Runtime system fields. |
+| Staff create, view, edit, and list customer accounts. | Runtime Object CRUD | Declare a `customer` Object with only business fields and enable the required CRUD capabilities; Runtime supplies identity, Tenant, ownership, version, and timestamps. | Building a project repository/controller framework or declaring Runtime system fields. |
 | Every sales order belongs to one customer. | Typed project relation | Add a required `relation` field whose `target` is the declared `customer` Object; grant read/write permissions independently. | Storing an unvalidated customer ID string or relating to an undeclared/module-owned table. |
-| Every order has queryable line items and one store-local external number. | Order root, line-item Object/Relation, and `composite_unique` validation | Relate each line to one order and declare a Workspace-scoped unique tuple over `store` and `external_order_no`; let Runtime reject the losing concurrent create atomically. | Packing lines into opaque JSON or performing a separate “does it exist?” query before create. |
+| Every order has queryable line items and one store-local external number. | Order root, line-item Object/Relation, and `composite_unique` validation | Relate each line to one order and declare a Tenant-scoped unique tuple over `store` and `external_order_no`; let Runtime reject the losing concurrent create atomically. | Packing lines into opaque JSON or performing a separate “does it exist?” query before create. |
 | A contract has one signed PDF and up to five supporting files. | `file` and `file_list` fields | Declare MIME, size, count, and scan policy; upload under the exact Object/field, then persist Runtime's structured references after scan. | Uploading against a `text` field or storing `/uploads/...` strings and trusting the client. |
 | A case has zero or more stable category tags. | `multi_select` field | Declare stable option values and labels plus a bounded `max_items`; compare only canonical complete sets when filtering is required. | Storing comma-separated text, treating `in` as member containment, or adding a database-specific array index. |
 | An inbound webhook snapshot must be retained but not queried by members. | `json` field | Choose object/array shape and byte bound; validate business-critical members in a named Operation before saving the canonical value. | Treating opaque JSON as an unbounded schema escape hatch or assuming portable member-path queries and reports. |
@@ -48,7 +48,7 @@ Use `json` only for a bounded opaque object or array whose members do not need R
 
 ## Example
 
-Product request: “Maintain orders and queryable order lines; within one Workspace, the same store may not reuse an external order number.”
+Product request: “Maintain orders and queryable order lines; within one Tenant, the same store may not reuse an external order number.”
 
 ```json
 {
@@ -91,9 +91,9 @@ Creating `SO-88` for `store-shanghai-01` succeeds once. A concurrent second crea
 
 Every enabled Object capability creates a distinct permission such as `customer.read` or `sales_order.update`. A Role must grant each exact permission with one data scope.
 
-For an Object with `authorization_parent`, reads inherit the declared parent's live read scope. A Business Action that declares a child create effect must first stage an authorized canonical parent mutation in the same unit of work. Runtime binds the child to those exact parent IDs and the current Workspace.
+For an Object with `authorization_parent`, reads inherit the declared parent's live read scope. A Business Action that declares a child create effect must first stage an authorized canonical parent mutation in the same unit of work. Runtime binds the child to those exact parent IDs and the current Tenant.
 
-A newly created child inherits `owner_org_id` from that exact parent plan, including an empty organization for a Workspace-owned parent. The creating actor remains `owner_user_id`, `create_by`, and `update_by`. A declared whole-Action target organization must agree with the parent; before-hooks cannot redirect an already authorized child to another parent or organization. This permits one Action without a single organization target to stage independently authorized shared roots and Case-owned children while preserving each child's organization. Project payloads still cannot supply ownership metadata.
+A newly created child inherits `owner_org_id` from that exact parent plan, including an empty organization for a Tenant-owned parent. The creating actor remains `owner_user_id`, `create_by`, and `update_by`. A declared whole-Action target organization must agree with the parent; before-hooks cannot redirect an already authorized child to another parent or organization. This permits one Action without a single organization target to stage independently authorized shared roots and Case-owned children while preserving each child's organization. Project payloads still cannot supply ownership metadata.
 
 The same parent authority applies to a declared child update when that Action has already staged parent mutations. Runtime uses the exact parent relation predicate for target loading and the final SQL update, preserves explicit denies, and checks the resulting parent binding again after hooks and self effects. The child may have been created by a different service and need not duplicate the parent's organization. A read alone supplies no parent mutation authority; updates without a staged parent continue to require their explicit operation and record scope.
 
@@ -101,6 +101,6 @@ The same parent authority applies to a declared child update when that Action ha
 
 Object JSON must not absorb state machines, Identity relationships, analytical definitions, schedules, or other owners' contracts. Match those requirements to their source owner first.
 
-File fields are intentionally not text-searchable, value-filterable, sortable, unique, or indexed. Null checks are supported; CSV export emits canonical JSON. Downloads resolve immutable `file_id` under the record's Workspace/Object/Field authorization and fail closed unless scan evidence is clean.
+File fields are intentionally not text-searchable, value-filterable, sortable, unique, or indexed. Null checks are supported; CSV export emits canonical JSON. Downloads resolve immutable `file_id` under the record's Tenant/Object/Field authorization and fail closed unless scan evidence is clean.
 
 `multi_select` is a canonical set rather than an ordered list; its only value comparisons are exact-set `eq`/`ne` and candidate-set `in`/`not_in`. `json` is an opaque bounded value with null checks only. Neither type may be unique, indexed, text-searched, sorted, or selected by Report Object SQL. Changing any active field from or to a different type is rejected by schema upgrade planning, including physical-storage-compatible changes such as `text` to `multi_select`.

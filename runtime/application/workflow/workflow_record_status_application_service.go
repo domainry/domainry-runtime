@@ -40,7 +40,7 @@ func (s *WorkflowApplicationService) ReadRecordWorkflow(ctx context.Context, pri
 		if err != nil {
 			return err
 		}
-		record, found, err := s.recordReader.GetWorkflowRecord(ctx, principal.WorkspaceID, object, recordID, principal)
+		record, found, err := s.recordReader.GetWorkflowRecord(ctx, principal.TenantID, object, recordID, principal)
 		if err != nil {
 			return internalError("read Workflow source record", err)
 		}
@@ -54,7 +54,7 @@ func (s *WorkflowApplicationService) ReadRecordWorkflow(ctx context.Context, pri
 	}
 	// Two rows detect ambiguity instead of silently choosing a successful or
 	// failed attempt. The database owns filtering and the bounded lookup.
-	processes, err := s.processRepo.ListProcesses(ctx, principal.WorkspaceID, workflowmodel.WorkflowProcessFilter{WorkflowKey: workflowKey, ObjectKey: objectKey, RecordID: recordID, Limit: 2})
+	processes, err := s.processRepo.ListProcesses(ctx, principal.TenantID, workflowmodel.WorkflowProcessFilter{WorkflowKey: workflowKey, ObjectKey: objectKey, RecordID: recordID, Limit: 2})
 	if err != nil {
 		return RecordWorkflowStatus{}, internalError("read record Workflow status", err)
 	}
@@ -68,7 +68,7 @@ func (s *WorkflowApplicationService) ReadRecordWorkflow(ctx context.Context, pri
 		return RecordWorkflowStatus{}, conflict("backend.workflow.record_status_ambiguous")
 	}
 	p := processes[0]
-	if p.WorkspaceID != principal.WorkspaceID || p.WorkflowKey != workflowKey || p.ObjectKey != objectKey || p.RecordID != recordID {
+	if p.TenantID != principal.TenantID || p.WorkflowKey != workflowKey || p.ObjectKey != objectKey || p.RecordID != recordID {
 		return RecordWorkflowStatus{}, internalError("record Workflow scope mismatch", nil)
 	}
 	if p.ProcessID == "" {

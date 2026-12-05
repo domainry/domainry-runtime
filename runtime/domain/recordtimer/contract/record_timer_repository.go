@@ -18,6 +18,6 @@ type RecordTimerRepository interface {
 	CommitRecordMutationBatch(context.Context, string, []transactionmodel.RecordMutationCommit) error
 }
 
-type RecordTimerWorkspaceRepository interface {
-	ListDueRecordTimerWorkspaces(context.Context, definitionmodel.ObjectSchema, time.Time) ([]string, error)
+type RecordTimerTenantRepository interface {
+	ListDueRecordTimerTenants(context.Context, definitionmodel.ObjectSchema, time.Time) ([]string, error)
 }

@@ -86,8 +86,8 @@ func TestPostgresTableStageErrors(t *testing.T) {
 		{name: "indexes", results: postgresTablePrefix(emptyColumns, emptyPK, inventoryScriptResult{err: errInventoryCatalogTest})},
 		{name: "foreign keys", results: postgresTablePrefix(emptyColumns, emptyPK, emptyIndexes, inventoryScriptResult{err: errInventoryCatalogTest})},
 		{name: "constraints", results: postgresTablePrefix(emptyColumns, emptyPK, emptyIndexes, emptyForeign, inventoryScriptResult{err: errInventoryCatalogTest})},
-		{name: "workspace validation", results: postgresTablePrefix(
-			inventoryRows([]string{"name", "type", "nullable", "default"}, []driver.Value{"workspace_id", "text", "NO", ""}),
+		{name: "tenant validation", results: postgresTablePrefix(
+			inventoryRows([]string{"name", "type", "nullable", "default"}, []driver.Value{"tenant_id", "text", "NO", ""}),
 			emptyPK, emptyIndexes, emptyForeign, inventoryRows([]string{"name", "type"}), inventoryScriptResult{err: errInventoryCatalogTest},
 		)},
 	}
@@ -115,8 +115,8 @@ func TestMySQLTableStageErrors(t *testing.T) {
 		{name: "indexes", results: mysqlTablePrefix(emptyColumns, inventoryScriptResult{err: errInventoryCatalogTest})},
 		{name: "foreign keys", results: mysqlTablePrefix(emptyColumns, emptyIndexes, inventoryScriptResult{err: errInventoryCatalogTest})},
 		{name: "constraints", results: mysqlTablePrefix(emptyColumns, emptyIndexes, emptyForeign, inventoryScriptResult{err: errInventoryCatalogTest})},
-		{name: "workspace validation", results: mysqlTablePrefix(
-			inventoryRows([]string{"name", "type", "nullable", "default", "key"}, []driver.Value{"workspace_id", "varchar(64)", "NO", "", ""}),
+		{name: "tenant validation", results: mysqlTablePrefix(
+			inventoryRows([]string{"name", "type", "nullable", "default", "key"}, []driver.Value{"tenant_id", "varchar(64)", "NO", "", ""}),
 			emptyIndexes, emptyForeign, inventoryRows([]string{"name", "type"}), inventoryScriptResult{err: errInventoryCatalogTest},
 		)},
 	}

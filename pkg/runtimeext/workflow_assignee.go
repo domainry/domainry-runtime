@@ -197,7 +197,7 @@ type AssigneeResolverCapabilities interface {
 }
 
 type AssigneeResolverContext struct {
-	WorkspaceID       string
+	TenantID          string
 	ProcessID         string
 	WorkflowKey       string
 	DefinitionVersion int
@@ -299,7 +299,7 @@ func normalizeAssigneeResolverConfigValue(field AssigneeResolverConfigField, val
 			return nil, false
 		}
 	case AssigneeResolverConfigInteger:
-		current, ok := workspaceBootstrapInteger(value)
+		current, ok := tenantBootstrapInteger(value)
 		return current, ok
 	case AssigneeResolverConfigNumber:
 		if current, ok := value.(json.Number); ok {

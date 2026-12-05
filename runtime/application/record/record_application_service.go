@@ -92,20 +92,20 @@ func (s *RecordApplicationService) ObjectForAction(principal principalmodel.Prin
 
 func recordAuthorizeQuery(principal principalmodel.Principal) error {
 	if !principal.Known {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required"}
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required"}
 	}
-	if _, err := principalmodel.NewWorkspaceQueryScope(principal.WorkspaceID); err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := principalmodel.NewTenantQueryScope(principal.TenantID); err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }
 
 func recordAuthorizeCommand(principal principalmodel.Principal) error {
 	if !principal.Known {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required"}
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required"}
 	}
-	if _, err := principalmodel.NewWorkspaceCommandScope(principal.WorkspaceID); err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := principalmodel.NewTenantCommandScope(principal.TenantID); err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }

@@ -37,7 +37,7 @@ func (a *Runtime) startIntegrationHealthAlertWorker(ctx context.Context) {
 	if !ok || alertBinding.SystemAlerts() == nil || a.notificationBinding.Publisher() == nil {
 		return
 	}
-	if strings.TrimSpace(a.cfg.IdentityWorkspaceID) == "" || strings.TrimSpace(a.cfg.NotificationWorkspaceID) == "" {
+	if strings.TrimSpace(a.cfg.IdentityTenantID) == "" || strings.TrimSpace(a.cfg.NotificationTenantID) == "" {
 		return
 	}
 
@@ -63,11 +63,11 @@ func (a *Runtime) runIntegrationHealthAlertTick(ctx context.Context, monitor int
 	if err != nil {
 		return fmt.Errorf("parse Integration health observed_at: %w", err)
 	}
-	recipients, err := installationAdministratorRecipients(ctx, a.identityProjection, a.cfg.IdentityWorkspaceID, observedAt)
+	recipients, err := installationAdministratorRecipients(ctx, a.identityProjection, a.cfg.IdentityTenantID, observedAt)
 	if err != nil {
 		return err
 	}
-	_, err = publishIntegrationHealthAlertTransitions(ctx, strings.TrimSpace(a.cfg.NotificationWorkspaceID), recipients, conditions, alerts, publisher)
+	_, err = publishIntegrationHealthAlertTransitions(ctx, strings.TrimSpace(a.cfg.NotificationTenantID), recipients, conditions, alerts, publisher)
 	return err
 }
 
@@ -80,12 +80,12 @@ func (a *Runtime) integrationHealthAlertPolicy() deploymentapplication.Integrati
 	}
 }
 
-func installationAdministratorRecipients(ctx context.Context, projection identitysdk.Projection, workspaceID string, observedAt time.Time) ([]string, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
-	if projection == nil || workspaceID == "" {
+func installationAdministratorRecipients(ctx context.Context, projection identitysdk.Projection, tenantID string, observedAt time.Time) ([]string, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if projection == nil || tenantID == "" {
 		return nil, fmt.Errorf("installation administrator projection scope is required")
 	}
-	scoped := requestcontext.WithWorkspaceID(ctx, workspaceID)
+	scoped := requestcontext.WithTenantID(ctx, tenantID)
 	roles, err := projection.ListRoles(scoped, identitysdk.ProjectionQuery{})
 	if err != nil {
 		return nil, fmt.Errorf("list installation roles: %w", err)
@@ -165,8 +165,8 @@ func stringValue(value *string) string {
 	return *value
 }
 
-func publishIntegrationHealthAlertTransitions(ctx context.Context, workspaceID string, recipients []string, conditions []deploymentapplication.IntegrationHealthCondition, alerts notificationsdk.SystemAlerts, publisher notificationsdk.Publisher) (int, error) {
-	if strings.TrimSpace(workspaceID) == "" || alerts == nil || publisher == nil {
+func publishIntegrationHealthAlertTransitions(ctx context.Context, tenantID string, recipients []string, conditions []deploymentapplication.IntegrationHealthCondition, alerts notificationsdk.SystemAlerts, publisher notificationsdk.Publisher) (int, error) {
+	if strings.TrimSpace(tenantID) == "" || alerts == nil || publisher == nil {
 		return 0, fmt.Errorf("Integration health alert publication ports are required")
 	}
 	published := 0
@@ -174,7 +174,7 @@ func publishIntegrationHealthAlertTransitions(ctx context.Context, workspaceID s
 		groupKey := integrationHealthAlertGroupPrefix + condition.Key
 		for _, recipient := range recipients {
 			recipient = strings.TrimSpace(recipient)
-			group, found, err := alerts.GetAlertGroup(ctx, workspaceID, recipient, groupKey)
+			group, found, err := alerts.GetAlertGroup(ctx, tenantID, recipient, groupKey)
 			if err != nil {
 				return published, fmt.Errorf("read Integration health alert group %s for %s: %w", condition.Key, recipient, err)
 			}
@@ -188,7 +188,7 @@ func publishIntegrationHealthAlertTransitions(ctx context.Context, workspaceID s
 			if found {
 				lastEventID = group.LastEventID
 			}
-			intent := integrationHealthTransitionIntent(workspaceID, recipient, condition, groupKey, lastEventID)
+			intent := integrationHealthTransitionIntent(tenantID, recipient, condition, groupKey, lastEventID)
 			if _, _, err := publisher.PublishIntent(ctx, intent); err != nil {
 				return published, fmt.Errorf("publish Integration health alert transition %s for %s: %w", condition.Key, recipient, err)
 			}
@@ -205,16 +205,16 @@ func integrationHealthAlertStateMatches(found bool, current string, firing bool)
 	return !found || current == notificationcontract.NotificationAlertResolved
 }
 
-func integrationHealthTransitionIntent(workspaceID, recipient string, condition deploymentapplication.IntegrationHealthCondition, groupKey, lastEventID string) notificationcontract.NotificationIntent {
+func integrationHealthTransitionIntent(tenantID, recipient string, condition deploymentapplication.IntegrationHealthCondition, groupKey, lastEventID string) notificationcontract.NotificationIntent {
 	state, eventType := notificationcontract.NotificationAlertResolved, "integration.health.recovered"
 	if condition.Firing {
 		state, eventType = notificationcontract.NotificationAlertFiring, "integration.health.degraded"
 	}
-	seed := strings.Join([]string{workspaceID, recipient, groupKey, state, lastEventID}, "\x00")
+	seed := strings.Join([]string{tenantID, recipient, groupKey, state, lastEventID}, "\x00")
 	digest := sha256.Sum256([]byte(seed))
 	eventID := "integration-health-" + hex.EncodeToString(digest[:])
 	return notificationcontract.NotificationIntent{
-		WorkspaceID: workspaceID, SourceEventID: eventID, EventType: eventType,
+		TenantID: tenantID, SourceEventID: eventID, EventType: eventType,
 		RecipientUserIDs: []string{recipient}, SubjectType: "integration_health", SubjectID: condition.Key, SubjectVersion: condition.ObservedAt,
 		GroupKey: groupKey, DedupeKey: eventID, AlertState: state, OccurredAt: condition.ObservedAt,
 		Variables: map[string]any{

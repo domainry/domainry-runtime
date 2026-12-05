@@ -56,7 +56,7 @@ func projectRecordCursorRequired(sorts []recordmodel.RecordSortRule) bool {
 
 func projectRecordCursorScope(runtimeID string, principal principalmodel.Principal) string {
 	return projectRecordCursorDigest([]string{
-		strings.TrimSpace(runtimeID), principal.WorkspaceID, principal.UserID,
+		strings.TrimSpace(runtimeID), principal.TenantID, principal.UserID,
 		principal.RoleKey, principal.EffectiveAuthorizationRevision(),
 	})
 }

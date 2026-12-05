@@ -33,8 +33,8 @@ func TestRuleServiceTriggerTargetStopsBeforeContextInitialization(t *testing.T) 
 	service := NewAutomationRuleApplicationService(repository, nil, nil)
 	trace, err := service.Execute(WithSimulation(t.Context(), "trigger"), RuleExecutionRequest{
 		Rule:  automationmodel.AutomationRuleSchema{Key: "notify", ObjectKey: "order", Trigger: automationmodel.AutomationTriggerSchema{Operation: "create"}},
-		Phase: "after", Record: &recordmodel.Record{RecordID: "order-1", UpdatedAt: "version-1"}, Candidate: map[string]any{"status": "draft"}, WorkspaceID: "workspace-1",
-		Principal:  principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}},
+		Phase: "after", Record: &recordmodel.Record{RecordID: "order-1", UpdatedAt: "version-1"}, Candidate: map[string]any{"status": "draft"}, TenantID: "tenant-1",
+		Principal:  principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}},
 		Initialize: func() { initialized = true },
 	})
 	if err != nil || initialized || len(trace.NodeTraces) != 1 || trace.NodeTraces[0].NodeID != "trigger" {
@@ -53,8 +53,8 @@ func TestRuleServiceStoresInstructionAliasAndTerminalTrace(t *testing.T) {
 		Instructions: []automationmodel.AutomationInstructionSchema{{Key: "send", Type: "emit_event", ResultAlias: "notification"}},
 	}
 	trace, err := NewAutomationRuleApplicationService(repository, nil, nil).Execute(t.Context(), RuleExecutionRequest{
-		Rule: rule, Phase: "before", Candidate: map[string]any{}, WorkspaceID: "workspace-1",
-		Principal:      principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}},
+		Rule: rule, Phase: "before", Candidate: map[string]any{}, TenantID: "tenant-1",
+		Principal:      principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}},
 		MatchCondition: func(automationmodel.AutomationConditionClause) bool { return true },
 		ExecuteInstruction: func(context.Context, automationmodel.AutomationInstructionSchema) (automationmodel.AutomationInstructionResult, error) {
 			return automationmodel.AutomationInstructionResult{Key: "send", Type: "emit_event", Status: "success", Data: map[string]any{"sent": true}}, nil
@@ -77,8 +77,8 @@ func TestRuleServiceBeforeRecordEmptyAliasAndActionTarget(t *testing.T) {
 	repository := &executionRepositoryStub{}
 	rule := automationmodel.AutomationRuleSchema{Key: "rule", ObjectKey: "order", Trigger: automationmodel.AutomationTriggerSchema{Operation: "update"}, Instructions: []automationmodel.AutomationInstructionSchema{{Key: "send", Type: "emit_event"}}}
 	request := RuleExecutionRequest{
-		Rule: rule, Phase: "before", Record: &recordmodel.Record{RecordID: "order-1"}, Candidate: map[string]any{}, WorkspaceID: "workspace-1",
-		Principal:      principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}},
+		Rule: rule, Phase: "before", Record: &recordmodel.Record{RecordID: "order-1"}, Candidate: map[string]any{}, TenantID: "tenant-1",
+		Principal:      principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}},
 		MatchCondition: func(automationmodel.AutomationConditionClause) bool { return true },
 		ExecuteInstruction: func(context.Context, automationmodel.AutomationInstructionSchema) (automationmodel.AutomationInstructionResult, error) {
 			return automationmodel.AutomationInstructionResult{Status: "success"}, nil

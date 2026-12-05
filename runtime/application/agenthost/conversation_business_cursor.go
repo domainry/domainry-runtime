@@ -31,7 +31,7 @@ func businessCursorQuery(q agentsdk.ConversationBusinessQuery, relationScope ...
 	return conversationBusinessDigest(q)
 }
 func (h *ConversationBusinessHost) cursorScope(a agentsdk.ConversationAuthority) string {
-	return conversationBusinessDigest([]string{h.source, a.RuntimeID, a.WorkspaceID, a.UserID})
+	return conversationBusinessDigest([]string{h.source, a.RuntimeID, a.TenantID, a.UserID})
 }
 func (h *ConversationBusinessHost) decodeCursor(q agentsdk.ConversationBusinessQuery, a agentsdk.ConversationAuthority, sort []recordmodel.RecordSortRule, relationScope ...string) (conversationBusinessCursor, error) {
 	var cursor conversationBusinessCursor

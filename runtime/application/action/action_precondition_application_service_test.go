@@ -14,7 +14,7 @@ import (
 )
 
 func TestActionPreconditionApplicationChecksGenericAndPipelineRules(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	service := NewActionPreconditionApplicationService(ActionPreconditionDependencies{})
 	if err := service.Check(t.Context(), definitionmodel.ActionSchema{Preconditions: []string{"amount > 0"}}, recordmodel.Record{Data: map[string]any{"amount": 0}}, principal); apperror.CodeOf(err) != "backend.action.precondition_failed" {
 		t.Fatalf("generic error=%v", err)

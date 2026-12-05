@@ -36,7 +36,7 @@ func (value ActionTargetOrganizationCapability) Valid() bool {
 }
 
 // TargetOrganization is intentionally opaque. Identity owns its hierarchy,
-// names, status and Workspace membership; handlers only receive its stable ID.
+// names, status and Tenant membership; handlers only receive its stable ID.
 type TargetOrganization struct {
 	ID string
 }

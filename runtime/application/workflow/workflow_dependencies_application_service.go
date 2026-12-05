@@ -49,7 +49,7 @@ type WorkflowDependencies struct {
 
 type WorkflowAgentTaskPreparation struct {
 	RunID                  string
-	WorkspaceID            string
+	TenantID               string
 	ProcessID              string
 	NodeInstanceID         string
 	NodeID                 string
@@ -96,14 +96,14 @@ type WorkflowRecordReader interface {
 }
 
 type WorkflowWaitTimerRequest struct {
-	WorkspaceID string
-	ProcessID   string
-	NodeID      string
-	ObjectKey   string
-	RecordID    string
-	Contract    definitionmodel.WorkflowTimerNodeContract
-	Variables   map[string]any
-	CreatedAt   time.Time
+	TenantID  string
+	ProcessID string
+	NodeID    string
+	ObjectKey string
+	RecordID  string
+	Contract  definitionmodel.WorkflowTimerNodeContract
+	Variables map[string]any
+	CreatedAt time.Time
 }
 
 type WorkflowWaitTimerService interface {
@@ -111,13 +111,13 @@ type WorkflowWaitTimerService interface {
 }
 
 type WorkflowApprovalDeadlineTimerRequest struct {
-	WorkspaceID string
-	ProcessID   string
-	NodeID      string
-	TaskID      string
-	Phase       string
-	DueAt       time.Time
-	CreatedAt   time.Time
+	TenantID  string
+	ProcessID string
+	NodeID    string
+	TaskID    string
+	Phase     string
+	DueAt     time.Time
+	CreatedAt time.Time
 }
 
 type WorkflowApprovalDeadlineTimerService interface {

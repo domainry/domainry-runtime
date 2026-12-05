@@ -28,7 +28,7 @@ func (s *UploadAccessApplicationService) authorizeRecordDownload(ctx context.Con
 	if s.subjects != nil {
 		// Editable file URLs cannot claim another subject's upload. Trusted
 		// promotion/sharing uses Action tickets with exact record authorization.
-		if err := s.subjects.Authorize(ctx, principal.WorkspaceID, record.OwnerUserID, filename); err != nil {
+		if err := s.subjects.Authorize(ctx, principal.TenantID, record.OwnerUserID, filename); err != nil {
 			return s.denyDownload(ctx, objectKey, fieldKey, recordID, filename, principal, "File upload subject does not own the record", "upload_subject", apperror.KindForbidden, "backend.upload.permission_denied")
 		}
 	}

@@ -15,7 +15,7 @@ type ConversationBusinessSharedResultReader interface {
 }
 
 func (h *ConversationBusinessHost) AuthorizeSharedReportResultRead(ctx context.Context, in model.ReportQueryResultAuthorization, a, producer agent.ConversationAuthority) error {
-	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.WorkspaceID != a.WorkspaceID {
+	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.TenantID != a.TenantID {
 		return conversationBusinessError("forbidden")
 	}
 	reader, err := h.reportPrincipal(ctx, a)
@@ -34,7 +34,7 @@ func (h *ConversationBusinessHost) AuthorizeSharedReportResultRead(ctx context.C
 }
 
 func (h *ConversationBusinessHost) AuthorizeSharedReportCatalogRead(ctx context.Context, in model.ReportCatalogReadAuthorization, a, producer agent.ConversationAuthority) error {
-	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.WorkspaceID != a.WorkspaceID {
+	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.TenantID != a.TenantID {
 		return conversationBusinessError("forbidden")
 	}
 	reader, err := h.reportPrincipal(ctx, a)
@@ -53,7 +53,7 @@ func (h *ConversationBusinessHost) AuthorizeSharedReportCatalogRead(ctx context.
 }
 
 func (h *ConversationBusinessHost) AuthorizeSharedAnalysisResultRead(ctx context.Context, in model.AnalysisResultAuthorization, a, producer agent.ConversationAuthority) error {
-	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.WorkspaceID != a.WorkspaceID {
+	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.TenantID != a.TenantID {
 		return conversationBusinessError("forbidden")
 	}
 	reader, err := h.reportPrincipal(ctx, a)
@@ -72,7 +72,7 @@ func (h *ConversationBusinessHost) AuthorizeSharedAnalysisResultRead(ctx context
 }
 
 func (h *ConversationBusinessHost) AuthorizeSharedAnalysisCatalogRead(ctx context.Context, in model.AnalysisCatalogReadAuthorization, a, producer agent.ConversationAuthority) error {
-	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.WorkspaceID != a.WorkspaceID {
+	if !producer.Known || producer.RuntimeID != a.RuntimeID || producer.TenantID != a.TenantID {
 		return conversationBusinessError("forbidden")
 	}
 	reader, err := h.reportPrincipal(ctx, a)

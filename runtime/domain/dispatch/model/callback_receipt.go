@@ -12,7 +12,7 @@ const CallbackExecutionUseCase = "dispatch.callback.execute"
 // business state remains owned by the target module or Integration delivery.
 type CallbackReceipt struct {
 	OperationID      string
-	WorkspaceID      string
+	TenantID         string
 	RuntimeID        string
 	Method           string
 	Path             string
@@ -44,7 +44,7 @@ type CallbackClaimResult struct {
 }
 
 type CallbackHeartbeat struct {
-	WorkspaceID  string
+	TenantID     string
 	OperationID  string
 	LeaseOwner   string
 	FencingToken int64
@@ -53,7 +53,7 @@ type CallbackHeartbeat struct {
 }
 
 type CallbackCompletion struct {
-	WorkspaceID      string
+	TenantID         string
 	OperationID      string
 	DownstreamID     string
 	DownstreamOwner  string
@@ -65,7 +65,7 @@ type CallbackCompletion struct {
 }
 
 type CallbackFailure struct {
-	WorkspaceID  string
+	TenantID     string
 	OperationID  string
 	LeaseOwner   string
 	FencingToken int64

@@ -15,12 +15,12 @@ must be a declared `file` or `file_list` with scanning required. A grant for
 the semantic Action is sufficient; ordinary direct Object create/update
 permissions are not needed and are not added by this feature.
 
-Runtime supplies Workspace, uploader and Action execution identity. Missing or
-mismatched Workspace identity is rejected; there is no default or fallback.
+Runtime supplies Tenant, uploader and Action execution identity. Missing or
+mismatched Tenant identity is rejected; there is no default or fallback.
 The two strict-denial conditions in `uploaded_file_capability_service.go` are
-explicitly reviewed in the workspace-fallback candidate inventory. That
+explicitly reviewed in the tenant-fallback candidate inventory. That
 inventory also flags lines where another empty identifier is tested alongside
-the exact Workspace comparison; both conditions return a forbidden error.
+the exact Tenant comparison; both conditions return a forbidden error.
 
 Object field policies keep the 5 MiB default. An explicit `max_size_bytes` may
 raise a particular field's limit, bounded at 128 MiB; for example Vesper can
@@ -43,13 +43,13 @@ and hard-coded target Object/field. Runtime additionally namespaces that key by
 the current Action execution and uploader. The staged bytes must exactly match
 the supplied size and SHA-256 before any artifact is registered. Different
 content under one identity conflicts; a retry cannot reset clean or quarantined
-evidence. No filesystem path or caller-supplied Workspace is accepted.
+evidence. No filesystem path or caller-supplied Tenant is accepted.
 
 Successful ingestion normally returns `pending` with no scan receipt. The
 existing Lifecycle pending queue, configured BlobStore, FileScanner and
 FileScanProcessor remain the only source of a clean/quarantined/failed verdict.
 Scanner outages keep the file pending for the normal retry path. Inspection
-requires the exact uploader, Workspace, Object and field before it returns any
+requires the exact uploader, Tenant, Object and field before it returns any
 evidence. A clean inspection includes the canonical identity and signed scan
 receipt needed by existing Runtime Record file validation.
 
@@ -75,6 +75,6 @@ protected download without exposing its Integration credential to the browser.
 Tests cover native stream exclusion from JSON, exact Action/Object grants,
 pending-before-scan, clean Record references, EICAR/executable quarantine,
 transient scanner failure, immutable retry, forged hash/size, MIME/size policy,
-and cross-uploader/Workspace/field inspection denial. The explicit field limit
+and cross-uploader/Tenant/field inspection denial. The explicit field limit
 is tested above the unchanged 5 MiB default. These framework checks do not claim
 that any downstream product's customer attachment journey is already complete.

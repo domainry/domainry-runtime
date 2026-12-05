@@ -153,11 +153,11 @@ func TestAgentExecutionIdentityFailsClosedOnRevocationAndRotation(t *testing.T) 
 		{name: "revoked role", mutate: func() {
 			directory.principals["operator:operator"] = principalmodel.Principal{Principal: identitysdk.Principal{Known: false}}
 		}, req: AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}}, code: "agent.authorization.execution_principal_inactive"},
-		{name: "workspace removed", mutate: func() {
+		{name: "tenant removed", mutate: func() {
 			value := directory.principals["operator:operator"]
-			value.WorkspaceID = "other"
+			value.TenantID = "other"
 			directory.principals["operator:operator"] = value
-		}, req: AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}}, code: "agent.authorization.workspace_removed"},
+		}, req: AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}}, code: "agent.authorization.tenant_removed"},
 		{name: "service disabled", mutate: func() { schema.full.AgentServicePrincipals[0].Enabled = false }, req: AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityService, PrincipalKey: "customer_service"}}, code: "agent.authorization.service_principal_disabled"},
 		{name: "rotation stale", mutate: func() {}, req: AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityService, PrincipalKey: "customer_service"}, ExpectedRotationVersion: 2}, code: "agent.authorization.service_rotation_stale"},
 		{name: "unknown mode", mutate: func() {}, req: AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: "root"}}, code: "agent.authorization.identity_mode_denied"},
@@ -223,7 +223,7 @@ func TestAgentTaskAuthorizationIntersectsEveryCapabilityLayer(t *testing.T) {
 func TestGlobalAgentContextUsesTrustedCurrentRouteAndPrincipal(t *testing.T) {
 	service, initiator, _, _ := agentAuthorizationFixture()
 	request := GlobalAgentContextRequest{
-		Principal: initiator, EntrypointKey: "assistant.global", RouteKey: "workspace.customer", ObjectKey: "customer",
+		Principal: initiator, EntrypointKey: "assistant.global", RouteKey: "tenant.customer", ObjectKey: "customer",
 		RecordID: "customer-1", SelectedRecordIDs: []string{"customer-2", "customer-2"}, Locale: "zh-CN", Timezone: "Asia/Shanghai",
 		AvailableOperationIDs: []string{"task:customer.review", "action:customer.update", "action:invoice.pay", "workflow:missing"},
 	}
@@ -272,9 +272,9 @@ func TestGlobalAgentContextUsesTrustedCurrentRouteAndPrincipal(t *testing.T) {
 func TestAgentExecutionIdentityBoundaryMatrix(t *testing.T) {
 	service, initiator, schema, directory := agentAuthorizationFixture()
 	for name, candidate := range map[string]principalmodel.Principal{
-		"invalid workspace": principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: ""}},
-		"unknown":           principalmodel.Principal{Principal: identitysdk.Principal{UserID: "operator", WorkspaceID: "workspace-1"}},
-		"empty user":        principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}},
+		"invalid tenant": principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: ""}},
+		"unknown":        principalmodel.Principal{Principal: identitysdk.Principal{UserID: "operator", TenantID: "tenant-1"}},
+		"empty user":     principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}},
 	} {
 		if _, _, err := service.ResolveExecutionIdentity(t.Context(), AgentExecutionIdentityRequest{Initiator: candidate, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}}); apperror.CodeOf(err) != "agent.authorization.initiator_inactive" {
 			t.Fatalf("%s=%v", name, err)
@@ -300,14 +300,14 @@ func TestAgentExecutionIdentityBoundaryMatrix(t *testing.T) {
 		t.Fatalf("service directory=%v", err)
 	}
 	directory.err = nil
-	for name, workspace := range map[string]string{"invalid": "", "mismatch": "other"} {
+	for name, tenant := range map[string]string{"invalid": "", "mismatch": "other"} {
 		value := directory.principals["operator:operator"]
-		value.WorkspaceID = workspace
+		value.TenantID = tenant
 		directory.principals["operator:operator"] = value
-		if _, _, err := service.ResolveExecutionIdentity(t.Context(), AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}}); apperror.CodeOf(err) != "agent.authorization.workspace_removed" {
-			t.Fatalf("execution workspace %s=%v", name, err)
+		if _, _, err := service.ResolveExecutionIdentity(t.Context(), AgentExecutionIdentityRequest{Initiator: initiator, Identity: agentsdk.AgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}}); apperror.CodeOf(err) != "agent.authorization.tenant_removed" {
+			t.Fatalf("execution tenant %s=%v", name, err)
 		}
-		value.WorkspaceID = initiator.WorkspaceID
+		value.TenantID = initiator.TenantID
 		directory.principals["operator:operator"] = value
 	}
 }
@@ -380,7 +380,7 @@ func TestAgentTaskAuthorizationBoundaryMatrix(t *testing.T) {
 
 func TestGlobalAgentContextBoundaryMatrix(t *testing.T) {
 	base := func(initiator principalmodel.Principal) GlobalAgentContextRequest {
-		return GlobalAgentContextRequest{Principal: initiator, EntrypointKey: "assistant.global", RouteKey: "workspace.customer", ObjectKey: "customer"}
+		return GlobalAgentContextRequest{Principal: initiator, EntrypointKey: "assistant.global", RouteKey: "tenant.customer", ObjectKey: "customer"}
 	}
 	for name, test := range map[string]struct {
 		mutate func(*AgentAuthorizationApplicationService, *agentSchemaProviderStub, *GlobalAgentContextRequest)
@@ -473,7 +473,7 @@ func TestAgentAuthorizationLookupAndCollectionHelpers(t *testing.T) {
 	if _, found := findAgentEntrypoint([]agentsdk.AgentEntrypointAssignment{{Key: "other"}}, "x"); found {
 		t.Fatal("mismatched entrypoint found")
 	}
-	if !agentRouteAllowed([]string{"exact"}, "exact") || !agentRouteAllowed([]string{"workspace.*"}, "workspace.customer") || agentRouteAllowed([]string{"workspace.*"}, "admin.root") || agentRouteAllowed([]string{"other"}, "missing") {
+	if !agentRouteAllowed([]string{"exact"}, "exact") || !agentRouteAllowed([]string{"tenant.*"}, "tenant.customer") || agentRouteAllowed([]string{"tenant.*"}, "admin.root") || agentRouteAllowed([]string{"other"}, "missing") {
 		t.Fatal("route matching")
 	}
 	if agentSubset([]string{"x"}, nil) || !agentSubset(nil, nil) {
@@ -498,7 +498,7 @@ func TestAgentAuthorizationLookupAndCollectionHelpers(t *testing.T) {
 
 func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 	service, initiator, _, directory := agentAuthorizationFixture()
-	stored, err := service.ResolveGlobalContext(t.Context(), GlobalAgentContextRequest{Principal: initiator, EntrypointKey: "assistant.global", RouteKey: "workspace.customer", ObjectKey: "customer"})
+	stored, err := service.ResolveGlobalContext(t.Context(), GlobalAgentContextRequest{Principal: initiator, EntrypointKey: "assistant.global", RouteKey: "tenant.customer", ObjectKey: "customer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,21 +522,21 @@ func TestAgentInteractiveAuthorizationBoundaryMatrix(t *testing.T) {
 		t.Fatalf("principal error=%v", err)
 	}
 	directory.err = nil
-	for name, workspace := range map[string]string{"unknown": initiator.WorkspaceID, "workspace": "other"} {
+	for name, tenant := range map[string]string{"unknown": initiator.TenantID, "tenant": "other"} {
 		value := directory.principals["operator:operator"]
-		value.WorkspaceID = workspace
+		value.TenantID = tenant
 		if name == "unknown" {
 			value.Known = false
 		}
 		directory.principals["operator:operator"] = value
 		want := "agent.authorization.execution_principal_inactive"
-		if name == "workspace" {
-			want = "agent.authorization.workspace_removed"
+		if name == "tenant" {
+			want = "agent.authorization.tenant_removed"
 		}
 		if _, err := service.AuthorizeInteractive(t.Context(), stored, initiator); apperror.CodeOf(err) != want {
 			t.Fatalf("live %s=%v", name, err)
 		}
-		value.Known, value.WorkspaceID = true, initiator.WorkspaceID
+		value.Known, value.TenantID = true, initiator.TenantID
 		directory.principals["operator:operator"] = value
 	}
 	for name, test := range map[string]struct {
@@ -649,13 +649,13 @@ func TestAgentInteractiveAuthorizationDetectsMidRequestIdentityAndSchemaChanges(
 	}{
 		{"directory error", principalmodel.Principal{}, errors.New("second lookup"), ""},
 		{"inactive", principalmodel.Principal{}, nil, "agent.authorization.execution_principal_inactive"},
-		{"workspace", accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "other"}}, accessfixture.Bundle{Key: "operator"}), nil, "agent.authorization.execution_principal_inactive"},
+		{"tenant", accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "other"}}, accessfixture.Bundle{Key: "operator"}), nil, "agent.authorization.execution_principal_inactive"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, initiator, schema, directory := agentAuthorizationFixture()
 			sequence := &sequencedAgentPrincipalResolver{base: directory, second: test.second, secondErr: test.err}
 			service := NewAgentAuthorizationApplicationService(AgentAuthorizationDependencies{Principals: sequence, Schema: schema, Records: agentRecordVisibilityStub{denied: map[string]bool{}}})
-			stored := agentsdk.GlobalContext{EntrypointKey: "assistant.global", AgentKey: "customer_agent", RouteKey: "workspace.customer", ObjectKey: "customer"}
+			stored := agentsdk.GlobalContext{EntrypointKey: "assistant.global", AgentKey: "customer_agent", RouteKey: "tenant.customer", ObjectKey: "customer"}
 			_, err := service.AuthorizeInteractive(t.Context(), stored, initiator)
 			if test.err != nil && !errors.Is(err, test.err) {
 				t.Fatalf("err=%v", err)
@@ -675,7 +675,7 @@ func TestAgentInteractiveAuthorizationDetectsMidRequestIdentityAndSchemaChanges(
 			second.AgentEntrypoints = append([]agentsdk.AgentEntrypointAssignment(nil), schema.full.AgentEntrypoints...)
 			mutate(&second)
 			service := NewAgentAuthorizationApplicationService(AgentAuthorizationDependencies{Principals: directory, Schema: &sequencedAgentSchemaProvider{base: schema, secondFull: second}, Records: agentRecordVisibilityStub{denied: map[string]bool{}}})
-			stored := agentsdk.GlobalContext{EntrypointKey: "assistant.global", AgentKey: "customer_agent", RouteKey: "workspace.customer", ObjectKey: "customer"}
+			stored := agentsdk.GlobalContext{EntrypointKey: "assistant.global", AgentKey: "customer_agent", RouteKey: "tenant.customer", ObjectKey: "customer"}
 			if _, err := service.AuthorizeInteractive(t.Context(), stored, initiator); apperror.CodeOf(err) != "agent.authorization.entrypoint_denied" {
 				t.Fatalf("err=%v", err)
 			}
@@ -686,14 +686,14 @@ func TestAgentInteractiveAuthorizationDetectsMidRequestIdentityAndSchemaChanges(
 func agentAuthorizationFixture() (*AgentAuthorizationApplicationService, principalmodel.Principal, *agentSchemaProviderStub, *agentPrincipalResolverStub) {
 	operatorRole := accessfixture.Bundle{Key: "operator", Permissions: []string{"customer.read", "customer.update"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer", Scope: "owner", Read: true, Write: true}}}
 	serviceRole := accessfixture.Bundle{Key: "agent_service", Permissions: []string{"customer.read"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer", Scope: "owner", Read: true}}}
-	initiator := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "workspace-1", AuthorizationRevision: "operator-rev-1"}, RequestID: "request-1"}, operatorRole)
+	initiator := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "tenant-1", AuthorizationRevision: "operator-rev-1"}, RequestID: "request-1"}, operatorRole)
 	initiator.AuthorizationRevision = "operator-rev-1"
 	fresh := initiator
 	fresh.AuthorizationRevision = "operator-rev-2"
-	servicePrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "agent_customer", WorkspaceID: "workspace-1", AuthorizationRevision: "service-rev-2"}}, serviceRole)
+	servicePrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "agent_customer", TenantID: "tenant-1", AuthorizationRevision: "service-rev-2"}}, serviceRole)
 	directory := &agentPrincipalResolverStub{principals: map[string]principalmodel.Principal{"operator:operator": fresh, "agent_customer:agent_service": servicePrincipal}}
 	task := agentsdk.AgentTaskDefinition{ContractVersion: agentsdk.AgentTaskContractVersion, Key: "customer.review", Version: "1.0.0", AgentKey: "customer_agent", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"reference": map[string]any{"type": "string"}}, "required": []any{"reference"}, "additionalProperties": false}, AllowedObjects: []string{"customer"}, AllowedActions: []string{"customer.update"}, AllowedOutcomes: []string{"success", "manual_review", "error"}, SideEffectMode: agentsdk.AgentTaskSideEffectActionAllowed, Enabled: true}
-	entrypoint := agentsdk.AgentEntrypointAssignment{ContractVersion: agentsdk.AgentEntrypointContractVersion, Key: "assistant.global", AgentKey: "customer_agent", RequiredPermissions: []string{"customer.read"}, RoutePatterns: []string{"workspace.*"}, AllowedTaskKeys: []string{"customer.review"}, AllowedWorkflowKeys: []string{"customer.flow"}, Enabled: true, ContextContract: agentsdk.GlobalAgentContextContract{ContractVersion: agentsdk.GlobalAgentContextContractVersion, MaxSelectedRecord: 20, MaxContextBytes: 65536}, RoutingContract: agentsdk.AgentRoutingContract{ContractVersion: agentsdk.AgentRoutingContractVersion, AllowedRouteTypes: []string{agentsdk.AgentRouteTask, agentsdk.AgentRouteWorkflow}}}
+	entrypoint := agentsdk.AgentEntrypointAssignment{ContractVersion: agentsdk.AgentEntrypointContractVersion, Key: "assistant.global", AgentKey: "customer_agent", RequiredPermissions: []string{"customer.read"}, RoutePatterns: []string{"tenant.*"}, AllowedTaskKeys: []string{"customer.review"}, AllowedWorkflowKeys: []string{"customer.flow"}, Enabled: true, ContextContract: agentsdk.GlobalAgentContextContract{ContractVersion: agentsdk.GlobalAgentContextContractVersion, MaxSelectedRecord: 20, MaxContextBytes: 65536}, RoutingContract: agentsdk.AgentRoutingContract{ContractVersion: agentsdk.AgentRoutingContractVersion, AllowedRouteTypes: []string{agentsdk.AgentRouteTask, agentsdk.AgentRouteWorkflow}}}
 	full := appschemamodel.ApplicationSchemaSnapshot{
 		SchemaHash: "schema-full", Objects: []definitionmodel.ObjectSchema{{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name"}, {Key: "secret"}}}, {Key: "invoice"}},
 		Actions:   []definitionmodel.ActionSchema{{Key: "customer.update", ObjectKey: "customer", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "amount", Type: "integer", Required: true}}}, {Key: "invoice.pay", ObjectKey: "invoice"}},

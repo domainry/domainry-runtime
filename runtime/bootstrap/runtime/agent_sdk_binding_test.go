@@ -104,7 +104,7 @@ func TestOpenAgentBindingUsesModuleFactoryAndValidatesDescriptor(t *testing.T) {
 	if err != nil || opened != binding || factory.runtimeID != "runtime" {
 		t.Fatalf("opened=%#v runtime=%q err=%v", opened, factory.runtimeID, err)
 	}
-	result, err := opened.TaskRunner().Start(t.Context(), agentsdk.TaskRequest{TaskRunID: "task", WorkspaceID: "workspace", Task: agentsdk.AgentTaskDefinition{Key: "review", Version: "1", Instruction: "review"}, IdempotencyKey: "key"})
+	result, err := opened.TaskRunner().Start(t.Context(), agentsdk.TaskRequest{TaskRunID: "task", TenantID: "tenant", Task: agentsdk.AgentTaskDefinition{Key: "review", Version: "1", Instruction: "review"}, IdempotencyKey: "key"})
 	if err != nil || result.ExternalRunID != "provider" || runner.request.TaskRunID != "task" {
 		t.Fatalf("result=%+v request=%+v err=%v", result, runner.request, err)
 	}

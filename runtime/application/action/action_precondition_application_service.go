@@ -35,7 +35,7 @@ func (s *ActionPreconditionApplicationService) Check(ctx context.Context, action
 		if stageID == "" || s.dependencies.PipelineStage == nil {
 			return actionpolicy.ActionPreconditionFailedError()
 		}
-		stage, err := s.dependencies.PipelineStage(ctx, principal.WorkspaceID, stageID)
+		stage, err := s.dependencies.PipelineStage(ctx, principal.TenantID, stageID)
 		if err != nil {
 			return err
 		}

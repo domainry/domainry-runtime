@@ -49,7 +49,7 @@ func TestDatabaseRetirementOperationalStatusAndListQueries(t *testing.T) {
 
 func TestOperationsControlBreakGlassAndDeadLetterQuerySurfaces(t *testing.T) {
 	admin := operationsAdminPrincipal()
-	unauthorized := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: admin.WorkspaceID, UserID: "viewer"}}
+	unauthorized := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: admin.TenantID, UserID: "viewer"}}
 	control := operationsmodel.OperationsControl{SystemPurpose: operationsmodel.OperationsSystemPurposeRuntimeControl, Kind: operationsmodel.OperationsControlMaintenance, Owner: "runtime"}
 	controls := &operationsControlRepositoryProbe{controls: map[string]operationsmodel.OperationsControl{"control": control}}
 	controlService := NewOperationsControlApplicationService(controls, nil, nil, nil)
@@ -64,7 +64,7 @@ func TestOperationsControlBreakGlassAndDeadLetterQuerySurfaces(t *testing.T) {
 	now := time.Date(2026, 7, 19, 14, 15, 16, 0, time.UTC)
 	operations := NewOperationsApplicationService(&operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}, nil, func() time.Time { return now }, nil)
 	breakGlass := &breakGlassRepositoryProbe{grants: map[string]operationsmodel.OperationsBreakGlassGrant{
-		"expired": {BreakGlassGrantID: "expired", WorkspaceID: admin.WorkspaceID, State: operationsmodel.OperationsBreakGlassActive, ExpiresAt: now},
+		"expired": {BreakGlassGrantID: "expired", TenantID: admin.TenantID, State: operationsmodel.OperationsBreakGlassActive, ExpiresAt: now},
 	}}
 	if err := operations.RegisterBreakGlass(breakGlass, &breakGlassAlertProbe{}); err != nil {
 		t.Fatal(err)

@@ -433,17 +433,17 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 		_ = projectDatabase.CloseContext(context.WithoutCancel(lifecycleCtx))
 	}()
 	businessProfileProjection := newRuntimeBusinessProfileProjection(projectDatabase)
-	workspaceManager, err := newProjectWorkspaceManager(context.WithoutCancel(lifecycleCtx), cfg, identityFactory, projectDatabase, projectIdentityDatabaseHandle(projectDatabase, cfg.DBPath, businessProfileProjection, projectIdentityUsageOptions{
+	tenantManager, err := newProjectTenantManager(context.WithoutCancel(lifecycleCtx), cfg, identityFactory, projectDatabase, projectIdentityDatabaseHandle(projectDatabase, cfg.DBPath, businessProfileProjection, projectIdentityUsageOptions{
 		ApplicationKey: cfg.IdentityAudience, CursorSecret: cfg.AuditExportTokenKey,
-	}), options.InitialWorkspaceCredentialDelivery, options.InstallationAdministratorCredentialDelivery)
+	}), options.InitialTenantCredentialDelivery, options.InstallationAdministratorCredentialDelivery)
 	if err != nil {
 		return err
 	}
-	workspaceManager.developmentIdentity = options.DevelopmentIdentity
+	tenantManager.developmentIdentity = options.DevelopmentIdentity
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(lifecycleCtx), cfg.HTTPShutdownTimeout)
 		defer cancel()
-		if err := workspaceManager.Close(closeCtx); err != nil {
+		if err := tenantManager.Close(closeCtx); err != nil {
 			logging.FromContext(closeCtx).Error("dependency_call_failed", logging.ErrorFields(err, logging.Failure{Stage: "identity_close", Dependency: "identity"})...)
 		}
 	}()
@@ -455,7 +455,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 	}
 	identityRouters := make(map[runtimehttp.ListenerRouteGroup]*identityAdapterRouter, len(handlers))
 	var initialModuleGuard moduleRouteGuard
-	if binding := workspaceManager.Binding(); binding != nil {
+	if binding := tenantManager.Binding(); binding != nil {
 		initialModuleGuard, err = newModuleHTTPRouteGuard(binding, principalResolverOptions)
 		if err != nil {
 			return err
@@ -464,7 +464,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 	for group, handler := range handlers {
 		identityRouters[group] = newIdentityAdapterRouter(group, handler)
 		identityRouters[group].corsOrigins = cfg.CORSAllowedOrigins
-		if err := identityRouters[group].Bind(workspaceManager.Adapters(), initialModuleGuard); err != nil {
+		if err := identityRouters[group].Bind(tenantManager.Adapters(), initialModuleGuard); err != nil {
 			return fmt.Errorf("mount initialized Identity HTTP adapters: %w", err)
 		}
 	}
@@ -478,12 +478,12 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 		handlers: handlers, connectorGateway: connectorGateway,
 		close: closeRuntime,
 		start: func() (runtimeProcess, error) {
-			if err := workspaceManager.Activate(context.WithoutCancel(lifecycleCtx), runtimeModel, projectExtensions.WorkspaceBootstrapParticipant(), projectExtensions.BusinessHandlerDescriptors()...); err != nil {
+			if err := tenantManager.Activate(context.WithoutCancel(lifecycleCtx), runtimeModel, projectExtensions.TenantBootstrapParticipant(), projectExtensions.BusinessHandlerDescriptors()...); err != nil {
 				return nil, err
 			}
-			identityBinding := workspaceManager.Binding()
+			identityBinding := tenantManager.Binding()
 			if identityBinding == nil {
-				return nil, errors.New("initialized Workspace returned no Identity binding")
+				return nil, errors.New("initialized Tenant returned no Identity binding")
 			}
 			moduleGuard, err := newModuleHTTPRouteGuard(identityBinding, principalResolverOptions)
 			if err != nil {
@@ -504,14 +504,14 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 				browserAdapters = append(browserAdapters, adapter)
 			}
 			for group, router := range identityRouters {
-				if err := router.Bind(workspaceManager.Adapters(), moduleGuard); err != nil {
+				if err := router.Bind(tenantManager.Adapters(), moduleGuard); err != nil {
 					return nil, fmt.Errorf("mount Identity HTTP adapters on %s listener: %w", group, err)
 				}
 			}
-			runtimeConfig := workspaceManager.Config()
+			runtimeConfig := tenantManager.Config()
 			knowledgeOptions := knowledgecontract.Options{}
 			if options.KnowledgeOptionsFactory != nil {
-				knowledgeOptions, err = options.KnowledgeOptionsFactory(runtimeConfig.RuntimeInstanceID, runtimeConfig.IdentityWorkspaceID)
+				knowledgeOptions, err = options.KnowledgeOptionsFactory(runtimeConfig.RuntimeInstanceID, runtimeConfig.IdentityTenantID)
 				if err != nil {
 					return nil, fmt.Errorf("open project Knowledge options: %w", err)
 				}
@@ -531,8 +531,8 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 				}
 			}
 			var codingRuntime agentsdk.ConversationCodingRuntime
-			if options.AgentCodingWorkspace != nil {
-				configured := *options.AgentCodingWorkspace
+			if options.AgentCodingTenant != nil {
+				configured := *options.AgentCodingTenant
 				codingRuntime, err = codingruntime.New(configured)
 				if err != nil {
 					return nil, fmt.Errorf("prepare Agent coding Runtime: %w", err)
@@ -563,7 +563,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 			if runtime == nil {
 				return nil, errors.New("Runtime bootstrap returned no process")
 			}
-			moduleAdapters := append([]modulehttp.Adapter(nil), workspaceManager.Adapters()...)
+			moduleAdapters := append([]modulehttp.Adapter(nil), tenantManager.Adapters()...)
 			moduleAdapters = append(moduleAdapters, browserAdapters...)
 			runtimeModuleAdapters := []modulehttp.Adapter{}
 			if provider, ok := runtime.(runtimeModuleAdapterProcess); ok {

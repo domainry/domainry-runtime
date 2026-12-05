@@ -113,9 +113,9 @@ func TestDeploymentIdempotencyStatusAndMutationEdges(t *testing.T) {
 
 	fixture := &deploymentStatusFixture{operational: deploymentmodel.IdempotencyOperationalStatus{Backlog: map[string]int{"pending": 2}}, receipts: []idempotency.ReceiptSummary{{OperationID: "receipt-1"}}, recordTotals: map[string]int{}, recordErrors: map[string]error{}}
 	service := deploymentStatusService(fixture)
-	status, err := service.IdempotencyOperationalStatus(t.Context(), "workspace-a")
+	status, err := service.IdempotencyOperationalStatus(t.Context(), "tenant-a")
 	if err != nil || status.Backlog["pending"] != 2 {
-		t.Fatalf("workspace status=%#v err=%v", status, err)
+		t.Fatalf("tenant status=%#v err=%v", status, err)
 	}
 	scope := principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "status")
 	status, err = service.IdempotencyOperationalStatusForSystem(t.Context(), scope)
@@ -123,8 +123,8 @@ func TestDeploymentIdempotencyStatusAndMutationEdges(t *testing.T) {
 		t.Fatalf("system status=%#v err=%v", status, err)
 	}
 	unsupported := NewDeploymentRuntimeStatusApplicationService(fixture, fixture, readinessRepository{}, fixture, fixture, fixture, fixture)
-	if _, err := unsupported.IdempotencyOperationalStatus(t.Context(), "workspace-a"); apperror.CodeOf(err) != idempotency.ErrorCodeReceiptUnavailable {
-		t.Fatalf("unsupported workspace status error=%v", err)
+	if _, err := unsupported.IdempotencyOperationalStatus(t.Context(), "tenant-a"); apperror.CodeOf(err) != idempotency.ErrorCodeReceiptUnavailable {
+		t.Fatalf("unsupported tenant status error=%v", err)
 	}
 	if _, err := unsupported.IdempotencyOperationalStatusForSystem(t.Context(), scope); apperror.CodeOf(err) != idempotency.ErrorCodeReceiptUnavailable {
 		t.Fatalf("unsupported system status error=%v", err)
@@ -133,7 +133,7 @@ func TestDeploymentIdempotencyStatusAndMutationEdges(t *testing.T) {
 		t.Fatalf("unsupported cleanup error=%v", err)
 	}
 
-	admin := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
+	admin := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
 	nonAdmin := admin
 	accessfixture.Set(&nonAdmin, accessfixture.Bundle{})
 	if receipts, err := service.IdempotencyReceipts(t.Context(), nonAdmin, "", 1); err != nil || len(receipts) != 1 {

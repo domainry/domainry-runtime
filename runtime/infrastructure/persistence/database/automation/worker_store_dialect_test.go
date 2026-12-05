@@ -34,38 +34,38 @@ func TestAutomationInstructionLeaseContractAcrossDialects(t *testing.T) {
 			if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			workspace := "automation-dialect-" + test.name + "-" + time.Now().UTC().Format("20060102150405.000000000")
-			defer store.DB().ExecContext(t.Context(), "DELETE FROM "+store.Identifier(automationRunsTable)+" WHERE "+store.Identifier("workspace_id")+" = "+store.Placeholder(1), workspace)
-			assertAutomationLeaseRestartAndReclaim(t, store, workspace)
+			tenant := "automation-dialect-" + test.name + "-" + time.Now().UTC().Format("20060102150405.000000000")
+			defer store.DB().ExecContext(t.Context(), "DELETE FROM "+store.Identifier(automationRunsTable)+" WHERE "+store.Identifier("tenant_id")+" = "+store.Placeholder(1), tenant)
+			assertAutomationLeaseRestartAndReclaim(t, store, tenant)
 		})
 	}
 }
 
-func assertAutomationLeaseRestartAndReclaim(t *testing.T, store *database.RuntimeStore, workspace string) {
+func assertAutomationLeaseRestartAndReclaim(t *testing.T, store *database.RuntimeStore, tenant string) {
 	t.Helper()
 	ruleID := "automation-rule-history"
-	if _, err := NewAutomationExecutionStore(store).InsertExecution(t.Context(), workspace, automationmodel.AutomationRuleExecution{
+	if _, err := NewAutomationExecutionStore(store).InsertExecution(t.Context(), tenant, automationmodel.AutomationRuleExecution{
 		RunID: ruleID, RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", Phase: "after", Operation: "update", Status: "succeeded",
 		Candidate: map[string]any{"status": "ready"}, Trace: map[string]any{"matched": true},
 	}); err != nil {
 		t.Fatalf("insert rule history: %v", err)
 	}
-	rules, err := NewAutomationExecutionStore(store).ListExecutions(t.Context(), workspace, automationmodel.AutomationExecutionFilter{Limit: 10})
+	rules, err := NewAutomationExecutionStore(store).ListExecutions(t.Context(), tenant, automationmodel.AutomationExecutionFilter{Limit: 10})
 	if err != nil || len(rules) != 1 || rules[0].RunID != ruleID {
 		t.Fatalf("list rule history: rules=%#v err=%v", rules, err)
 	}
-	request := automationmodel.AutomationInstructionExecution{WorkspaceID: workspace, IdempotencyKey: "restart-reclaim", RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", RecordVersion: "v1", Operation: "update", InstructionKey: "notify"}
+	request := automationmodel.AutomationInstructionExecution{TenantID: tenant, IdempotencyKey: "restart-reclaim", RuleKey: "rule", ObjectKey: "customer", RecordID: "customer_1", RecordVersion: "v1", Operation: "update", InstructionKey: "notify"}
 	firstStore := NewAutomationWorkerStore(store)
-	first, claimed, err := firstStore.ClaimInstruction(t.Context(), workspace, request, "worker-a", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z")
+	first, claimed, err := firstStore.ClaimInstruction(t.Context(), tenant, request, "worker-a", "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z")
 	if err != nil || !claimed {
 		t.Fatalf("initial claim: claimed=%v err=%v", claimed, err)
 	}
-	first, err = firstStore.HeartbeatInstruction(t.Context(), workspace, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "2026-01-01T00:03:00Z", "2026-01-01T00:01:00Z")
+	first, err = firstStore.HeartbeatInstruction(t.Context(), tenant, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "2026-01-01T00:03:00Z", "2026-01-01T00:01:00Z")
 	if err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	restartedStore := NewAutomationWorkerStore(store)
-	if _, reclaimed, err := restartedStore.ClaimInstruction(t.Context(), workspace, request, "worker-b", "2026-01-01T00:02:00Z", "2026-01-01T00:04:00Z"); err != nil || reclaimed {
+	if _, reclaimed, err := restartedStore.ClaimInstruction(t.Context(), tenant, request, "worker-b", "2026-01-01T00:02:00Z", "2026-01-01T00:04:00Z"); err != nil || reclaimed {
 		t.Fatalf("restart ignored live heartbeat lease: reclaimed=%v err=%v", reclaimed, err)
 	}
 
@@ -78,7 +78,7 @@ func assertAutomationLeaseRestartAndReclaim(t *testing.T, store *database.Runtim
 		go func() {
 			defer group.Done()
 			<-start
-			execution, won, claimErr := restartedStore.ClaimInstruction(t.Context(), workspace, request, "worker-concurrent", "2026-01-01T00:04:00Z", "2026-01-01T00:05:00Z")
+			execution, won, claimErr := restartedStore.ClaimInstruction(t.Context(), tenant, request, "worker-concurrent", "2026-01-01T00:04:00Z", "2026-01-01T00:05:00Z")
 			if claimErr != nil {
 				errorsFound <- claimErr
 			} else if won {
@@ -101,10 +101,10 @@ func assertAutomationLeaseRestartAndReclaim(t *testing.T, store *database.Runtim
 	if count != 1 || current.FencingToken != first.FencingToken+1 {
 		t.Fatalf("reclaim winners=%d fencing=%d want=%d", count, current.FencingToken, first.FencingToken+1)
 	}
-	if _, err := restartedStore.CompleteInstruction(t.Context(), workspace, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "succeeded", nil, "", "2026-01-01T00:06:00Z"); err == nil {
+	if _, err := restartedStore.CompleteInstruction(t.Context(), tenant, request.IdempotencyKey, first.LeaseOwner, first.FencingToken, "succeeded", nil, "", "2026-01-01T00:06:00Z"); err == nil {
 		t.Fatal("stale owner completed reclaimed instruction")
 	}
-	if _, err := restartedStore.CompleteInstruction(t.Context(), workspace, request.IdempotencyKey, current.LeaseOwner, current.FencingToken, "succeeded", map[string]any{"dialect": store.Driver()}, "", "2026-01-01T00:06:00Z"); err != nil {
+	if _, err := restartedStore.CompleteInstruction(t.Context(), tenant, request.IdempotencyKey, current.LeaseOwner, current.FencingToken, "succeeded", map[string]any{"dialect": store.Driver()}, "", "2026-01-01T00:06:00Z"); err != nil {
 		t.Fatalf("current owner complete: %v", err)
 	}
 }

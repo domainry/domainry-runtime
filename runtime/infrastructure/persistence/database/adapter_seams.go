@@ -23,12 +23,12 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
 
-func (s *RuntimeStore) TenantListWhereClause(workspaceID string, queryValue recordmodel.RecordListQuery) (string, []any, error) {
-	return querypersistence.BuildTenantWhere(s, workspaceID, queryValue)
+func (s *RuntimeStore) TenantListWhereClause(tenantID string, queryValue recordmodel.RecordListQuery) (string, []any, error) {
+	return querypersistence.BuildTenantWhere(s, tenantID, queryValue)
 }
 
-func (s *RuntimeStore) TenantListPredicate(workspaceID string, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
-	return querypersistence.BuildTenantPredicate(s, workspaceID, queryValue)
+func (s *RuntimeStore) TenantListPredicate(tenantID string, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
+	return querypersistence.BuildTenantPredicate(s, tenantID, queryValue)
 }
 
 func (s *RuntimeStore) ListOrderClause(queryValue recordmodel.RecordListQuery) string {

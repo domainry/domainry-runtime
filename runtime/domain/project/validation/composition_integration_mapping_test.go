@@ -36,7 +36,7 @@ func integrationMappingHandler(t *testing.T, kind string) runtimeext.BusinessHan
 func TestValidateCompositionClosesIntegrationActionInvocationScope(t *testing.T) {
 	model, err := projectmodel.Decode([]byte(`{
   "schema_version":"1",
-  "project":{"key":"crm","name":"CRM","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"crm","name":"CRM","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{"meeting":{"name":"Meeting","fields":{"title":"text!"}}},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}
@@ -69,7 +69,7 @@ func TestValidateCompositionClosesIntegrationActionInvocationScope(t *testing.T)
 func TestValidateCompositionClosesWebhookMappingToMatchingAutomationTrigger(t *testing.T) {
 	model, err := projectmodel.Decode([]byte(`{
   "schema_version":"1",
-  "project":{"key":"crm","name":"CRM","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"crm","name":"CRM","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{"contact":{"name":"Contact","fields":{"name":"text!"}}},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}

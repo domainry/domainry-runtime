@@ -38,9 +38,9 @@ func waitAutomationClaimRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-func (r AutomationWorkerStore) ClaimInstruction(ctx context.Context, workspaceID string, execution automationmodel.AutomationInstructionExecution, owner, now, leaseExpiresAt string) (automationmodel.AutomationInstructionExecution, bool, error) {
+func (r AutomationWorkerStore) ClaimInstruction(ctx context.Context, tenantID string, execution automationmodel.AutomationInstructionExecution, owner, now, leaseExpiresAt string) (automationmodel.AutomationInstructionExecution, bool, error) {
 	for attempt := 0; attempt < 50; attempt++ {
-		claimed, ok, err := r.claimOnce(ctx, workspaceID, execution, owner, now, leaseExpiresAt)
+		claimed, ok, err := r.claimOnce(ctx, tenantID, execution, owner, now, leaseExpiresAt)
 		if err == nil || !r.store.IsTransientError(err) {
 			return claimed, ok, err
 		}
@@ -51,12 +51,12 @@ func (r AutomationWorkerStore) ClaimInstruction(ctx context.Context, workspaceID
 	return automationmodel.AutomationInstructionExecution{}, false, fmt.Errorf("claim automation instruction execution: sqlite remained busy after retry")
 }
 
-func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string, execution automationmodel.AutomationInstructionExecution, owner, now, leaseExpiresAt string) (automationmodel.AutomationInstructionExecution, bool, error) {
-	workspaceID, err := automationExecutionWorkspaceID(workspaceID, execution.WorkspaceID)
+func (r AutomationWorkerStore) claimOnce(ctx context.Context, tenantID string, execution automationmodel.AutomationInstructionExecution, owner, now, leaseExpiresAt string) (automationmodel.AutomationInstructionExecution, bool, error) {
+	tenantID, err := automationExecutionTenantID(tenantID, execution.TenantID)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, err
 	}
-	execution.WorkspaceID = workspaceID
+	execution.TenantID = tenantID
 	execution.IdempotencyKey = strings.TrimSpace(execution.IdempotencyKey)
 	if execution.IdempotencyKey == "" {
 		return automationmodel.AutomationInstructionExecution{}, false, fmt.Errorf("automation instruction idempotency key is required")
@@ -92,7 +92,7 @@ func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string
 	// shared JSON envelope explicitly. SQLite previously hid this contract gap.
 	insertColumns := []string{"run_id", "run_kind", "idempotency_key", "rule_key", "object_key", "record_id", "record_version", "operation", "instruction_key", "status", "candidate_json", "trace_json", "result_json", "error_code", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "updated_at"}
 	insertValues := []any{execution.RunID, automationInstructionKind, execution.IdempotencyKey, execution.RuleKey, execution.ObjectKey, execution.RecordID, execution.RecordVersion, execution.Operation, execution.InstructionKey, execution.Status, "{}", "{}", string(resultJSON), execution.ErrorCode, execution.LeaseOwner, timevalue.Millis(execution.LeaseExpiresAt), execution.FencingToken, timevalue.Millis(execution.CreatedAt), timevalue.Millis(execution.UpdatedAt)}
-	builder, buildErr := r.store.SubjectEvidenceInsertBuilder(workspaceID, automationRunsTable, insertColumns, insertValues)
+	builder, buildErr := r.store.SubjectEvidenceInsertBuilder(tenantID, automationRunsTable, insertColumns, insertValues)
 	if buildErr != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, buildErr
 	}
@@ -107,7 +107,7 @@ func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string
 		} else if affected != 1 {
 			return automationmodel.AutomationInstructionExecution{}, false, fmt.Errorf("runtime.subject_erased")
 		}
-		inserted, found, findErr := r.find(ctx, execution.WorkspaceID, execution.IdempotencyKey)
+		inserted, found, findErr := r.find(ctx, execution.TenantID, execution.IdempotencyKey)
 		if findErr != nil {
 			return automationmodel.AutomationInstructionExecution{}, false, findErr
 		}
@@ -116,7 +116,7 @@ func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string
 		}
 		return inserted, true, nil
 	}
-	existing, found, err := r.find(ctx, execution.WorkspaceID, execution.IdempotencyKey)
+	existing, found, err := r.find(ctx, execution.TenantID, execution.IdempotencyKey)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, err
 	}
@@ -126,7 +126,7 @@ func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string
 	if existing.Status == "succeeded" {
 		return existing, false, nil
 	}
-	queryValue, args, err = query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, automationRunsTable, workspaceID).Set("status", string(idempotency.StatusProcessing)).Set("result_json", "{}").Set("error_code", "").Set("lease_owner", execution.LeaseOwner).Set("lease_expires_at", timevalue.Millis(leaseExpiresAt)).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", timevalue.Millis(now)).Where(query.And(query.Equal("run_kind", automationInstructionKind), query.Equal("idempotency_key", execution.IdempotencyKey), r.store.SubjectEvidenceWriteAllowed(workspaceID, automationRunsTable, existing.RunID), query.Or(query.NotEqual("status", string(idempotency.StatusProcessing)), query.LessThanOrEqual("lease_expires_at", timevalue.Millis(now))))).Build()
+	queryValue, args, err = query.NewTenantUpdateBuilder(r.store.SQLRenderer, automationRunsTable, tenantID).Set("status", string(idempotency.StatusProcessing)).Set("result_json", "{}").Set("error_code", "").Set("lease_owner", execution.LeaseOwner).Set("lease_expires_at", timevalue.Millis(leaseExpiresAt)).SetExpression("fencing_token", query.Add(query.Column("fencing_token"), query.Value(1))).Set("updated_at", timevalue.Millis(now)).Where(query.And(query.Equal("run_kind", automationInstructionKind), query.Equal("idempotency_key", execution.IdempotencyKey), r.store.SubjectEvidenceWriteAllowed(tenantID, automationRunsTable, existing.RunID), query.Or(query.NotEqual("status", string(idempotency.StatusProcessing)), query.LessThanOrEqual("lease_expires_at", timevalue.Millis(now))))).Build()
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, fmt.Errorf("build automation instruction reclaim: %w", err)
 	}
@@ -141,7 +141,7 @@ func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string
 	if rows == 0 {
 		return existing, false, nil
 	}
-	reclaimed, found, err := r.find(ctx, execution.WorkspaceID, execution.IdempotencyKey)
+	reclaimed, found, err := r.find(ctx, execution.TenantID, execution.IdempotencyKey)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, err
 	}
@@ -151,8 +151,8 @@ func (r AutomationWorkerStore) claimOnce(ctx context.Context, workspaceID string
 	return reclaimed, true, nil
 }
 
-func (r AutomationWorkerStore) CompleteInstruction(ctx context.Context, workspaceID, idempotencyKey, expectedLeaseOwner string, expectedFencingToken int64, status string, result map[string]any, errorCode, now string) (automationmodel.AutomationInstructionExecution, error) {
-	workspaceID, err := automationWorkspaceID(workspaceID)
+func (r AutomationWorkerStore) CompleteInstruction(ctx context.Context, tenantID, idempotencyKey, expectedLeaseOwner string, expectedFencingToken int64, status string, result map[string]any, errorCode, now string) (automationmodel.AutomationInstructionExecution, error) {
+	tenantID, err := automationTenantID(tenantID)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, err
 	}
@@ -165,14 +165,14 @@ func (r AutomationWorkerStore) CompleteInstruction(ctx context.Context, workspac
 	if now == "" {
 		return automationmodel.AutomationInstructionExecution{}, fmt.Errorf("automation instruction completion time is required")
 	}
-	existing, found, err := r.find(ctx, workspaceID, idempotencyKey)
+	existing, found, err := r.find(ctx, tenantID, idempotencyKey)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, err
 	}
 	if !found {
 		return automationmodel.AutomationInstructionExecution{}, sql.ErrNoRows
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, automationRunsTable, workspaceID).Set("status", strings.TrimSpace(status)).Set("result_json", string(resultJSON)).Set("error_code", strings.TrimSpace(errorCode)).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", timevalue.Millis(now)).Where(query.And(automationInstructionLeasePredicate(idempotencyKey, expectedLeaseOwner, expectedFencingToken), r.store.SubjectEvidenceWriteAllowed(workspaceID, automationRunsTable, existing.RunID))).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, automationRunsTable, tenantID).Set("status", strings.TrimSpace(status)).Set("result_json", string(resultJSON)).Set("error_code", strings.TrimSpace(errorCode)).Set("lease_owner", "").Set("lease_expires_at", int64(0)).Set("updated_at", timevalue.Millis(now)).Where(query.And(automationInstructionLeasePredicate(idempotencyKey, expectedLeaseOwner, expectedFencingToken), r.store.SubjectEvidenceWriteAllowed(tenantID, automationRunsTable, existing.RunID))).Build()
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, fmt.Errorf("build automation instruction completion: %w", err)
 	}
@@ -187,7 +187,7 @@ func (r AutomationWorkerStore) CompleteInstruction(ctx context.Context, workspac
 	if affected != 1 {
 		return automationmodel.AutomationInstructionExecution{}, mutation.MutationConflict("automation_instruction", idempotencyKey, mutation.MutationConflictLeaseLost, nil)
 	}
-	execution, found, err := r.find(ctx, workspaceID, idempotencyKey)
+	execution, found, err := r.find(ctx, tenantID, idempotencyKey)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, err
 	}
@@ -197,8 +197,8 @@ func (r AutomationWorkerStore) CompleteInstruction(ctx context.Context, workspac
 	return execution, nil
 }
 
-func (r AutomationWorkerStore) HeartbeatInstruction(ctx context.Context, workspaceID, idempotencyKey, expectedLeaseOwner string, expectedFencingToken int64, leaseExpiresAt, now string) (automationmodel.AutomationInstructionExecution, error) {
-	workspaceID, err := automationWorkspaceID(workspaceID)
+func (r AutomationWorkerStore) HeartbeatInstruction(ctx context.Context, tenantID, idempotencyKey, expectedLeaseOwner string, expectedFencingToken int64, leaseExpiresAt, now string) (automationmodel.AutomationInstructionExecution, error) {
+	tenantID, err := automationTenantID(tenantID)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, err
 	}
@@ -206,14 +206,14 @@ func (r AutomationWorkerStore) HeartbeatInstruction(ctx context.Context, workspa
 	if now == "" {
 		return automationmodel.AutomationInstructionExecution{}, fmt.Errorf("automation instruction heartbeat time is required")
 	}
-	existing, found, err := r.find(ctx, workspaceID, idempotencyKey)
+	existing, found, err := r.find(ctx, tenantID, idempotencyKey)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, err
 	}
 	if !found {
 		return automationmodel.AutomationInstructionExecution{}, sql.ErrNoRows
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, automationRunsTable, workspaceID).Set("lease_expires_at", timevalue.Millis(leaseExpiresAt)).Set("updated_at", timevalue.Millis(now)).Where(query.And(automationInstructionLeasePredicate(idempotencyKey, expectedLeaseOwner, expectedFencingToken), r.store.SubjectEvidenceWriteAllowed(workspaceID, automationRunsTable, existing.RunID))).Build()
+	queryValue, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, automationRunsTable, tenantID).Set("lease_expires_at", timevalue.Millis(leaseExpiresAt)).Set("updated_at", timevalue.Millis(now)).Where(query.And(automationInstructionLeasePredicate(idempotencyKey, expectedLeaseOwner, expectedFencingToken), r.store.SubjectEvidenceWriteAllowed(tenantID, automationRunsTable, existing.RunID))).Build()
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, fmt.Errorf("build automation instruction heartbeat: %w", err)
 	}
@@ -228,16 +228,16 @@ func (r AutomationWorkerStore) HeartbeatInstruction(ctx context.Context, workspa
 	if n != 1 {
 		return automationmodel.AutomationInstructionExecution{}, mutation.MutationConflict("automation_instruction", idempotencyKey, mutation.MutationConflictLeaseLost, nil)
 	}
-	execution, _, err := r.find(ctx, workspaceID, idempotencyKey)
+	execution, _, err := r.find(ctx, tenantID, idempotencyKey)
 	return execution, err
 }
 
-func (r AutomationWorkerStore) find(ctx context.Context, workspaceID, idempotencyKey string) (automationmodel.AutomationInstructionExecution, bool, error) {
-	workspaceID, err := automationWorkspaceID(workspaceID)
+func (r AutomationWorkerStore) find(ctx context.Context, tenantID, idempotencyKey string) (automationmodel.AutomationInstructionExecution, bool, error) {
+	tenantID, err := automationTenantID(tenantID)
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, err
 	}
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, automationRunsTable, workspaceID).Columns(automationInstructionExecutionColumns()...).Where(query.And(query.Equal("run_kind", automationInstructionKind), query.Equal("idempotency_key", strings.TrimSpace(idempotencyKey)))).Limit(1).Build()
+	queryValue, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, automationRunsTable, tenantID).Columns(automationInstructionExecutionColumns()...).Where(query.And(query.Equal("run_kind", automationInstructionKind), query.Equal("idempotency_key", strings.TrimSpace(idempotencyKey)))).Limit(1).Build()
 	if err != nil {
 		return automationmodel.AutomationInstructionExecution{}, false, err
 	}
@@ -257,14 +257,14 @@ func automationInstructionLeasePredicate(idempotencyKey, owner string, token int
 }
 
 func automationInstructionExecutionColumns() []string {
-	return []string{"id", "run_id", "workspace_id", "idempotency_key", "rule_key", "object_key", "record_id", "record_version", "operation", "instruction_key", "status", "result_json", "error_code", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "updated_at"}
+	return []string{"id", "run_id", "tenant_id", "idempotency_key", "rule_key", "object_key", "record_id", "record_version", "operation", "instruction_key", "status", "result_json", "error_code", "lease_owner", "lease_expires_at", "fencing_token", "created_at", "updated_at"}
 }
 
 func scanAutomationInstructionExecution(scanner interface{ Scan(...any) error }) (automationmodel.AutomationInstructionExecution, error) {
 	var execution automationmodel.AutomationInstructionExecution
 	var resultJSON string
 	var leaseExpiresAt, createdAt, updatedAt int64
-	if err := scanner.Scan(&execution.ID, &execution.RunID, &execution.WorkspaceID, &execution.IdempotencyKey, &execution.RuleKey, &execution.ObjectKey, &execution.RecordID, &execution.RecordVersion, &execution.Operation, &execution.InstructionKey, &execution.Status, &resultJSON, &execution.ErrorCode, &execution.LeaseOwner, &leaseExpiresAt, &execution.FencingToken, &createdAt, &updatedAt); err != nil {
+	if err := scanner.Scan(&execution.ID, &execution.RunID, &execution.TenantID, &execution.IdempotencyKey, &execution.RuleKey, &execution.ObjectKey, &execution.RecordID, &execution.RecordVersion, &execution.Operation, &execution.InstructionKey, &execution.Status, &resultJSON, &execution.ErrorCode, &execution.LeaseOwner, &leaseExpiresAt, &execution.FencingToken, &createdAt, &updatedAt); err != nil {
 		return automationmodel.AutomationInstructionExecution{}, err
 	}
 	execution.LeaseExpiresAt, execution.CreatedAt, execution.UpdatedAt = timevalue.String(leaseExpiresAt), timevalue.String(createdAt), timevalue.String(updatedAt)

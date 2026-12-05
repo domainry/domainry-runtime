@@ -20,7 +20,7 @@ func (s *RecordApplicationService) DeactivateBusinessProfile(
 	principal principalmodel.Principal,
 ) (recordmodel.Record, error) {
 	if _, err := principalmodel.CommandScopeForPrincipal(principal); err != nil {
-		return recordmodel.Record{}, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+		return recordmodel.Record{}, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
 	statusField, err := businessProfileDeactivationField(s, objectKey, inactiveStatus)
 	if err != nil {
@@ -46,7 +46,7 @@ func (s *RecordApplicationService) ReactivateBusinessProfile(
 	principal principalmodel.Principal,
 ) (recordmodel.Record, error) {
 	if _, err := principalmodel.CommandScopeForPrincipal(principal); err != nil {
-		return recordmodel.Record{}, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+		return recordmodel.Record{}, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
 	statusField, err := businessProfileReactivationField(s, objectKey, activeStatus)
 	if err != nil {

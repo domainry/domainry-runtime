@@ -101,7 +101,7 @@ func TestSQLiteRateLimiterSerializesConcurrentBucketUpdates(t *testing.T) {
 		go func(index int) {
 			defer wait.Done()
 			<-start
-			decision, allowErr := NewRateLimiter(store).Allow(t.Context(), "workspace:concurrent", requests, time.Minute)
+			decision, allowErr := NewRateLimiter(store).Allow(t.Context(), "tenant:concurrent", requests, time.Minute)
 			errorsByRequest[index] = allowErr
 			if allowErr == nil {
 				mutex.Lock()

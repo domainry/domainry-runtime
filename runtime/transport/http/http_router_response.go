@@ -26,7 +26,7 @@ type signedRequestPrincipalContextKey struct{}
 func requestWithPrincipal(r *http.Request, principal principalmodel.Principal) *http.Request {
 	principal = principal.WithAuthorizationEvaluationTime(time.Now().UTC())
 	ctx := context.WithValue(r.Context(), principalContextKey{}, principal)
-	ctx = requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID)
+	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
 	ctx = requestcontext.WithActorID(ctx, principal.UserID)
 	return r.WithContext(ctx)
 }
@@ -192,11 +192,11 @@ func valueOrDefault(value, fallback string) string {
 
 func (s *HTTPRouter) principalFromRequest(r *http.Request) principalmodel.Principal {
 	requestID := requestIDFromRequest(r)
-	workspaceID := workspaceIDFromRequest(r)
+	tenantID := tenantIDFromRequest(r)
 	if principal, ok := principalFromContext(r); ok {
 		principal.RequestID = requestID
-		if workspaceID != "" && !strings.EqualFold(workspaceID, "default") {
-			principal.WorkspaceID = workspaceID
+		if tenantID != "" && !strings.EqualFold(tenantID, "default") {
+			principal.TenantID = tenantID
 		}
 		if signedRequestPrincipal(r) {
 			return principal.WithAuthorizationEvaluationTime(time.Now().UTC())
@@ -206,12 +206,12 @@ func (s *HTTPRouter) principalFromRequest(r *http.Request) principalmodel.Princi
 	if apiKeyTokenFromRequest(r) != "" {
 		// API keys are authenticated exactly once by withAuth. Callers before that
 		// boundary (listener capacity and denied-request auditing) may inspect only
-		// the target workspace; re-authenticating here would also consume the
+		// the target tenant; re-authenticating here would also consume the
 		// per-key rate limit more than once for one HTTP request.
-		return principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: workspaceID, Known: false}, RequestID: requestID}
+		return principalmodel.Principal{Principal: identitysdk.Principal{TenantID: tenantID, Known: false}, RequestID: requestID}
 	}
 	if bearerTokenFromRequest(r) != "" {
-		return principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: workspaceID, Known: false}, RequestID: requestID}
+		return principalmodel.Principal{Principal: identitysdk.Principal{TenantID: tenantID, Known: false}, RequestID: requestID}
 	}
 	userID := strings.TrimSpace(r.Header.Get("X-User-ID"))
 	if s.allowDevAuthHeaders && userID != "" {
@@ -226,7 +226,7 @@ func (s *HTTPRouter) principalFromRequest(r *http.Request) principalmodel.Princi
 				principal = principalmodel.Principal{Principal: identitysdk.Principal{UserID: userID, Known: false}}
 			}
 			principal.RequestID = requestID
-			principal.WorkspaceID = workspaceID
+			principal.TenantID = tenantID
 			return s.principalWithBusinessProfile(principal, r)
 		}
 		principal := principalmodel.Principal{Principal: identitysdk.Principal{UserID: userID, Known: false}}
@@ -236,14 +236,14 @@ func (s *HTTPRouter) principalFromRequest(r *http.Request) principalmodel.Princi
 		}
 		if err == nil && principal.Known {
 			principal.RequestID = requestID
-			principal.WorkspaceID = workspaceID
+			principal.TenantID = tenantID
 			return s.principalWithBusinessProfile(principal, r)
 		}
 		principal.RequestID = requestID
-		principal.WorkspaceID = workspaceID
+		principal.TenantID = tenantID
 		return s.principalWithBusinessProfile(principal, r)
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{UserID: userID, WorkspaceID: workspaceID, Known: false}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{UserID: userID, TenantID: tenantID, Known: false}}
 	principal.RequestID = requestID
 	return s.principalWithBusinessProfile(principal, r)
 }
@@ -272,34 +272,34 @@ func (s *HTTPRouter) principalWithBusinessProfile(principal principalmodel.Princ
 	return principal
 }
 
-func workspaceIDFromRequest(r *http.Request) string {
-	workspaceID := explicitWorkspaceIDFromRequest(r)
-	if workspaceID == "" {
-		workspaceID = strings.TrimSpace(requestcontext.WorkspaceID(r.Context()))
+func tenantIDFromRequest(r *http.Request) string {
+	tenantID := explicitTenantIDFromRequest(r)
+	if tenantID == "" {
+		tenantID = strings.TrimSpace(requestcontext.TenantID(r.Context()))
 	}
-	if workspaceID == "" {
-		workspaceID = principalmodel.InstallationWorkspaceID
+	if tenantID == "" {
+		tenantID = principalmodel.InstallationTenantID
 	}
-	return workspaceID
+	return tenantID
 }
 
-func explicitWorkspaceIDFromRequest(r *http.Request) string {
-	if workspaceID := strings.TrimSpace(r.Header.Get("X-Workspace-ID")); workspaceID != "" {
-		return workspaceID
+func explicitTenantIDFromRequest(r *http.Request) string {
+	if tenantID := strings.TrimSpace(r.Header.Get("X-Tenant-ID")); tenantID != "" {
+		return tenantID
 	}
-	if workspaceID := strings.TrimSpace(r.URL.Query().Get("workspace_id")); workspaceID != "" {
-		return workspaceID
+	if tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id")); tenantID != "" {
+		return tenantID
 	}
-	return strings.TrimSpace(r.PathValue("workspaceID"))
+	return strings.TrimSpace(r.PathValue("tenantID"))
 }
 
-func authenticatedWorkspaceMatchesRequest(principal principalmodel.Principal, r *http.Request) bool {
-	principalWorkspaceID := strings.TrimSpace(principal.WorkspaceID)
-	if principalWorkspaceID == "" {
+func authenticatedTenantMatchesRequest(principal principalmodel.Principal, r *http.Request) bool {
+	principalTenantID := strings.TrimSpace(principal.TenantID)
+	if principalTenantID == "" {
 		return false
 	}
-	targetWorkspaceID := explicitWorkspaceIDFromRequest(r)
-	return targetWorkspaceID == "" || targetWorkspaceID == principalWorkspaceID
+	targetTenantID := explicitTenantIDFromRequest(r)
+	return targetTenantID == "" || targetTenantID == principalTenantID
 }
 
 func devAuthHeadersPresent(r *http.Request) bool {
@@ -366,7 +366,7 @@ func (s *HTTPRouter) auditPrincipalFromRequest(r *http.Request) principalmodel.P
 		return principal
 	}
 	if apiKeyTokenFromRequest(r) != "" {
-		return principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: workspaceIDFromRequest(r), Known: false}, RequestID: requestID}
+		return principalmodel.Principal{Principal: identitysdk.Principal{TenantID: tenantIDFromRequest(r), Known: false}, RequestID: requestID}
 	}
 	if s.allowDevAuthHeaders && devAuthHeadersPresent(r) {
 		userID := strings.TrimSpace(r.Header.Get("X-User-ID"))
@@ -380,10 +380,10 @@ func (s *HTTPRouter) auditPrincipalFromRequest(r *http.Request) principalmodel.P
 			}
 		}
 		principal.RequestID = requestID
-		principal.WorkspaceID = workspaceIDFromRequest(r)
+		principal.TenantID = tenantIDFromRequest(r)
 		return principal
 	}
-	return principalmodel.Principal{Principal: identitysdk.Principal{UserID: s.actorIDFromRequest(r), WorkspaceID: workspaceIDFromRequest(r), Known: false}, RequestID: requestID}
+	return principalmodel.Principal{Principal: identitysdk.Principal{UserID: s.actorIDFromRequest(r), TenantID: tenantIDFromRequest(r), Known: false}, RequestID: requestID}
 }
 
 func resolveIdentitySDKPrincipal(ctx context.Context, resolver identitysdk.PrincipalResolver, userID, roleKey, requestID string) (principalmodel.Principal, error) {

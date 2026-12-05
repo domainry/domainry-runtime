@@ -63,12 +63,12 @@ func TestReportPeriodPercentUsesStoredScaleAndFloorsOnce(t *testing.T) {
 	}
 	for _, test := range cases {
 		for index, fees := range test.fees {
-			if err := records.InsertRecord(t.Context(), "workspace-a", object, recordmodel.Record{RecordID: fmt.Sprintf("%s-fee-%d", test.name, index), OwnerOrgID: test.name, CreatedAt: "2026-09-08T00:00:00Z", UpdatedAt: "2026-09-08T00:00:00Z", Data: map[string]any{"fees": fees, "rate": test.rate}}); err != nil {
+			if err := records.InsertRecord(t.Context(), "tenant-a", object, recordmodel.Record{RecordID: fmt.Sprintf("%s-fee-%d", test.name, index), OwnerOrgID: test.name, CreatedAt: "2026-09-08T00:00:00Z", UpdatedAt: "2026-09-08T00:00:00Z", Data: map[string]any{"fees": fees, "rate": test.rate}}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		// Same store reference in a different workspace must never enter totals.
-		if err := records.InsertRecord(t.Context(), "workspace-b", object, recordmodel.Record{RecordID: test.name + "-foreign", OwnerOrgID: test.name, CreatedAt: "2026-09-08T00:00:00Z", UpdatedAt: "2026-09-08T00:00:00Z", Data: map[string]any{"fees": int64(999999), "rate": "0.9999"}}); err != nil {
+		// Same store reference in a different tenant must never enter totals.
+		if err := records.InsertRecord(t.Context(), "tenant-b", object, recordmodel.Record{RecordID: test.name + "-foreign", OwnerOrgID: test.name, CreatedAt: "2026-09-08T00:00:00Z", UpdatedAt: "2026-09-08T00:00:00Z", Data: map[string]any{"fees": int64(999999), "rate": "0.9999"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,14 +85,14 @@ func TestReportPeriodPercentUsesStoredScaleAndFloorsOnce(t *testing.T) {
 						t.Fatal(err)
 					}
 					result, err := NewReportSQLStore(store).ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{
-						WorkspaceID: "workspace-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"s": object}, Timeout: 2 * time.Second,
+						TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"s": object}, Timeout: 2 * time.Second,
 						Queries: map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: test.name, SelectFields: plan.Sources[0].Fields}},
 					})
 					if err != nil {
 						t.Fatal(err)
 					}
 					if len(result.Rows) != 1 || result.Rows[0]["period_back"] != calculation.want || result.Rows[0]["selected_rate"] != test.rate {
-						t.Fatalf("expected back=%s and original rate=%s in selected store/workspace only, rows=%+v", calculation.want, test.rate, result.Rows)
+						t.Fatalf("expected back=%s and original rate=%s in selected store/tenant only, rows=%+v", calculation.want, test.rate, result.Rows)
 					}
 				})
 			}

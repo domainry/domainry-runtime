@@ -26,7 +26,7 @@ const DataExchangeProviderKey = "reports"
 const dataExchangeDownloadTTL = 15 * time.Minute
 
 type ExportPayload struct {
-	WorkspaceID              string                                  `json:"workspace_id"`
+	TenantID                 string                                  `json:"tenant_id"`
 	RequesterUserID          string                                  `json:"requester_user_id"`
 	PrepareOperationID       string                                  `json:"prepare_operation_id"`
 	RetryOfJobID             string                                  `json:"retry_of_job_id,omitempty"`
@@ -88,7 +88,7 @@ func NewDataExchangeProvider(dependencies DataExchangeDependencies) *DataExchang
 }
 
 func Scope(principal principalmodel.Principal) dataexchange.Scope {
-	return dataexchange.Scope{WorkspaceID: strings.TrimSpace(principal.WorkspaceID), ActorID: strings.TrimSpace(principal.UserID), RoleKey: strings.TrimSpace(principal.RoleKey), RequestID: strings.TrimSpace(principal.RequestID)}
+	return dataexchange.Scope{TenantID: strings.TrimSpace(principal.TenantID), ActorID: strings.TrimSpace(principal.UserID), RoleKey: strings.TrimSpace(principal.RoleKey), RequestID: strings.TrimSpace(principal.RequestID)}
 }
 
 func exchangePayload(options []byte, referenceID string) (ExportPayload, error) {
@@ -114,11 +114,11 @@ func (p *DataExchangeProvider) verifyCompletedReportExportReceipt(ctx context.Co
 	if p == nil || p.dependencies.Receipts == nil {
 		return internalError(nil)
 	}
-	receipt, found, err := p.dependencies.Receipts.GetReportExportPrepareReceipt(ctx, payload.WorkspaceID, payload.PrepareOperationID)
+	receipt, found, err := p.dependencies.Receipts.GetReportExportPrepareReceipt(ctx, payload.TenantID, payload.PrepareOperationID)
 	if err != nil {
 		return internalError(err)
 	}
-	if !found || receipt.Status != string(idempotency.StatusSucceeded) || receipt.WorkspaceID != payload.WorkspaceID ||
+	if !found || receipt.Status != string(idempotency.StatusSucceeded) || receipt.TenantID != payload.TenantID ||
 		receipt.RequesterUserID != payload.RequesterUserID || receipt.ReportKey != payload.ReportKey || receipt.ObjectKey != payload.ObjectKey ||
 		receipt.AuditID != payload.AuditID || receipt.JobID != strings.TrimSpace(jobID) ||
 		receipt.CompletionArtifactID == "" || receipt.CompletionArtifactID != strings.TrimSpace(artifactID) {
@@ -132,17 +132,17 @@ func (p *DataExchangeProvider) principal(ctx context.Context, scope dataexchange
 		return principalmodel.Principal{}, internalError(nil)
 	}
 	principal := p.dependencies.ResolvePrincipal(ctx, scope)
-	principal.WorkspaceID = strings.TrimSpace(scope.WorkspaceID)
+	principal.TenantID = strings.TrimSpace(scope.TenantID)
 	principal.UserID = strings.TrimSpace(scope.ActorID)
 	principal.RequestID = requestcontext.RequestIDOrNew(requestcontext.WithRequestID(ctx, scope.RequestID))
 	if _, err := principalmodel.QueryScopeForPrincipal(principal); err != nil {
-		return principalmodel.Principal{}, workspaceError(err)
+		return principalmodel.Principal{}, tenantError(err)
 	}
 	return principal, nil
 }
 
 func (p *DataExchangeProvider) prepare(ctx context.Context, payload ExportPayload, principal principalmodel.Principal, verifySourceVersion bool) (preparedDataExchangeExport, error) {
-	if payload.WorkspaceID != strings.TrimSpace(principal.WorkspaceID) || payload.RequesterUserID != strings.TrimSpace(principal.UserID) {
+	if payload.TenantID != strings.TrimSpace(principal.TenantID) || payload.RequesterUserID != strings.TrimSpace(principal.UserID) {
 		return preparedDataExchangeExport{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.report.export_requester_mismatch"}
 	}
 	authorizationHash, err := reportadapter.ReportAccessScopeHash(principal)
@@ -339,8 +339,8 @@ func internalError(err error) error {
 	return &apperror.AppError{Kind: apperror.KindInternal, Code: "backend.internal_error", Err: err}
 }
 
-func workspaceError(err error) error {
-	return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+func tenantError(err error) error {
+	return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 }
 
 var _ modulehost.ExportProvider = (*DataExchangeProvider)(nil)

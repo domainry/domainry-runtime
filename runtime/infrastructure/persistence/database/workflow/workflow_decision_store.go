@@ -42,11 +42,11 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 			err = r.approvalSnapshotError(err)
 		}
 	}()
-	workspaceID, err := requireWorkflowWorkspaceID(commit.WorkspaceID)
+	tenantID, err := requireWorkflowTenantID(commit.TenantID)
 	if err != nil {
 		return false, err
 	}
-	commit.WorkspaceID = workspaceID
+	commit.TenantID = tenantID
 	tx, err := r.database().BeginTx(ctx, recordMutationTxOptions())
 	if err != nil {
 		return false, fmt.Errorf("begin workflow decision: %w", err)
@@ -60,30 +60,30 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 		return decided, err
 	}
 	for _, mutation := range commit.RecordMutations {
-		if err := recordpersistence.NewRecordStore(r.store).ApplyRecordMutationTx(ctx, tx, commit.WorkspaceID, mutation); err != nil {
+		if err := recordpersistence.NewRecordStore(r.store).ApplyRecordMutationTx(ctx, tx, commit.TenantID, mutation); err != nil {
 			return false, err
 		}
 	}
 	for _, node := range commit.InsertNodes {
-		node.WorkspaceID = workspaceID
+		node.TenantID = tenantID
 		if err := r.insertNodeTx(ctx, tx, node); err != nil {
 			return false, err
 		}
 	}
 	for _, node := range commit.UpdateNodes {
-		node.WorkspaceID = workspaceID
+		node.TenantID = tenantID
 		if err := r.updateNodeTx(ctx, tx, node); err != nil {
 			return false, err
 		}
 	}
 	for _, task := range commit.InsertTasks {
-		task.WorkspaceID = workspaceID
+		task.TenantID = tenantID
 		if err := r.insertTaskTx(ctx, tx, task); err != nil {
 			return false, err
 		}
 	}
 	for _, task := range commit.UpdateTasks {
-		task.WorkspaceID = workspaceID
+		task.TenantID = tenantID
 		if task.TaskID == commit.DecidedTask.TaskID {
 			continue
 		}
@@ -92,7 +92,7 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 		}
 	}
 	for _, step := range commit.UpdateRouteSteps {
-		step.WorkspaceID = workspaceID
+		step.TenantID = tenantID
 		updated, err := updateWorkflowRouteStepTx(ctx, r.store, tx, step, workflowRouteStepExpectedStatus(step))
 		if err != nil {
 			return false, err
@@ -105,34 +105,34 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 		}
 	}
 	if commit.Process != nil {
-		commit.Process.WorkspaceID = workspaceID
+		commit.Process.TenantID = tenantID
 		if err := r.updateProcessTx(ctx, tx, *commit.Process); err != nil {
 			return false, err
 		}
 	}
 	for _, event := range commit.Events {
-		event.WorkspaceID = workspaceID
+		event.TenantID = tenantID
 		if err := r.insertEventTx(ctx, tx, event); err != nil {
 			return false, err
 		}
 	}
 	for _, execution := range commit.InsertExecutions {
-		execution.WorkspaceID = workspaceID
+		execution.TenantID = tenantID
 		if err := r.insertExecutionTx(ctx, tx, execution); err != nil {
 			return false, err
 		}
-		if err := RegisterWorkflowContinuationScope(ctx, r.store, tx, workspaceID, execution.UpdatedAt); err != nil {
+		if err := RegisterWorkflowContinuationScope(ctx, r.store, tx, tenantID, execution.UpdatedAt); err != nil {
 			return false, err
 		}
 	}
 	for _, event := range commit.NotificationEvents {
-		event.WorkspaceID = workspaceID
+		event.TenantID = tenantID
 		if err := notificationpersistence.NewInboxEventWriter(r.store).InsertEventTx(ctx, tx, event); err != nil {
 			return false, err
 		}
 	}
 	if commit.WorkflowExecution != nil {
-		commit.WorkflowExecution.WorkspaceID = workspaceID
+		commit.WorkflowExecution.TenantID = tenantID
 		if err := r.updateExecutionTx(ctx, tx, *commit.WorkflowExecution); err != nil {
 			return false, err
 		}
@@ -140,18 +140,18 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit workflow decision: %w", err)
 	}
-	recordpersistence.NewRecordStore(r.store).PublishCommittedOutboxWakeups(ctx, workspaceID, commit.RecordMutations)
-	recordpersistence.NewRecordStore(r.store).PublishCommittedNotificationWakeups(ctx, workspaceID, commit.RecordMutations)
+	recordpersistence.NewRecordStore(r.store).PublishCommittedOutboxWakeups(ctx, tenantID, commit.RecordMutations)
+	recordpersistence.NewRecordStore(r.store).PublishCommittedNotificationWakeups(ctx, tenantID, commit.RecordMutations)
 	notifications := notificationpersistence.NewInboxEventWriter(r.store)
 	for _, event := range commit.NotificationEvents {
-		event.WorkspaceID = workspaceID
+		event.TenantID = tenantID
 		notifications.PublishCommittedEventWakeup(event)
 	}
 	return true, nil
 }
 
 func (r WorkflowDecisionStore) CommitWorkflowState(ctx context.Context, commit transactionmodel.WorkflowStateCommit) error {
-	workspaceID, err := requireWorkflowWorkspaceID(commit.WorkspaceID)
+	tenantID, err := requireWorkflowTenantID(commit.TenantID)
 	if err != nil {
 		return err
 	}
@@ -161,47 +161,47 @@ func (r WorkflowDecisionStore) CommitWorkflowState(ctx context.Context, commit t
 	}
 	defer tx.Rollback()
 	for _, node := range commit.InsertNodes {
-		node.WorkspaceID = workspaceID
+		node.TenantID = tenantID
 		if err := r.insertNodeTx(ctx, tx, node); err != nil {
 			return err
 		}
 	}
 	for _, node := range commit.UpdateNodes {
-		node.WorkspaceID = workspaceID
+		node.TenantID = tenantID
 		if err := r.updateNodeTx(ctx, tx, node); err != nil {
 			return err
 		}
 	}
 	for _, task := range commit.UpdateTasks {
-		task.WorkspaceID = workspaceID
+		task.TenantID = tenantID
 		if err := r.updateTaskTx(ctx, tx, task); err != nil {
 			return err
 		}
 	}
 	if commit.Process != nil {
-		commit.Process.WorkspaceID = workspaceID
+		commit.Process.TenantID = tenantID
 		if err := r.updateProcessTx(ctx, tx, *commit.Process); err != nil {
 			return err
 		}
 	}
 	for _, event := range commit.Events {
-		event.WorkspaceID = workspaceID
+		event.TenantID = tenantID
 		if err := r.insertEventTx(ctx, tx, event); err != nil {
 			return err
 		}
 	}
 	if commit.WorkflowExecution != nil {
-		commit.WorkflowExecution.WorkspaceID = workspaceID
+		commit.WorkflowExecution.TenantID = tenantID
 		if err := r.updateExecutionTx(ctx, tx, *commit.WorkflowExecution); err != nil {
 			return err
 		}
 	}
 	for _, execution := range commit.InsertExecutions {
-		execution.WorkspaceID = workspaceID
+		execution.TenantID = tenantID
 		if err := r.insertExecutionTx(ctx, tx, execution); err != nil {
 			return err
 		}
-		if err := RegisterWorkflowContinuationScope(ctx, r.store, tx, workspaceID, execution.UpdatedAt); err != nil {
+		if err := RegisterWorkflowContinuationScope(ctx, r.store, tx, tenantID, execution.UpdatedAt); err != nil {
 			return err
 		}
 	}
@@ -245,7 +245,7 @@ func (r WorkflowDecisionStore) decideTaskTx(ctx context.Context, tx *sql.Tx, com
 	if status == "" {
 		status = "open"
 	}
-	queryValue, args, err := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, "_workflow_tasks", commit.WorkspaceID).
+	queryValue, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_tasks", commit.TenantID).
 		Set("status", task.Status).Set("decision", task.Decision).Set("comment", task.Comment).Set("completed_by", task.CompletedBy).
 		Set("completed_at", timevalue.Millis(task.CompletedAt)).Set("updated_at", timevalue.Millis(task.UpdatedAt)).
 		Where(query.And(query.Equal("task_id", task.TaskID), query.Equal("assignee_user_id", commit.ExpectedAssigneeID), query.Equal("status", status))).Build()
@@ -264,21 +264,21 @@ func (r WorkflowDecisionStore) insertNodeTx(ctx context.Context, tx *sql.Tx, nod
 	input, _ := database.MarshalTimeJSON(database.NonNilMap(node.Input))
 	output, _ := database.MarshalTimeJSON(database.NonNilMap(node.Output))
 	columns := workflowNodeColumns
-	values := []any{node.WorkspaceID, node.NodeInstanceID, node.ProcessID, node.NodeID, node.NodeType, node.Iteration, node.Status, string(input), string(output), node.ErrorCode, timevalue.Millis(node.StartedAt), timevalue.Millis(node.CompletedAt)}
+	values := []any{node.TenantID, node.NodeInstanceID, node.ProcessID, node.NodeID, node.NodeType, node.Iteration, node.Status, string(input), string(output), node.ErrorCode, timevalue.Millis(node.StartedAt), timevalue.Millis(node.CompletedAt)}
 	return r.insertTx(ctx, tx, "_workflow_node_instances", columns, values)
 }
 
 func (r WorkflowDecisionStore) updateNodeTx(ctx context.Context, tx *sql.Tx, node workflowmodel.WorkflowNodeInstance) error {
 	input, _ := database.MarshalTimeJSON(database.NonNilMap(node.Input))
 	output, _ := database.MarshalTimeJSON(database.NonNilMap(node.Output))
-	return r.updateTx(ctx, tx, "_workflow_node_instances", node.WorkspaceID, node.NodeInstanceID, []string{"status", "input_json", "output_json", "error_code", "completed_at"}, []any{node.Status, string(input), string(output), node.ErrorCode, timevalue.Millis(node.CompletedAt)})
+	return r.updateTx(ctx, tx, "_workflow_node_instances", node.TenantID, node.NodeInstanceID, []string{"status", "input_json", "output_json", "error_code", "completed_at"}, []any{node.Status, string(input), string(output), node.ErrorCode, timevalue.Millis(node.CompletedAt)})
 }
 
 func (r WorkflowDecisionStore) insertTaskTx(ctx context.Context, tx *sql.Tx, task workflowmodel.WorkflowTask) error {
 	evidence, _ := database.MarshalTimeJSON(task.AssigneeEvidence)
 	resolver, _ := database.MarshalTimeJSON(task.ResolverSnapshot)
 	columns := workflowTaskColumns()
-	values := []any{task.WorkspaceID, task.TaskID, task.ProcessID, task.NodeInstanceID, task.NodeID, task.Title, task.AssigneeUserID, task.AssigneeName, task.AssigneeRoleKey, task.AssigneeResolverKey, string(evidence), string(resolver), task.CandidateSource, task.NodeDefinitionVersion, task.Sequence, task.Status, task.Decision, task.Comment, timevalue.Millis(task.DueAt), task.CompletedBy, timevalue.Millis(task.CompletedAt), timevalue.Millis(task.CreatedAt), timevalue.Millis(task.UpdatedAt)}
+	values := []any{task.TenantID, task.TaskID, task.ProcessID, task.NodeInstanceID, task.NodeID, task.Title, task.AssigneeUserID, task.AssigneeName, task.AssigneeRoleKey, task.AssigneeResolverKey, string(evidence), string(resolver), task.CandidateSource, task.NodeDefinitionVersion, task.Sequence, task.Status, task.Decision, task.Comment, timevalue.Millis(task.DueAt), task.CompletedBy, timevalue.Millis(task.CompletedAt), timevalue.Millis(task.CreatedAt), timevalue.Millis(task.UpdatedAt)}
 	return r.insertTx(ctx, tx, "_workflow_tasks", columns, values)
 }
 
@@ -286,7 +286,7 @@ func (r WorkflowDecisionStore) updateTaskTx(ctx context.Context, tx *sql.Tx, tas
 	evidence, _ := database.MarshalTimeJSON(task.AssigneeEvidence)
 	columns := []string{"assignee_user_id", "assignee_name", "assignee_role_key", "assignee_resolver_key", "assignee_evidence_json", "status", "decision", "comment", "due_at", "completed_by", "completed_at", "updated_at"}
 	values := []any{task.AssigneeUserID, task.AssigneeName, task.AssigneeRoleKey, task.AssigneeResolverKey, string(evidence), task.Status, task.Decision, task.Comment, timevalue.Millis(task.DueAt), task.CompletedBy, timevalue.Millis(task.CompletedAt), timevalue.Millis(task.UpdatedAt)}
-	return r.updateTx(ctx, tx, "_workflow_tasks", task.WorkspaceID, task.TaskID, columns, values)
+	return r.updateTx(ctx, tx, "_workflow_tasks", task.TenantID, task.TaskID, columns, values)
 }
 
 func (r WorkflowDecisionStore) updateProcessTx(ctx context.Context, tx *sql.Tx, process workflowmodel.WorkflowProcessInstance) error {
@@ -296,12 +296,12 @@ func (r WorkflowDecisionStore) updateProcessTx(ctx context.Context, tx *sql.Tx, 
 	result, _ := database.MarshalTimeJSON(database.NonNilMap(process.Result))
 	columns := []string{"operation_id", "workflow_key", "workflow_name", "workflow_definition_version_id", "definition_version", "definition_hash", "definition_json", "object_key", "record_id", "initiator_id", "initiator_role_key", "status", "current_node_ids_json", "variables_json", "result_json", "error_code", "created_at", "updated_at", "completed_at"}
 	values := []any{process.OperationID, process.WorkflowKey, process.WorkflowName, process.DefinitionVersionID, process.DefinitionVersion, process.DefinitionHash, string(definition), process.ObjectKey, process.RecordID, process.InitiatorID, process.InitiatorRoleKey, process.Status, string(currentNodes), string(variables), string(result), process.ErrorCode, timevalue.Millis(process.CreatedAt), timevalue.Millis(process.UpdatedAt), timevalue.Millis(process.CompletedAt)}
-	return r.updateTx(ctx, tx, "_workflow_process_instances", process.WorkspaceID, process.ProcessID, columns, values)
+	return r.updateTx(ctx, tx, "_workflow_process_instances", process.TenantID, process.ProcessID, columns, values)
 }
 
 func (r WorkflowDecisionStore) insertEventTx(ctx context.Context, tx *sql.Tx, event workflowmodel.WorkflowProcessEvent) error {
 	metadata, _ := database.MarshalTimeJSON(database.NonNilMap(event.Metadata))
-	return r.insertTx(ctx, tx, "_workflow_process_events", workflowEventColumns, []any{event.WorkspaceID, event.EventID, event.ProcessID, event.NodeID, event.TaskID, event.Event, event.ActorID, event.Summary, string(metadata), timevalue.Millis(event.CreatedAt)})
+	return r.insertTx(ctx, tx, "_workflow_process_events", workflowEventColumns, []any{event.TenantID, event.EventID, event.ProcessID, event.NodeID, event.TaskID, event.Event, event.ActorID, event.Summary, string(metadata), timevalue.Millis(event.CreatedAt)})
 }
 
 func (r WorkflowDecisionStore) updateExecutionTx(ctx context.Context, tx *sql.Tx, execution workflowmodel.WorkflowExecution) error {
@@ -310,18 +310,18 @@ func (r WorkflowDecisionStore) updateExecutionTx(ctx context.Context, tx *sql.Tx
 	if err != nil {
 		return err
 	}
-	return r.updateTx(ctx, tx, "_workflow_executions", execution.WorkspaceID, execution.ExecutionID, columns, values)
+	return r.updateTx(ctx, tx, "_workflow_executions", execution.TenantID, execution.ExecutionID, columns, values)
 }
 
 func (r WorkflowDecisionStore) insertTx(ctx context.Context, tx *sql.Tx, table string, columns []string, values []any) error {
-	workspaceID, scopedColumns, scopedValues, err := workflowScopedInsert(columns, values)
+	tenantID, scopedColumns, scopedValues, err := workflowScopedInsert(columns, values)
 	if err != nil {
 		return err
 	}
-	if err := r.store.GuardSubjectEvidenceWrite(ctx, tx, workspaceID, table, columns, values); err != nil {
+	if err := r.store.GuardSubjectEvidenceWrite(ctx, tx, tenantID, table, columns, values); err != nil {
 		return err
 	}
-	queryValue, args, err := query.NewWorkspaceInsertBuilder(r.store.SQLRenderer, table, workspaceID).Columns(scopedColumns...).Values(scopedValues...).Build()
+	queryValue, args, err := query.NewTenantInsertBuilder(r.store.SQLRenderer, table, tenantID).Columns(scopedColumns...).Values(scopedValues...).Build()
 	if err != nil {
 		return fmt.Errorf("build %s insert: %w", table, err)
 	}
@@ -329,15 +329,15 @@ func (r WorkflowDecisionStore) insertTx(ctx context.Context, tx *sql.Tx, table s
 	return err
 }
 
-func (r WorkflowDecisionStore) updateTx(ctx context.Context, tx *sql.Tx, table, workspaceID, id string, columns []string, values []any) error {
+func (r WorkflowDecisionStore) updateTx(ctx context.Context, tx *sql.Tx, table, tenantID, id string, columns []string, values []any) error {
 	if len(columns) != len(values) {
 		return fmt.Errorf("build %s update: columns=%d values=%d", table, len(columns), len(values))
 	}
-	builder := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, table, workspaceID)
+	builder := query.NewTenantUpdateBuilder(r.store.SQLRenderer, table, tenantID)
 	for index, column := range columns {
 		builder.Set(column, values[index])
 	}
-	predicates := []query.Predicate{query.Equal(workflowEntityIDColumn(table), id), r.store.SubjectEvidenceWriteAllowed(workspaceID, table, id)}
+	predicates := []query.Predicate{query.Equal(workflowEntityIDColumn(table), id), r.store.SubjectEvidenceWriteAllowed(tenantID, table, id)}
 	for i, column := range columns {
 		if column == "status" && values[i] != "cancelled" {
 			predicates = append(predicates, query.NotEqual("status", "cancelled"))
@@ -362,19 +362,19 @@ func workflowScopedInsert(columns []string, values []any) (string, []string, []a
 	if len(columns) != len(values) {
 		return "", nil, nil, fmt.Errorf("workflow insert columns=%d values=%d", len(columns), len(values))
 	}
-	workspaceID := ""
+	tenantID := ""
 	scopedColumns := make([]string, 0, len(columns)-1)
 	scopedValues := make([]any, 0, len(values)-1)
 	for index, column := range columns {
-		if column == "workspace_id" {
-			workspaceID = strings.TrimSpace(fmt.Sprint(values[index]))
+		if column == "tenant_id" {
+			tenantID = strings.TrimSpace(fmt.Sprint(values[index]))
 			continue
 		}
 		scopedColumns = append(scopedColumns, column)
 		scopedValues = append(scopedValues, values[index])
 	}
-	if _, err := requireWorkflowWorkspaceID(workspaceID); err != nil {
+	if _, err := requireWorkflowTenantID(tenantID); err != nil {
 		return "", nil, nil, err
 	}
-	return workspaceID, scopedColumns, scopedValues, nil
+	return tenantID, scopedColumns, scopedValues, nil
 }

@@ -38,7 +38,7 @@ func TestBusinessResolutionPreservesIdentityRevisionAndInvalidatesBusinessEviden
 			}
 		},
 	})
-	base := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, WorkspaceID: "installation", UserID: "admin", AuthorizationRevision: "identity-1"}, "request")
+	base := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, TenantID: "installation", UserID: "admin", AuthorizationRevision: "identity-1"}, "request")
 	resolve := func(p principalmodel.Principal, selection string) principalmodel.Principal {
 		t.Helper()
 		result, err := service.ResolveBusinessPrincipal(t.Context(), p, selection, "")

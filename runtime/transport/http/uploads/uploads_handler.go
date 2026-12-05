@@ -109,7 +109,7 @@ func (h *UploadsHandler) AuthenticateSignedRequest(request *http.Request) (princ
 	return principalmodel.Principal{
 		Principal: identitysdk.Principal{
 			ContractVersion: identitysdk.PrincipalContextContractVersion,
-			Known:           true, WorkspaceID: claims.WorkspaceID, UserID: claims.UserID,
+			Known:           true, TenantID: claims.TenantID, UserID: claims.UserID,
 		},
 		BusinessAuthorizationRevision: claims.AuthorizationRevision,
 	}, true, nil
@@ -204,8 +204,8 @@ func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusBadRequest, "backend.upload.mime_type_denied")
 		return
 	}
-	if _, err := principalmodel.NewWorkspaceID(principal.WorkspaceID); err != nil {
-		h.writeError(w, r, http.StatusForbidden, "backend.workspace_scope_required")
+	if _, err := principalmodel.NewTenantID(principal.TenantID); err != nil {
+		h.writeError(w, r, http.StatusForbidden, "backend.tenant_scope_required")
 		return
 	}
 	if h.blobs == nil {
@@ -218,7 +218,7 @@ func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	staged, err := h.blobs.Stage(r.Context(), runtimefile.BlobStageRequest{
-		WorkspaceID: principal.WorkspaceID, StageID: fileID, Content: io.MultiReader(bytes.NewReader(prefix), file), MaxBytes: policy.MaxSizeBytes,
+		TenantID: principal.TenantID, StageID: fileID, Content: io.MultiReader(bytes.NewReader(prefix), file), MaxBytes: policy.MaxSizeBytes,
 	})
 	if err != nil {
 		if uploadStorageExhausted(err) {
@@ -232,7 +232,7 @@ func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusBadRequest, "backend.upload.read_failed")
 		return
 	}
-	defer func() { _ = h.blobs.Delete(context.WithoutCancel(r.Context()), principal.WorkspaceID, staged.BlobKey) }()
+	defer func() { _ = h.blobs.Delete(context.WithoutCancel(r.Context()), principal.TenantID, staged.BlobKey) }()
 	size, contentSHA256 := staged.Size, staged.ContentSHA256
 	fileIdentityDigest := sha256.Sum256([]byte(fileID))
 	filename := contentSHA256 + "-" + hex.EncodeToString(fileIdentityDigest[:8]) + extension
@@ -241,7 +241,7 @@ func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.blobs.Commit(r.Context(), runtimefile.BlobCommitRequest{
-		WorkspaceID: principal.WorkspaceID, StageKey: staged.BlobKey, BlobKey: filename, ContentSHA256: contentSHA256, Size: size,
+		TenantID: principal.TenantID, StageKey: staged.BlobKey, BlobKey: filename, ContentSHA256: contentSHA256, Size: size,
 	}); err != nil {
 		if uploadStorageExhausted(err) {
 			h.writeError(w, r, http.StatusInsufficientStorage, "backend.upload.storage_exhausted")
@@ -250,15 +250,15 @@ func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusInternalServerError, "backend.upload.save_failed")
 		return
 	}
-	artifact := lifecyclecontract.UploadArtifact{ArtifactID: fileID, WorkspaceID: principal.WorkspaceID, ObjectKey: objectKey, FieldKey: fieldKey, Filename: filename, ContentType: contentType, SHA256: contentSHA256, Size: size, CreatedAt: time.Now().UTC()}
+	artifact := lifecyclecontract.UploadArtifact{ArtifactID: fileID, TenantID: principal.TenantID, ObjectKey: objectKey, FieldKey: fieldKey, Filename: filename, ContentType: contentType, SHA256: contentSHA256, Size: size, CreatedAt: time.Now().UTC()}
 	if err := h.subjects.Register(r.Context(), artifact, principal); err != nil {
-		_ = h.blobs.Delete(context.WithoutCancel(r.Context()), principal.WorkspaceID, filename)
+		_ = h.blobs.Delete(context.WithoutCancel(r.Context()), principal.TenantID, filename)
 		h.writeServiceError(w, r, err)
 		return
 	}
 	if h.artifacts != nil {
 		if err := h.artifacts.RegisterUpload(r.Context(), artifact); err != nil {
-			_ = h.blobs.Delete(context.WithoutCancel(r.Context()), principal.WorkspaceID, filename)
+			_ = h.blobs.Delete(context.WithoutCancel(r.Context()), principal.TenantID, filename)
 			h.writeError(w, r, http.StatusInternalServerError, "backend.upload.register_failed")
 			return
 		}
@@ -288,7 +288,7 @@ func (h *UploadsHandler) fileScanStatus(w http.ResponseWriter, r *http.Request) 
 		h.writeError(w, r, http.StatusServiceUnavailable, "backend.upload.scan_service_unavailable")
 		return
 	}
-	evidence, err := h.scans.Status(r.Context(), principal.WorkspaceID, strings.TrimSpace(r.PathValue("fileID")))
+	evidence, err := h.scans.Status(r.Context(), principal.TenantID, strings.TrimSpace(r.PathValue("fileID")))
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -297,11 +297,11 @@ func (h *UploadsHandler) fileScanStatus(w http.ResponseWriter, r *http.Request) 
 		h.writeServiceError(w, r, err)
 		return
 	}
-	if err := h.subjects.Authorize(r.Context(), principal.WorkspaceID, principal.UserID, evidence.ArtifactID); err != nil {
+	if err := h.subjects.Authorize(r.Context(), principal.TenantID, principal.UserID, evidence.ArtifactID); err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
-	evidence.WorkspaceID = ""
+	evidence.TenantID = ""
 	evidence.ObjectKey, evidence.FieldKey, evidence.Filename = "", "", ""
 	h.writeJSON(w, http.StatusOK, evidence)
 }
@@ -362,7 +362,7 @@ func (h *UploadsHandler) serveUploadedFile(w http.ResponseWriter, r *http.Reques
 			h.writeError(w, r, http.StatusServiceUnavailable, "backend.upload.download_ticket_unavailable")
 			return
 		}
-		claims, err := h.tickets.Authorize(r.Context(), token, principal.WorkspaceID, principal.UserID, principal.EffectiveAuthorizationRevision(), fileIdentifier)
+		claims, err := h.tickets.Authorize(r.Context(), token, principal.TenantID, principal.UserID, principal.EffectiveAuthorizationRevision(), fileIdentifier)
 		if err != nil {
 			h.writeServiceError(w, r, err)
 			return
@@ -376,7 +376,7 @@ func (h *UploadsHandler) serveUploadedFile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if h.scans != nil {
-		evidence, err := h.scans.Status(r.Context(), principal.WorkspaceID, fileIdentifier)
+		evidence, err := h.scans.Status(r.Context(), principal.TenantID, fileIdentifier)
 		switch {
 		case err == nil:
 			scanEvidence = evidence
@@ -416,12 +416,12 @@ func (h *UploadsHandler) serveUploadedFile(w http.ResponseWriter, r *http.Reques
 		h.writeError(w, r, http.StatusServiceUnavailable, "backend.upload.storage_unavailable")
 		return
 	}
-	info, err := h.blobs.Stat(r.Context(), principal.WorkspaceID, storageFilename)
+	info, err := h.blobs.Stat(r.Context(), principal.TenantID, storageFilename)
 	if err != nil || info.Size != scanEvidence.Size || !strings.EqualFold(info.ContentSHA256, scanEvidence.SHA256) {
 		h.writeError(w, r, http.StatusNotFound, "backend.upload.file_unavailable")
 		return
 	}
-	content, err := h.blobs.Open(r.Context(), principal.WorkspaceID, storageFilename)
+	content, err := h.blobs.Open(r.Context(), principal.TenantID, storageFilename)
 	if err != nil {
 		h.writeError(w, r, http.StatusNotFound, "backend.upload.file_unavailable")
 		return

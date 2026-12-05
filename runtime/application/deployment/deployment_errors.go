@@ -8,15 +8,15 @@ import (
 )
 
 func deploymentAuthorizeQuery(principal principalmodel.Principal) error {
-	if _, err := principalmodel.NewWorkspaceQueryScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return applicationError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := principalmodel.NewTenantQueryScope(principal.TenantID); !principal.Known || err != nil {
+		return applicationError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }
 
 func deploymentAuthorizeCommand(principal principalmodel.Principal) error {
-	if _, err := principalmodel.NewWorkspaceCommandScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return applicationError(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := principalmodel.NewTenantCommandScope(principal.TenantID); !principal.Known || err != nil {
+		return applicationError(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	return nil
 }

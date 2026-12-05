@@ -44,7 +44,7 @@ func (s conversationToolsBusinessSource) BusinessSourceIdentity() string {
 }
 
 func conversationToolsBusinessScope(source string, authority toolsdk.Authority) string {
-	raw, _ := json.Marshal([]string{source, authority.RuntimeID, authority.WorkspaceID, authority.UserID})
+	raw, _ := json.Marshal([]string{source, authority.RuntimeID, authority.TenantID, authority.UserID})
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:])
 }
@@ -64,7 +64,7 @@ func decodeConversationBusinessInput(raw json.RawMessage, target any) error {
 
 func (s conversationToolsBusinessSource) ReadConversationBusiness(ctx context.Context, request toolsdk.ConversationBusinessRead, authority toolsdk.Authority) (toolsdk.ConversationBusinessEvidence, error) {
 	identity := strings.TrimSpace(s.BusinessSourceIdentity())
-	if identity == "" || !authority.Known || strings.TrimSpace(authority.RuntimeID) == "" || strings.TrimSpace(authority.WorkspaceID) == "" || strings.TrimSpace(authority.UserID) == "" || !json.Valid(request.Input) {
+	if identity == "" || !authority.Known || strings.TrimSpace(authority.RuntimeID) == "" || strings.TrimSpace(authority.TenantID) == "" || strings.TrimSpace(authority.UserID) == "" || !json.Valid(request.Input) {
 		return toolsdk.ConversationBusinessEvidence{}, fmt.Errorf("conversation business source is unavailable")
 	}
 	var value any

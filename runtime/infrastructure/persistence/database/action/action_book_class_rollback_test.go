@@ -42,24 +42,24 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 	for _, statement := range []string{
 		`CREATE TABLE p8_fault_group_class (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			workspace_id TEXT NOT NULL,
+			tenant_id TEXT NOT NULL,
 			p8_fault_group_class_id TEXT NOT NULL UNIQUE,
 			created_at BIGINT NOT NULL,
 			updated_at BIGINT NOT NULL,
 			remaining_capacity INTEGER NOT NULL,
 			remaining_waitlist_capacity INTEGER NOT NULL,
-			UNIQUE (workspace_id, p8_fault_group_class_id)
+			UNIQUE (tenant_id, p8_fault_group_class_id)
 		)`,
 		`CREATE TABLE p8_fault_class_booking (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			workspace_id TEXT NOT NULL,
+			tenant_id TEXT NOT NULL,
 			p8_fault_class_booking_id TEXT NOT NULL UNIQUE,
 			created_at BIGINT NOT NULL,
 			updated_at BIGINT NOT NULL,
 			class_id TEXT NOT NULL,
 			member_id TEXT NOT NULL,
 			status TEXT NOT NULL,
-			UNIQUE (workspace_id, p8_fault_class_booking_id)
+			UNIQUE (tenant_id, p8_fault_class_booking_id)
 		)`,
 	} {
 		if _, err := store.DB().Exec(statement); err != nil {
@@ -79,7 +79,7 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 		{Key: "status", Type: "select"},
 	}}
 	records := recordpersistence.NewRecordStore(store)
-	if err := records.InsertRecord(t.Context(), "workspace-a", groupClass, recordmodel.Record{
+	if err := records.InsertRecord(t.Context(), "tenant-a", groupClass, recordmodel.Record{
 		RecordID: "class-1", CreatedAt: stamp, UpdatedAt: stamp,
 		Data: map[string]any{"remaining_capacity": int64(1), "remaining_waitlist_capacity": int64(1)},
 	}); err != nil {
@@ -89,7 +89,7 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 	repository := NewActionBusinessExecutionStore(store)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
 		Execution: actionmodel.ActionBusinessExecution{
-			WorkspaceID: "workspace-a", ObjectKey: groupClass.Key,
+			TenantID: "tenant-a", ObjectKey: groupClass.Key,
 			ActionKey: "group_class.book_class", IdempotencyKey: "book-class-fault-" + stage,
 			ActorID: "member-1", RoleKey: "member",
 		},
@@ -127,7 +127,7 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 				Field: "remaining_capacity", Operator: "gte", Value: int64(1), ErrorCode: "gym.class_capacity_full",
 			}},
 			Audit: &auditmodel.AuditEvent{
-				AuditEventID: classAuditID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_updated",
+				AuditEventID: classAuditID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_updated",
 				ObjectKey: groupClass.Key, RecordID: "class-1", ActorID: "member-1", CreatedAt: stamp,
 			},
 		},
@@ -138,11 +138,11 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 				Data: map[string]any{"class_id": "class-1", "member_id": "member-1", "status": "booked"},
 			},
 			Audit: &auditmodel.AuditEvent{
-				AuditEventID: bookingAuditID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created",
+				AuditEventID: bookingAuditID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created",
 				ObjectKey: classBooking.Key, RecordID: "booking-1", ActorID: "member-1", CreatedAt: stamp,
 			},
 			Outbox: []publicationmodel.Message{{
-				MessageID: outboxID, WorkspaceID: "workspace-a",
+				MessageID: outboxID, TenantID: "tenant-a",
 				ConnectorKey: "member_center", ConnectionKey: "primary", Operation: "send_notice",
 				RequestRef: claim.Execution.OperationID, DedupKey: claim.Execution.OperationID + ":intent:0",
 				RequestFingerprint: strings.Repeat("c", 64),
@@ -155,7 +155,7 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 		LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
 		Result: map[string]any{"booking_id": "booking-1", "status": "booked"}, ResponseStatus: 200,
 		AuditEvents: []auditmodel.AuditEvent{{
-			AuditEventID: actionAuditID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "gym.class_booked",
+			AuditEventID: actionAuditID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "gym.class_booked",
 			ObjectKey: groupClass.Key, ActorID: "member-1", CreatedAt: stamp,
 		}},
 		ExpiresAt: now.Add(24 * time.Hour), Now: now.Add(time.Second),
@@ -163,13 +163,13 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 		t.Fatalf("%s fault unexpectedly committed", stage)
 	}
 
-	storedClass, found, err := records.GetRecord(t.Context(), "workspace-a", groupClass, "class-1")
+	storedClass, found, err := records.GetRecord(t.Context(), "tenant-a", groupClass, "class-1")
 	if err != nil || !found ||
 		storedClass.Data["remaining_capacity"] != int64(1) ||
 		storedClass.Data["remaining_waitlist_capacity"] != int64(1) {
 		t.Fatalf("%s stored class=%#v found=%v error=%v", stage, storedClass, found, err)
 	}
-	if _, found, err := records.GetRecord(t.Context(), "workspace-a", classBooking, "booking-1"); err != nil || found {
+	if _, found, err := records.GetRecord(t.Context(), "tenant-a", classBooking, "booking-1"); err != nil || found {
 		t.Fatalf("%s booking found=%v error=%v", stage, found, err)
 	}
 	for table, ids := range map[string][]string{
@@ -193,7 +193,7 @@ func testBookClassAtomicStageRollback(t *testing.T, stage string) {
 		}
 	}
 	receipt, found, err := repository.findExecutionByScope(
-		t.Context(), "workspace-a", groupClass.Key, "", "group_class.book_class", "book-class-fault-"+stage,
+		t.Context(), "tenant-a", groupClass.Key, "", "group_class.book_class", "book-class-fault-"+stage,
 	)
 	if err != nil || !found || receipt.Status != string(idempotency.StatusProcessing) ||
 		receipt.ResponseStatus != 0 || receipt.ErrorCode != "" || len(receipt.Result) != 0 {

@@ -23,7 +23,7 @@ func (recordCreateEmptyCodeError) ErrorParams() map[string]string { return nil }
 
 func TestRecordCreateAuthorizationSchedulerNilPayloadAndWritableEdges(t *testing.T) {
 	principal := recordUpdateFinalPrincipal()
-	if _, err := NewRecordCreateApplicationService(RecordCreateDependencies{}).Create(t.Context(), "customer", nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := NewRecordCreateApplicationService(RecordCreateDependencies{}).Create(t.Context(), "customer", nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization error = %v", err)
 	}
 	repository := &createRepositoryProbe{}

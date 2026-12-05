@@ -72,7 +72,7 @@ func (s *RecordApplicationService) GetRecordLocalized(ctx context.Context, objec
 	}
 	values, err := repository.ListRecordLocalizedValues(
 		ctx,
-		principal.WorkspaceID,
+		principal.TenantID,
 		object,
 		[]string{record.RecordID},
 		fields,
@@ -231,7 +231,7 @@ func (s *RecordApplicationService) RecordScopeAllowsAction(ctx context.Context, 
 		Page: 1, PageSize: 1, SkipTotal: true,
 		Filters: map[string]any{"record_id__in": []any{recordID}},
 	}, principal, action)
-	page, err := s.RecordDomainService.Repository().ListRecords(ctx, principal.WorkspaceID, object, query)
+	page, err := s.RecordDomainService.Repository().ListRecords(ctx, principal.TenantID, object, query)
 	if err != nil {
 		return false, apperror.New(apperror.KindInternal, "backend.permissions.record_lookup_failed", err, nil)
 	}

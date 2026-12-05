@@ -6,7 +6,7 @@ A record Action can opt into one named Workflow's
 `runtimeext.ReadWorkflowAgentTaskEvidence` with that Workflow key, its source
 Agent node ID, and exact Task key/version.
 
-Runtime derives Workspace, process, current Action node, target Object/record
+Runtime derives Tenant, process, current Action node, target Object/record
 and execution identity from the authorized Workflow invocation. HTTP, Agent
 and unrelated Workflow callers cannot supply a process/run ID to this API.
 Reads are allowed only before the Action's first write. Start/withdraw grants
@@ -47,7 +47,7 @@ It never exposes variables, definitions, Task input/output or recovery commands.
 
 The current identity must have read access to the target object and record.
 Runtime repeats that check after the bounded process lookup; ordinary record
-readers do not need Workflow operations permissions. Workspace, object, record
+readers do not need Workflow operations permissions. Tenant, object, record
 and Workflow key must all match the process. Two matching processes produce an
 ambiguity error, not an arbitrarily selected attempt. Missing state is reported
 as `Found=false`; read failures must not be interpreted as execution failures.
@@ -68,7 +68,7 @@ This records a preparation stop without claiming a Native Task was created or
 completed; an uncertain start still requires reconciliation by its owner.
 
 Only the source Task node's declared `OnError=error_branch` continuation may
-read this projection. Current Workflow Action/target/workspace checks still
+read this projection. Current Workflow Action/target/tenant checks still
 apply. Missing/corrupt stop metadata or a successful/foreign continuation fails
 closed. Task dispatch errors and invalid start results follow that error branch
 only after the failed node was durably saved. Failure persistence errors and

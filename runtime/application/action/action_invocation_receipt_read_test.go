@@ -37,7 +37,7 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 	definition := definitionmodel.ActionSchema{Key: "order.rename", ObjectKey: "order", Kind: definitionmodel.ActionKindRecordUpdate, PayloadFields: []definitionmodel.ActionPayloadField{{Key: "name", Type: "text", Required: true}}}
 	permission := "action.receipt.order.rename.read"
 	principal := func(grants ...string) principalmodel.Principal {
-		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reader", WorkspaceID: "workspace"}}, accessfixture.Bundle{Permissions: grants, DataPolicies: accessfixture.DataPoliciesForPermissions(grants, identitysdk.DataScopeOwner)})
+		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reader", TenantID: "tenant"}}, accessfixture.Bundle{Permissions: grants, DataPolicies: accessfixture.DataPoliciesForPermissions(grants, identitysdk.DataScopeOwner)})
 	}
 	in := actionmodel.ActionInvocation{ActionKey: definition.Key, ObjectKey: "order", RecordID: "target", IdempotencyKey: "original", Input: map[string]any{"name": "Approved"}, Principal: principal(permission, "order.read")}
 	fingerprint, err := idempotency.Fingerprint(actionInvocationFingerprint(in, in.ActionKey))
@@ -51,7 +51,7 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 	raw, _ := json.Marshal(actionmodel.ActionResult{ActionKey: definition.Key, ObjectKey: "order", RecordID: "target", CreatedRecords: refs, Message: "private-message", Output: map[string]any{"private": "private-handler-secret"}})
 	var saved map[string]any
 	_ = json.Unmarshal(raw, &saved)
-	store := &receiptReadStore{value: actionmodel.ActionBusinessExecution{WorkspaceID: "workspace", ActorID: "reader", ActionKey: definition.Key, ObjectKey: "order", RecordID: "target", IdempotencyKey: "original", RequestFingerprint: fingerprint, Status: string(idempotency.StatusSucceeded), Result: saved, ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}}
+	store := &receiptReadStore{value: actionmodel.ActionBusinessExecution{TenantID: "tenant", ActorID: "reader", ActionKey: definition.Key, ObjectKey: "order", RecordID: "target", IdempotencyKey: "original", RequestFingerprint: fingerprint, Status: string(idempotency.StatusSucceeded), Result: saved, ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}}
 	system := NewRuntimeSystemOperationCatalog()
 	handlers := runtimeext.NewProjectExtensionRegistry()
 	handlers.Freeze()
@@ -62,7 +62,7 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 		}
 		return definitionmodel.ObjectSchema{Key: key}, nil
 	}}, ReceiptRecordReadable: func(_ context.Context, object, record string, p principalmodel.Principal) (bool, error) {
-		return p.UserID == "reader" && p.WorkspaceID == "workspace" && object == "order" && p.HasExactPermission("order.read") && record != denied, nil
+		return p.UserID == "reader" && p.TenantID == "tenant" && object == "order" && p.HasExactPermission("order.read") && record != denied, nil
 	}, Assurance: ActionAssurance{Validate: func(context.Context, actionmodel.ActionInvocation) (map[string]string, error) {
 		assurance++
 		return nil, nil
@@ -78,7 +78,7 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 	if _, err := service.InspectInvocation(t.Context(), in); err == nil {
 		t.Fatal("execution inspection no longer requires write grant")
 	}
-	for _, change := range []string{"receipt-grant", "record-grant", "guardrail", "actor", "workspace", "input", "receipt-expiry", "malformed-result", "target", "reference-after-100", "run-as", "missing-record-port"} {
+	for _, change := range []string{"receipt-grant", "record-grant", "guardrail", "actor", "tenant", "input", "receipt-expiry", "malformed-result", "target", "reference-after-100", "run-as", "missing-record-port"} {
 		t.Run(change, func(t *testing.T) {
 			bad := in
 			old := store.value
@@ -93,8 +93,8 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 				bad.Principal = accessfixture.Attach(in.Principal, accessfixture.Bundle{Permissions: []string{permission, "order.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{permission, "order.read"}, identitysdk.DataScopeOwner), Guardrails: []accessfixture.GuardrailFixture{{Key: "receipt-deny", DeniedPermissionKeys: []string{permission}}}})
 			case "actor":
 				store.value.ActorID = "foreign"
-			case "workspace":
-				store.value.WorkspaceID = "foreign"
+			case "tenant":
+				store.value.TenantID = "foreign"
 			case "input":
 				bad.Input = map[string]any{"name": "Changed"}
 			case "receipt-expiry":
@@ -119,7 +119,7 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 		old := store.value
 		defer func() { store.value = old; denied = "" }()
 		store.value.ActorID = "producer"
-		producer := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "producer", WorkspaceID: "workspace"}}, accessfixture.Bundle{})
+		producer := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "producer", TenantID: "tenant"}}, accessfixture.Bundle{})
 		metadataReads := store.reads
 		if _, err := service.AgentSharedActionReceiptDefinition(t.Context(), definition.Key, in.Principal, producer); err == nil {
 			t.Fatal("self-only metadata receipt scope authorized another owner")
@@ -139,9 +139,9 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 			}
 		}
 		foreign := producer
-		foreign.WorkspaceID = "foreign"
+		foreign.TenantID = "foreign"
 		if _, err := service.AgentSharedActionReceiptDefinition(t.Context(), definition.Key, read.Principal, foreign); err == nil {
-			t.Fatal("metadata producer crossed workspace")
+			t.Fatal("metadata producer crossed tenant")
 		}
 		out, err := service.ReadSharedInvocationReceipt(t.Context(), read, producer)
 		if err != nil || !out.Found || out.InvocationID != "original" || len(out.CreatedRecords) != 101 {

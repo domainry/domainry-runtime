@@ -45,26 +45,26 @@ func newIntegrationAPIKeyPrincipalProvider(binding integrationsdk.Binding, princ
 	}
 }
 
-func (p *integrationAPIKeyPrincipalProvider) PrincipalFromIntegrationAPIKey(ctx context.Context, token, workspaceID, requestID string) (principalmodel.Principal, integrationsdk.APIKey, error) {
+func (p *integrationAPIKeyPrincipalProvider) PrincipalFromIntegrationAPIKey(ctx context.Context, token, tenantID, requestID string) (principalmodel.Principal, integrationsdk.APIKey, error) {
 	if p == nil || p.authentication == nil || p.principals == nil {
 		return principalmodel.Principal{}, integrationsdk.APIKey{}, integrationAPIKeyError(apperror.KindUnavailable, "backend.integration.api_key_authentication_unavailable")
 	}
-	workspaceID = strings.TrimSpace(workspaceID)
-	if strings.TrimSpace(token) == "" || workspaceID == "" {
+	tenantID = strings.TrimSpace(tenantID)
+	if strings.TrimSpace(token) == "" || tenantID == "" {
 		return principalmodel.Principal{}, integrationsdk.APIKey{}, integrationAPIKeyError(apperror.KindForbidden, "auth.invalid_api_key")
 	}
-	key, err := p.authentication.AuthenticateAPIKey(ctx, token, workspaceID)
+	key, err := p.authentication.AuthenticateAPIKey(ctx, token, tenantID)
 	if err != nil {
 		if errors.Is(err, integrationsdk.ErrAPIKeyInvalid) {
 			return principalmodel.Principal{}, integrationsdk.APIKey{}, integrationAPIKeyError(apperror.KindForbidden, "auth.invalid_api_key")
 		}
 		return principalmodel.Principal{}, integrationsdk.APIKey{}, integrationAPIKeyError(apperror.KindUnavailable, "backend.integration.api_key_authentication_unavailable")
 	}
-	if !validAuthenticatedAPIKey(key, workspaceID) {
+	if !validAuthenticatedAPIKey(key, tenantID) {
 		return principalmodel.Principal{}, integrationsdk.APIKey{}, integrationAPIKeyError(apperror.KindForbidden, "auth.invalid_api_key")
 	}
 	if p.rateLimiter != nil && p.rateLimitPerMinute > 0 {
-		decision, rateErr := p.rateLimiter.Allow(ctx, "runtime_api_key:"+workspaceID+":"+key.Key, p.rateLimitPerMinute, time.Minute)
+		decision, rateErr := p.rateLimiter.Allow(ctx, "runtime_api_key:"+tenantID+":"+key.Key, p.rateLimitPerMinute, time.Minute)
 		if rateErr != nil {
 			return principalmodel.Principal{}, integrationsdk.APIKey{}, apperror.New(apperror.KindUnavailable, "backend.integration.api_key.rate_limit_unavailable", rateErr, nil)
 		}
@@ -73,7 +73,7 @@ func (p *integrationAPIKeyPrincipalProvider) PrincipalFromIntegrationAPIKey(ctx 
 		}
 	}
 
-	resolution, err := p.principals.Resolve(requestcontext.WithWorkspaceID(ctx, workspaceID), identitysdk.PrincipalResolutionRequest{
+	resolution, err := p.principals.Resolve(requestcontext.WithTenantID(ctx, tenantID), identitysdk.PrincipalResolutionRequest{
 		SubjectID: identitysdk.SubjectID(key.ActorID),
 		RoleKey:   key.RoleKey,
 	})
@@ -108,8 +108,8 @@ func integrationAPIKeyError(kind apperror.ErrorKind, code string) error {
 	return apperror.New(kind, code, errors.New(code), nil)
 }
 
-func validAuthenticatedAPIKey(key integrationsdk.APIKey, workspaceID string) bool {
-	if strings.TrimSpace(key.Key) == "" || strings.TrimSpace(key.WorkspaceID) != workspaceID || strings.TrimSpace(key.ActorID) == "" || strings.TrimSpace(key.RoleKey) == "" || strings.TrimSpace(key.Status) != "active" {
+func validAuthenticatedAPIKey(key integrationsdk.APIKey, tenantID string) bool {
+	if strings.TrimSpace(key.Key) == "" || strings.TrimSpace(key.TenantID) != tenantID || strings.TrimSpace(key.ActorID) == "" || strings.TrimSpace(key.RoleKey) == "" || strings.TrimSpace(key.Status) != "active" {
 		return false
 	}
 	_, ok := exactAPIKeyScopes(key.Scopes)
@@ -120,12 +120,12 @@ func validAPIKeyPrincipalResolution(resolution identitysdk.PrincipalResolution, 
 	principal := resolution.Principal
 	return principal.Known &&
 		strings.TrimSpace(principal.User.AccountType) == "service" &&
-		strings.TrimSpace(principal.WorkspaceID) == strings.TrimSpace(key.WorkspaceID) &&
+		strings.TrimSpace(principal.TenantID) == strings.TrimSpace(key.TenantID) &&
 		strings.TrimSpace(principal.UserID) == strings.TrimSpace(key.ActorID) &&
 		strings.TrimSpace(principal.RoleKey) == strings.TrimSpace(key.RoleKey) &&
 		strings.TrimSpace(principal.AuthorizationRevision) != "" &&
 		strings.TrimSpace(string(resolution.AccessBundle.AuthorizationRevision)) != "" &&
-		strings.TrimSpace(string(resolution.AccessBundle.Subject.WorkspaceID)) == strings.TrimSpace(key.WorkspaceID) &&
+		strings.TrimSpace(string(resolution.AccessBundle.Subject.TenantID)) == strings.TrimSpace(key.TenantID) &&
 		strings.TrimSpace(string(resolution.AccessBundle.Subject.SubjectID)) == strings.TrimSpace(key.ActorID)
 }
 
@@ -211,14 +211,14 @@ func apiKeyAuthorizationRevision(identityRevision identitysdk.AuthorizationRevis
 	payload, _ := json.Marshal(struct {
 		Contract         string   `json:"contract"`
 		IdentityRevision string   `json:"identity_revision"`
-		WorkspaceID      string   `json:"workspace_id"`
+		TenantID         string   `json:"tenant_id"`
 		Key              string   `json:"key"`
 		UpdatedAt        string   `json:"updated_at"`
 		Scopes           []string `json:"scopes"`
 	}{
 		Contract:         "runtime.api_key_scope.v1",
 		IdentityRevision: strings.TrimSpace(string(identityRevision)),
-		WorkspaceID:      strings.TrimSpace(key.WorkspaceID),
+		TenantID:         strings.TrimSpace(key.TenantID),
 		Key:              strings.TrimSpace(key.Key),
 		UpdatedAt:        strings.TrimSpace(key.UpdatedAt),
 		Scopes:           scopes,

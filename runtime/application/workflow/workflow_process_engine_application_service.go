@@ -53,7 +53,7 @@ func (e *WorkflowProcessEngine) Start(ctx context.Context, workflow definitionmo
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	process := workflowmodel.WorkflowProcessInstance{
-		WorkspaceID:         principal.WorkspaceID,
+		TenantID:            principal.TenantID,
 		ProcessID:           workflowProcessID(ctx, "process"),
 		OperationID:         requestcontext.OwnerExecutionID(ctx),
 		WorkflowKey:         workflow.Key,
@@ -72,16 +72,16 @@ func (e *WorkflowProcessEngine) Start(ctx context.Context, workflow definitionmo
 		CreatedAt:           now,
 		UpdatedAt:           now,
 	}
-	if err := e.runtime.dependencies.Processes.InsertProcess(ctx, principal.WorkspaceID, process); err != nil {
+	if err := e.runtime.dependencies.Processes.InsertProcess(ctx, principal.TenantID, process); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("insert workflow process", err)
 	}
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, "", "", "process_started", principal.UserID, "workflow.event.process.started", map[string]any{"workflow_key": workflow.Key})
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, "", "", "process_started", principal.UserID, "workflow.event.process.started", map[string]any{"workflow_key": workflow.Key})
 	trigger := workflowpolicy.WorkflowGraphTrigger(workflow.Graph)
-	triggerInstance := e.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, trigger, "success", process.Variables, map[string]any{"triggered": true})
-	if err := e.runtime.dependencies.Processes.InsertNode(ctx, principal.WorkspaceID, triggerInstance); err != nil {
+	triggerInstance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, trigger, "success", process.Variables, map[string]any{"triggered": true})
+	if err := e.runtime.dependencies.Processes.InsertNode(ctx, principal.TenantID, triggerInstance); err != nil {
 		return e.failProcess(ctx, process, "backend.workflow.node_insert_failed", principal.UserID)
 	}
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, trigger.ID, "", "node_completed", principal.UserID, trigger.Name, map[string]any{"node_type": trigger.Type})
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, trigger.ID, "", "node_completed", principal.UserID, trigger.Name, map[string]any{"node_type": trigger.Type})
 	return e.runWithContext(ctx, process, e.nextNodeIDs(workflow.Graph, trigger.ID, "success"), nil, principal)
 }
 
@@ -96,7 +96,7 @@ func (e *WorkflowProcessEngine) DecideTask(ctx context.Context, taskID string, r
 	if decision != "approved" && decision != "rejected" && decision != "returned" {
 		return workflowmodel.WorkflowProcessInstance{}, badRequest("backend.workflow.task_decision_invalid")
 	}
-	task, ok, err := e.runtime.dependencies.Processes.GetTask(ctx, principal.WorkspaceID, strings.TrimSpace(taskID))
+	task, ok, err := e.runtime.dependencies.Processes.GetTask(ctx, principal.TenantID, strings.TrimSpace(taskID))
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("get workflow task", err)
 	}
@@ -109,7 +109,7 @@ func (e *WorkflowProcessEngine) DecideTask(ctx context.Context, taskID string, r
 	if err := workflowAuthorizeTaskDecision(principal, decision); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, err
 	}
-	process, ok, err := e.runtime.dependencies.Processes.GetProcess(ctx, principal.WorkspaceID, task.ProcessID)
+	process, ok, err := e.runtime.dependencies.Processes.GetProcess(ctx, principal.TenantID, task.ProcessID)
 	if err != nil || !ok {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("get workflow process", err)
 	}
@@ -117,24 +117,24 @@ func (e *WorkflowProcessEngine) DecideTask(ctx context.Context, taskID string, r
 		key := workflowCommandKey("task.decision", task.TaskID, req.IdempotencyKey, workflowTaskDecisionCommandPayload(decision, req))
 		workflowRecordCommand(&process, "task.decision:"+task.TaskID, key)
 	}
-	taskSnapshots, err := e.runtime.dependencies.Processes.ListTasks(ctx, principal.WorkspaceID, process.ProcessID, "", "", 500)
+	taskSnapshots, err := e.runtime.dependencies.Processes.ListTasks(ctx, principal.TenantID, process.ProcessID, "", "", 500)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("snapshot workflow tasks", err)
 	}
-	nodeSnapshots, err := e.runtime.dependencies.Processes.ListNodes(ctx, principal.WorkspaceID, process.ProcessID)
+	nodeSnapshots, err := e.runtime.dependencies.Processes.ListNodes(ctx, principal.TenantID, process.ProcessID)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("snapshot workflow nodes", err)
 	}
 	processSnapshot := process
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	task, decided, err := e.runtime.dependencies.Processes.DecideTask(ctx, principal.WorkspaceID, task.TaskID, principal.UserID, decision, strings.TrimSpace(req.Comment), now)
+	task, decided, err := e.runtime.dependencies.Processes.DecideTask(ctx, principal.TenantID, task.TaskID, principal.UserID, decision, strings.TrimSpace(req.Comment), now)
 	if err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, internalError("decide workflow task", err)
 	}
 	if !decided {
 		return workflowmodel.WorkflowProcessInstance{}, conflict("backend.workflow.task_already_decided")
 	}
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, task.NodeID, task.TaskID, "task_"+decision, principal.UserID, "workflow.event.task."+decision, map[string]any{"comment": task.Comment})
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, task.NodeID, task.TaskID, "task_"+decision, principal.UserID, "workflow.event.task."+decision, map[string]any{"comment": task.Comment})
 	outcome, complete, err := e.aggregateApproval(ctx, process, task.NodeID, principal)
 	if err != nil {
 		return e.recoverWorkflowDecision(ctx, processSnapshot, nodeSnapshots, taskSnapshots, task, err, principal.UserID, nil)
@@ -142,13 +142,13 @@ func (e *WorkflowProcessEngine) DecideTask(ctx context.Context, taskID string, r
 	if !complete {
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
 			process.UpdatedAt = now
-			if err := e.runtime.dependencies.Processes.UpdateProcess(ctx, process.WorkspaceID, process); err != nil {
+			if err := e.runtime.dependencies.Processes.UpdateProcess(ctx, process.TenantID, process); err != nil {
 				return process, internalError("persist workflow decision idempotency", err)
 			}
 		}
 		return process, nil
 	}
-	if err := e.completeApprovalNode(ctx, principal.WorkspaceID, process.ProcessID, task.NodeID, outcome, principal.UserID); err != nil {
+	if err := e.completeApprovalNode(ctx, principal.TenantID, process.ProcessID, task.NodeID, outcome, principal.UserID); err != nil {
 		return e.recoverWorkflowDecision(ctx, processSnapshot, nodeSnapshots, taskSnapshots, task, err, principal.UserID, nil)
 	}
 	process.Variables["approval_decision"] = outcome
@@ -159,10 +159,10 @@ func (e *WorkflowProcessEngine) DecideTask(ctx context.Context, taskID string, r
 		process.CurrentNodeIDs = waiting
 		process.CompletedAt = now
 		process.UpdatedAt = now
-		if err := e.runtime.dependencies.Processes.UpdateProcess(ctx, process.WorkspaceID, process); err != nil {
+		if err := e.runtime.dependencies.Processes.UpdateProcess(ctx, process.TenantID, process); err != nil {
 			return process, internalError("reject workflow process", err)
 		}
-		e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, task.NodeID, task.TaskID, "process_rejected", principal.UserID, "workflow.event.process.rejected", nil)
+		e.appendEvent(ctx, process.TenantID, process.ProcessID, task.NodeID, task.TaskID, "process_rejected", principal.UserID, "workflow.event.process.rejected", nil)
 		return process, nil
 	}
 	next := e.nextNodeIDs(process.DefinitionSnapshot.Graph, task.NodeID, outcome)
@@ -211,11 +211,11 @@ func (e *WorkflowProcessEngine) runWithContext(ctx context.Context, process work
 		process.Status = "completed"
 		process.CompletedAt = now
 	}
-	if err := e.runtime.dependencies.Processes.UpdateProcess(ctx, process.WorkspaceID, process); err != nil {
+	if err := e.runtime.dependencies.Processes.UpdateProcess(ctx, process.TenantID, process); err != nil {
 		return process, internalError("update workflow process", err)
 	}
 	if process.Status == "completed" {
-		e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, "", "", "process_completed", principal.UserID, "workflow.event.process.completed", nil)
+		e.appendEvent(ctx, process.TenantID, process.ProcessID, "", "", "process_completed", principal.UserID, "workflow.event.process.completed", nil)
 	}
 	return process, nil
 }
@@ -239,12 +239,12 @@ func (e *WorkflowProcessEngine) executeNode(ctx context.Context, process *workfl
 				return "", false, err
 			}
 			if outcome == "skipped" {
-				e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "approval_skipped", principal.UserID, node.Name, map[string]any{"reason": "assignee_not_found", "policy": "skip"})
+				e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "approval_skipped", principal.UserID, node.Name, map[string]any{"reason": "assignee_not_found", "policy": "skip"})
 			}
 			return outcome, waiting, nil
 		}
-		nodeInstance := e.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "waiting", input, nil)
-		if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.WorkspaceID, nodeInstance); err != nil {
+		nodeInstance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "waiting", input, nil)
+		if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.TenantID, nodeInstance); err != nil {
 			return "", false, internalError("insert approval node", err)
 		}
 		taskCount, err := e.createApprovalTasks(ctx, *process, node, nodeInstance, principal)
@@ -252,20 +252,20 @@ func (e *WorkflowProcessEngine) executeNode(ctx context.Context, process *workfl
 			nodeInstance.Status = "configuration_error"
 			nodeInstance.ErrorCode = serviceErrorCode(err)
 			nodeInstance.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			_ = e.runtime.dependencies.Processes.UpdateNode(ctx, process.WorkspaceID, nodeInstance)
+			_ = e.runtime.dependencies.Processes.UpdateNode(ctx, process.TenantID, nodeInstance)
 			return "", false, err
 		}
 		if taskCount == 0 {
 			nodeInstance.Status = "skipped"
 			nodeInstance.Output = map[string]any{"reason": "assignee_not_found", "policy": "skip"}
 			nodeInstance.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			if err := e.runtime.dependencies.Processes.UpdateNode(ctx, process.WorkspaceID, nodeInstance); err != nil {
+			if err := e.runtime.dependencies.Processes.UpdateNode(ctx, process.TenantID, nodeInstance); err != nil {
 				return "", false, internalError("skip approval node", err)
 			}
-			e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "approval_skipped", principal.UserID, node.Name, nodeInstance.Output)
+			e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "approval_skipped", principal.UserID, node.Name, nodeInstance.Output)
 			return "skipped", false, nil
 		}
-		e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "approval_waiting", principal.UserID, node.Name, nil)
+		e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "approval_waiting", principal.UserID, node.Name, nil)
 		return "waiting", true, nil
 	case "agent_task":
 		return e.executeAgentTaskNode(ctx, process, node, principal)
@@ -294,24 +294,24 @@ func (e *WorkflowProcessEngine) executeNode(ctx context.Context, process *workfl
 		if e.runtime.dependencies.WaitTimers == nil {
 			return "", false, internalError("schedule workflow timer", fmt.Errorf("workflow wait timer service is required"))
 		}
-		nodeInstance := e.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "waiting", input, nil)
-		if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.WorkspaceID, nodeInstance); err != nil {
+		nodeInstance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "waiting", input, nil)
+		if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.TenantID, nodeInstance); err != nil {
 			return "", false, internalError("insert timer node", err)
 		}
 		timerID, err := e.runtime.dependencies.WaitTimers.ScheduleWorkflowWaitTimer(ctx, WorkflowWaitTimerRequest{
-			WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, NodeID: node.ID, ObjectKey: process.ObjectKey, RecordID: process.RecordID,
+			TenantID: process.TenantID, ProcessID: process.ProcessID, NodeID: node.ID, ObjectKey: process.ObjectKey, RecordID: process.RecordID,
 			Contract: workflowpolicy.WorkflowTimerNodeContract(node), Variables: workflowpolicy.WorkflowCloneMap(process.Variables), CreatedAt: time.Now().UTC(),
 		})
 		if err != nil {
 			nodeInstance.Status, nodeInstance.ErrorCode, nodeInstance.CompletedAt = "configuration_error", serviceErrorCode(err), time.Now().UTC().Format(time.RFC3339Nano)
-			_ = e.runtime.dependencies.Processes.UpdateNode(ctx, process.WorkspaceID, nodeInstance)
+			_ = e.runtime.dependencies.Processes.UpdateNode(ctx, process.TenantID, nodeInstance)
 			return "", false, err
 		}
 		nodeInstance.Output = map[string]any{"timer_id": timerID}
-		if err := e.runtime.dependencies.Processes.UpdateNode(ctx, process.WorkspaceID, nodeInstance); err != nil {
+		if err := e.runtime.dependencies.Processes.UpdateNode(ctx, process.TenantID, nodeInstance); err != nil {
 			return "", false, internalError("update timer node", err)
 		}
-		e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "timer_waiting", principal.UserID, node.Name, nodeInstance.Output)
+		e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "timer_waiting", principal.UserID, node.Name, nodeInstance.Output)
 		return "waiting", true, nil
 	default:
 		return "", false, badRequest("backend.workflow.graph_node_type_invalid", "node", node.ID)
@@ -330,27 +330,27 @@ func workflowProcessConditionMatches(ctx context.Context, node definitionmodel.W
 }
 
 func (e *WorkflowProcessEngine) recordCompletedNode(ctx context.Context, process workflowmodel.WorkflowProcessInstance, node definitionmodel.WorkflowGraphNode, input, output map[string]any, actorID string) error {
-	instance := e.newNodeInstance(ctx, process.WorkspaceID, process.ProcessID, node, "success", input, output)
-	if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.WorkspaceID, instance); err != nil {
+	instance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "success", input, output)
+	if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.TenantID, instance); err != nil {
 		return internalError("insert workflow node", err)
 	}
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "node_completed", actorID, node.Name, map[string]any{"node_type": node.Type})
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "node_completed", actorID, node.Name, map[string]any{"node_type": node.Type})
 	return nil
 }
 
-func (e *WorkflowProcessEngine) newNodeInstance(ctx context.Context, workspaceID, processID string, node definitionmodel.WorkflowGraphNode, status string, input, output map[string]any) workflowmodel.WorkflowNodeInstance {
+func (e *WorkflowProcessEngine) newNodeInstance(ctx context.Context, tenantID, processID string, node definitionmodel.WorkflowGraphNode, status string, input, output map[string]any) workflowmodel.WorkflowNodeInstance {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	iteration := e.nextNodeIteration(ctx, workspaceID, processID, node.ID)
+	iteration := e.nextNodeIteration(ctx, tenantID, processID, node.ID)
 	completedAt := ""
 	if status != "waiting" && status != "running" {
 		completedAt = now
 	}
-	return workflowmodel.WorkflowNodeInstance{WorkspaceID: workspaceID, NodeInstanceID: workflowProcessID(ctx, "node"), ProcessID: processID, NodeID: node.ID, NodeType: node.Type, Iteration: iteration, Status: status, Input: workflowpolicy.WorkflowCloneMap(input), Output: workflowpolicy.WorkflowCloneMap(output), StartedAt: now, CompletedAt: completedAt}
+	return workflowmodel.WorkflowNodeInstance{TenantID: tenantID, NodeInstanceID: workflowProcessID(ctx, "node"), ProcessID: processID, NodeID: node.ID, NodeType: node.Type, Iteration: iteration, Status: status, Input: workflowpolicy.WorkflowCloneMap(input), Output: workflowpolicy.WorkflowCloneMap(output), StartedAt: now, CompletedAt: completedAt}
 }
 
-func (e *WorkflowProcessEngine) nextNodeIteration(ctx context.Context, workspaceID, processID, nodeID string) int {
+func (e *WorkflowProcessEngine) nextNodeIteration(ctx context.Context, tenantID, processID, nodeID string) int {
 	iteration := 1
-	if existing, err := e.runtime.dependencies.Processes.ListNodes(ctx, workspaceID, processID); err == nil {
+	if existing, err := e.runtime.dependencies.Processes.ListNodes(ctx, tenantID, processID); err == nil {
 		for _, instance := range existing {
 			if instance.NodeID == nodeID && instance.Iteration >= iteration {
 				iteration = instance.Iteration + 1

@@ -59,7 +59,7 @@ func TestOperationsBulkRequiresMatchingDryRunAndReplaysPerItemResults(t *testing
 	if err := service.RegisterDeadLetterOwner("probe", owner); err != nil {
 		t.Fatal(err)
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.dry_run_bulk_dead_letters", "runtime.operations.apply_bulk_dead_letters"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.dry_run_bulk_dead_letters", "runtime.operations.apply_bulk_dead_letters"}})
 	plan, err := service.DryRunBulkDeadLetters(t.Context(), OperationsBulkDryRunRequest{Owner: "probe", Action: "retry", Filter: OperationsBulkFilter{IDs: []string{"b", "a", "a"}, Status: "dead_letter"}, Limit: 2, Reason: "incident recovery"}, "dry-key", principal)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestOperationsBulkRequiresMatchingDryRunAndReplaysPerItemResults(t *testing
 func TestOperationsBulkEnforcesExplicitBoundedFilter(t *testing.T) {
 	service := NewOperationsApplicationService(&operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}, nil, nil, nil)
 	_ = service.RegisterDeadLetterOwner("probe", &bulkDeadLetterOwnerProbe{items: map[string]OperationsDeadLetterItem{}})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.dry_run_bulk_dead_letters"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.dry_run_bulk_dead_letters"}})
 	for _, request := range []OperationsBulkDryRunRequest{
 		{Owner: "probe", Action: "retry", Limit: 1, Reason: "test"},
 		{Owner: "probe", Action: "retry", Filter: OperationsBulkFilter{IDs: []string{"a", "b"}}, Limit: 1, Reason: "test"},
@@ -109,7 +109,7 @@ func TestOperationsDeadLetterActionReplaysReceiptWithoutDuplicateOwnerMutation(t
 	if err := service.RegisterDeadLetterOwner("probe", owner); err != nil {
 		t.Fatal(err)
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.resolve_dead_letter"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.resolve_dead_letter"}})
 	request := OperationsDeadLetterActionRequest{Reason: "verified and resolved", Reference: "INC-42"}
 	first, err := service.ActOnDeadLetter(t.Context(), "probe", "item-1", "resolve", request, "resolve-key", principal)
 	if err != nil || owner.acts != 1 || len(first.Item.RelatedIDs) != 1 || first.Item.RelatedIDs[0] != "operation-1" || first.Item.BusinessKey != "order-42" || first.Item.EvidenceRef != "evidence-7" {

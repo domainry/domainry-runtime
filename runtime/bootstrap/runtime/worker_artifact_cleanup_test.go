@@ -36,12 +36,12 @@ func TestRuntimeArtifactCleanupDeletesOnlyElapsedBlobBackedContent(t *testing.T)
 		if deriveErr != nil {
 			t.Fatal(deriveErr)
 		}
-		info, putErr := content.PutImmutable(t.Context(), "workspace-a", artifactID, []byte("content:"+id))
+		info, putErr := content.PutImmutable(t.Context(), "tenant-a", artifactID, []byte("content:"+id))
 		if putErr != nil {
 			t.Fatal(putErr)
 		}
 		value := sharedartifact.Artifact{
-			ArtifactID: artifactID, WorkspaceID: "workspace-a", Owner: owner, Kind: kind, IdempotencyKey: id,
+			ArtifactID: artifactID, TenantID: "tenant-a", Owner: owner, Kind: kind, IdempotencyKey: id,
 			CreatedBy: "system", Filename: id + ".bin", MediaType: "application/octet-stream",
 			ContentSHA256: info.SHA256, SizeBytes: info.Size, StorageReference: info.Reference,
 			Status: sharedartifact.StatusAvailable, ExpiresAt: expiresAt, ScanStatus: sharedartifact.ScanNotRequired,
@@ -57,7 +57,7 @@ func TestRuntimeArtifactCleanupDeletesOnlyElapsedBlobBackedContent(t *testing.T)
 	expiredReport := register("report-expired", sharedartifact.OwnerReport, "export", now.Add(-time.Minute))
 	expiredSubjectExport := register("subject-export-expired", sharedartifact.OwnerLifecycle, "subject_export", now.Add(-time.Minute))
 	rejectedArchive := register("archive-rejected", sharedartifact.OwnerLifecycle, "archive", time.Time{})
-	if changed, transitionErr := artifacts.Transition(t.Context(), rejectedArchive.WorkspaceID, rejectedArchive.ArtifactID, sharedartifact.StatusAvailable, sharedartifact.StatusRejected, rejectedArchive.ScanStatus, now); transitionErr != nil || !changed {
+	if changed, transitionErr := artifacts.Transition(t.Context(), rejectedArchive.TenantID, rejectedArchive.ArtifactID, sharedartifact.StatusAvailable, sharedartifact.StatusRejected, rejectedArchive.ScanStatus, now); transitionErr != nil || !changed {
 		t.Fatalf("reject archive changed=%v err=%v", changed, transitionErr)
 	}
 	futureAudit := register("audit-future", sharedartifact.OwnerAudit, "export", now.Add(time.Hour))
@@ -71,19 +71,19 @@ func TestRuntimeArtifactCleanupDeletesOnlyElapsedBlobBackedContent(t *testing.T)
 		t.Fatalf("cleanup result=%#v err=%v", result, err)
 	}
 	for _, deleted := range []sharedartifact.Artifact{expiredAudit, expiredOperation, expiredReport, expiredSubjectExport, rejectedArchive} {
-		persisted, found, loadErr := artifacts.ByID(t.Context(), deleted.WorkspaceID, deleted.ArtifactID)
+		persisted, found, loadErr := artifacts.ByID(t.Context(), deleted.TenantID, deleted.ArtifactID)
 		if loadErr != nil || !found || persisted.Status != sharedartifact.StatusDeleted {
 			t.Fatalf("deleted artifact %s persisted=%#v found=%v err=%v", deleted.ArtifactID, persisted, found, loadErr)
 		}
-		if _, statErr := blobs.Stat(t.Context(), deleted.WorkspaceID, deleted.StorageReference); !errors.Is(statErr, runtimefile.ErrBlobNotFound) {
+		if _, statErr := blobs.Stat(t.Context(), deleted.TenantID, deleted.StorageReference); !errors.Is(statErr, runtimefile.ErrBlobNotFound) {
 			t.Fatalf("deleted artifact %s content err=%v", deleted.ArtifactID, statErr)
 		}
 	}
-	persistedFuture, found, err := artifacts.ByID(t.Context(), futureAudit.WorkspaceID, futureAudit.ArtifactID)
+	persistedFuture, found, err := artifacts.ByID(t.Context(), futureAudit.TenantID, futureAudit.ArtifactID)
 	if err != nil || !found || persistedFuture.Status != sharedartifact.StatusAvailable {
 		t.Fatalf("future artifact persisted=%#v found=%v err=%v", persistedFuture, found, err)
 	}
-	if _, err = blobs.Stat(t.Context(), futureAudit.WorkspaceID, futureAudit.StorageReference); err != nil {
+	if _, err = blobs.Stat(t.Context(), futureAudit.TenantID, futureAudit.StorageReference); err != nil {
 		t.Fatalf("future content removed: %v", err)
 	}
 }

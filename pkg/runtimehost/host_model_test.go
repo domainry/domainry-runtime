@@ -19,7 +19,7 @@ func minimalHostOptions() Options {
 func minimalProjectModelJSON() []byte {
 	return []byte(`{
   "schema_version":"1",
-  "project":{"key":"test","name":"Test","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"test","name":"Test","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{"item":{"name":"Item","fields":{"name":"text!"}}},
   "roles":{"administrator":{"name":"Administrator","permissions":["item.read;all"]}},
   "identity_profiles":{}

@@ -35,7 +35,7 @@ func TestContextualFieldPolicyBatchesOnePredicateForPageFieldsAndRecords(t *test
 	account := definitionmodel.ObjectSchema{Key: "account", Fields: []definitionmodel.FieldSchema{{Key: "owner_id", Type: "relation"}}}
 	ownerPredicate := &accessfixture.PredicateFixture{Operator: "eq", Path: []accessfixture.RelationSegmentFixture{{Direction: "forward", RelationFieldKey: "account_id", TargetObjectKey: "account"}}, FieldKey: "owner_id", ValueSource: "actor_claim", ClaimKey: "user_id"}
 	allowOwner := accessfixture.FieldRuleFixture{Key: "owner-clear", Priority: 100, Actions: []string{"read"}, Effect: "allow", Predicate: ownerPredicate}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a", UserID: "user-1"}}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a", UserID: "user-1"}}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{
 		{ObjectKey: "member", FieldKey: "account_id", Read: true},
 		{ObjectKey: "member", FieldKey: "phone", Read: true, Masked: true, Policies: []accessfixture.FieldRuleFixture{allowOwner}},
 		{ObjectKey: "member", FieldKey: "email", Read: true, Masked: true, Policies: []accessfixture.FieldRuleFixture{allowOwner}},

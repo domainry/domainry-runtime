@@ -196,7 +196,7 @@ func (v *RecordRelatedPolicyValidator) ValidateDynamicReferencePolicies(ctx cont
 		if !ok {
 			return recordStateMachineError(apperror.KindBadRequest, recordvalidation.RecordPolicyMessageCode(validation.Message, "backend.policy.relation_target_unavailable"), "policy", validation.Key, "object", targetKey)
 		}
-		record, found, err := v.dependencies.Repository.GetRecord(ctx, principal.WorkspaceID, targetObject, recordID)
+		record, found, err := v.dependencies.Repository.GetRecord(ctx, principal.TenantID, targetObject, recordID)
 		if err != nil {
 			return relatedPolicyInternalError("check dynamic reference", err)
 		}
@@ -231,7 +231,7 @@ func (v *RecordRelatedPolicyValidator) ValidateTimeOverlapPolicies(ctx context.C
 			filters[field] = data[field]
 		}
 		for page := 1; ; page++ {
-			result, err := v.dependencies.Repository.ListRecords(ctx, principal.WorkspaceID, object, recordmodel.RecordListQuery{Page: page, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
+			result, err := v.dependencies.Repository.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{Page: page, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
 			if err != nil {
 				return relatedPolicyInternalError("check time overlap policy", err)
 			}
@@ -267,7 +267,7 @@ func (v *RecordRelatedPolicyValidator) blockingRecordExists(ctx context.Context,
 		}
 	}
 	for page := 1; ; page++ {
-		result, err := v.dependencies.Repository.ListRecords(ctx, principal.WorkspaceID, targetObject, recordmodel.RecordListQuery{Page: page, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: equalityFilters})
+		result, err := v.dependencies.Repository.ListRecords(ctx, principal.TenantID, targetObject, recordmodel.RecordListQuery{Page: page, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: equalityFilters})
 		if err != nil {
 			return false, relatedPolicyInternalError("check blocking related records", err)
 		}
@@ -318,7 +318,7 @@ func (v *RecordRelatedPolicyValidator) relatedRecordForValidation(ctx context.Co
 		return "", definitionmodel.ObjectSchema{}, recordmodel.Record{}, false, recordStateMachineError(apperror.KindBadRequest, "backend.policy.relation_target_unavailable", "policy", validation.Key, "object", targetKey)
 	}
 	recordID := strings.TrimSpace(fmt.Sprint(data[fieldKey]))
-	related, found, err := v.dependencies.Repository.GetRecord(ctx, principal.WorkspaceID, targetObject, recordID)
+	related, found, err := v.dependencies.Repository.GetRecord(ctx, principal.TenantID, targetObject, recordID)
 	if err != nil {
 		return "", definitionmodel.ObjectSchema{}, recordmodel.Record{}, false, relatedPolicyInternalError("check related record policy", err)
 	}
@@ -340,7 +340,7 @@ func (v *RecordRelatedPolicyValidator) lookupRelatedRecord(ctx context.Context, 
 	if recordvalidation.RecordIsEmptyValue(sourceValue) {
 		return targetKey, targetObject, recordmodel.Record{}, false, nil
 	}
-	page, err := v.dependencies.Repository.ListRecords(ctx, principal.WorkspaceID, targetObject, recordmodel.RecordListQuery{Page: 1, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{targetMatchField: sourceValue}})
+	page, err := v.dependencies.Repository.ListRecords(ctx, principal.TenantID, targetObject, recordmodel.RecordListQuery{Page: 1, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{targetMatchField: sourceValue}})
 	if err != nil {
 		return "", definitionmodel.ObjectSchema{}, recordmodel.Record{}, false, relatedPolicyInternalError("lookup related record policy", err)
 	}
@@ -374,7 +374,7 @@ func (v *RecordRelatedPolicyValidator) relatedRecord(ctx context.Context, object
 	if recordID == "" || recordID == "<nil>" {
 		return definitionmodel.ObjectSchema{}, recordmodel.Record{}, recordStateMachineError(apperror.KindBadRequest, "backend.policy.related_record_missing", "object", targetKey)
 	}
-	record, found, err := v.dependencies.Repository.GetRecord(ctx, principal.WorkspaceID, targetObject, recordID)
+	record, found, err := v.dependencies.Repository.GetRecord(ctx, principal.TenantID, targetObject, recordID)
 	if err != nil {
 		return definitionmodel.ObjectSchema{}, recordmodel.Record{}, relatedPolicyInternalError("check related numeric policy", err)
 	}
@@ -406,7 +406,7 @@ func (v *RecordRelatedPolicyValidator) targetRecordByMatch(ctx context.Context, 
 	if matchField == "" {
 		return definitionmodel.ObjectSchema{}, recordmodel.Record{}, recordStateMachineError(apperror.KindBadRequest, "backend.policy.related_field_required", "policy", validation.Key)
 	}
-	page, err := v.dependencies.Repository.ListRecords(ctx, principal.WorkspaceID, targetObject, recordmodel.RecordListQuery{Page: 1, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{matchField: matchValue}})
+	page, err := v.dependencies.Repository.ListRecords(ctx, principal.TenantID, targetObject, recordmodel.RecordListQuery{Page: 1, PageSize: 200, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{matchField: matchValue}})
 	if err != nil {
 		return definitionmodel.ObjectSchema{}, recordmodel.Record{}, relatedPolicyInternalError("find related numeric target", err)
 	}

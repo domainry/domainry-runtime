@@ -38,11 +38,11 @@ func (s *workflowNotificationProcessEdgeStub) InsertEvent(_ context.Context, _ s
 	return s.eventErr
 }
 
-func (s *workflowNotificationProcessEdgeStub) InsertNode(ctx context.Context, workspaceID string, node workflowmodel.WorkflowNodeInstance) error {
+func (s *workflowNotificationProcessEdgeStub) InsertNode(ctx context.Context, tenantID string, node workflowmodel.WorkflowNodeInstance) error {
 	if s.insertNodeErr != nil {
 		return s.insertNodeErr
 	}
-	return s.workflowExecutionProcessStub.InsertNode(ctx, workspaceID, node)
+	return s.workflowExecutionProcessStub.InsertNode(ctx, tenantID, node)
 }
 
 type workflowIdentityEdgeStub struct {
@@ -88,7 +88,7 @@ func TestWorkflowTaskLifecycleNotificationAdvancesAcrossRecoveredDecisions(t *te
 	compile := func(intent notificationmodel.NotificationIntent) (notificationmodel.NotificationEvent, error) {
 		return notificationmodel.NotificationEvent{EventID: intent.SourceEventID, SourceEventID: intent.SourceEventID, GroupKey: intent.GroupKey}, nil
 	}
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", WorkflowName: "Refund approval"}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", WorkflowName: "Refund approval"}
 	first := workflowmodel.WorkflowTask{TaskID: "task", UpdatedAt: "2026-07-30T01:00:00Z"}
 	second := first
 	second.UpdatedAt = "2026-07-30T01:01:00Z"
@@ -106,8 +106,8 @@ func TestWorkflowTaskLifecycleNotificationAdvancesAcrossRecoveredDecisions(t *te
 }
 
 func TestWorkflowTaskReminderProviderAndEventOutcomes(t *testing.T) {
-	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor", WorkspaceID: "workspace"}}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", ObjectKey: "order", RecordID: "record", Variables: map[string]any{"name": "Ada"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow"}}
+	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor", TenantID: "tenant"}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", ObjectKey: "order", RecordID: "record", Variables: map[string]any{"name": "Ada"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow"}}
 	node := definitionmodel.WorkflowGraphNode{ID: "approval"}
 	task := workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "approver"}
 	contract := definitionmodel.WorkflowApprovalNodeContract{ReminderActionKey: "notify", ReminderInput: map[string]any{"subject": "Hello $payload.name"}}
@@ -141,8 +141,8 @@ func TestWorkflowTaskReminderProviderAndEventOutcomes(t *testing.T) {
 }
 
 func TestWorkflowTaskEscalationRecipientAndEventOutcomes(t *testing.T) {
-	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor", WorkspaceID: "workspace"}}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow"}}
+	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor", TenantID: "tenant"}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow"}}
 	node := definitionmodel.WorkflowGraphNode{ID: "approval"}
 	worker := &workflowDeadlineWorkerEdgeStub{}
 	service := workflowDeadlineService(worker, nil)
@@ -186,7 +186,7 @@ func TestWorkflowTaskEscalationRecipientAndEventOutcomes(t *testing.T) {
 		t.Fatal("task event lookup mismatch")
 	}
 	worker.eventErr = nil
-	if err := service.recordWorkflowTaskDeadlineEvent(t.Context(), "workspace", "process", "node", "task", "event", "summary", "", map[string]any{"value": true}); err != nil {
+	if err := service.recordWorkflowTaskDeadlineEvent(t.Context(), "tenant", "process", "node", "task", "event", "summary", "", map[string]any{"value": true}); err != nil {
 		t.Fatal(err)
 	}
 	if worker.events[len(worker.events)-1].ActorID != "system" {
@@ -195,8 +195,8 @@ func TestWorkflowTaskEscalationRecipientAndEventOutcomes(t *testing.T) {
 }
 
 func TestWorkflowCCNodeValidationRecipientProviderAndSuccessOutcomes(t *testing.T) {
-	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor", WorkspaceID: "workspace"}}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", ObjectKey: "order", RecordID: "record", Variables: map[string]any{"name": "Ada"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow"}}
+	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor", TenantID: "tenant"}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", ObjectKey: "order", RecordID: "record", Variables: map[string]any{"name": "Ada"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow"}}
 	for name, contract := range map[string]definitionmodel.WorkflowCCNodeContract{
 		"missing action":    {},
 		"missing recipient": {NotificationActionKey: "notify", Resolvers: []definitionmodel.WorkflowAssigneeResolver{{Type: "users"}}},
@@ -237,7 +237,7 @@ func TestWorkflowRecordFailedNodeIgnoresPersistenceFailure(t *testing.T) {
 		insertNodeErr:                errors.New("insert node"),
 	}
 	engine := NewWorkflowProcessRuntime(WorkflowDependencies{Processes: processStore}).ProcessEngine()
-	engine.recordFailedNode(t.Context(), workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace"}, definitionmodel.WorkflowGraphNode{ID: "node"}, nil, errors.New("failure"), "actor")
+	engine.recordFailedNode(t.Context(), workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant"}, definitionmodel.WorkflowGraphNode{ID: "node"}, nil, errors.New("failure"), "actor")
 	if len(processStore.events) != 0 {
 		t.Fatalf("unexpected events=%v", processStore.events)
 	}

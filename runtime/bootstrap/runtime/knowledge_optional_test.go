@@ -42,7 +42,7 @@ func TestStandaloneRetrievalDoesNotOpenKnowledgeManagementOrSchema(t *testing.T)
 	if port == nil {
 		t.Fatal("standalone source was not usable by Agent tools")
 	}
-	a := knowledgesdk.Authority{Known: true, RuntimeID: "runtime-a", WorkspaceID: "workspace-a", UserID: "service-a", RoleKey: "agent-service"}
+	a := knowledgesdk.Authority{Known: true, RuntimeID: "runtime-a", TenantID: "tenant-a", UserID: "service-a", RoleKey: "agent-service"}
 	result, err := port.ReadLibraryKnowledge(t.Context(), "kb-a", "doc-a", a)
 	if err != nil || result.LibraryID != "kb-a" || !source.authority.Equal(a) {
 		t.Fatalf("scope was lost: %+v %v", result, err)

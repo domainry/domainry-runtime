@@ -66,7 +66,7 @@ func TestRuntimeIntegrationTriggerSinkExecutesOnlyRuntimeOwnedTargets(t *testing
 	actions, workflows := &integrationActionProbe{}, &integrationWorkflowProbe{}
 	sink := runtimeIntegrationTriggerSink{actions: actions, workflows: workflows, principals: runtimeIdentityPrincipalResolverStub{}}
 	actionRequest := integrationsdk.TriggerRequest{
-		EventID: "event-1", WorkspaceID: "workspace-a", MappingKey: "mapping-a", IdempotencyKey: "event-1:mapping-a",
+		EventID: "event-1", TenantID: "tenant-a", MappingKey: "mapping-a", IdempotencyKey: "event-1:mapping-a",
 		Principal: integrationsdk.TriggerPrincipal{OwnerUserID: "connection-owner"},
 		Target:    integrationsdk.TriggerTarget{Type: "action", ObjectKey: "contact", RecordID: "contact-1", ActionKey: "sync", Input: map[string]any{"name": "Ada"}},
 	}
@@ -75,7 +75,7 @@ func TestRuntimeIntegrationTriggerSinkExecutesOnlyRuntimeOwnedTargets(t *testing
 	if err != nil || receipt.ExecutionID != "action-1" || actions.source != actionmodel.ActionSourceIntegration {
 		t.Fatalf("receipt=%#v source=%q err=%v", receipt, actions.source, err)
 	}
-	if actions.invocation.IdempotencyKey != actionRequest.IdempotencyKey || actions.invocation.Principal.WorkspaceID != "workspace-a" || actions.invocation.Principal.UserID != "connection-owner" || actions.invocation.Principal.OrgID != "sales-org" || actions.invocation.Principal.AccessBundle != nil || !actions.invocation.Principal.SystemScope.Valid() ||
+	if actions.invocation.IdempotencyKey != actionRequest.IdempotencyKey || actions.invocation.Principal.TenantID != "tenant-a" || actions.invocation.Principal.UserID != "connection-owner" || actions.invocation.Principal.OrgID != "sales-org" || actions.invocation.Principal.AccessBundle != nil || !actions.invocation.Principal.SystemScope.Valid() ||
 		!actions.invocation.Principal.HasExactPermission("sync") || actions.invocation.Principal.HasPermission("anything.execute") || len(actions.invocation.Actor.SystemCapabilities) != 0 {
 		t.Fatalf("action invocation=%#v", actions.invocation)
 	}
@@ -103,7 +103,7 @@ func TestRuntimeIntegrationTriggerSinkMapsVerifiedEventToCurrentAgentIdentity(t 
 	sink := runtimeIntegrationTriggerSink{agents: agent, principals: runtimeIdentityPrincipalResolverStub{}}
 	received := time.Date(2026, 9, 16, 9, 30, 0, 0, time.UTC)
 	request := integrationsdk.TriggerRequest{
-		EventID: "event-42", WorkspaceID: "workspace-a", MappingKey: "ticket-escalated", MappingRevision: strings.Repeat("a", 64), IdempotencyKey: "event-42:ticket-escalated",
+		EventID: "event-42", TenantID: "tenant-a", MappingKey: "ticket-escalated", MappingRevision: strings.Repeat("a", 64), IdempotencyKey: "event-42:ticket-escalated",
 		Source:    integrationsdk.TriggerSource{Provider: "support", EventType: "ticket.escalated", ExternalID: "ticket-42", ReceivedAt: received.Format(time.RFC3339Nano)},
 		Principal: integrationsdk.TriggerPrincipal{ActorID: "user-7", RoleKey: "support"},
 		Target:    integrationsdk.TriggerTarget{Type: "agent_task", AgentID: "support-agent", ConversationID: "conversation-7", AgentTaskMode: "wake", RelatedTaskID: "task-previous", Input: map[string]any{"goal": "Handle escalation", "ticket_id": "42", "allowed_tools": []any{}}},
@@ -113,7 +113,7 @@ func TestRuntimeIntegrationTriggerSinkMapsVerifiedEventToCurrentAgentIdentity(t 
 		t.Fatalf("receipt=%+v authorized=%t err=%v", receipt, agent.authorized, err)
 	}
 	actual := agent.request
-	if actual.ContractVersion != agentsdk.BusinessEventConversationTaskContractVersion || actual.Authority.UserID != "user-7" || actual.Authority.RoleKey != "support" || actual.Authority.WorkspaceID != "workspace-a" ||
+	if actual.ContractVersion != agentsdk.BusinessEventConversationTaskContractVersion || actual.Authority.UserID != "user-7" || actual.Authority.RoleKey != "support" || actual.Authority.TenantID != "tenant-a" ||
 		actual.AgentID != "support-agent" || actual.ConversationID != "conversation-7" || actual.Mode != "wake" || actual.RelatedTaskID != "task-previous" || actual.Source.EventID != "event-42" || actual.Rule.Revision != request.MappingRevision || actual.Input.Goal != "Handle escalation" || !strings.Contains(actual.Input.Input, `"ticket_id":"42"`) {
 		t.Fatalf("Agent request=%+v", actual)
 	}
@@ -128,7 +128,7 @@ func TestRuntimeIntegrationTriggerSinkRunsAutomationAsCurrentConnectionOwner(t *
 	sink := runtimeIntegrationTriggerSink{automations: automation, principals: runtimeIdentityPrincipalResolverStub{}}
 	received := time.Date(2026, 9, 17, 8, 0, 0, 0, time.UTC)
 	request := integrationsdk.TriggerRequest{
-		EventID: "event-automation-1", WorkspaceID: "workspace-a", MappingKey: "contact-change", MappingRevision: strings.Repeat("b", 64), IdempotencyKey: "event-automation-1:contact-change",
+		EventID: "event-automation-1", TenantID: "tenant-a", MappingKey: "contact-change", MappingRevision: strings.Repeat("b", 64), IdempotencyKey: "event-automation-1:contact-change",
 		Source:    integrationsdk.TriggerSource{Provider: "crm", EventType: "contact.changed", ExternalID: "provider-event-1", ReceivedAt: received.Format(time.RFC3339Nano)},
 		Principal: integrationsdk.TriggerPrincipal{OwnerUserID: "connection-owner"},
 		Target:    integrationsdk.TriggerTarget{Type: "automation", AutomationRuleKey: "contact.webhook", Input: map[string]any{"name": "Ada"}},
@@ -140,7 +140,7 @@ func TestRuntimeIntegrationTriggerSinkRunsAutomationAsCurrentConnectionOwner(t *
 	if automation.request.RuleKey != "contact.webhook" || automation.request.MappingRevision != request.MappingRevision || automation.request.Input["name"] != "Ada" || automation.request.ExternalID != "provider-event-1" {
 		t.Fatalf("Automation request=%#v", automation.request)
 	}
-	if !automation.principal.Known || automation.principal.UserID != "connection-owner" || automation.principal.WorkspaceID != "workspace-a" || automation.principal.SystemScope.Valid() {
+	if !automation.principal.Known || automation.principal.UserID != "connection-owner" || automation.principal.TenantID != "tenant-a" || automation.principal.SystemScope.Valid() {
 		t.Fatalf("Automation principal=%#v", automation.principal)
 	}
 	request.MappingRevision = strings.Repeat("B", 64)

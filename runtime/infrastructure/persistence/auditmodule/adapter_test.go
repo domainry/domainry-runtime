@@ -8,8 +8,8 @@ import (
 )
 
 func TestActorFromPrincipalPreservesRequestIdentity(t *testing.T) {
-	actor := ActorFromPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user-1", RoleKey: "member", AuthorizationRevision: "auth-r1"}, RequestID: "request-1"})
-	if actor.WorkspaceID != "workspace-1" || actor.SubjectID != "user-1" || actor.RequestID != "request-1" || actor.AuthorizationRevision != "auth-r1" {
+	actor := ActorFromPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "user-1", RoleKey: "member", AuthorizationRevision: "auth-r1"}, RequestID: "request-1"})
+	if actor.TenantID != "tenant-1" || actor.SubjectID != "user-1" || actor.RequestID != "request-1" || actor.AuthorizationRevision != "auth-r1" {
 		t.Fatalf("actor=%+v", actor)
 	}
 }

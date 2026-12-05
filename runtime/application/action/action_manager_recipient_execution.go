@@ -12,7 +12,7 @@ import (
 
 func (e *businessActionExecution) ResolveRecordManagerRecipient(ctx context.Context, request runtimeext.RecordManagerRecipientRequest) (string, error) {
 	objectKey, recordID, fieldKey := strings.TrimSpace(request.ObjectKey), strings.TrimSpace(request.RecordID), strings.TrimSpace(request.UserFieldKey)
-	if e == nil || objectKey == "" || recordID == "" || fieldKey == "" || e.unitOfWork == nil || strings.TrimSpace(e.workspace.ID) == "" {
+	if e == nil || objectKey == "" || recordID == "" || fieldKey == "" || e.unitOfWork == nil || strings.TrimSpace(e.tenant.ID) == "" {
 		return "", apperror.New(apperror.KindBadRequest, "backend.notification.manager_recipient_request_invalid", nil, nil)
 	}
 	if !e.hasObjectGrant(objectKey, runtimeext.RecordManagerRecipientOperation) || !e.hasObjectGrant(objectKey, runtimeext.ObjectCapabilityGet) {
@@ -50,7 +50,7 @@ func (e *businessActionExecution) ResolveRecordManagerRecipient(ctx context.Cont
 	if e.dependencies.FindIdentityUser == nil {
 		return "", missingExecutorPort("identity_user")
 	}
-	identityContext := requestcontext.WithWorkspaceID(e.unitOfWork.executionContext(ctx), e.workspace.ID)
+	identityContext := requestcontext.WithTenantID(e.unitOfWork.executionContext(ctx), e.tenant.ID)
 	owner, found, err := e.dependencies.FindIdentityUser(identityContext, ownerID)
 	if err != nil {
 		return "", err

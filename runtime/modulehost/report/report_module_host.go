@@ -142,7 +142,7 @@ func (h *ReportModuleQueryHost) ExecuteReportObjectSQL(ctx context.Context, requ
 		objects[source.Alias], queries[source.Alias] = object, reportIncludeAuthorizationProjection(query)
 	}
 	result, err := h.dependencies.ObjectSQL.ExecuteReportObjectSQL(ctx, reportcontract.ReportObjectSQLExecutionRequest{
-		WorkspaceID: principal.WorkspaceID, CrossWorkspaceAggregate: reportmodel.ReportCrossWorkspaceAggregate(request.Report),
+		TenantID: principal.TenantID, CrossTenantAggregate: reportmodel.ReportCrossTenantAggregate(request.Report),
 		Plan: request.Plan, Objects: objects, Queries: queries, Parameters: request.Parameters, Timeout: request.Timeout,
 		PageCursor: request.PageCursor, PagePosition: request.PagePosition, PageSize: request.PageSize,
 	})
@@ -169,7 +169,7 @@ func (h *ReportModuleQueryHost) ReadReportSourceVersion(ctx context.Context, rep
 }
 
 func (h *ReportModuleQueryHost) reportSourceVersionRequest(ctx context.Context, report reportmodel.ReportSchema, principal principalmodel.Principal) (reportcontract.ReportSnapshotSourceVersionRequest, error) {
-	request := reportcontract.ReportSnapshotSourceVersionRequest{WorkspaceID: principal.WorkspaceID}
+	request := reportcontract.ReportSnapshotSourceVersionRequest{TenantID: principal.TenantID}
 	if report.ObjectSQLV1 == nil {
 		return request, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.report.object_sql_required"}
 	}

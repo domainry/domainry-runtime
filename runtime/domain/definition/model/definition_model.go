@@ -107,7 +107,7 @@ type ObjectSchema struct {
 	// the effective set into exact object Action/Permission pairs.
 	Capabilities *ObjectCapabilitySet `json:"capabilities,omitempty"`
 	// DirectGrantCapabilities is the subset of executable generic record
-	// operations that workspace administrators may add to human-authored roles.
+	// operations that tenant administrators may add to human-authored roles.
 	// Other executable operations remain available to code-owned role bundles.
 	DirectGrantCapabilities *ObjectCapabilitySet   `json:"direct_grant_capabilities,omitempty"`
 	LifecyclePolicy         *ObjectLifecyclePolicy `json:"lifecycle_policy,omitempty"`

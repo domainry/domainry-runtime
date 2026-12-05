@@ -8,7 +8,7 @@ import (
 type transactionRetryIdentityContextKey struct{}
 
 type TransactionIdempotencyScope struct {
-	WorkspaceID  string
+	TenantID     string
 	UseCase      string
 	ResourceType string
 	TargetID     string
@@ -16,7 +16,7 @@ type TransactionIdempotencyScope struct {
 }
 
 func (scope TransactionIdempotencyScope) Normalized() TransactionIdempotencyScope {
-	scope.WorkspaceID = strings.TrimSpace(scope.WorkspaceID)
+	scope.TenantID = strings.TrimSpace(scope.TenantID)
 	scope.UseCase = strings.TrimSpace(scope.UseCase)
 	scope.ResourceType = strings.TrimSpace(scope.ResourceType)
 	scope.TargetID = strings.TrimSpace(scope.TargetID)
@@ -26,7 +26,7 @@ func (scope TransactionIdempotencyScope) Normalized() TransactionIdempotencyScop
 
 func (scope TransactionIdempotencyScope) IsComplete() bool {
 	scope = scope.Normalized()
-	return scope.WorkspaceID != "" && scope.UseCase != "" && scope.ResourceType != "" && scope.Key != ""
+	return scope.TenantID != "" && scope.UseCase != "" && scope.ResourceType != "" && scope.Key != ""
 }
 
 type TransactionRetryIdentity struct {

@@ -30,7 +30,7 @@ func TestBeforeServiceExplicitTimeoutAndStringMiss(t *testing.T) {
 		},
 	})
 	started := time.Now()
-	if _, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}}); apperror.CodeOf(err) != "backend.automation.rule_timeout" {
+	if _, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}}); apperror.CodeOf(err) != "backend.automation.rule_timeout" {
 		t.Fatalf("timeout error=%v", err)
 	}
 	if time.Since(started) < time.Second || stringSliceContains([]string{"other"}, "slow") {
@@ -48,7 +48,7 @@ func TestBeforeServiceExplicitDepthAndRepeatedEqualWrite(t *testing.T) {
 			return automationprojection.AutomationRuleTrace{RuleKey: rule.Key, Status: "succeeded"}, nil
 		},
 	})
-	if traces, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}}); err != nil || len(traces) != 2 {
+	if traces, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}}); err != nil || len(traces) != 2 {
 		t.Fatalf("traces=%+v err=%v", traces, err)
 	}
 }
@@ -75,7 +75,7 @@ func TestBeforeServiceRejectsRecursiveRule(t *testing.T) {
 			return automationprojection.AutomationRuleTrace{}, nil
 		},
 	})
-	_, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}, VisitedRuleKeys: []string{" normalize "}})
+	_, err := service.Run(t.Context(), "order", "create", "", nil, nil, map[string]any{}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}, VisitedRuleKeys: []string{" normalize "}})
 	assertAutomationError(t, err, apperror.KindBadRequest, "backend.automation.recursion_detected")
 }
 
@@ -93,7 +93,7 @@ func TestBeforeServiceRejectsConflictingRuleWrites(t *testing.T) {
 		},
 	})
 	candidate := map[string]any{"status": "draft"}
-	traces, err := service.Run(t.Context(), "order", "create", "order-1", nil, nil, candidate, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}})
+	traces, err := service.Run(t.Context(), "order", "create", "order-1", nil, nil, candidate, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}})
 	if len(traces) != 2 {
 		t.Fatalf("expected both traces before conflict, got %#v", traces)
 	}

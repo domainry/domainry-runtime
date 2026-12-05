@@ -80,7 +80,7 @@ func (a *Runtime) startRecordTimerWorker(ctx context.Context) {
 		}
 		return workerplatform.StartAdaptiveLoop(workerCtx, runtimeWorkerIdentity("record_timer"), interval, maxInterval, func(tickCtx context.Context) (workerplatform.TickResult, error) {
 			return runControlledRuntimeWorkerTick(tickCtx, a.worker.Control, func(operationCtx context.Context) (workerplatform.TickResult, error) {
-				processed, err := service.ProcessDueForAllWorkspaces(
+				processed, err := service.ProcessDueForAllTenants(
 					operationCtx,
 					time.Time{},
 					batch,
@@ -428,7 +428,7 @@ func (a *Runtime) startNotificationInboxWorker(ctx context.Context) {
 }
 
 func notificationSDKWorkLocator(locator workerplatform.DurableTaskLocator) notificationsdk.WorkLocator {
-	return notificationsdk.WorkLocator{Kind: locator.QueueKind, WorkspaceID: locator.WorkspaceID, TaskID: locator.TaskID}
+	return notificationsdk.WorkLocator{Kind: locator.QueueKind, TenantID: locator.TenantID, TaskID: locator.TaskID}
 }
 
 func notificationInboxRecoveryInterval(interval time.Duration) time.Duration {

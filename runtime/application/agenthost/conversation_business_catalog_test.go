@@ -16,7 +16,7 @@ import (
 )
 
 func catalogPrincipal(a agentsdk.ConversationAuthority, permissions []string) principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, WorkspaceID: a.WorkspaceID}}, accessfixture.Bundle{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: a.UserID, TenantID: a.TenantID}}, accessfixture.Bundle{
 		Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll),
 		FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "name", Read: true}, {ObjectKey: "request", FieldKey: "subject", Write: true}},
 	})
@@ -124,7 +124,7 @@ func TestConversationBusinessCatalogUsesPublishedInputsAndCurrentOperationPermis
 	evidence := func(query agentsdk.ConversationBusinessCatalogQuery, page agentsdk.ConversationBusinessCatalogPage) agentsdk.ConversationBusinessEvidence {
 		input, _ := json.Marshal(query)
 		data, _ := json.Marshal(page)
-		return agentsdk.ConversationBusinessEvidence{Version: 1, Source: host.source, ScopeSHA256: conversationBusinessDigest([]string{host.source, a.RuntimeID, a.WorkspaceID, a.UserID}), Operation: "business_catalog", Input: input, Data: data}
+		return agentsdk.ConversationBusinessEvidence{Version: 1, Source: host.source, ScopeSHA256: conversationBusinessDigest([]string{host.source, a.RuntimeID, a.TenantID, a.UserID}), Operation: "business_catalog", Input: input, Data: data}
 	}
 	objectEvidence, workflowEvidence := evidence(q, detail), evidence(wq, workflow)
 	for _, e := range []agentsdk.ConversationBusinessEvidence{objectEvidence, workflowEvidence} {

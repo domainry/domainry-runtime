@@ -23,7 +23,7 @@ func NewUploadArtifactReferences(store *database.RuntimeStore, objects []definit
 	return &UploadArtifactReferences{store: store, objects: byKey}
 }
 
-func (r *UploadArtifactReferences) UploadArtifactReferenced(ctx context.Context, workspaceID, objectKey, fieldKey, filename string) (bool, error) {
+func (r *UploadArtifactReferences) UploadArtifactReferenced(ctx context.Context, tenantID, objectKey, fieldKey, filename string) (bool, error) {
 	object, ok := r.objects[objectKey]
 	if !ok || !recordObjectHasField(object, fieldKey) {
 		return false, nil
@@ -36,7 +36,7 @@ func (r *UploadArtifactReferences) UploadArtifactReferenced(ctx context.Context,
 	// file-reference JSON stores that exact value, so reference checks no longer
 	// guess from arbitrary strings or legacy /uploads URLs.
 	reference := `%"filename":"` + filename + `"%`
-	queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, objectKey, workspaceID).Projections(query.Project(query.CountAll())).
+	queryValue, args, buildErr := query.NewTenantSelectBuilder(r.store.SQLRenderer, objectKey, tenantID).Projections(query.Project(query.CountAll())).
 		Where(query.Like(fieldKey, reference)).Build()
 	if buildErr != nil {
 		return false, fmt.Errorf("build upload artifact reference query: %w", buildErr)

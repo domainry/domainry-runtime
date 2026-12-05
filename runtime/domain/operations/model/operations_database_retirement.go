@@ -46,7 +46,7 @@ type DatabaseDataComparison struct {
 	BusinessChecks    []string  `json:"business_checks"`
 	OrphanRows        int64     `json:"orphan_rows"`
 	DuplicateRows     int64     `json:"duplicate_rows"`
-	InvalidWorkspaces int64     `json:"invalid_workspace_rows"`
+	InvalidTenants    int64     `json:"invalid_tenant_rows"`
 	InvalidReferences int64     `json:"invalid_reference_rows"`
 	ComparedAt        time.Time `json:"compared_at"`
 }

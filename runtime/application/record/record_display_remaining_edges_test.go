@@ -69,7 +69,7 @@ func TestRecordMutationPlanApplicationErrorRemainingMappings(t *testing.T) {
 func TestRecordScopeAllowsActionRemainingBoundaries(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	objects := map[string]definitionmodel.ObjectSchema{object.Key: object}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
 	newService := func(repository recordrepository.RecordRepository) *RecordApplicationService {
 		queryPolicy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{
 			Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{object} },
@@ -80,7 +80,7 @@ func TestRecordScopeAllowsActionRemainingBoundaries(t *testing.T) {
 		})
 	}
 
-	if _, err := newService(&recordDisplayRepository{}).RecordScopeAllowsAction(t.Context(), object.Key, "record-1", "read", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := newService(&recordDisplayRepository{}).RecordScopeAllowsAction(t.Context(), object.Key, "record-1", "read", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	for _, ids := range [][2]string{{"", "record-1"}, {object.Key, ""}} {
@@ -130,7 +130,7 @@ func TestRecordScopeAllowsActionRemainingBoundaries(t *testing.T) {
 	}
 
 	service := newService(repository)
-	if _, err := service.GetRecordForUpdate(t.Context(), object.Key, "record-1", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.GetRecordForUpdate(t.Context(), object.Key, "record-1", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("locking authorization err=%v", err)
 	}
 	if record, err := service.GetRecordForUpdate(t.Context(), object.Key, "record-1", principal); err != nil || record.RecordID != "record-1" {
@@ -149,13 +149,13 @@ func TestRecordScopeAllowsActionRemainingBoundaries(t *testing.T) {
 
 func TestRecordActionDisplayFacadesRejectUnknownPrincipal(t *testing.T) {
 	service := &RecordApplicationService{}
-	if _, err := service.ListRecordsForAction(t.Context(), "customer", recordmodel.RecordListQuery{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ListRecordsForAction(t.Context(), "customer", recordmodel.RecordListQuery{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("list err=%v", err)
 	}
-	if _, err := service.GetRecordForAction(t.Context(), "customer", "record", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.GetRecordForAction(t.Context(), "customer", "record", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("get err=%v", err)
 	}
-	if _, err := service.GetRecordForUpdateForAction(t.Context(), "customer", "record", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.GetRecordForUpdateForAction(t.Context(), "customer", "record", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("get update err=%v", err)
 	}
 }
@@ -180,7 +180,7 @@ func TestProjectRecordFieldsRemainingPolicyAndAuditEdges(t *testing.T) {
 			return map[string]definitionmodel.ObjectSchema{object.Key: object}
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		FieldPolicies: []accessfixture.FieldPolicyFixture{{
 			ObjectKey: object.Key, FieldKey: "secret",
 			Policies: []accessfixture.FieldRuleFixture{{Key: "invalid", Actions: []string{"read"}, Effect: "invalid"}},

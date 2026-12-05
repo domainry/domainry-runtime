@@ -32,7 +32,7 @@ func EnsureApplicationSchemaFor(ctx context.Context, s Store, _ bool) error {
 	if _, err := s.SchemaDB().ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+s.TableIdentifier("_record_localized_values")+" ("+
 		quotedColumnDefinitions(s, []string{
 			physicalAutoIncrementID(s.Driver()),
-			"workspace_id " + s.LocalizedTextKeyColumnType() + " NOT NULL",
+			"tenant_id " + s.LocalizedTextKeyColumnType() + " NOT NULL",
 			"object_key " + s.LocalizedTextKeyColumnType() + " NOT NULL",
 			"record_id " + s.LocalizedTextKeyColumnType() + " NOT NULL",
 			"field_key " + s.LocalizedTextKeyColumnType() + " NOT NULL",
@@ -44,11 +44,11 @@ func EnsureApplicationSchemaFor(ctx context.Context, s Store, _ bool) error {
 		return fmt.Errorf("create _record_localized_values: %w", err)
 	}
 	if err := s.CreateIndexIfMissing(ctx, "_record_localized_values", "uniq_record_localized_value", true,
-		"workspace_id", "object_key", "record_id", "field_key", "locale"); err != nil {
+		"tenant_id", "object_key", "record_id", "field_key", "locale"); err != nil {
 		return fmt.Errorf("create localized value identity: %w", err)
 	}
 	if err := s.CreateIndexIfMissing(ctx, "_record_localized_values", "idx_business_record_localized_search", false,
-		"workspace_id", "object_key", "locale", "field_key", "record_id"); err != nil {
+		"tenant_id", "object_key", "locale", "field_key", "record_id"); err != nil {
 		return fmt.Errorf("create business record localized search index: %w", err)
 	}
 	return nil

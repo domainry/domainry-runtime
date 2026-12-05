@@ -27,8 +27,8 @@ func (store *Store) Find(ctx context.Context, object definitionmodel.ObjectSchem
 		return publicresourcemodel.Projection{}, false, nil
 	}
 	entityIDColumn := recordschema.EntityIDColumn(object.Key)
-	columns := []string{"workspace_id", entityIDColumn}
-	seen := map[string]bool{"workspace_id": true, entityIDColumn: true}
+	columns := []string{"tenant_id", entityIDColumn}
+	seen := map[string]bool{"tenant_id": true, entityIDColumn: true}
 	for _, fieldKey := range resource.Fields {
 		fieldKey = strings.TrimSpace(fieldKey)
 		if fieldKey != "" && !seen[fieldKey] {
@@ -50,7 +50,7 @@ func (store *Store) Find(ctx context.Context, object definitionmodel.ObjectSchem
 			query.Equal(strings.TrimSpace(resource.StateField), strings.TrimSpace(resource.ActiveState)),
 			query.Equal("deleted", false),
 		)).
-		OrderBy(query.Ascending("workspace_id"), query.Ascending("id")).
+		OrderBy(query.Ascending("tenant_id"), query.Ascending("id")).
 		Limit(2).
 		Build()
 	if err != nil {
@@ -79,8 +79,8 @@ func (store *Store) Find(ctx context.Context, object definitionmodel.ObjectSchem
 		for index, column := range columns {
 			value := recordpersistence.NormalizeRecordDatabaseValue(store.runtime.RuntimeEngine, fields[column], values[index])
 			switch column {
-			case "workspace_id":
-				projection.WorkspaceID = strings.TrimSpace(fmt.Sprint(value))
+			case "tenant_id":
+				projection.TenantID = strings.TrimSpace(fmt.Sprint(value))
 			case entityIDColumn:
 				projection.RecordID = strings.TrimSpace(fmt.Sprint(value))
 			default:
@@ -106,7 +106,7 @@ func (store *Store) Find(ctx context.Context, object definitionmodel.ObjectSchem
 	if len(results) == 0 {
 		return publicresourcemodel.Projection{}, false, nil
 	}
-	if len(results) != 1 || results[0].WorkspaceID == "" || results[0].RecordID == "" {
+	if len(results) != 1 || results[0].TenantID == "" || results[0].RecordID == "" {
 		return publicresourcemodel.Projection{}, false, fmt.Errorf("public resource access key is ambiguous")
 	}
 	return results[0], true, nil

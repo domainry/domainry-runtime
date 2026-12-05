@@ -19,7 +19,7 @@ subscription、endpoint、`p256dh` 与 auth material 同样归 Integration；Run
 创建或读取 `_application_schema_connector_requirements`。Connector catalog
 在启动时通过共享 Definition source snapshot 原子替换；应用侧持久化的连接
 声明仍是 Integration owner state，event mapping requirement 则以
-owner=`integration`、kind=`integration_event_mapping` 的 workspace source
+owner=`integration`、kind=`integration_event_mapping` 的 tenant source
 snapshot 写入同一个共享 Definition store。Integration 不再创建私有 connector
 或 event-mapping definition 表。
 

@@ -11,7 +11,7 @@ Owner：Agent/Skill/Task 定义、会话与 proposal、interactive/task 执行�
 Runtime 不再拥有 `agent_dialog` Handler、Agent Application Service、Agent Domain Model 或 Agent Repository。Runtime 只保留：
 
 - Workflow 的 process/node/execution 状态与推进；
-- 当前 workspace/principal/permission 解析；
+- 当前 tenant/principal/permission 解析；
 - Record、Action、Workflow、Report 等宿主业务能力和高风险策略；
 - Runtime audit 持久化；
 - 供 Agent 调用的窄化 Host Ports 与 workflow task 完成回调；
@@ -28,7 +28,7 @@ Workflow Agent 节点按以下时序执行：
 3. Runtime 提交 Workflow node 的 `waiting` 状态、相关事件和 Agent task identity；Runtime 事务不写 Agent 表。
 4. Agent worker 在自己的调用栈中 claim/lease、调用 provider，并按需通过 `TaskHost` 请求 Runtime 的当前授权、凭据或具体 business tool effect。
 5. Agent 先提交自身 terminal 状态，再以 `TaskHost.CompleteWorkflowTask` 异步通知 Runtime。
-6. Runtime 校验 workspace/process/node/task-run identity linkage，只提交 Workflow 状态并唤醒 continuation；它不会在该回调中再次调用 Agent。
+6. Runtime 校验 tenant/process/node/task-run identity linkage，只提交 Workflow 状态并唤醒 continuation；它不会在该回调中再次调用 Agent。
 7. Runtime 接收成功后，Agent 标记 workflow completion 已送达；失败则由 Agent reconcile 重试同一个幂等回调。
 
 因此模块间存在两条业务依赖边，但不存在同步循环：Workflow dispatch 的 Runtime→Agent 调用在 `accepted` 处结束；Agent→Runtime Host 调用只发生在后续 Agent worker 或独立 HTTP 请求中。禁止恢复 Runtime→Agent→Runtime 的同栈重入，也禁止用跨 owner 数据库事务模拟原子性。

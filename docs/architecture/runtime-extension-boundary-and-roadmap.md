@@ -32,7 +32,7 @@ Runtime 需要继续扩展，但只开放少数受治理的能力边界：
 | 租户管理员 | 允许 | 在已发布扩展中按稳定 key 选择，并填写通过 schema 校验的配置 |
 | 普通业务用户 | 不允许执行代码 | 只能使用产品已发布的配置能力，不能上传 Go、脚本、SQL 或动态插件 |
 
-所有项目扩展采用静态组合、启动注册和启动冻结。当前不支持热替换、运行时下载插件或按 Workspace 加载二进制代码。
+所有项目扩展采用静态组合、启动注册和启动冻结。当前不支持热替换、运行时下载插件或按 Tenant 加载二进制代码。
 
 ## 4. 设计原则
 
@@ -58,7 +58,7 @@ Runtime 必须在接收流量前完成以下动作：
 
 ### 4.3 模块扩展与业务扩展分离
 
-- Business Handler、Assignee Resolver、Workspace Bootstrap Participant 属于项目业务扩展。
+- Business Handler、Assignee Resolver、Tenant Bootstrap Participant 属于项目业务扩展。
 - Blob Store、File Scanner、模块 Factory 属于部署组合或基础设施适配。
 - Workflow、Scheduler、Notification 等模块协议只暴露其 owner 所需的稳定能力，不暴露通用执行器。
 
@@ -72,16 +72,16 @@ Runtime 必须在接收流量前完成以下动作：
 
 #### 实施前根本原因
 
-`runtimeext.ExtensionSet` 已同时包含 `BusinessHandlers` 和 `WorkspaceBootstrapParticipant`，但 `BusinessHandlerRegistry.Descriptors()` 只返回 Handler descriptor，`runtimeReleaseIdentity` 也只计算 Handler 和 Connector registry hash。
+`runtimeext.ExtensionSet` 已同时包含 `BusinessHandlers` 和 `TenantBootstrapParticipant`，但 `BusinessHandlerRegistry.Descriptors()` 只返回 Handler descriptor，`runtimeReleaseIdentity` 也只计算 Handler 和 Connector registry hash。
 
-因此 Workspace Bootstrap Participant 的 revision、输入合同或记录能力发生变化时，不一定反映在项目扩展注册身份中。随着更多扩展加入，这个缺口会继续扩大。
+因此 Tenant Bootstrap Participant 的 revision、输入合同或记录能力发生变化时，不一定反映在项目扩展注册身份中。随着更多扩展加入，这个缺口会继续扩大。
 
 #### 实施范围
 
 - 将 `runtimehost.Options.BusinessHandlers` 直接替换为 `ProjectExtensions` 或 `ProjectExtensionFactory`。
 - 建立统一的项目扩展注册边界，至少覆盖：
   - Business Handler；
-  - Workspace Bootstrap Participant；
+  - Tenant Bootstrap Participant；
   - 后续 Workflow Assignee Resolver。
 - 每种扩展分别负责自身 descriptor 规范、重复检测和引用校验。
 - 增加统一的 `ProjectExtensionRegistrySHA256`，或等价的分类型 hash 加组合 hash。
@@ -92,18 +92,18 @@ Runtime 必须在接收流量前完成以下动作：
 
 - 通用 `Execute(any)` 插件接口。
 - 运行时替换或注销扩展。
-- 按 Workspace 加载不同二进制实现。
+- 按 Tenant 加载不同二进制实现。
 
 #### 验收标准
 
-- 只修改 Workspace Bootstrap Participant revision，release combination hash 必须变化。
+- 只修改 Tenant Bootstrap Participant revision，release combination hash 必须变化。
 - 任一扩展 key 重复时启动失败。
 - 注册表冻结后不能注册、替换或注销扩展。
 - Manifest 引用了未注册扩展时，发布或启动失败，不能延迟到业务执行期。
 
 #### 实施结果
 
-`runtimehost.Options.ProjectExtensions` 现在是唯一项目扩展入口。Business Handler、Workspace Bootstrap Participant 和 Workflow Assignee Resolver 分别完成 descriptor 校验、重复 key 拒绝、注册冻结和引用校验；组合后的 `ProjectExtensionRegistrySHA256` 进入 Runtime release identity 与 readiness drift 判定。旧的独立 Handler 入口未保留。
+`runtimehost.Options.ProjectExtensions` 现在是唯一项目扩展入口。Business Handler、Tenant Bootstrap Participant 和 Workflow Assignee Resolver 分别完成 descriptor 校验、重复 key 拒绝、注册冻结和引用校验；组合后的 `ProjectExtensionRegistrySHA256` 进入 Runtime release identity 与 readiness drift 判定。旧的独立 Handler 入口未保留。
 
 ### 5.2 [x] 修正 Workflow 找人结果模型
 
@@ -248,7 +248,7 @@ Scheduler SDK、Module 与 Runtime dispatch 已贯通 `business_action`。定义
 #### 验收标准
 
 - 普通 `text` 字段不能上传文件。
-- 上传、记录写入、下载和清理都校验 Workspace、Object、Field 和 file identity。
+- 上传、记录写入、下载和清理都校验 Tenant、Object、Field 和 file identity。
 - `file_list` 的数量和去重约束在 Runtime 服务端执行。
 
 #### 实施结果
@@ -329,7 +329,7 @@ Role 的每个 exact permission 现在必须二选一：内建 `data_scope` 或�
 
 - Host 级 `BlobStore`：stage、commit、open、stat、delete。
 - 独立 `FileScanner`：提交扫描、获取结果或流式扫描。
-- key 必须包含 Workspace scope 和不可变内容 identity。
+- key 必须包含 Tenant scope 和不可变内容 identity。
 - stage 到 commit 需要原子 promotion 语义。
 - local filesystem 作为默认 adapter，S3、OSS、MinIO 等由项目部署组合选择。
 - Lifecycle 继续拥有引用、保留和删除证据。
@@ -338,7 +338,7 @@ Role 的每个 exact permission 现在必须二选一：内建 `data_scope` 或�
 
 #### 实施结果
 
-`runtimehost.Options.BlobStore` 与 `FileScanner` 已成为公开 host 组合合同；nil 使用 Runtime 的 local filesystem 与内建 scanner。`BlobStore` 提供 workspace-scoped stage、按内容 identity commit、open、stat、delete，LocalStore 以原子 link promotion 和摘要/大小复核关闭冲突。上传、下载、扫描与 Lifecycle 内容适配只依赖公开端口，不再传递本地绝对路径。adapter descriptor 属于部署身份，不进入项目业务扩展注册表。
+`runtimehost.Options.BlobStore` 与 `FileScanner` 已成为公开 host 组合合同；nil 使用 Runtime 的 local filesystem 与内建 scanner。`BlobStore` 提供 tenant-scoped stage、按内容 identity commit、open、stat、delete，LocalStore 以原子 link promotion 和摘要/大小复核关闭冲突。上传、下载、扫描与 Lifecycle 内容适配只依赖公开端口，不再传递本地绝对路径。adapter descriptor 属于部署身份，不进入项目业务扩展注册表。
 
 ### 6.4 [x] 按需求补充封闭字段类型
 
@@ -438,7 +438,7 @@ Role 的每个 exact permission 现在必须二选一：内建 `data_scope` 或�
 2. 这是项目业务差异，还是部署基础设施差异？
 3. 扩展能否只获得声明式或生成的窄能力？
 4. 扩展行为能否通过 descriptor、freeze 和 release identity 固定？
-5. 权限、Workspace、事务、幂等、审计和生命周期分别由谁拥有？
+5. 权限、Tenant、事务、幂等、审计和生命周期分别由谁拥有？
 6. 失败是否能够关闭，而不是自动提升为 system 权限？
 7. 是否至少存在一个当前项目无法开发的真实案例，而不是假设性灵活性？
 
@@ -522,14 +522,14 @@ Identity、Scheduler、Lifecycle 的模块源码现在依赖同批修改的 SDK 
 | 边界 | 根本原因 | 修正后的关闭语义 |
 | --- | --- | --- |
 | Business Calendar DST | 工作区间曾用“本地零点 + 小时数”构造；DST 切换日会把 09:00 漂移成 08:00 或 10:00 | 用目标日期的本地墙上时钟直接构造区间；覆盖春季跳时和秋季回拨。负向 `time.Duration` 的最小值也不再因取反溢出 |
-| Local BlobStore | `Commit` 的“幂等”测试只覆盖重新 stage，没有覆盖同一次 Commit 的精确重放；路径打开也缺少 symlink/非普通文件拒绝 | 精确 Commit 重放成功；stage key、SHA256、大小和最终内容一致性全部校验；所有文件操作限制在 workspace root，symlink/非普通文件失败关闭；精确大小上限可接受，超一字节和取消均拒绝 |
+| Local BlobStore | `Commit` 的“幂等”测试只覆盖重新 stage，没有覆盖同一次 Commit 的精确重放；路径打开也缺少 symlink/非普通文件拒绝 | 精确 Commit 重放成功；stage key、SHA256、大小和最终内容一致性全部校验；所有文件操作限制在 tenant root，symlink/非普通文件失败关闭；精确大小上限可接受，超一字节和取消均拒绝 |
 | 派生文件并发幂等 | 最终 file identity 与临时 stage identity 共用了同一稳定 key，并发相同幂等请求会在临时阶段冲突，异常残留也会阻断重试 | 最终 `file_id/blob key` 保持稳定，stage 每次使用独立随机 nonce；并发相同请求最终返回同一文件身份和扫描回执 |
 | 结构化字段 | `multi_select.max_items` 曾在去重前计算；`config.indexed` 非布尔值会被静默当成 false；文件 codec 未统一拒绝尾随第二个 JSON 值 | 数量按 canonical 去重集合计算；`indexed` 必须是布尔；string/bytes/in-memory file value 统一规范化并且只接受一个完整 JSON 值 |
 | Assignee Resolver 配置与结果 | JSON 整数曾可能经 binary float 转换而丢精度；规范化后重复 config key、同字段重复 filter 没有明确拒绝；候选人只校验“允许返回该 Role”，没有校验用户真实拥有该 Role | 整数沿用 Runtime 的精确 int64 规范化并拒绝不安全 float；重复 key/filter 失败关闭；带 Role 的候选人必须是该 Identity Role 的当前 active member |
 | Scheduler `business_action` | dispatch payload 只做普通反序列化，可能丢失大整数精度，也没有统一大小与尾随值约束；authoring 整数字段会接受字符串或截断小数 | SDK 与 Runtime 共用 64 KiB 上限；payload 只接受恰好一个 JSON object，并用 `json.Number` 保留数值；缺少 execution identity、数组、尾随 JSON、超限载荷均在调用 principal/Action 前拒绝；整数不再做字符串或小数强转 |
 | 一次性 `RunBusinessJob` / Record Timer | 扩展入口只用 `json.Valid`，通用 Timer 创建策略甚至不校验 payload；错误或无界载荷会先持久化，到 worker 消费时才失败 | 两层都只接受 JSON object 且上限 64 KiB；Record Timer 在持久化前拒绝数组、null、损坏和超限载荷；重试边界同时在扩展入口提前校验 |
 | 文件主体授权 | 非 system principal 携带 claim 调用 `VerifyClean` 时，未绑定 subject registry 会 nil dereference | 缺少 registry 明确返回 `backend.upload.subject_binding_denied`，不再崩溃或绕过授权 |
-| 公开合同与静态审计 | 新增 `indexed_invalid` 错误改变了 canonical authoring catalog；BlobStore 新增 workspace 空值守卫改变了静态 review 清单 | 根据真实生成结果更新 `RuntimeAuthoringContractHash`；逐条确认五个 BlobStore 守卫都只拒绝空 workspace、不提供默认 workspace 后更新 baseline |
+| 公开合同与静态审计 | 新增 `indexed_invalid` 错误改变了 canonical authoring catalog；BlobStore 新增 tenant 空值守卫改变了静态 review 清单 | 根据真实生成结果更新 `RuntimeAuthoringContractHash`；逐条确认五个 BlobStore 守卫都只拒绝空 tenant、不提供默认 tenant 后更新 baseline |
 
 ### 15.2 边界用例矩阵
 
@@ -548,7 +548,7 @@ Identity、Scheduler、Lifecycle 的模块源码现在依赖同批修改的 SDK 
 - Runtime 全仓 `go test ./... -run '^$'` 通过，说明所有 package 可编译。
 - 上述重点 Runtime package 的普通测试、Race Detector 和 Vet 全部通过。
 - Scheduler SDK 全包测试、Scheduler Module 全包测试，以及 Identity/Lifecycle 的 SDK 与 Module 全包测试在当前源码 `go.work` 下全部通过。
-- 完整 Runtime `go test ./...` 除第 14 节列出的三类既有跨仓版本/路由基线外，其余 package 通过；本轮触发的 authoring hash 与 workspace fallback baseline 已修复并单独复测通过。
+- 完整 Runtime `go test ./...` 除第 14 节列出的三类既有跨仓版本/路由基线外，其余 package 通过；本轮触发的 authoring hash 与 tenant fallback baseline 已修复并单独复测通过。
 
 ### 15.4 复核后的范围判断
 

@@ -20,9 +20,9 @@ func (s uploadAccessCatalogStub) ObjectMap(context.Context) map[string]definitio
 	return s
 }
 
-type workspaceGuardUploadCatalog struct{ calls int }
+type tenantGuardUploadCatalog struct{ calls int }
 
-func (catalog *workspaceGuardUploadCatalog) ObjectMap(context.Context) map[string]definitionmodel.ObjectSchema {
+func (catalog *tenantGuardUploadCatalog) ObjectMap(context.Context) map[string]definitionmodel.ObjectSchema {
 	catalog.calls++
 	return nil
 }
@@ -95,7 +95,7 @@ func uploadAccessPrincipal(permissions ...string) principalmodel.Principal {
 	}
 	bundle := identitysdk.AccessBundle{
 		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "upload-test-authorization",
-		ExpiresAt: time.Now().Add(time.Hour), Subject: identitysdk.Subject{WorkspaceID: "workspace-a", SubjectID: "user"},
+		ExpiresAt: time.Now().Add(time.Hour), Subject: identitysdk.Subject{TenantID: "tenant-a", SubjectID: "user"},
 		FunctionGrants: grants, DataPolicies: dataPolicies,
 		FieldPolicies: []identitysdk.FieldPolicy{
 			{Resource: "asset", Field: "file_url", Read: grantKeys["asset\x00read"], Write: grantKeys["asset\x00update"] || grantKeys["asset\x00create"]},
@@ -104,7 +104,7 @@ func uploadAccessPrincipal(permissions ...string) principalmodel.Principal {
 		},
 	}
 	return principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: true, UserID: "user", WorkspaceID: "workspace-a", RoleKey: "upload-test",
+		Known: true, UserID: "user", TenantID: "tenant-a", RoleKey: "upload-test",
 		AuthorizationRevision: string(bundle.AuthorizationRevision), AccessBundle: &bundle,
 	}}
 }
@@ -156,8 +156,8 @@ func TestUploadAccessEnforcesFieldMIMEAndSizePolicy(t *testing.T) {
 	assertUploadAccessError(t, service.ValidateUploadContent(t.Context(), "asset", "file_url", "application/pdf", 8, principal), apperror.KindBadRequest, "backend.upload.file_too_large")
 }
 
-func TestUploadApplicationAuthorizesWorkspaceBeforePortAccess(t *testing.T) {
-	catalog := &workspaceGuardUploadCatalog{}
+func TestUploadApplicationAuthorizesTenantBeforePortAccess(t *testing.T) {
+	catalog := &tenantGuardUploadCatalog{}
 	audit := &uploadAccessAuditStub{}
 	records := &uploadAccessRecordStub{}
 	service := NewUploadAccessApplicationService(catalog, audit, records)
@@ -166,13 +166,13 @@ func TestUploadApplicationAuthorizesWorkspaceBeforePortAccess(t *testing.T) {
 		service.AuthorizeUpload(t.Context(), "asset", "file_url", missing),
 		service.AuthorizeDownload(t.Context(), "asset", "file_url", "record", "file", missing),
 	} {
-		assertUploadAccessError(t, err, apperror.KindForbidden, "backend.workspace_scope_required")
+		assertUploadAccessError(t, err, apperror.KindForbidden, "backend.tenant_scope_required")
 	}
 	service.RecordUploaded(t.Context(), "asset", "file_url", recordmodel.RecordFileReference{
 		FileID: "file-1", Filename: "file", ContentType: "text/plain", Size: 1, ContentSHA256: strings.Repeat("a", 64),
 	}, missing)
 	if catalog.calls != 0 || len(audit.events) != 0 {
-		t.Fatalf("ports called before workspace authorization: catalog=%d audit=%v", catalog.calls, audit.events)
+		t.Fatalf("ports called before tenant authorization: catalog=%d audit=%v", catalog.calls, audit.events)
 	}
 }
 
@@ -225,8 +225,8 @@ func TestUploadAccessAuthorizeDownloadAgainstRecord(t *testing.T) {
 		records.record.Data = map[string]any{"file_url": uploadAccessFileReference("document-file", "document.pdf"), "sensitive": sensitive}
 		assertUploadAccessError(t, service.AuthorizeDownload(t.Context(), "document", "file_url", "record", "document-file", principal), apperror.KindForbidden, "backend.upload.permission_denied")
 	}
-	workspaceAdmin := uploadAccessPrincipal("document.read", "runtime.appschema.validate_application_definition")
-	assertUploadAccessError(t, service.AuthorizeDownload(t.Context(), "document", "file_url", "record", "document-file", workspaceAdmin), apperror.KindForbidden, "backend.upload.permission_denied")
+	tenantAdmin := uploadAccessPrincipal("document.read", "runtime.appschema.validate_application_definition")
+	assertUploadAccessError(t, service.AuthorizeDownload(t.Context(), "document", "file_url", "record", "document-file", tenantAdmin), apperror.KindForbidden, "backend.upload.permission_denied")
 	privileged := uploadAccessPrincipal("document.read", "document.sensitive.read")
 	if err := service.AuthorizeDownload(t.Context(), "document", "file_url", "record", "document-file", privileged); err != nil {
 		t.Fatalf("exact sensitive permission rejected: %v", err)

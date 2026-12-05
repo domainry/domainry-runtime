@@ -29,8 +29,8 @@ func TestAgentWorkflowInspectionDoesNotExecuteAndRejectsUnownedReceipts(t *testi
 	payload := map[string]any{"source": "conversation"}
 	key, _ := agentWorkflowInvocationKey(workflow.Key, "logical-start", principal)
 	fingerprint, _ := workflowExecutionFingerprint(workflow, payload, "agent", 1)
-	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", ProcessID: "process", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, ActorID: principal.UserID, Trigger: "agent", IdempotencyKey: key, Status: "waiting"}
-	receipt := workflowmodel.WorkflowExecutionReceipt{WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, IdempotencyKey: key, RequestFingerprint: fingerprint, ExecutionID: execution.ExecutionID, Status: string(idempotency.StatusSucceeded), ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)}
+	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", ProcessID: "process", TenantID: principal.TenantID, WorkflowKey: workflow.Key, ActorID: principal.UserID, Trigger: "agent", IdempotencyKey: key, Status: "waiting"}
+	receipt := workflowmodel.WorkflowExecutionReceipt{TenantID: principal.TenantID, WorkflowKey: workflow.Key, IdempotencyKey: key, RequestFingerprint: fingerprint, ExecutionID: execution.ExecutionID, Status: string(idempotency.StatusSucceeded), ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)}
 	probe := &agentWorkflowReceiptProbe{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{execution.ExecutionID: execution}}, receipt: receipt, found: true}
 	service := newWorkflowExecutionService(&probe.workflowExecutionWorkerStub, workflow)
 	service.workerRepo = probe
@@ -40,7 +40,7 @@ func TestAgentWorkflowInspectionDoesNotExecuteAndRejectsUnownedReceipts(t *testi
 	}
 	for _, mutate := range []func(){
 		func() { probe.receipt.RequestFingerprint = "changed" },
-		func() { probe.receipt.WorkspaceID = "other" },
+		func() { probe.receipt.TenantID = "other" },
 		func() { probe.receipt.WorkflowKey = "other" },
 		func() { probe.receipt.Status = string(idempotency.StatusProcessing) },
 		func() { probe.receipt.ExpiresAt = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano) },

@@ -43,7 +43,7 @@ func TestConversationCollaborationUsesCurrentRoleAndActualDelegationOwner(t *tes
 	grant := func(viewScope identity.DataScope) {
 		resolver.mu.Lock()
 		defer resolver.mu.Unlock()
-		resolver.principal = fixture.Attach(principal.Principal{Principal: identity.Principal{Known: true, WorkspaceID: a.WorkspaceID, UserID: a.UserID, RoleKey: a.RoleKey}}, fixture.Bundle{Key: a.RoleKey, Permissions: []string{
+		resolver.principal = fixture.Attach(principal.Principal{Principal: identity.Principal{Known: true, TenantID: a.TenantID, UserID: a.UserID, RoleKey: a.RoleKey}}, fixture.Bundle{Key: a.RoleKey, Permissions: []string{
 			agent.ConversationCollaborationPermission("view").Key,
 			agent.ConversationCollaborationPermission("execution_read").Key,
 			agent.ConversationToolActionPrefix + "agent_delegate",
@@ -59,8 +59,8 @@ func TestConversationCollaborationUsesCurrentRoleAndActualDelegationOwner(t *tes
 	if err != nil || !slices.Equal(decision.Allowed, []string{"execution_read"}) {
 		t.Fatal("foreign owner ignored", decision, err)
 	}
-	if resolver.request.SubjectID != identity.SubjectID(a.UserID) || resolver.request.RoleKey != a.RoleKey || resolver.workspace != a.WorkspaceID {
-		t.Fatal("role or workspace not resolved", resolver.request, resolver.workspace)
+	if resolver.request.SubjectID != identity.SubjectID(a.UserID) || resolver.request.RoleKey != a.RoleKey || resolver.tenant != a.TenantID {
+		t.Fatal("role or tenant not resolved", resolver.request, resolver.tenant)
 	}
 	request.OwnerUserID = a.UserID
 	decision, err = h.AuthorizeConversationCollaboration(t.Context(), request)
@@ -94,10 +94,10 @@ func TestConversationCollaborationUsesCurrentRoleAndActualDelegationOwner(t *tes
 		t.Fatal("mismatched resolved user accepted")
 	}
 	foreign := request
-	foreign.Authority.WorkspaceID = "foreign"
+	foreign.Authority.TenantID = "foreign"
 	before := resolver.checks
 	if decision, err := h.AuthorizeConversationCollaboration(t.Context(), foreign); err != nil || len(decision.Allowed) != 0 || resolver.checks != before {
-		t.Fatal("foreign workspace reached Identity")
+		t.Fatal("foreign tenant reached Identity")
 	}
 	resolver.revoke()
 	if decision, err := h.AuthorizeConversationCollaboration(t.Context(), request); err != nil || len(decision.Allowed) != 0 {

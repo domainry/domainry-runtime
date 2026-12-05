@@ -21,11 +21,11 @@ func openProjectIdentity(ctx context.Context, cfg config.Config, factory identit
 		return nil, nil, fmt.Errorf("project composition did not supply an Identity SDK Factory")
 	}
 	application := identitysdk.ApplicationRef{
-		WorkspaceID:    identitysdk.WorkspaceID(cfg.IdentityWorkspaceID),
+		TenantID:       identitysdk.TenantID(cfg.IdentityTenantID),
 		ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityAudience),
 	}
 	if global, ok := factory.(identitysdk.GlobalApplicationFactory); ok && global.GlobalApplicationBinding() {
-		application.WorkspaceID = ""
+		application.TenantID = ""
 	}
 	var binding identitysdk.Binding
 	var err error

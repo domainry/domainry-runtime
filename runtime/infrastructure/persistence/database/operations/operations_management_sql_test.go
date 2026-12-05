@@ -13,7 +13,7 @@ import (
 
 func breakGlassFixture(now time.Time) operationsmodel.OperationsBreakGlassGrant {
 	return operationsmodel.OperationsBreakGlassGrant{
-		BreakGlassGrantID: "grant", WorkspaceID: "workspace", State: operationsmodel.OperationsBreakGlassActive, ActorID: "actor",
+		BreakGlassGrantID: "grant", TenantID: "tenant", State: operationsmodel.OperationsBreakGlassActive, ActorID: "actor",
 		ApproverIDs: []string{"approver"}, Reason: "reason", IncidentRef: "incident", AlertTarget: "security",
 		AuditEventID: "audit", ExpiresAt: now.Add(time.Hour), Revision: 1, CreatedAt: now, UpdatedAt: now,
 	}
@@ -25,17 +25,17 @@ func breakGlassQueryStep(grant operationsmodel.OperationsBreakGlassGrant) operat
 	if grant.RevokedAt != nil {
 		revokedAt = grant.RevokedAt.Format(time.RFC3339Nano)
 	}
-	return operationsSQLQueryStep{columns: operationsBreakGlassColumns(), rows: [][]driver.Value{{grant.ID, grant.BreakGlassGrantID, grant.WorkspaceID, string(grant.State), grant.ActorID, string(approvers), grant.Reason, grant.IncidentRef, grant.AlertTarget, grant.AuditEventID, grant.ExpiresAt.Format(time.RFC3339Nano), grant.Revision, grant.CreatedAt.Format(time.RFC3339Nano), grant.UpdatedAt.Format(time.RFC3339Nano), revokedAt, grant.RevokedBy, grant.RevocationNote}}}
+	return operationsSQLQueryStep{columns: operationsBreakGlassColumns(), rows: [][]driver.Value{{grant.ID, grant.BreakGlassGrantID, grant.TenantID, string(grant.State), grant.ActorID, string(approvers), grant.Reason, grant.IncidentRef, grant.AlertTarget, grant.AuditEventID, grant.ExpiresAt.Format(time.RFC3339Nano), grant.Revision, grant.CreatedAt.Format(time.RFC3339Nano), grant.UpdatedAt.Format(time.RFC3339Nano), revokedAt, grant.RevokedBy, grant.RevocationNote}}}
 }
 
 func operationsBreakGlassColumns() []string {
-	return []string{"id", "break_glass_grant_id", "workspace_id", "state", "actor_id", "approver_ids_json", "reason", "incident_ref", "alert_target", "audit_event_id", "expires_at", "revision", "created_at", "updated_at", "revoked_at", "revoked_by", "revocation_note"}
+	return []string{"id", "break_glass_grant_id", "tenant_id", "state", "actor_id", "approver_ids_json", "reason", "incident_ref", "alert_target", "audit_event_id", "expires_at", "revision", "created_at", "updated_at", "revoked_at", "revoked_by", "revocation_note"}
 }
 
 func operationsScanBreakGlass(scanner operationsScanner) (operationsmodel.OperationsBreakGlassGrant, error) {
 	var record sharedoperation.BreakGlassGrant
 	var approvers string
-	if err := scanner.Scan(&record.ID, &record.BreakGlassGrantID, &record.WorkspaceID, &record.State, &record.ActorID, &approvers, &record.Reason, &record.IncidentRef, &record.AlertTarget, &record.AuditEventID, &record.ExpiresAt, &record.Revision, &record.CreatedAt, &record.UpdatedAt, &record.RevokedAt, &record.RevokedBy, &record.RevocationNote); err != nil {
+	if err := scanner.Scan(&record.ID, &record.BreakGlassGrantID, &record.TenantID, &record.State, &record.ActorID, &approvers, &record.Reason, &record.IncidentRef, &record.AlertTarget, &record.AuditEventID, &record.ExpiresAt, &record.Revision, &record.CreatedAt, &record.UpdatedAt, &record.RevokedAt, &record.RevokedBy, &record.RevocationNote); err != nil {
 		return operationsmodel.OperationsBreakGlassGrant{}, err
 	}
 	record.ApproverIDsJSON = json.RawMessage(approvers)
@@ -87,15 +87,15 @@ func TestOperationsBreakGlassSQLStages(t *testing.T) {
 		t.Fatalf("get error=%v", err)
 	}
 	store = scriptedOperationsStore(t, &operationsSQLState{querySteps: []operationsSQLQueryStep{{err: errOperationsSQL}}})
-	if _, err := store.ListOperationsBreakGlass(t.Context(), "workspace", 0); !errors.Is(err, errOperationsSQL) {
+	if _, err := store.ListOperationsBreakGlass(t.Context(), "tenant", 0); !errors.Is(err, errOperationsSQL) {
 		t.Fatalf("list error=%v", err)
 	}
 	store = scriptedOperationsStore(t, &operationsSQLState{querySteps: []operationsSQLQueryStep{{columns: operationsBreakGlassColumns(), rows: [][]driver.Value{{"short"}}}}})
-	if _, err := store.ListOperationsBreakGlass(t.Context(), "workspace", 101); err == nil {
+	if _, err := store.ListOperationsBreakGlass(t.Context(), "tenant", 101); err == nil {
 		t.Fatal("list scan failure swallowed")
 	}
 	store = scriptedOperationsStore(t, &operationsSQLState{querySteps: []operationsSQLQueryStep{{columns: operationsBreakGlassColumns(), nextErr: errOperationsSQL}}})
-	if _, err := store.ListOperationsBreakGlass(t.Context(), "workspace", 10); !errors.Is(err, errOperationsSQL) {
+	if _, err := store.ListOperationsBreakGlass(t.Context(), "tenant", 10); !errors.Is(err, errOperationsSQL) {
 		t.Fatalf("terminal error=%v", err)
 	}
 

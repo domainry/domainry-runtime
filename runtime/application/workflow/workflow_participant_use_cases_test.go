@@ -95,14 +95,14 @@ func TestWorkflowSurfaceDTOsDoNotCrossLeakBusinessAndOperationsFields(t *testing
 	}
 }
 
-func TestOpsWorkflowProcessSurfaceRequiresWorkspaceAndProjectsTechnicalDetail(t *testing.T) {
+func TestOpsWorkflowProcessSurfaceRequiresTenantAndProjectsTechnicalDetail(t *testing.T) {
 	service := NewWorkflowApplicationService(WorkflowDependencies{})
-	if _, err := service.OpsWorkflowProcesses(t.Context(), principalmodel.Principal{}, workflowmodel.WorkflowProcessFilter{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.OpsWorkflowProcesses(t.Context(), principalmodel.Principal{}, workflowmodel.WorkflowProcessFilter{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown principal list authorization=%v", err)
 	}
 
 	process := workflowmodel.WorkflowProcessInstance{
-		ProcessID: "process", WorkspaceID: "workspace", WorkflowKey: "approval", InitiatorID: "initiator",
+		ProcessID: "process", TenantID: "tenant", WorkflowKey: "approval", InitiatorID: "initiator",
 		Status: "failed", ObjectKey: "request", RecordID: "request-1", CreatedAt: "2026-07-26T00:00:00Z", UpdatedAt: "2026-07-26T00:01:00Z",
 		Variables: map[string]any{"secret_business_value": "must-not-project"},
 		Result:    map[string]any{"retry_count": 2, "payload": "must-not-project"},
@@ -116,7 +116,7 @@ func TestOpsWorkflowProcessSurfaceRequiresWorkspaceAndProjectsTechnicalDetail(t 
 		},
 		events: []workflowmodel.WorkflowProcessEvent{{EventID: "event-1", Event: "node_failed", ActorID: "worker", Summary: "failed", CreatedAt: "2026-07-26T00:01:00Z"}},
 	}
-	reader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "workspace"}}
+	reader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "tenant"}}
 	detail, err := workflowProcessQueryService(store, nil).OpsWorkflowProcess(t.Context(), " process ", reader)
 	if err != nil || detail.Process.ID != "process" || detail.Process.ObjectKey != "request" || len(detail.Nodes) != 1 || len(detail.Events) != 1 {
 		t.Fatalf("detail=%+v err=%v", detail, err)
@@ -137,10 +137,10 @@ func TestBusinessTeamWorkflowTasksAuthorizationDefaultsLimitsAndRepositoryFailur
 		TaskID: "task-1", ProcessID: "process-1", Title: "Approve", AssigneeUserID: "user-1", Status: "open",
 	}}}
 	service := workflowProcessQueryService(store, nil)
-	if _, err := service.BusinessTeamWorkflowTasks(t.Context(), principalmodel.Principal{}, "", 0); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.BusinessTeamWorkflowTasks(t.Context(), principalmodel.Principal{}, "", 0); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown principal error=%v", err)
 	}
-	reader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace"}}
+	reader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant"}}
 	tasks, err := service.BusinessTeamWorkflowTasks(t.Context(), reader, "", 0)
 	if err != nil || len(tasks) != 1 || tasks[0].ID != "task-1" {
 		t.Fatalf("default tasks=%+v err=%v", tasks, err)
@@ -157,7 +157,7 @@ func TestBusinessTeamWorkflowTasksAuthorizationDefaultsLimitsAndRepositoryFailur
 
 func TestRetryOpsWorkflowProcessSuccessProjection(t *testing.T) {
 	process := workflowMutationProcess("failed")
-	process.WorkspaceID = "workspace"
+	process.TenantID = "tenant"
 	process.Result = nil
 	store := &workflowProcessStoreEdgeStub{
 		workflowExecutionProcessStub: workflowExecutionProcessStub{
@@ -168,7 +168,7 @@ func TestRetryOpsWorkflowProcessSuccessProjection(t *testing.T) {
 		},
 	}
 	worker := &workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}
-	operator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "workspace"}}
+	operator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "tenant"}}
 	operationContext := requestcontext.WithOwnerExecutionID(t.Context(), "operation-process-retry")
 	projected, err := workflowProcessMutationService(store, worker, nil).RetryOpsWorkflowProcessWithKey(operationContext, "process", "retry-key", operator)
 	if err != nil || projected.ID != "process" || projected.OperationID != "operation-process-retry" || projected.Status != "completed" || projected.RetryCount != 1 {
@@ -178,7 +178,7 @@ func TestRetryOpsWorkflowProcessSuccessProjection(t *testing.T) {
 
 func TestWorkflowSurfaceProjectionWrappersCoverSuccessAndServiceFailures(t *testing.T) {
 	process := workflowmodel.WorkflowProcessInstance{
-		ProcessID: "process-1", WorkspaceID: "workspace", WorkflowKey: "approval", WorkflowName: "Approval",
+		ProcessID: "process-1", TenantID: "tenant", WorkflowKey: "approval", WorkflowName: "Approval",
 		InitiatorID: "user", Status: "waiting", Result: map[string]any{"retry_count": 2},
 	}
 	task := workflowmodel.WorkflowTask{
@@ -193,7 +193,7 @@ func TestWorkflowSurfaceProjectionWrappersCoverSuccessAndServiceFailures(t *test
 		tasks:         []workflowmodel.WorkflowTask{task},
 	}
 	service := workflowProcessQueryService(store, nil)
-	reader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace"}}
+	reader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant"}}
 
 	tasks, err := service.ParticipantWorkflowTasks(t.Context(), reader, "open", 10)
 	if err != nil || len(tasks) != 1 || tasks[0].ID != task.TaskID {
@@ -235,7 +235,7 @@ func TestWorkflowSurfaceProjectionWrappersCoverSuccessAndServiceFailures(t *test
 	executionService := NewWorkflowApplicationService(WorkflowDependencies{
 		Workers: worker, Processes: store, Schema: workflowSchemaProviderEdgeStub{},
 	})
-	executionReader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "workspace"}}
+	executionReader := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "tenant"}}
 	executions, err := executionService.OpsWorkflowExecutions(t.Context(), executionReader, "", "", 10)
 	if err != nil || len(executions) != 1 || executions[0].ID != "execution-1" {
 		t.Fatalf("ops executions=%+v err=%v", executions, err)
@@ -252,7 +252,7 @@ func TestWorkflowSurfaceProjectionWrappersCoverSuccessAndServiceFailures(t *test
 }
 
 func TestOpsWorkflowMutationWrappersPropagateAuthorizedServiceFailures(t *testing.T) {
-	operator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", WorkspaceID: "workspace"}}
+	operator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator", TenantID: "tenant"}}
 	store := &workflowProcessStoreEdgeStub{
 		workflowExecutionProcessStub: workflowExecutionProcessStub{
 			processes: map[string]workflowmodel.WorkflowProcessInstance{},
@@ -267,7 +267,7 @@ func TestOpsWorkflowMutationWrappersPropagateAuthorizedServiceFailures(t *testin
 		t.Fatalf("resolve error=%v", err)
 	}
 	process := workflowMutationProcess("failed")
-	process.WorkspaceID = "workspace"
+	process.TenantID = "tenant"
 	successStore := &workflowProcessStoreEdgeStub{
 		workflowExecutionProcessStub: workflowExecutionProcessStub{
 			processes: map[string]workflowmodel.WorkflowProcessInstance{"process": process},

@@ -50,13 +50,13 @@ type Store interface {
 // GenerateIfEmpty generates one coherent graph in a single transaction. A
 // non-empty eligible object suppresses the whole run, so restarting Runtime
 // can never append another batch or mix generated data with user data.
-func GenerateIfEmpty(ctx context.Context, store Store, workspaceID string, model projectmodel.RuntimeModel, options Options) (Result, error) {
+func GenerateIfEmpty(ctx context.Context, store Store, tenantID string, model projectmodel.RuntimeModel, options Options) (Result, error) {
 	if store == nil {
 		return Result{}, fmt.Errorf("development data requires a Runtime store")
 	}
-	workspaceID = strings.TrimSpace(workspaceID)
-	if workspaceID == "" {
-		return Result{}, fmt.Errorf("development data requires a Workspace ID")
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return Result{}, fmt.Errorf("development data requires a Tenant ID")
 	}
 	count := options.RecordsPerObject
 	if count <= 0 {
@@ -81,7 +81,7 @@ func GenerateIfEmpty(ctx context.Context, store Store, workspaceID string, model
 		return Result{Skipped: true, Reason: "no_eligible_objects"}, nil
 	}
 	for _, object := range objects {
-		page, err := store.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, SkipTotal: true})
+		page, err := store.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, SkipTotal: true})
 		if err != nil {
 			return Result{}, fmt.Errorf("inspect development data target %s: %w", object.Key, err)
 		}
@@ -102,8 +102,8 @@ func GenerateIfEmpty(ctx context.Context, store Store, workspaceID string, model
 					return fmt.Errorf("generate development data for %s: %w", object.Key, generateErr)
 				}
 				now := time.Date(2026, time.January, 1, 0, 0, index, 0, time.UTC).Format(time.RFC3339Nano)
-				record := recordmodel.Record{WorkspaceID: workspaceID, RecordID: id, Data: data, CreatedAt: now, UpdatedAt: now}
-				if insertErr := store.InsertRecord(txCtx, workspaceID, object, record); insertErr != nil {
+				record := recordmodel.Record{TenantID: tenantID, RecordID: id, Data: data, CreatedAt: now, UpdatedAt: now}
+				if insertErr := store.InsertRecord(txCtx, tenantID, object, record); insertErr != nil {
 					return fmt.Errorf("insert development data for %s: %w", object.Key, insertErr)
 				}
 				idsByObject[object.Key] = append(idsByObject[object.Key], id)

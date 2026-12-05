@@ -50,8 +50,8 @@ func workflowIdempotencyService(worker *workflowIdempotencyWorkerEdgeStub, audit
 
 func TestWorkflowExecutionIdempotencyClaimDecisionMatrix(t *testing.T) {
 	workflow := definitionmodel.WorkflowSchema{Key: "flow", Name: "Flow"}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user"}, RequestID: "request-owner"}
-	receipt := workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", WorkspaceID: "workspace-1", WorkflowKey: "flow", IdempotencyKey: "key", ExecutionID: "execution", LeaseOwner: "owner", FencingToken: 3}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "user"}, RequestID: "request-owner"}
+	receipt := workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", TenantID: "tenant-1", WorkflowKey: "flow", IdempotencyKey: "key", ExecutionID: "execution", LeaseOwner: "owner", FencingToken: 3}
 	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", Status: "completed"}
 
 	for name, testCase := range map[string]struct {
@@ -102,9 +102,9 @@ func TestWorkflowExecutionIdempotencyClaimDecisionMatrix(t *testing.T) {
 
 func TestWorkflowExecutionIdempotencyBypassFingerprintOwnerAndCompletion(t *testing.T) {
 	workflow := definitionmodel.WorkflowSchema{Key: "flow"}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "user"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary", UserID: "user"}}
 	audits := []string{}
-	worker := &workflowIdempotencyWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", WorkflowKey: "flow", WorkspaceID: "workspace-primary", LeaseOwner: "owner", FencingToken: 2}}}
+	worker := &workflowIdempotencyWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{OperationID: "receipt", WorkflowKey: "flow", TenantID: "tenant-primary", LeaseOwner: "owner", FencingToken: 2}}}
 	service := workflowIdempotencyService(worker, &audits)
 	if _, _, found, err := service.beginWorkflowExecution(t.Context(), workflow, nil, principal, "manual", "", 0, false); err != nil || found {
 		t.Fatalf("empty key found=%v err=%v", found, err)
@@ -119,7 +119,7 @@ func TestWorkflowExecutionIdempotencyBypassFingerprintOwnerAndCompletion(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(worker.claimRequests) != 1 || worker.claimRequests[0].LeaseOwner == "" || worker.claimRequests[0].Receipt.WorkspaceID != "workspace-primary" {
+	if len(worker.claimRequests) != 1 || worker.claimRequests[0].LeaseOwner == "" || worker.claimRequests[0].Receipt.TenantID != "tenant-primary" {
 		t.Fatalf("claim request=%+v", worker.claimRequests)
 	}
 	if err := service.completeWorkflowExecutionReceipt(t.Context(), workflowmodel.WorkflowExecutionClaimResult{}, workflowmodel.WorkflowExecution{}, principal); err != nil {
@@ -143,8 +143,8 @@ func TestWorkflowExecutionIdempotencyBypassFingerprintOwnerAndCompletion(t *test
 	service.auditMetadata = nil
 	service.auditWorkflowIdempotency(t.Context(), "flow", principal, claim, "replayed")
 	service.auditWorkflowIdempotency(t.Context(), "flow", principal, workflowmodel.WorkflowExecutionClaimResult{}, "replayed")
-	if workflowWorkspaceID(" workspace ") != "workspace" || workflowWorkspaceID(" ") != "" {
-		t.Fatal("workspace normalization mismatch")
+	if workflowTenantID(" tenant ") != "tenant" || workflowTenantID(" ") != "" {
+		t.Fatal("tenant normalization mismatch")
 	}
 }
 
@@ -168,15 +168,15 @@ func TestWorkflowCommandReplayAndRecordingHelpers(t *testing.T) {
 	replayProcess := workflowmodel.WorkflowProcessInstance{ProcessID: "process"}
 	workflowRecordCommand(&replayProcess, "task.decision:task", decisionKey)
 	store := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{"process": replayProcess}}
-	actual, replayed := workflowDecisionReplay(t.Context(), "workspace", store, task, req)
+	actual, replayed := workflowDecisionReplay(t.Context(), "tenant", store, task, req)
 	if !replayed || actual.ProcessID != "process" {
 		t.Fatalf("process=%+v replayed=%v", actual, replayed)
 	}
-	if _, replayed := workflowDecisionReplay(t.Context(), "workspace", &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}}, task, req); replayed {
+	if _, replayed := workflowDecisionReplay(t.Context(), "tenant", &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}}, task, req); replayed {
 		t.Fatal("missing process replayed")
 	}
 	errorStore := &workflowProcessGetErrorStub{}
-	if _, replayed := workflowDecisionReplay(t.Context(), "workspace", errorStore, task, req); replayed {
+	if _, replayed := workflowDecisionReplay(t.Context(), "tenant", errorStore, task, req); replayed {
 		t.Fatal("failed process replayed")
 	}
 }

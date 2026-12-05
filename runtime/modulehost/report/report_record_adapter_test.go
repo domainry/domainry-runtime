@@ -53,7 +53,7 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 		SchemaMap: func() map[string]definitionmodel.ObjectSchema { return objects }, IdentityProfileExtensions: func() []profilebindingmodel.Binding { return nil },
 	})
 	adapter := NewReportRecordAdapter(application, repository, func() map[string]definitionmodel.ObjectSchema { return objects })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Key: "report-reader", Permissions: []string{"customer.read", "customer.export"},
 		DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"customer.read", "customer.export"}, "all"),
 		FieldPolicies: []accessfixture.FieldPolicyFixture{
@@ -113,7 +113,7 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 		{ObjectKey: "customer", Mode: "deny"},
 		{ObjectKey: "customer", Mode: "allow_list", Fields: []string{"name"}},
 	} {
-		restricted := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+		restricted := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 			Key: "restricted-envelope", Permissions: []string{"customer.read", "customer.export"},
 			DataPolicies:   accessfixture.DataPoliciesForPermissions([]string{"customer.read", "customer.export"}, "all"),
 			ExportPolicies: []accessfixture.ExportPolicyFixture{restriction},
@@ -173,7 +173,7 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 	if _, err := adapter.AuthorizeReportExportField(t.Context(), principal, "missing", "id"); err == nil {
 		t.Fatal("missing export object accepted")
 	}
-	page, err := adapter.ListReportRecords(t.Context(), "workspace-a", object, recordmodel.RecordListQuery{})
+	page, err := adapter.ListReportRecords(t.Context(), "tenant-a", object, recordmodel.RecordListQuery{})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("page=%#v err=%v", page, err)
 	}
@@ -189,37 +189,37 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 	if _, err := adapter.UpdateReportRecord(t.Context(), "missing", "record", map[string]any{}, "update-key", principal); err == nil {
 		t.Fatal("missing object update accepted")
 	}
-	if err := adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "audit-1", "status", "prepared", "denied"); err != nil {
+	if err := adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "audit-1", "status", "prepared", "denied"); err != nil {
 		t.Fatalf("transition status: %v", err)
 	}
 	if repository.updated.RecordID != "audit-1" || repository.updated.Data["status"] != "denied" || repository.updateConditions["status"] != "prepared" {
 		t.Fatalf("updated=%#v conditions=%#v", repository.updated, repository.updateConditions)
 	}
-	won, err := adapter.TransitionReportExportAudit(t.Context(), "workspace-a", "customer", "audit-1", "status", "approved", map[string]any{"status": "prepared", "name": "scope-hash"})
+	won, err := adapter.TransitionReportExportAudit(t.Context(), "tenant-a", "customer", "audit-1", "status", "approved", map[string]any{"status": "prepared", "name": "scope-hash"})
 	if err != nil || !won || repository.updated.Data["status"] != "prepared" || repository.updated.Data["name"] != "scope-hash" || repository.updateConditions["status"] != "approved" {
 		t.Fatalf("CAS transition won=%v updated=%#v conditions=%#v err=%v", won, repository.updated, repository.updateConditions, err)
 	}
-	if _, err := adapter.TransitionReportExportAudit(t.Context(), "workspace-a", "customer", "audit-1", "status", "approved", map[string]any{"status": "prepared", "missing": 1}); err == nil {
+	if _, err := adapter.TransitionReportExportAudit(t.Context(), "tenant-a", "customer", "audit-1", "status", "approved", map[string]any{"status": "prepared", "missing": 1}); err == nil {
 		t.Fatal("CAS transition accepted a field outside the compiled audit object")
 	}
 	for name, candidate := range map[string]func() error{
 		"missing object": func() error {
-			return adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "missing", "audit-1", "status", "prepared", "denied")
+			return adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "missing", "audit-1", "status", "prepared", "denied")
 		},
 		"missing field": func() error {
-			return adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "audit-1", "missing", "prepared", "denied")
+			return adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "audit-1", "missing", "prepared", "denied")
 		},
 		"empty record": func() error {
-			return adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "", "status", "prepared", "denied")
+			return adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "", "status", "prepared", "denied")
 		},
 		"empty from": func() error {
-			return adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "audit-1", "status", "", "denied")
+			return adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "audit-1", "status", "", "denied")
 		},
 		"empty target": func() error {
-			return adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "audit-1", "status", "prepared", "")
+			return adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "audit-1", "status", "prepared", "")
 		},
 		"nil adapter": func() error {
-			return (&ReportRecordAdapter{}).TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "audit-1", "status", "prepared", "denied")
+			return (&ReportRecordAdapter{}).TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "audit-1", "status", "prepared", "denied")
 		},
 	} {
 		if err := candidate(); err == nil {
@@ -227,7 +227,7 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 		}
 	}
 	repository.updateErr = errors.New("update failed")
-	if err := adapter.TransitionReportExportAuditStatus(t.Context(), "workspace-a", "customer", "audit-1", "status", "prepared", "denied"); !errors.Is(err, repository.updateErr) {
+	if err := adapter.TransitionReportExportAuditStatus(t.Context(), "tenant-a", "customer", "audit-1", "status", "prepared", "denied"); !errors.Is(err, repository.updateErr) {
 		t.Fatalf("update error=%v", err)
 	}
 }

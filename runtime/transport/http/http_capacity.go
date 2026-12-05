@@ -64,11 +64,11 @@ func (s *HTTPRouter) withAdmission(routes *http.ServeMux, next http.Handler) htt
 			return
 		}
 		principal := s.principalFromRequest(r)
-		workspaceID := strings.TrimSpace(principal.WorkspaceID)
-		if workspaceID == "" {
-			workspaceID = workspaceIDFromRequest(r)
+		tenantID := strings.TrimSpace(principal.TenantID)
+		if tenantID == "" {
+			tenantID = tenantIDFromRequest(r)
 		}
-		request := capacityplatform.Request{WorkspaceID: workspaceID, UseCase: capacityUseCase(r, policy.path), Retry: capacityRetryRequest(policy.path), Essential: capacityEssentialRequest(r.Method, policy.path)}
+		request := capacityplatform.Request{TenantID: tenantID, UseCase: capacityUseCase(r, policy.path), Retry: capacityRetryRequest(policy.path), Essential: capacityEssentialRequest(r.Method, policy.path)}
 		if s.backpressure != nil && s.backpressure(r.Context()) && !request.Essential {
 			w.Header().Set("Retry-After", "5")
 			w.Header().Set("X-Capacity-State", string(capacityplatform.Degraded))

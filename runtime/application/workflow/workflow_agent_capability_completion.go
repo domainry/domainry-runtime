@@ -18,14 +18,14 @@ import (
 // Agent capability result. It contains no Agent lease, repository or worker
 // state; Runtime owns only the workflow task identity and continuation.
 type WorkflowAgentTaskCompletion struct {
-	WorkspaceID, TaskRunID, ProcessID, NodeInstanceID string
-	TaskKey, TaskVersion                              string
-	Identity                                          agentsdk.ExecutionIdentity
-	Status                                            string
-	Outcome                                           string
-	Output                                            map[string]any
-	ErrorCode                                         string
-	Evidence                                          agentmodel.AgentTaskExecutionEvidence
+	TenantID, TaskRunID, ProcessID, NodeInstanceID string
+	TaskKey, TaskVersion                           string
+	Identity                                       agentsdk.ExecutionIdentity
+	Status                                         string
+	Outcome                                        string
+	Output                                         map[string]any
+	ErrorCode                                      string
+	Evidence                                       agentmodel.AgentTaskExecutionEvidence
 }
 
 func (s *WorkflowApplicationService) CompleteAgentTask(ctx context.Context, completion WorkflowAgentTaskCompletion) error {
@@ -40,15 +40,15 @@ func (s *WorkflowApplicationService) completeAgentTask(ctx context.Context, comp
 	if !ok {
 		return internalError("complete Agent capability task", fmt.Errorf("workflow state store is required"))
 	}
-	if strings.TrimSpace(completion.WorkspaceID) == "" || strings.TrimSpace(completion.TaskRunID) == "" || strings.TrimSpace(completion.ProcessID) == "" || strings.TrimSpace(completion.NodeInstanceID) == "" {
+	if strings.TrimSpace(completion.TenantID) == "" || strings.TrimSpace(completion.TaskRunID) == "" || strings.TrimSpace(completion.ProcessID) == "" || strings.TrimSpace(completion.NodeInstanceID) == "" {
 		return badRequest("backend.workflow.agent_task_terminal_invalid")
 	}
 	outcome := workflowAgentCapabilityOutcome(completion.Status, completion.Outcome)
-	process, found, err := s.processRepo.GetProcess(ctx, completion.WorkspaceID, completion.ProcessID)
+	process, found, err := s.processRepo.GetProcess(ctx, completion.TenantID, completion.ProcessID)
 	if err != nil || !found {
 		return internalError("load Agent capability process", err)
 	}
-	nodes, err := s.processRepo.ListNodes(ctx, completion.WorkspaceID, completion.ProcessID)
+	nodes, err := s.processRepo.ListNodes(ctx, completion.TenantID, completion.ProcessID)
 	if err != nil {
 		return internalError("load Agent capability node", err)
 	}
@@ -97,7 +97,7 @@ func (s *WorkflowApplicationService) completeAgentTask(ctx context.Context, comp
 	process.UpdatedAt = now.Format(time.RFC3339Nano)
 	next := s.processEngine.nextNodeIDs(process.DefinitionSnapshot.Graph, instance.NodeID, outcome)
 	resume := workflowmodel.WorkflowExecution{
-		WorkspaceID: completion.WorkspaceID, ExecutionID: workflowProcessID(ctx, "execution"), WorkflowKey: process.WorkflowKey, Name: process.WorkflowName,
+		TenantID: completion.TenantID, ExecutionID: workflowProcessID(ctx, "execution"), WorkflowKey: process.WorkflowKey, Name: process.WorkflowName,
 		Trigger: "agent_task_terminal", Status: "pending", ActionType: "workflow_graph", Action: workflowpolicy.WorkflowCloneMap(process.DefinitionSnapshot.Action),
 		Payload: workflowpolicy.WorkflowCloneMap(process.Variables), Result: map[string]any{
 			"resume_process_id": process.ProcessID, "resume_node_ids": next, "resume_explicit": true,
@@ -109,7 +109,7 @@ func (s *WorkflowApplicationService) completeAgentTask(ctx context.Context, comp
 		CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339),
 	}
 	event := workflowmodel.WorkflowProcessEvent{
-		WorkspaceID: completion.WorkspaceID, EventID: workflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: instance.NodeID,
+		TenantID: completion.TenantID, EventID: workflowProcessID(ctx, "event"), ProcessID: process.ProcessID, NodeID: instance.NodeID,
 		Event: "agent_task_" + outcome, ActorID: valueOrDefault(completion.Identity.Execution.UserID, "system"), Summary: "workflow.event.agentTask." + outcome,
 		Metadata: map[string]any{
 			"task_run_id": completion.TaskRunID, "task_key": completion.TaskKey, "task_version": completion.TaskVersion,
@@ -121,7 +121,7 @@ func (s *WorkflowApplicationService) completeAgentTask(ctx context.Context, comp
 		CreatedAt: now.Format(time.RFC3339Nano),
 	}
 	if err := stateStore.CommitWorkflowState(ctx, transactionmodel.WorkflowStateCommit{
-		WorkspaceID: completion.WorkspaceID, Process: &process, UpdateNodes: []workflowmodel.WorkflowNodeInstance{*instance},
+		TenantID: completion.TenantID, Process: &process, UpdateNodes: []workflowmodel.WorkflowNodeInstance{*instance},
 		Events: []workflowmodel.WorkflowProcessEvent{event}, InsertExecutions: []workflowmodel.WorkflowExecution{resume},
 	}); err != nil {
 		return err

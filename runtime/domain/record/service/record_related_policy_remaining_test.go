@@ -13,7 +13,7 @@ import (
 
 func TestRelatedPolicyValidatorsSkipNonBlockingPolicies(t *testing.T) {
 	validator := NewRecordRelatedPolicyValidator(RecordRelatedPolicyDependencies{})
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	data := map[string]any{"amount": 10, "target_object": "missing", "target_record_id": "record", "starts_at": "bad", "ends_at": "bad"}
 
 	tests := []struct {
@@ -47,7 +47,7 @@ func TestRelatedPolicyValidatorsSkipNonBlockingPolicies(t *testing.T) {
 }
 
 func TestValidateRecordPoliciesMissingAndErrorBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	repository := &relatedPolicyRepositoryProbe{}
 	validator := newRelatedPolicyValidatorForTest(repository, map[string]definitionmodel.ObjectSchema{"account": relatedPolicyObject("account")}, nil)
 	object := recordPolicyRelationObject(definitionmodel.ValidationSchema{
@@ -71,7 +71,7 @@ func TestValidateRecordPoliciesMissingAndErrorBranches(t *testing.T) {
 }
 
 func TestValidateNumericLimitPoliciesPropagatesRelationAndMatchFailures(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	fault := errors.New("numeric relation fault")
 	repository := &relatedPolicyRepositoryProbe{err: fault}
 	objects := map[string]definitionmodel.ObjectSchema{"budget": relatedPolicyObject("budget"), "source": relatedPolicyObject("source")}
@@ -101,7 +101,7 @@ func TestValidateNumericLimitPoliciesPropagatesRelationAndMatchFailures(t *testi
 }
 
 func TestValidateBlockingRecordPoliciesBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	policy := definitionmodel.ValidationSchema{Key: "no_tasks", Type: "no_related_records", Config: map[string]any{}}
 	repository := &relatedPolicyRepositoryProbe{pages: map[int]recordmodel.RecordPageResult{1: {}}}
 	objects := map[string]definitionmodel.ObjectSchema{"task": relatedPolicyObject("task")}
@@ -137,7 +137,7 @@ func TestValidateBlockingRecordPoliciesBranches(t *testing.T) {
 }
 
 func TestValidateDynamicReferencePoliciesMissingValuesAndTarget(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	policy := definitionmodel.ValidationSchema{Key: "dynamic", Type: "dynamic_record_reference", Message: "backend.dynamic.invalid", Config: map[string]any{"object_field": "kind", "record_field": "id"}}
 	validator := newRelatedPolicyValidatorForTest(&relatedPolicyRepositoryProbe{}, map[string]definitionmodel.ObjectSchema{}, nil)
 	object := definitionmodel.ObjectSchema{Validations: []definitionmodel.ValidationSchema{policy}}
@@ -150,7 +150,7 @@ func TestValidateDynamicReferencePoliciesMissingValuesAndTarget(t *testing.T) {
 }
 
 func TestValidateTimeOverlapPoliciesErrorAndNoConflictBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	policy := temporalExclusionTestPolicy("schedule", "")
 	object := definitionmodel.ObjectSchema{Key: "booking", Validations: []definitionmodel.ValidationSchema{policy}}
 	repository := &relatedPolicyRepositoryProbe{pages: map[int]recordmodel.RecordPageResult{1: {}}}
@@ -197,7 +197,7 @@ func TestRelatedPolicyDefaultDependencies(t *testing.T) {
 }
 
 func TestRelatedTimeOverlapRemainingPolicyShapes(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	validator := newRelatedPolicyValidatorForTest(&relatedPolicyRepositoryProbe{}, nil, nil)
 	malformed := definitionmodel.ObjectSchema{Key: "booking", Validations: []definitionmodel.ValidationSchema{{Type: "temporal_exclusion", Config: map[string]any{}}}}
 	if err := validator.ValidateTimeOverlapPolicies(t.Context(), malformed, map[string]any{}, "", "create", principal); err == nil {

@@ -51,13 +51,13 @@ func (probe *projectAccountWritesProbe) AuthorizeConnectionAccountWrite(_ contex
 func TestProjectEngineAuthorizesPersonalConnectionWriteWithoutSending(t *testing.T) {
 	probe := &projectAccountWritesProbe{access: integrationsdk.ConnectionAccountWriteAccess{Source: integrationsdk.ConnectionAccountWriteSource{ConnectionKey: "gmail-alice", ProviderKey: "google"}}}
 	engine := &projectEngine{accountWrites: probe, principal: func(context.Context) (principalmodel.Principal, bool) {
-		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "alice"}}, true
+		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "alice"}}, true
 	}}
 	access, err := engine.AuthorizeConnectionAccountWrite(t.Context(), " gmail-alice ", " mail_send ", " hash ")
 	if err != nil || access.ConnectionKey != "gmail-alice" || access.ProviderKey != "google" {
 		t.Fatalf("access=%#v err=%v", access, err)
 	}
-	if probe.subject.WorkspaceID != "workspace-a" || probe.subject.UserID != "alice" || !probe.subject.Access.Personal || probe.subject.Access.Workspace || probe.key != "gmail-alice" || probe.operation.Operation != "mail_send" || probe.operation.ContractSHA256 != "hash" {
+	if probe.subject.TenantID != "tenant-a" || probe.subject.UserID != "alice" || !probe.subject.Access.Personal || probe.subject.Access.Tenant || probe.key != "gmail-alice" || probe.operation.Operation != "mail_send" || probe.operation.ContractSHA256 != "hash" {
 		t.Fatalf("account authorization was not scoped to the authenticated user: %#v", probe)
 	}
 	probe.err = errors.New("account missing")
@@ -68,7 +68,7 @@ func TestProjectEngineAuthorizesPersonalConnectionWriteWithoutSending(t *testing
 
 func TestProjectEngineConnectionWriteAuthorizationRequiresBindingAndPrincipal(t *testing.T) {
 	engine := &projectEngine{principal: func(context.Context) (principalmodel.Principal, bool) {
-		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "alice"}}, true
+		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "alice"}}, true
 	}}
 	if _, err := engine.AuthorizeConnectionAccountWrite(t.Context(), "gmail-alice", "mail_send", "hash"); runtimeengine.HTTPStatus(err) != 503 {
 		t.Fatalf("missing Integration binding did not fail closed: %v", err)
@@ -80,26 +80,26 @@ func TestProjectEngineConnectionWriteAuthorizationRequiresBindingAndPrincipal(t 
 }
 
 func TestProjectEngineReadsCurrentPersonalConnectionAndKeepsIdentityHostOwned(t *testing.T) {
-	source := integrationsdk.ConnectionAccountReadSource{WorkspaceID: "workspace-a", ConnectionKey: "gmail-alice", ConnectorKey: "google_workspace", ProviderKey: "google", AccountUpdatedAt: "revision-a", Operation: "mail_attachment_download", ContractSHA256: "hash"}
+	source := integrationsdk.ConnectionAccountReadSource{TenantID: "tenant-a", ConnectionKey: "gmail-alice", ConnectorKey: "google_workspace", ProviderKey: "google", AccountUpdatedAt: "revision-a", Operation: "mail_attachment_download", ContractSHA256: "hash"}
 	probe := &projectAccountReadsProbe{
 		access: integrationsdk.ConnectionAccountReadAccess{Source: source},
 		result: integrationsdk.ConnectionAccountReadResult{Source: source, PayloadAvailable: true, Payload: json.RawMessage(`{"data_base64":"cHJpdmF0ZQ=="}`)},
 	}
 	engine := &projectEngine{accountReads: probe, principal: func(context.Context) (principalmodel.Principal, bool) {
-		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "alice"}}, true
+		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "alice"}}, true
 	}}
 	result, err := engine.ReadConnectionAccount(t.Context(), " gmail-alice ", " mail_attachment_download ", " hash ", map[string]string{"message_id": "message-a"})
 	if err != nil || result.ConnectionKey != "gmail-alice" || result.ProviderKey != "google" || string(result.Payload) != `{"data_base64":"cHJpdmF0ZQ=="}` {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
-	if probe.subject.WorkspaceID != "workspace-a" || probe.subject.UserID != "alice" || !probe.subject.Access.Personal || probe.subject.Access.Workspace || probe.key != "gmail-alice" || probe.operation.Operation != "mail_attachment_download" || probe.request.RequestID == "" || string(probe.request.Payload) != `{"message_id":"message-a"}` {
+	if probe.subject.TenantID != "tenant-a" || probe.subject.UserID != "alice" || !probe.subject.Access.Personal || probe.subject.Access.Tenant || probe.key != "gmail-alice" || probe.operation.Operation != "mail_attachment_download" || probe.request.RequestID == "" || string(probe.request.Payload) != `{"message_id":"message-a"}` {
 		t.Fatalf("account read was not bound to the authenticated principal and request: %#v", probe)
 	}
 }
 
 func TestProjectEngineConnectionReadFailsClosed(t *testing.T) {
 	principal := func(context.Context) (principalmodel.Principal, bool) {
-		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "alice"}}, true
+		return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "alice"}}, true
 	}
 	if _, err := (&projectEngine{principal: principal}).ReadConnectionAccount(t.Context(), "gmail", "read", "hash", map[string]any{}); runtimeengine.HTTPStatus(err) != 503 {
 		t.Fatalf("missing read binding did not fail closed: %v", err)

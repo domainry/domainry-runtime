@@ -79,7 +79,7 @@ func validateNotificationNativePushTargetObject(object definitionmodel.ObjectSch
 	return nil
 }
 
-func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.Context, workspaceID, userID, provider string) (string, bool, error) {
+func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.Context, tenantID, userID, provider string) (string, bool, error) {
 	if r == nil {
 		return "", false, nil
 	}
@@ -92,13 +92,13 @@ func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.C
 	default:
 		return "", false, fmt.Errorf("notification native push provider %q is unsupported", provider)
 	}
-	workspaceID, userID = strings.TrimSpace(workspaceID), strings.TrimSpace(userID)
-	if workspaceID == "" || userID == "" {
+	tenantID, userID = strings.TrimSpace(tenantID), strings.TrimSpace(userID)
+	if tenantID == "" || userID == "" {
 		return "", false, nil
 	}
 	for _, binding := range r.bindings {
 		definition := binding.definition
-		page, err := r.records.ListRecords(ctx, workspaceID, binding.object, recordmodel.RecordListQuery{
+		page, err := r.records.ListRecords(ctx, tenantID, binding.object, recordmodel.RecordListQuery{
 			Page: 1, PageSize: nativePushTargetPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 			Filters:      map[string]any{definition.RecipientUserField: userID, definition.PlatformField: platform, definition.StatusField: definition.ActiveStatus},
 			Sort:         []recordmodel.RecordSortRule{{Field: definition.UpdatedAtField, Direction: "desc"}, {Field: recordmodel.IDField, Direction: "desc"}},

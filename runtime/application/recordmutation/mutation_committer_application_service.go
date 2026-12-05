@@ -35,9 +35,9 @@ func (s *MutationCommitterApplicationService) CommitMutationPlanWithReceipt(ctx 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	scopeID := strings.TrimSpace(plan.Context().WorkspaceID())
+	scopeID := strings.TrimSpace(plan.Context().TenantID())
 	if scopeID == "" {
-		return mutationCommitterError("workspace_id")
+		return mutationCommitterError("tenant_id")
 	}
 	if receiptCommit != nil {
 		return retryCanonicalMutationCommit(ctx, func() error { return receiptCommit(ctx, plan.CanonicalCommit()) })
@@ -55,11 +55,11 @@ func (s *MutationCommitterApplicationService) CommitMutationBatch(ctx context.Co
 	if len(plans) == 0 {
 		return mutationCommitterError("plans")
 	}
-	scopeID := strings.TrimSpace(plans[0].Context().WorkspaceID())
+	scopeID := strings.TrimSpace(plans[0].Context().TenantID())
 	commits := make([]transactionmodel.RecordMutationCommit, len(plans))
 	for index := range plans {
-		if strings.TrimSpace(plans[index].Context().WorkspaceID()) != scopeID {
-			return mutationCommitterError("workspace_mismatch")
+		if strings.TrimSpace(plans[index].Context().TenantID()) != scopeID {
+			return mutationCommitterError("tenant_mismatch")
 		}
 		commits[index] = plans[index].CanonicalCommit()
 	}

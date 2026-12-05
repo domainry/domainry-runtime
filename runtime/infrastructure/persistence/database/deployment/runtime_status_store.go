@@ -29,12 +29,12 @@ func NewRuntimeStatusStore(store *database.RuntimeStore) RuntimeStatusStore {
 	return RuntimeStatusStore{store: store, db: store.DB()}
 }
 
-func (r RuntimeStatusStore) IdempotencyOperationalStatus(ctx context.Context, workspaceID string, now time.Time) (deploymentmodel.IdempotencyOperationalStatus, error) {
-	workspace, err := principalmodel.NewWorkspaceID(workspaceID)
+func (r RuntimeStatusStore) IdempotencyOperationalStatus(ctx context.Context, tenantID string, now time.Time) (deploymentmodel.IdempotencyOperationalStatus, error) {
+	tenant, err := principalmodel.NewTenantID(tenantID)
 	if err != nil {
 		return deploymentmodel.IdempotencyOperationalStatus{}, err
 	}
-	return r.idempotencyOperationalStatus(ctx, workspace.String(), now)
+	return r.idempotencyOperationalStatus(ctx, tenant.String(), now)
 }
 
 func (r RuntimeStatusStore) IdempotencyOperationalStatusForSystem(ctx context.Context, scope principalmodel.SystemScope, now time.Time) (deploymentmodel.IdempotencyOperationalStatus, error) {
@@ -44,14 +44,14 @@ func (r RuntimeStatusStore) IdempotencyOperationalStatusForSystem(ctx context.Co
 	return r.idempotencyOperationalStatus(ctx, "", now)
 }
 
-func (r RuntimeStatusStore) idempotencyOperationalStatus(ctx context.Context, workspaceID string, now time.Time) (deploymentmodel.IdempotencyOperationalStatus, error) {
+func (r RuntimeStatusStore) idempotencyOperationalStatus(ctx context.Context, tenantID string, now time.Time) (deploymentmodel.IdempotencyOperationalStatus, error) {
 	status := deploymentmodel.IdempotencyOperationalStatus{Backlog: map[string]int{}, Cleanup: deploymentmodel.IdempotencyCleanupStatus{State: "not_started"}}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	nowText := now.UTC().Format(time.RFC3339Nano)
 	for _, spec := range idempotencyReceiptTables {
-		filter := idempotencyOperationFilter(workspaceID, spec, "")
+		filter := idempotencyOperationFilter(tenantID, spec, "")
 		summary, err := r.operationStore().SummarizeRecords(ctx, filter)
 		if err != nil {
 			return status, fmt.Errorf("summarize %s idempotency backlog: %w", spec.owner, err)
@@ -70,12 +70,12 @@ func (r RuntimeStatusStore) idempotencyOperationalStatus(ctx context.Context, wo
 
 	metrics := r.IdempotencyMetrics(ctx)
 	metricTotal := func(outcome idempotency.Outcome) int64 {
-		if workspaceID == "" {
+		if tenantID == "" {
 			return metrics.Totals[outcome]
 		}
 		var total int64
 		for _, counter := range metrics.Counters {
-			if counter.WorkspaceID == workspaceID && counter.Outcome == outcome {
+			if counter.TenantID == tenantID && counter.Outcome == outcome {
 				total += counter.Count
 			}
 		}
@@ -127,12 +127,12 @@ func (r RuntimeStatusStore) operationStore() *sharedoperation.SQLStore {
 	return sharedoperation.NewSQLStore(r.db, r.store.SQLRenderer)
 }
 
-func idempotencyOperationFilter(workspaceID string, spec idempotencyReceiptTable, status string) sharedoperation.RecordFilter {
+func idempotencyOperationFilter(tenantID string, spec idempotencyReceiptTable, status string) sharedoperation.RecordFilter {
 	filter := sharedoperation.RecordFilter{Owner: spec.rowOwner, Status: strings.TrimSpace(status)}
-	if workspaceID = strings.TrimSpace(workspaceID); workspaceID == "" {
+	if tenantID = strings.TrimSpace(tenantID); tenantID == "" {
 		filter.AllScopes = true
 	} else {
-		filter.WorkspaceID = workspaceID
+		filter.TenantID = tenantID
 	}
 	return filter
 }
@@ -159,15 +159,15 @@ func idempotencyReceiptOwnerPredicate(spec idempotencyReceiptTable) query.Predic
 	return query.Equal("owner", spec.rowOwner)
 }
 
-func (r RuntimeStatusStore) ListIdempotencyReceipts(ctx context.Context, workspaceID, status string, limit int) ([]idempotency.ReceiptSummary, error) {
-	workspace, err := principalmodel.NewWorkspaceID(workspaceID)
+func (r RuntimeStatusStore) ListIdempotencyReceipts(ctx context.Context, tenantID, status string, limit int) ([]idempotency.ReceiptSummary, error) {
+	tenant, err := principalmodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	workspaceID, status = workspace.String(), strings.TrimSpace(status)
+	tenantID, status = tenant.String(), strings.TrimSpace(status)
 	values := []idempotency.ReceiptSummary{}
 	for _, spec := range idempotencyReceiptTables {
-		filter := idempotencyOperationFilter(workspaceID, spec, status)
+		filter := idempotencyOperationFilter(tenantID, spec, status)
 		filter.Limit = limit
 		records, err := r.operationStore().ListRecords(ctx, filter)
 		if err != nil {
@@ -179,7 +179,7 @@ func (r RuntimeStatusStore) ListIdempotencyReceipts(ctx context.Context, workspa
 				key = record.IdempotencyKey
 			}
 			scope := idempotencyReceiptScope(spec.owner, scopeValue, targetValue)
-			values = append(values, idempotency.ReceiptSummaryFromValues(spec.owner, record.OperationID, record.WorkspaceID, scope, key, record.RequestFingerprint, record.Status, record.FencingToken, record.UpdatedAt, record.ExpiresAt))
+			values = append(values, idempotency.ReceiptSummaryFromValues(spec.owner, record.OperationID, record.TenantID, scope, key, record.RequestFingerprint, record.Status, record.FencingToken, record.UpdatedAt, record.ExpiresAt))
 		}
 	}
 	sort.Slice(values, func(i, j int) bool { return values[i].UpdatedAt > values[j].UpdatedAt })
@@ -213,16 +213,16 @@ func idempotencyReceiptScope(owner, value, target string) string {
 	}
 }
 
-func (r RuntimeStatusStore) RetryIdempotencyReceipt(ctx context.Context, workspaceID, owner, id string) (bool, error) {
-	return r.transitionIdempotencyReceipt(ctx, workspaceID, owner, id, string(idempotency.StatusFailedRetryable), string(idempotency.StatusFailedRetryable))
+func (r RuntimeStatusStore) RetryIdempotencyReceipt(ctx context.Context, tenantID, owner, id string) (bool, error) {
+	return r.transitionIdempotencyReceipt(ctx, tenantID, owner, id, string(idempotency.StatusFailedRetryable), string(idempotency.StatusFailedRetryable))
 }
 
-func (r RuntimeStatusStore) ResetIdempotencyReceipt(ctx context.Context, workspaceID, owner, id string) (bool, error) {
-	return r.transitionIdempotencyReceipt(ctx, workspaceID, owner, id, string(idempotency.StatusFailedTerminal), string(idempotency.StatusFailedRetryable))
+func (r RuntimeStatusStore) ResetIdempotencyReceipt(ctx context.Context, tenantID, owner, id string) (bool, error) {
+	return r.transitionIdempotencyReceipt(ctx, tenantID, owner, id, string(idempotency.StatusFailedTerminal), string(idempotency.StatusFailedRetryable))
 }
 
-func (r RuntimeStatusStore) transitionIdempotencyReceipt(ctx context.Context, workspaceID, owner, id, fromStatus, toStatus string) (bool, error) {
-	workspace, err := principalmodel.NewWorkspaceID(workspaceID)
+func (r RuntimeStatusStore) transitionIdempotencyReceipt(ctx context.Context, tenantID, owner, id, fromStatus, toStatus string) (bool, error) {
+	tenant, err := principalmodel.NewTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -238,7 +238,7 @@ func (r RuntimeStatusStore) transitionIdempotencyReceipt(ctx context.Context, wo
 	}
 	empty, updatedAt := "", time.Now().UTC().Format(time.RFC3339Nano)
 	return r.operationStore().PatchRecord(ctx, sharedoperation.RecordFilter{
-		WorkspaceID: workspace.String(), OperationID: strings.TrimSpace(id), Owner: selected.rowOwner, Status: fromStatus,
+		TenantID: tenant.String(), OperationID: strings.TrimSpace(id), Owner: selected.rowOwner, Status: fromStatus,
 	}, sharedoperation.RecordChanges{
 		Status: &toStatus, LeaseOwner: &empty, LeaseExpiresAt: &empty, IncrementFencingToken: true, UpdatedAt: &updatedAt,
 	})

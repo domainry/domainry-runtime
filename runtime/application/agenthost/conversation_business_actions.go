@@ -310,7 +310,7 @@ func (h *ConversationBusinessHost) ReconcileBusinessAction(ctx context.Context, 
 }
 
 func (h *ConversationBusinessHost) RevalidateBusinessAction(ctx context.Context, e agentsdk.ConversationBusinessEvidence, a agentsdk.ConversationAuthority) error {
-	if e.Version != 1 || e.Operation != "invoke_action" || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, a.RuntimeID, a.WorkspaceID, a.UserID}) {
+	if e.Version != 1 || e.Operation != "invoke_action" || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, a.RuntimeID, a.TenantID, a.UserID}) {
 		return conversationBusinessError("forbidden")
 	}
 	var q agentsdk.ConversationBusinessAction

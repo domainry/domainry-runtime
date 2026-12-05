@@ -27,7 +27,7 @@ func TestRecordCursorPreservesNullDatetimeBoundaryAcrossPages(t *testing.T) {
 	repository := recordStore(store)
 	now := time.Date(2026, 9, 29, 8, 0, 0, 0, time.UTC).Format(time.RFC3339Nano)
 	for _, id := range []string{"task-1", "task-2", "task-3", "task-4", "task-5"} {
-		if err := repository.InsertRecord(t.Context(), "workspace-a", object, recordmodel.Record{
+		if err := repository.InsertRecord(t.Context(), "tenant-a", object, recordmodel.Record{
 			RecordID: id, CreatedAt: now, UpdatedAt: now, Data: map[string]any{"status": "open"},
 		}); err != nil {
 			t.Fatal(err)
@@ -39,7 +39,7 @@ func TestRecordCursorPreservesNullDatetimeBoundaryAcrossPages(t *testing.T) {
 		Filters:           map[string]any{"status": "open"},
 		Sort:              []recordmodel.RecordSortRule{{Field: "due_at", Direction: "asc"}, {Field: "id", Direction: "asc"}},
 	}
-	first, err := repository.ListRecords(t.Context(), "workspace-a", object, query)
+	first, err := repository.ListRecords(t.Context(), "tenant-a", object, query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestRecordCursorPreservesNullDatetimeBoundaryAcrossPages(t *testing.T) {
 		{Operator: "is_null", Field: "due_at"},
 		{Operator: "gt", Field: "id", Value: last.ID},
 	}}
-	second, err := repository.ListRecords(t.Context(), "workspace-a", object, query)
+	second, err := repository.ListRecords(t.Context(), "tenant-a", object, query)
 	if err != nil {
 		t.Fatal(err)
 	}

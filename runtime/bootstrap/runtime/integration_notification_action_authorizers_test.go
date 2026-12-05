@@ -30,7 +30,7 @@ func registerIntegrationNotificationActionAuthorizers(registry *notificationfaca
 		if !principal.HasPermission("integration.secret.manage") {
 			return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.notification.inbox_action_forbidden"}
 		}
-		values, err := resources.ListSecrets(ctx, principal.WorkspaceID)
+		values, err := resources.ListSecrets(ctx, principal.TenantID)
 		if err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func registerIntegrationNotificationActionAuthorizers(registry *notificationfaca
 		if !principal.HasPermission("integration.connection.manage") {
 			return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.notification.inbox_action_forbidden"}
 		}
-		values, err := resources.ListConnections(ctx, principal.WorkspaceID)
+		values, err := resources.ListConnections(ctx, principal.TenantID)
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ func TestIntegrationNotificationActionsReauthorizeManagementResourceAccess(t *te
 			registry := notificationfacade.NewActionAuthorizerRegistry()
 			registerIntegrationNotificationActionAuthorizers(registry, test.reader)
 			registry.Freeze()
-			principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "actor"}}, accessfixture.Bundle{
+			principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "actor"}}, accessfixture.Bundle{
 				Permissions:  test.permissions,
 				DataPolicies: accessfixture.DataPoliciesForPermissions(test.permissions, identitysdk.DataScopeAll),
 			})

@@ -55,7 +55,7 @@ func (*recordMutationTargetRepositoryProbe) UniqueExists(context.Context, string
 func TestRecordMutationTargetLoaderTreatsClientIDAsScopedCandidate(t *testing.T) {
 	repository := &recordMutationTargetRepositoryProbe{}
 	scope := &recordmodel.RecordScopeExpression{Operator: "eq", FieldKey: "owner_user_id", Values: []string{"server-user"}}
-	record, found, err := recordRepositoryMutationTargetLoader(repository)(t.Context(), "workspace", definitionmodel.ObjectSchema{Key: "order"}, "candidate", scope)
+	record, found, err := recordRepositoryMutationTargetLoader(repository)(t.Context(), "tenant", definitionmodel.ObjectSchema{Key: "order"}, "candidate", scope)
 	if err != nil || !found || record.RecordID != "candidate" {
 		t.Fatalf("scoped candidate lookup record=%#v found=%v err=%v", record, found, err)
 	}
@@ -68,9 +68,9 @@ func TestRecordMutationTargetLoaderTreatsClientIDAsScopedCandidate(t *testing.T)
 	}
 }
 
-func TestRecordMutationTargetLoaderUsesOnlyWorkspaceAndCandidateIDForAll(t *testing.T) {
+func TestRecordMutationTargetLoaderUsesOnlyTenantAndCandidateIDForAll(t *testing.T) {
 	repository := &recordMutationTargetRepositoryProbe{}
-	record, found, err := recordRepositoryMutationTargetLoader(repository)(t.Context(), "workspace", definitionmodel.ObjectSchema{Key: "order"}, "candidate", nil)
+	record, found, err := recordRepositoryMutationTargetLoader(repository)(t.Context(), "tenant", definitionmodel.ObjectSchema{Key: "order"}, "candidate", nil)
 	if err != nil || !found || record.RecordID != "candidate" {
 		t.Fatalf("all candidate lookup record=%#v found=%v err=%v", record, found, err)
 	}

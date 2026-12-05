@@ -47,21 +47,21 @@ func TestMetricsMiddlewarePropagatesW3CContextAndIgnoresClientCorrelation(t *tes
 	otel.SetTracerProvider(provider)
 	t.Cleanup(func() { _ = provider.Shutdown(t.Context()); otel.SetTracerProvider(previous) })
 	router := &HTTPRouter{httpMetrics: NewMemoryHTTPMetricsCollector(16)}
-	var traceID, workspaceID, actorID string
+	var traceID, tenantID, actorID string
 	handler := router.withMetrics(ListenerRouteGroupPublic, http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		traceID = requestcontext.TraceID(request.Context())
-		workspaceID = requestcontext.WorkspaceID(request.Context())
+		tenantID = requestcontext.TenantID(request.Context())
 		actorID = requestcontext.ActorID(request.Context())
 	}))
 	request := httptest.NewRequest(http.MethodGet, "/probe", nil)
 	request.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 	request.Header.Set("X-Correlation-ID", "corr-123")
-	request.Header.Set("X-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Tenant-ID", "tenant-a")
 	request.Header.Set("X-User-ID", "user-a")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	if traceID != "4bf92f3577b34da6a3ce929d0e0e4736" || workspaceID != "workspace-a" || actorID != "user-a" {
-		t.Fatalf("context trace=%q workspace=%q actor=%q", traceID, workspaceID, actorID)
+	if traceID != "4bf92f3577b34da6a3ce929d0e0e4736" || tenantID != "tenant-a" || actorID != "user-a" {
+		t.Fatalf("context trace=%q tenant=%q actor=%q", traceID, tenantID, actorID)
 	}
 	if response.Header().Get("X-Correlation-ID") != "" {
 		t.Fatalf("response correlation id = %q", response.Header().Get("X-Correlation-ID"))

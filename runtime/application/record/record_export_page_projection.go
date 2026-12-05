@@ -32,7 +32,7 @@ func (s *RecordExportApplicationService) projectExportPage(ctx context.Context, 
 	if s.dependencies.NormalizeQuery != nil {
 		query = s.dependencies.NormalizeQuery(prepared.object, queryOptions, prepared.principal)
 	}
-	page, err := s.dependencies.Repository.ListRecords(ctx, prepared.principal.WorkspaceID, prepared.object, query)
+	page, err := s.dependencies.Repository.ListRecords(ctx, prepared.principal.TenantID, prepared.object, query)
 	if err != nil {
 		return recordExportProjectedPage{}, recordExportInternalError("export records", err)
 	}

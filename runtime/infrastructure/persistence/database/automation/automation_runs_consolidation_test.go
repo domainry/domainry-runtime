@@ -13,9 +13,9 @@ func TestAutomationRunsKeepRuleHistoryAndInstructionLeaseStateSeparatedByKind(t 
 		t.Fatal(err)
 	}
 
-	workspaceID := "workspace-primary"
+	tenantID := "tenant-primary"
 	ruleID := "shared-business-key"
-	rule, err := NewAutomationExecutionStore(store).InsertExecution(t.Context(), workspaceID, automationmodel.AutomationRuleExecution{
+	rule, err := NewAutomationExecutionStore(store).InsertExecution(t.Context(), tenantID, automationmodel.AutomationRuleExecution{
 		RunID: ruleID, RuleKey: "sync-customer", ObjectKey: "customer", RecordID: "customer-1",
 		Phase: "after", Operation: "update", Status: "succeeded",
 		Candidate: map[string]any{"name": "updated"}, Trace: map[string]any{"connector_key": "crm"},
@@ -27,7 +27,7 @@ func TestAutomationRunsKeepRuleHistoryAndInstructionLeaseStateSeparatedByKind(t 
 		t.Fatalf("rule id=%q want=%q", rule.RunID, ruleID)
 	}
 
-	instruction, claimed, err := NewAutomationWorkerStore(store).ClaimInstruction(t.Context(), workspaceID, automationmodel.AutomationInstructionExecution{
+	instruction, claimed, err := NewAutomationWorkerStore(store).ClaimInstruction(t.Context(), tenantID, automationmodel.AutomationInstructionExecution{
 		IdempotencyKey: ruleID, RuleKey: "sync-customer", ObjectKey: "customer", RecordID: "customer-1",
 		RecordVersion: "v1", Operation: "update", InstructionKey: "notify",
 	}, "worker-a", "2026-01-01T00:00:00Z", "2026-01-01T00:03:00Z")
@@ -38,7 +38,7 @@ func TestAutomationRunsKeepRuleHistoryAndInstructionLeaseStateSeparatedByKind(t 
 		t.Fatalf("instruction fencing token=%d want=1", instruction.FencingToken)
 	}
 
-	rules, err := NewAutomationExecutionStore(store).ListExecutions(t.Context(), workspaceID, automationmodel.AutomationExecutionFilter{Limit: 10})
+	rules, err := NewAutomationExecutionStore(store).ListExecutions(t.Context(), tenantID, automationmodel.AutomationExecutionFilter{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestAutomationRunsKeepRuleHistoryAndInstructionLeaseStateSeparatedByKind(t 
 		t.Fatalf("rule history leaked instruction rows: %#v", rules)
 	}
 
-	rows, err := store.DB().QueryContext(t.Context(), "SELECT "+store.Identifier("run_kind")+", COUNT(*) FROM "+store.TableIdentifier(automationRunsTable)+" WHERE "+store.Identifier("workspace_id")+" = "+store.Placeholder(1)+" GROUP BY "+store.Identifier("run_kind")+" ORDER BY "+store.Identifier("run_kind"), workspaceID)
+	rows, err := store.DB().QueryContext(t.Context(), "SELECT "+store.Identifier("run_kind")+", COUNT(*) FROM "+store.TableIdentifier(automationRunsTable)+" WHERE "+store.Identifier("tenant_id")+" = "+store.Placeholder(1)+" GROUP BY "+store.Identifier("run_kind")+" ORDER BY "+store.Identifier("run_kind"), tenantID)
 	if err != nil {
 		t.Fatal(err)
 	}

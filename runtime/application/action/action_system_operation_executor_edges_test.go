@@ -130,7 +130,7 @@ func TestRecordSystemOperationHandlerSuccessAndFailureEdges(t *testing.T) {
 		},
 	}
 	handlers := NewRecordSystemOperationHandlers(dependencies)
-	invocation := actionmodel.ActionInvocation{RecordID: "record", Principal: principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}}
+	invocation := actionmodel.ActionInvocation{RecordID: "record", Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}}
 	action := definitionmodel.ActionSchema{Key: "object.action", ObjectKey: "object"}
 	cases := []struct {
 		name    string
@@ -189,7 +189,7 @@ func TestTransitionSystemOperationFailsClosedWithoutStatePayload(t *testing.T) {
 		},
 	}
 	handlers := NewRecordSystemOperationHandlers(dependencies)
-	invocation := actionmodel.ActionInvocation{RecordID: "record", Principal: principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}}
+	invocation := actionmodel.ActionInvocation{RecordID: "record", Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}}
 	action := definitionmodel.ActionSchema{Key: "object.approve", ObjectKey: "object", Kind: definitionmodel.ActionKindTransitionState}
 	for name, payload := range map[string]map[string]any{
 		"nil payload":                 nil,

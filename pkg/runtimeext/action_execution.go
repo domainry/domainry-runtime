@@ -89,7 +89,7 @@ func (p ExecutionPhase) Valid() bool {
 type ActionExecution interface {
 	Identity() ExecutionIdentity
 	Principal() Principal
-	Workspace() Workspace
+	Tenant() Tenant
 	Phase() ExecutionPhase
 	QueryRecords(context.Context, RecordQuery) (RecordQueryResult, error)
 	ApplyRecordMutation(context.Context, RecordMutation) (RecordMutationResult, error)
@@ -139,7 +139,7 @@ type UploadedFileExecution interface {
 // KnowledgeFileExecution exposes only metadata reads and durable resource
 // binding for files owned by the independent Knowledge service. Runtime
 // derives the caller authority; project handlers cannot choose a Runtime,
-// Workspace or subject.
+// Tenant or subject.
 type KnowledgeFileExecution interface {
 	ReadKnowledgeFile(context.Context, KnowledgeFileReadRequest) (KnowledgeFileEvidence, error)
 	BindKnowledgeFile(context.Context, KnowledgeFileBindingRequest) error
@@ -345,7 +345,7 @@ type KnowledgeFileReadRequest struct {
 
 type KnowledgeFileEvidence struct {
 	ID          string
-	WorkspaceID string
+	TenantID    string
 	CreatedBy   string
 	Filename    string
 	ContentType string

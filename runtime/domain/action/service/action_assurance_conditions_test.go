@@ -34,7 +34,7 @@ func (s *actionAssuranceFaultStore) ConsumeActionAssuranceGrant(context.Context,
 
 func TestIssueVerifiedGrantCoversBindingMethodsPayloadTTLRandomAndStoreFailures(t *testing.T) {
 	now := time.Date(2026, time.July, 22, 10, 0, 0, 0, time.UTC)
-	valid := actionmodel.ActionAssuranceIssueRequest{WorkspaceID: " workspace ", UserID: " user ", ActionKey: " action.run ", ObjectKey: " order ", RecordID: " order-1 ", Payload: map[string]any{"amount": "1.00"}, VerifiedMethods: []string{"otp"}}
+	valid := actionmodel.ActionAssuranceIssueRequest{TenantID: " tenant ", UserID: " user ", ActionKey: " action.run ", ObjectKey: " order ", RecordID: " order-1 ", Payload: map[string]any{"amount": "1.00"}, VerifiedMethods: []string{"otp"}}
 	if _, _, err := (*ActionAssuranceDomainService)(nil).IssueVerifiedGrant(t.Context(), valid, time.Minute); actionAssuranceCode(err) != "backend.action.assurance_store_unavailable" {
 		t.Fatalf("nil service err=%v", err)
 	}
@@ -46,7 +46,7 @@ func TestIssueVerifiedGrantCoversBindingMethodsPayloadTTLRandomAndStoreFailures(
 		name string
 		edit func(*actionmodel.ActionAssuranceIssueRequest)
 	}{
-		{name: "workspace", edit: func(r *actionmodel.ActionAssuranceIssueRequest) { r.WorkspaceID = " " }},
+		{name: "tenant", edit: func(r *actionmodel.ActionAssuranceIssueRequest) { r.TenantID = " " }},
 		{name: "user", edit: func(r *actionmodel.ActionAssuranceIssueRequest) { r.UserID = " " }},
 		{name: "action", edit: func(r *actionmodel.ActionAssuranceIssueRequest) { r.ActionKey = " " }},
 		{name: "object", edit: func(r *actionmodel.ActionAssuranceIssueRequest) { r.ObjectKey = " " }},
@@ -92,7 +92,7 @@ func TestIssueVerifiedGrantCoversBindingMethodsPayloadTTLRandomAndStoreFailures(
 	}
 	store.saveErr = nil
 	token, grant, err := service.IssueVerifiedGrant(t.Context(), valid, 0)
-	if err != nil || token == "" || grant.WorkspaceID != "workspace" || grant.ExpiresAt != now.Add(5*time.Minute).Format(time.RFC3339Nano) {
+	if err != nil || token == "" || grant.TenantID != "tenant" || grant.ExpiresAt != now.Add(5*time.Minute).Format(time.RFC3339Nano) {
 		t.Fatalf("token=%q grant=%#v err=%v", token, grant, err)
 	}
 }
@@ -107,10 +107,10 @@ func TestValidateAndConsumeCoversAllTokenEvidenceAndStoreBoundaries(t *testing.T
 	secret := "secret"
 	grantID := "assure_00000000000000000000000000000001"
 	validToken := grantID + "." + secret
-	base := actionmodel.ActionAssuranceGrant{ID: grantID, TokenHash: actionAssuranceTokenHash(secret), WorkspaceID: "workspace", UserID: "user", ActionKey: "action.run", ObjectKey: "order", RecordID: "order-1", PayloadDigest: digest, Methods: []string{"otp"}, IssuedAt: now.Add(-time.Minute).Format(time.RFC3339Nano), ExpiresAt: now.Add(time.Minute).Format(time.RFC3339Nano)}
+	base := actionmodel.ActionAssuranceGrant{ID: grantID, TokenHash: actionAssuranceTokenHash(secret), TenantID: "tenant", UserID: "user", ActionKey: "action.run", ObjectKey: "order", RecordID: "order-1", PayloadDigest: digest, Methods: []string{"otp"}, IssuedAt: now.Add(-time.Minute).Format(time.RFC3339Nano), ExpiresAt: now.Add(time.Minute).Format(time.RFC3339Nano)}
 	action := definitionmodel.ActionSchema{Key: "action.run", AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{"otp"}}}
 	call := func(service *ActionAssuranceDomainService, action definitionmodel.ActionSchema, payload map[string]any, token string) error {
-		_, err := service.ValidateAndConsume(t.Context(), action, "workspace", "user", "order", "order-1", payload, token)
+		_, err := service.ValidateAndConsume(t.Context(), action, "tenant", "user", "order", "order-1", payload, token)
 		return err
 	}
 	if err := call(nil, definitionmodel.ActionSchema{}, payload, ""); err != nil {
@@ -168,7 +168,7 @@ func TestValidateAndConsumeCoversAllTokenEvidenceAndStoreBoundaries(t *testing.T
 		name string
 		edit func(*actionmodel.ActionAssuranceGrant)
 	}{
-		{name: "workspace", edit: func(g *actionmodel.ActionAssuranceGrant) { g.WorkspaceID = "other" }},
+		{name: "tenant", edit: func(g *actionmodel.ActionAssuranceGrant) { g.TenantID = "other" }},
 		{name: "user", edit: func(g *actionmodel.ActionAssuranceGrant) { g.UserID = "other" }},
 		{name: "action", edit: func(g *actionmodel.ActionAssuranceGrant) { g.ActionKey = "other" }},
 		{name: "object", edit: func(g *actionmodel.ActionAssuranceGrant) { g.ObjectKey = "other" }},
@@ -230,7 +230,7 @@ func TestValidateAndConsumeCoversAllTokenEvidenceAndStoreBoundaries(t *testing.T
 		t.Fatalf("consume race err=%v", err)
 	}
 	store.consumed = true
-	if evidence, err := service.ValidateAndConsume(t.Context(), action, " workspace ", " user ", " order ", " order-1 ", payload, " "+validToken+" "); err != nil || evidence.GrantID != base.ID || evidence.Facts["payload_digest"] != digest {
+	if evidence, err := service.ValidateAndConsume(t.Context(), action, " tenant ", " user ", " order ", " order-1 ", payload, " "+validToken+" "); err != nil || evidence.GrantID != base.ID || evidence.Facts["payload_digest"] != digest {
 		t.Fatalf("evidence=%#v err=%v", evidence, err)
 	}
 }

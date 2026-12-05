@@ -32,7 +32,7 @@ func (s AutomationExecutionNotificationCommitter) CommitAutomationExecution(ctx 
 	if found, err := s.executionCommitted(ctx, execution); err != nil || found {
 		return err
 	}
-	if _, err := s.executions.InsertExecution(ctx, execution.WorkspaceID, execution); err != nil {
+	if _, err := s.executions.InsertExecution(ctx, execution.TenantID, execution); err != nil {
 		if found, checkErr := s.executionCommitted(ctx, execution); checkErr != nil {
 			return checkErr
 		} else if found {
@@ -53,8 +53,8 @@ func (s AutomationExecutionNotificationCommitter) CommitAutomationExecutionNotif
 	}
 	defer tx.Rollback()
 	txCtx := database.WithActionExecutionTransaction(ctx, tx)
-	if _, err = s.executions.InsertExecution(txCtx, execution.WorkspaceID, execution); err == nil {
-		event.WorkspaceID = execution.WorkspaceID
+	if _, err = s.executions.InsertExecution(txCtx, execution.TenantID, execution); err == nil {
+		event.TenantID = execution.TenantID
 		err = s.notifications.InsertEventTx(txCtx, tx, event)
 	}
 	if err == nil {
@@ -106,7 +106,7 @@ func (s AutomationExecutionNotificationCommitter) executionCommitted(ctx context
 		return s.inspectExecution(ctx, execution)
 	}
 	var count int
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer, "_automation_runs", execution.WorkspaceID).
+	queryValue, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer, "_automation_runs", execution.TenantID).
 		Projections(query.Project(query.CountAll())).
 		Where(query.And(query.Equal("run_kind", "rule"), query.Equal("run_id", execution.RunID))).Build()
 	if err != nil {

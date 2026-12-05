@@ -20,7 +20,7 @@ func (s *WorkflowApplicationService) StageWorkflowWithdrawal(ctx context.Context
 	if strings.TrimSpace(request.WorkflowKey) == "" || strings.TrimSpace(request.ObjectKey) == "" || strings.TrimSpace(request.RecordID) == "" || strings.TrimSpace(request.ProcessID) == "" || strings.TrimSpace(callerKey) == "" {
 		return transactionmodel.WorkflowWithdrawalCommit{}, badRequest("backend.workflow.withdrawal_binding_required")
 	}
-	process, ok, err := s.processRepo.GetProcess(ctx, principal.WorkspaceID, strings.TrimSpace(request.ProcessID))
+	process, ok, err := s.processRepo.GetProcess(ctx, principal.TenantID, strings.TrimSpace(request.ProcessID))
 	if err != nil {
 		return transactionmodel.WorkflowWithdrawalCommit{}, internalError("get withdrawal workflow process", err)
 	}

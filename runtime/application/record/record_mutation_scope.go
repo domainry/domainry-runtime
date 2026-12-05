@@ -14,7 +14,7 @@ import (
 type RecordMutationScopeResolver func(principalmodel.Principal, definitionmodel.ObjectSchema, string) (*recordmodel.RecordScopeExpression, error)
 
 // RecordMutationTargetLoader treats a client-supplied record ID only as a
-// candidate. Production wiring loads the row through workspace + ID + the
+// candidate. Production wiring loads the row through tenant + ID + the
 // exact permission's compiled data-scope predicate.
 type RecordMutationTargetLoader func(context.Context, string, definitionmodel.ObjectSchema, string, *recordmodel.RecordScopeExpression) (recordmodel.Record, bool, error)
 
@@ -35,7 +35,7 @@ func resolveRecordMutationScope(resolve RecordMutationScopeResolver, principal p
 }
 
 func recordRepositoryMutationTargetLoader(repository recordrepository.RecordRepository) RecordMutationTargetLoader {
-	return func(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, candidateID string, scope *recordmodel.RecordScopeExpression) (recordmodel.Record, bool, error) {
+	return func(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, candidateID string, scope *recordmodel.RecordScopeExpression) (recordmodel.Record, bool, error) {
 		query := recordmodel.RecordListQuery{
 			Page:              1,
 			PageSize:          1,
@@ -50,7 +50,7 @@ func recordRepositoryMutationTargetLoader(repository recordrepository.RecordRepo
 			query.RootObjectKey = object.Key
 			query.ScopeExpression = scope
 		}
-		page, err := repository.ListRecords(ctx, workspaceID, object, query)
+		page, err := repository.ListRecords(ctx, tenantID, object, query)
 		if err != nil {
 			return recordmodel.Record{}, false, err
 		}
@@ -61,12 +61,12 @@ func recordRepositoryMutationTargetLoader(repository recordrepository.RecordRepo
 	}
 }
 
-func loadRecordMutationTarget(ctx context.Context, load RecordMutationTargetLoader, repository recordrepository.RecordRepository, workspaceID string, object definitionmodel.ObjectSchema, candidateID string, scope *recordmodel.RecordScopeExpression) (recordmodel.Record, bool, error) {
+func loadRecordMutationTarget(ctx context.Context, load RecordMutationTargetLoader, repository recordrepository.RecordRepository, tenantID string, object definitionmodel.ObjectSchema, candidateID string, scope *recordmodel.RecordScopeExpression) (recordmodel.Record, bool, error) {
 	if load != nil {
-		return load(ctx, workspaceID, object, candidateID, scope)
+		return load(ctx, tenantID, object, candidateID, scope)
 	}
 	// Directly constructed services in isolated unit tests retain the legacy
 	// repository probe. Runtime production assembly always injects the scoped
 	// loader above.
-	return repository.GetRecord(ctx, workspaceID, object, candidateID)
+	return repository.GetRecord(ctx, tenantID, object, candidateID)
 }

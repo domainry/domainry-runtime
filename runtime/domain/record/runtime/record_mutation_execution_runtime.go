@@ -56,12 +56,12 @@ func (s *RecordMutationExecutionRuntime) BeginCreate(ctx context.Context, object
 	if owner == "" {
 		owner = requestcontext.NewRequestID()
 	}
-	workspaceID := strings.TrimSpace(principal.WorkspaceID)
-	if _, err := principalmodel.NewWorkspaceID(workspaceID); err != nil {
-		return recordmodel.Record{}, recordmodel.RecordMutationClaimResult{}, false, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+	tenantID := strings.TrimSpace(principal.TenantID)
+	if _, err := principalmodel.NewTenantID(tenantID); err != nil {
+		return recordmodel.Record{}, recordmodel.RecordMutationClaimResult{}, false, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
 	claim, err := s.repository.TryBeginRecordMutation(ctx, recordmodel.RecordMutationClaimRequest{
-		Execution:          recordmodel.RecordMutationExecution{WorkspaceID: workspaceID, Operation: "create", ObjectKey: strings.TrimSpace(objectKey), IdempotencyKey: key, ActorID: principal.UserID},
+		Execution:          recordmodel.RecordMutationExecution{TenantID: tenantID, Operation: "create", ObjectKey: strings.TrimSpace(objectKey), IdempotencyKey: key, ActorID: principal.UserID},
 		RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: recordMutationLeaseTTL, Now: time.Now().UTC(),
 	})
 	if err != nil {
@@ -108,7 +108,7 @@ func (s *RecordMutationExecutionRuntime) Commit(ctx context.Context, claim recor
 		return apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
 	_, err := s.repository.CommitRecordMutationExecution(ctx, commit, recordmodel.RecordMutationCompletion{
-		WorkspaceID: claim.Execution.WorkspaceID,
+		TenantID:    claim.Execution.TenantID,
 		OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
 		Result: commit.Record, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC(),
 	})
@@ -127,7 +127,7 @@ func (s *RecordMutationExecutionRuntime) CommitBatch(ctx context.Context, claim 
 		return apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
 	_, err := batchStore.CommitRecordMutationBatchExecution(ctx, commits, recordmodel.RecordMutationCompletion{
-		WorkspaceID: claim.Execution.WorkspaceID,
+		TenantID:    claim.Execution.TenantID,
 		OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
 		Result: map[string]any{"deleted": true}, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC(),
 	})
@@ -161,12 +161,12 @@ func (s *RecordMutationExecutionRuntime) ReplayImport(ctx context.Context, objec
 	if !ok {
 		return recordmodel.RecordImportApplyResult{}, false, nil
 	}
-	workspaceID := strings.TrimSpace(principal.WorkspaceID)
-	if _, err := principalmodel.NewWorkspaceID(workspaceID); err != nil {
-		return recordmodel.RecordImportApplyResult{}, false, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+	tenantID := strings.TrimSpace(principal.TenantID)
+	if _, err := principalmodel.NewTenantID(tenantID); err != nil {
+		return recordmodel.RecordImportApplyResult{}, false, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
 	execution, found, err := lookup.FindRecordMutationExecution(ctx, recordmodel.RecordMutationExecution{
-		WorkspaceID: workspaceID, Operation: "import", ObjectKey: strings.TrimSpace(objectKey), IdempotencyKey: strings.TrimSpace(key),
+		TenantID: tenantID, Operation: "import", ObjectKey: strings.TrimSpace(objectKey), IdempotencyKey: strings.TrimSpace(key),
 	})
 	if err != nil {
 		return recordmodel.RecordImportApplyResult{}, false, recordMutationRuntimeError("lookup record import replay", err)
@@ -196,7 +196,7 @@ func (s *RecordMutationExecutionRuntime) CompleteOperation(ctx context.Context, 
 	if s == nil || s.repository == nil {
 		return apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
-	_, err := s.repository.CompleteRecordMutationExecution(ctx, recordmodel.RecordMutationCompletion{WorkspaceID: claim.Execution.WorkspaceID, OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken, Result: result, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC()})
+	_, err := s.repository.CompleteRecordMutationExecution(ctx, recordmodel.RecordMutationCompletion{TenantID: claim.Execution.TenantID, OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken, Result: result, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC()})
 	if err != nil {
 		return recordMutationRuntimeError("complete record operation", err)
 	}
@@ -215,7 +215,7 @@ func (s *RecordMutationExecutionRuntime) Fail(ctx context.Context, claim recordm
 	}
 	kind := apperror.KindOf(failure)
 	_, err := s.repository.CompleteRecordMutationExecution(ctx, recordmodel.RecordMutationCompletion{
-		WorkspaceID: claim.Execution.WorkspaceID, OperationID: claim.Execution.OperationID,
+		TenantID: claim.Execution.TenantID, OperationID: claim.Execution.OperationID,
 		LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
 		Result: map[string]any{}, ResponseStatus: recordMutationFailureResponseStatus(kind),
 		ErrorCode: apperror.CodeOf(failure), Retryable: recordMutationFailureRetryable(kind),
@@ -250,11 +250,11 @@ func (s *RecordMutationExecutionRuntime) beginOperationTarget(ctx context.Contex
 	if owner == "" {
 		owner = requestcontext.NewRequestID()
 	}
-	workspaceID := strings.TrimSpace(principal.WorkspaceID)
-	if _, err := principalmodel.NewWorkspaceID(workspaceID); err != nil {
-		return recordmodel.RecordMutationClaimResult{}, false, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+	tenantID := strings.TrimSpace(principal.TenantID)
+	if _, err := principalmodel.NewTenantID(tenantID); err != nil {
+		return recordmodel.RecordMutationClaimResult{}, false, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
-	claim, err := s.repository.TryBeginRecordMutation(ctx, recordmodel.RecordMutationClaimRequest{Execution: recordmodel.RecordMutationExecution{WorkspaceID: workspaceID, Operation: operation, ObjectKey: strings.TrimSpace(objectKey), TargetID: strings.TrimSpace(targetID), IdempotencyKey: key, ActorID: principal.UserID}, RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: recordMutationLeaseTTL, Now: time.Now().UTC()})
+	claim, err := s.repository.TryBeginRecordMutation(ctx, recordmodel.RecordMutationClaimRequest{Execution: recordmodel.RecordMutationExecution{TenantID: tenantID, Operation: operation, ObjectKey: strings.TrimSpace(objectKey), TargetID: strings.TrimSpace(targetID), IdempotencyKey: key, ActorID: principal.UserID}, RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: recordMutationLeaseTTL, Now: time.Now().UTC()})
 	if err != nil {
 		return recordmodel.RecordMutationClaimResult{}, false, recordMutationRuntimeError("claim record operation", err)
 	}

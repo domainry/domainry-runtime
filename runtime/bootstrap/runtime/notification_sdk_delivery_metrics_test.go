@@ -56,11 +56,11 @@ func TestNotificationDeliveryMetricsReadIntegrationOwnerInvocations(t *testing.T
 		},
 		{InvocationID: "unrelated", Status: "succeeded", Metadata: map[string]any{"payload": map[string]any{"resource": "contact"}}},
 	}}
-	metrics, err := (notificationSDKDeliveryMetrics{operations: probe}).Metrics(t.Context(), "workspace-a", "2026-08-01T00:00:00Z")
+	metrics, err := (notificationSDKDeliveryMetrics{operations: probe}).Metrics(t.Context(), "tenant-a", "2026-08-01T00:00:00Z")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if probe.query.WorkspaceID != "workspace-a" || probe.query.CreatedFrom != "2026-08-01T00:00:00Z" || probe.query.Limit != 500 {
+	if probe.query.TenantID != "tenant-a" || probe.query.CreatedFrom != "2026-08-01T00:00:00Z" || probe.query.Limit != 500 {
 		t.Fatalf("query=%#v", probe.query)
 	}
 	if metrics.Summary.Total != 2 || metrics.Summary.Sent != 1 || metrics.Summary.Failed != 1 || metrics.Summary.Fallbacks != 1 {

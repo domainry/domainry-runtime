@@ -44,7 +44,7 @@ func TestPreparedTaskFailureUsesOnlyDeclaredErrorBranchAfterDurableFailure(t *te
 					return agentsdk.TaskResult{}, badRequest("agent.task.model_not_ready")
 				}}).ProcessEngine()
 				p := workflowProcessQueryPrincipal()
-				process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: p.WorkspaceID, Variables: map[string]any{}}
+				process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: p.TenantID, Variables: map[string]any{}}
 				node := definitionmodel.WorkflowGraphNode{ID: "analyze", Type: "agent_task", Contract: &definitionmodel.WorkflowNodeContract{AgentTask: &definitionmodel.WorkflowAgentTaskNodeContract{TaskKey: "task", TaskVersion: "1", OnError: policy}}}
 				outcome, waiting, err := engine.executeAgentTaskNode(t.Context(), &process, node, p)
 				if calls != 1 || waiting || len(state.commits) != 1 {

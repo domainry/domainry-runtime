@@ -120,7 +120,7 @@ func integrationModulePrincipal(authorization string) identitysdk.Principal {
 	}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
 		ContractVersion: identitysdk.PrincipalContextContractVersion,
-		Known:           true, WorkspaceID: "workspace-primary", UserID: subject, RoleKey: role,
+		Known:           true, TenantID: "tenant-primary", UserID: subject, RoleKey: role,
 	}}, accessfixture.Bundle{Key: role, Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScope(recordScope))})
 	return principal.Principal
 }
@@ -134,7 +134,7 @@ func integrationAuditPrincipal(authorization string) identitysdk.Principal {
 		role = "admin"
 	}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{
-		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, WorkspaceID: "workspace-primary", UserID: subject, RoleKey: role,
+		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, TenantID: "tenant-primary", UserID: subject, RoleKey: role,
 	}}, accessfixture.Bundle{Key: role, Permissions: integrationIdentityRolePermissions(role), DataPolicies: accessfixture.DataPoliciesForPermissions(integrationIdentityRolePermissions(role), "all")})
 	return principal.Principal
 }

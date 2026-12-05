@@ -15,7 +15,7 @@ func TestGetPublishesOnlyAllowlistedDataAndLiveFilePaths(t *testing.T) {
 		Key: "digital_business_card", AccessKeyField: "share_key", StateField: "status", ActiveState: "published", Fields: []string{"full_name", "theme"}, Files: []definitionmodel.ObjectPublicResourceFile{{FieldKey: "portrait_file"}},
 	}}}
 	repository := &publicResourceRepositoryProbe{projection: publicresourcemodel.Projection{
-		WorkspaceID: "workspace-secret", RecordID: "record-secret", Data: map[string]any{"full_name": "Yuki", "theme": "business"}, FileRecords: map[string]string{"portrait_file": "file-secret"},
+		TenantID: "tenant-secret", RecordID: "record-secret", Data: map[string]any{"full_name": "Yuki", "theme": "business"}, FileRecords: map[string]string{"portrait_file": "file-secret"},
 	}, found: true}
 	service := NewService([]definitionmodel.ObjectSchema{object}, repository, publicResourceRecordProbe{}, nil, nil)
 	resource, err := service.Get(t.Context(), "digital_business_card", "abcdefghijklmnopqrstuvwx")
@@ -25,8 +25,8 @@ func TestGetPublishesOnlyAllowlistedDataAndLiveFilePaths(t *testing.T) {
 	if resource.ResourceKey != "digital_business_card" || resource.Data["full_name"] != "Yuki" || resource.Files["portrait_file"] != "/public-resources/digital_business_card/abcdefghijklmnopqrstuvwx/files/portrait_file" {
 		t.Fatalf("resource=%#v", resource)
 	}
-	if _, leaked := resource.Data["workspace_id"]; leaked {
-		t.Fatal("private workspace identity leaked")
+	if _, leaked := resource.Data["tenant_id"]; leaked {
+		t.Fatal("private tenant identity leaked")
 	}
 
 	repository.found = false

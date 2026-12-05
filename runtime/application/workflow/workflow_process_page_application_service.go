@@ -79,10 +79,10 @@ func workflowProcessCursorScope(principal principalmodel.Principal, filter workf
 	filter.Statuses = normalizeWorkflowProcessStatuses(filter.Statuses)
 	sort.Strings(filter.Statuses)
 	data, _ := json.Marshal(struct {
-		Workspace, User, Role, Revision string
-		Participant                     bool
-		Filter                          workflowmodel.WorkflowProcessFilter
-	}{principal.WorkspaceID, principal.UserID, principal.RoleKey, principal.EffectiveAuthorizationRevision(), participant, filter})
+		Tenant, User, Role, Revision string
+		Participant                  bool
+		Filter                       workflowmodel.WorkflowProcessFilter
+	}{principal.TenantID, principal.UserID, principal.RoleKey, principal.EffectiveAuthorizationRevision(), participant, filter})
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
 }

@@ -103,7 +103,7 @@ func TestInstructionDispatcherLeavesActionInputEmptyWhenNotConfigured(t *testing
 func TestInstructionDispatcherReturnsStructuredMissingActionError(t *testing.T) {
 	result, err := NewAutomationInstructionDispatchApplicationService(AutomationInstructionDispatchDependencies{}).Execute(t.Context(), automationmodel.AutomationRuleSchema{ObjectKey: "order"}, automationmodel.AutomationInstructionSchema{
 		Key: "invoke", Type: "invoke_business_action", Config: map[string]any{},
-	}, renderContext(map[string]any{}), nil, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1"}})
+	}, renderContext(map[string]any{}), nil, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1"}})
 	assertAutomationError(t, err, apperror.KindBadRequest, "backend.automation.business_action_key_required")
 	if result.Status != "failed" || result.ErrorCode != "backend.automation.business_action_key_required" {
 		t.Fatalf("unexpected failed result: %#v", result)

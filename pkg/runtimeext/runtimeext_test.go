@@ -15,8 +15,8 @@ type testBusinessHandler struct {
 	descriptor HandlerDescriptor
 }
 
-type testWorkspaceBootstrapParticipant struct {
-	descriptor WorkspaceBootstrapDescriptor
+type testTenantBootstrapParticipant struct {
+	descriptor TenantBootstrapDescriptor
 }
 
 type testAssigneeResolver struct {
@@ -41,11 +41,11 @@ func validTestAssigneeResolver(key, revision string) testAssigneeResolver {
 	return testAssigneeResolver{descriptor: descriptor}
 }
 
-func (p testWorkspaceBootstrapParticipant) Descriptor() WorkspaceBootstrapDescriptor {
+func (p testTenantBootstrapParticipant) Descriptor() TenantBootstrapDescriptor {
 	return p.descriptor
 }
 
-func (testWorkspaceBootstrapParticipant) BuildWorkspaceBootstrap(context.Context, WorkspaceBootstrapContext, map[string]any) ([]WorkspaceBootstrapRecord, error) {
+func (testTenantBootstrapParticipant) BuildTenantBootstrap(context.Context, TenantBootstrapContext, map[string]any) ([]TenantBootstrapRecord, error) {
 	return nil, nil
 }
 
@@ -113,7 +113,7 @@ func TestHandlerDescriptorRequiresStableIdentityAndContracts(t *testing.T) {
 }
 
 func TestRuntimeextContractIdentityIsCurrent(t *testing.T) {
-	if ContractVersion != "runtimeext-v66" {
+	if ContractVersion != "runtimeext-v67" {
 		t.Fatalf("contract version = %q", ContractVersion)
 	}
 	if got := ComputedContractSHA256(); got != ContractSHA256 {
@@ -145,7 +145,7 @@ func TestContractTypeNameKeepsJSONRawMessageStable(t *testing.T) {
 }
 
 func TestRecordOwnershipRemainsRuntimeOwned(t *testing.T) {
-	for _, field := range []string{"workspace_id", "owner_org_id", "owner_user_id", " OWNER_ORG_ID "} {
+	for _, field := range []string{"tenant_id", "owner_org_id", "owner_user_id", " OWNER_ORG_ID "} {
 		if (RecordQuery{Operation: QueryList, ObjectKey: "store_config", Filters: []Filter{{Field: field, Operator: "eq", Value: "forged"}}, Limit: 1}).Valid() {
 			t.Fatalf("Runtime-owned query filter %q was accepted", field)
 		}
@@ -177,7 +177,7 @@ func TestConditionalUpdateManyIsBoundedAndCannotAcceptRuntimeOwnership(t *testin
 			request.Filters = []Filter{{Field: "owner_org_id", Operator: "eq", Value: "forged"}}
 		},
 		func(request *ConditionalUpdateManyRequest) { request.Fields = map[string]any{"owner_org_id": "forged"} },
-		func(request *ConditionalUpdateManyRequest) { request.Fields = map[string]any{"workspace_id": "forged"} },
+		func(request *ConditionalUpdateManyRequest) { request.Fields = map[string]any{"tenant_id": "forged"} },
 	} {
 		request := valid
 		mutate(&request)
@@ -187,44 +187,44 @@ func TestConditionalUpdateManyIsBoundedAndCannotAcceptRuntimeOwnership(t *testin
 	}
 }
 
-func TestWorkspaceBootstrapDescriptorBindsControlledInputConstraints(t *testing.T) {
+func TestTenantBootstrapDescriptorBindsControlledInputConstraints(t *testing.T) {
 	minimum, maximum, minLength, maxLength := 0.0, 100.0, 3, 8
-	descriptor := WorkspaceBootstrapDescriptor{
+	descriptor := TenantBootstrapDescriptor{
 		Key: "store_settings", InputType: "nightpos.bootstrap.StoreSettings", ParticipantRevision: "revision-1",
-		InputFields: []WorkspaceBootstrapInputField{
-			{Key: "mode", Type: WorkspaceBootstrapInputString, Required: true, Default: "retail", Enum: []string{"retail", "restaurant"}},
-			{Key: "tax_rate", Type: WorkspaceBootstrapInputNumber, Minimum: &minimum, Maximum: &maximum},
-			{Key: "code", Type: WorkspaceBootstrapInputString, MinLength: &minLength, MaxLength: &maxLength, Pattern: `^[A-Z]+$`},
+		InputFields: []TenantBootstrapInputField{
+			{Key: "mode", Type: TenantBootstrapInputString, Required: true, Default: "retail", Enum: []string{"retail", "restaurant"}},
+			{Key: "tax_rate", Type: TenantBootstrapInputNumber, Minimum: &minimum, Maximum: &maximum},
+			{Key: "code", Type: TenantBootstrapInputString, MinLength: &minLength, MaxLength: &maxLength, Pattern: `^[A-Z]+$`},
 		},
-		Records: []WorkspaceBootstrapRecordCapability{{Key: "settings", ObjectKey: "store_settings", Fields: []string{"mode", "tax_rate", "code"}}},
+		Records: []TenantBootstrapRecordCapability{{Key: "settings", ObjectKey: "store_settings", Fields: []string{"mode", "tax_rate", "code"}}},
 	}
 	descriptor.InputContractSHA256 = descriptor.ComputedInputContractSHA256()
 	if err := descriptor.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		field WorkspaceBootstrapInputField
+		field TenantBootstrapInputField
 		value any
 	}{
 		{descriptor.InputFields[0], "wholesale"},
 		{descriptor.InputFields[1], 101},
 		{descriptor.InputFields[2], "bad"},
 	} {
-		if _, err := NormalizeWorkspaceBootstrapInputValue(test.field, test.value); err == nil {
+		if _, err := NormalizeTenantBootstrapInputValue(test.field, test.value); err == nil {
 			t.Fatalf("constraint accepted value %#v for field %#v", test.value, test.field)
 		}
 	}
 	invalidDefault := descriptor
-	invalidDefault.InputFields = append([]WorkspaceBootstrapInputField(nil), descriptor.InputFields...)
+	invalidDefault.InputFields = append([]TenantBootstrapInputField(nil), descriptor.InputFields...)
 	invalidDefault.InputFields[0].Default = "wholesale"
 	invalidDefault.InputContractSHA256 = invalidDefault.ComputedInputContractSHA256()
-	if err := invalidDefault.Validate(); !errors.Is(err, ErrWorkspaceBootstrapContractInvalid) {
+	if err := invalidDefault.Validate(); !errors.Is(err, ErrTenantBootstrapContractInvalid) {
 		t.Fatalf("invalid default error=%v", err)
 	}
 	drifted := descriptor
-	drifted.InputFields = append([]WorkspaceBootstrapInputField(nil), descriptor.InputFields...)
+	drifted.InputFields = append([]TenantBootstrapInputField(nil), descriptor.InputFields...)
 	drifted.InputFields[0].Enum = []string{"retail"}
-	if err := drifted.Validate(); !errors.Is(err, ErrWorkspaceBootstrapContractInvalid) {
+	if err := drifted.Validate(); !errors.Is(err, ErrTenantBootstrapContractInvalid) {
 		t.Fatalf("input hash drift error=%v", err)
 	}
 }
@@ -244,7 +244,7 @@ func TestOrganizationUnitMutationCapabilityRequiresRecordOwnerAndExposesNoTarget
 	}
 	for _, value := range []any{OrganizationUnitDeliveryRequest{}, OrganizationUnitMutationRequest{}} {
 		typeOf := reflect.TypeOf(value)
-		for _, forbidden := range []string{"OrganizationID", "ParentOrganizationID", "OwnerOrganizationID", "WorkspaceID"} {
+		for _, forbidden := range []string{"OrganizationID", "ParentOrganizationID", "OwnerOrganizationID", "TenantID"} {
 			if _, found := typeOf.FieldByName(forbidden); found {
 				t.Fatalf("%s exposes caller-selected %s", typeOf.Name(), forbidden)
 			}
@@ -258,7 +258,7 @@ func TestOrganizationUnitDeliveryCapabilityClosesTypeParentAndTarget(t *testing.
 	base.OrganizationUnitDelivery = &OrganizationUnitDeliveryCapability{
 		Operations:   []OrganizationUnitDeliveryOperation{OrganizationUnitDeliveryCreate},
 		NodeTypes:    []OrganizationUnitNodeType{OrganizationUnitNodeType("department")},
-		ParentSource: OrganizationUnitParentSourceWorkspaceCompany,
+		ParentSource: OrganizationUnitParentSourceTenantCompany,
 	}
 	if err := base.Validate(); err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func TestOrganizationUnitDeliveryCapabilityClosesTypeParentAndTarget(t *testing.
 	}
 	for _, value := range []any{OrganizationUnitDeliveryRequest{}, OrganizationUnitResolveRequest{}} {
 		typeOf := reflect.TypeOf(value)
-		for _, forbidden := range []string{"WorkspaceID", "AccessToken", "OrganizationID", "ParentOrganizationID", "OwnerOrgID"} {
+		for _, forbidden := range []string{"TenantID", "AccessToken", "OrganizationID", "ParentOrganizationID", "OwnerOrgID"} {
 			if _, found := typeOf.FieldByName(forbidden); found {
 				t.Fatalf("%s exposes %s", typeOf.Name(), forbidden)
 			}
@@ -305,8 +305,8 @@ func TestOrganizationUnitDeliveryCapabilityClosesTypeParentAndTarget(t *testing.
 	}
 }
 
-func TestWorkspaceBootstrapIntegerNormalizationNeverRounds(t *testing.T) {
-	field := WorkspaceBootstrapInputField{Key: "value", Type: WorkspaceBootstrapInputInteger}
+func TestTenantBootstrapIntegerNormalizationNeverRounds(t *testing.T) {
+	field := TenantBootstrapInputField{Key: "value", Type: TenantBootstrapInputInteger}
 	for _, test := range []struct {
 		value any
 		want  int64
@@ -319,7 +319,7 @@ func TestWorkspaceBootstrapIntegerNormalizationNeverRounds(t *testing.T) {
 		{value: uint64(math.MaxUint64)},
 		{value: float64(9007199254740992)},
 	} {
-		got, err := NormalizeWorkspaceBootstrapInputValue(field, test.value)
+		got, err := NormalizeTenantBootstrapInputValue(field, test.value)
 		if test.ok {
 			if err != nil || got != test.want {
 				t.Fatalf("value=%v got=%#v error=%v", test.value, got, err)
@@ -330,9 +330,9 @@ func TestWorkspaceBootstrapIntegerNormalizationNeverRounds(t *testing.T) {
 	}
 }
 
-func TestWorkspaceBootstrapExactDecimalNormalizationNeverUsesBinaryFloat(t *testing.T) {
+func TestTenantBootstrapExactDecimalNormalizationNeverUsesBinaryFloat(t *testing.T) {
 	minimum, maximum := 0.0, 1.0
-	field := WorkspaceBootstrapInputField{Key: "rate", Type: WorkspaceBootstrapInputExactDecimal, Minimum: &minimum, Maximum: &maximum}
+	field := TenantBootstrapInputField{Key: "rate", Type: TenantBootstrapInputExactDecimal, Minimum: &minimum, Maximum: &maximum}
 	for _, test := range []struct {
 		value any
 		ok    bool
@@ -347,7 +347,7 @@ func TestWorkspaceBootstrapExactDecimalNormalizationNeverUsesBinaryFloat(t *test
 		{value: json.Number("0.1")},
 		{value: 0.1},
 	} {
-		got, err := NormalizeWorkspaceBootstrapInputValue(field, test.value)
+		got, err := NormalizeTenantBootstrapInputValue(field, test.value)
 		if test.ok {
 			if err != nil || got != test.value {
 				t.Fatalf("value=%#v got=%#v error=%v", test.value, got, err)
@@ -356,10 +356,10 @@ func TestWorkspaceBootstrapExactDecimalNormalizationNeverUsesBinaryFloat(t *test
 			t.Fatalf("value=%#v was accepted as %#v", test.value, got)
 		}
 	}
-	descriptor := WorkspaceBootstrapDescriptor{
+	descriptor := TenantBootstrapDescriptor{
 		Key: "store_settings", InputType: "nightpos.bootstrap.StoreSettings", ParticipantRevision: "revision-1",
-		InputFields: []WorkspaceBootstrapInputField{{Key: "rate", Type: WorkspaceBootstrapInputExactDecimal, Required: true, Default: "0.10", Minimum: &minimum, Maximum: &maximum}},
-		Records:     []WorkspaceBootstrapRecordCapability{{Key: "settings", ObjectKey: "store_settings", Fields: []string{"rate"}}},
+		InputFields: []TenantBootstrapInputField{{Key: "rate", Type: TenantBootstrapInputExactDecimal, Required: true, Default: "0.10", Minimum: &minimum, Maximum: &maximum}},
+		Records:     []TenantBootstrapRecordCapability{{Key: "settings", ObjectKey: "store_settings", Fields: []string{"rate"}}},
 	}
 	descriptor.InputContractSHA256 = descriptor.ComputedInputContractSHA256()
 	if err := descriptor.Validate(); err != nil {
@@ -417,110 +417,110 @@ func TestProjectExtensionRegistrySnapshotsBindingIdentityAtRegistration(t *testi
 	}
 }
 
-func TestWorkspaceIdentityUsageGrantIsBoundedAndFrozen(t *testing.T) {
+func TestTenantIdentityUsageGrantIsBoundedAndFrozen(t *testing.T) {
 	handler := validTestBusinessHandler("invoice.generate")
-	handler.descriptor.WorkspaceIdentityUsage = &WorkspaceIdentityUsageCapability{MaxPageSize: 25}
+	handler.descriptor.TenantIdentityUsage = &TenantIdentityUsageCapability{MaxPageSize: 25}
 	registry := NewProjectExtensionRegistry()
 	if err := registry.RegisterBusinessHandler(handler); err != nil {
 		t.Fatal(err)
 	}
-	handler.descriptor.WorkspaceIdentityUsage.MaxPageSize = 99
+	handler.descriptor.TenantIdentityUsage.MaxPageSize = 99
 	registry.Freeze()
 	binding, ok := registry.BusinessHandlerBinding("invoice.generate")
-	if !ok || binding.Descriptor.WorkspaceIdentityUsage == nil || binding.Descriptor.WorkspaceIdentityUsage.MaxPageSize != 25 {
+	if !ok || binding.Descriptor.TenantIdentityUsage == nil || binding.Descriptor.TenantIdentityUsage.MaxPageSize != 25 {
 		t.Fatalf("binding=%#v", binding)
 	}
-	binding.Descriptor.WorkspaceIdentityUsage.MaxPageSize = 1
+	binding.Descriptor.TenantIdentityUsage.MaxPageSize = 1
 	again, _ := registry.BusinessHandlerBinding("invoice.generate")
-	if again.Descriptor.WorkspaceIdentityUsage.MaxPageSize != 25 {
-		t.Fatal("Workspace identity usage grant was mutable")
+	if again.Descriptor.TenantIdentityUsage.MaxPageSize != 25 {
+		t.Fatal("Tenant identity usage grant was mutable")
 	}
 	invalid := validTestBusinessHandler("invoice.invalid").Descriptor()
-	invalid.WorkspaceIdentityUsage = &WorkspaceIdentityUsageCapability{MaxPageSize: WorkspaceIdentityUsageMaximumPageSize + 1}
+	invalid.TenantIdentityUsage = &TenantIdentityUsageCapability{MaxPageSize: TenantIdentityUsageMaximumPageSize + 1}
 	if err := invalid.Validate(); !errors.Is(err, ErrHandlerCapabilityInvalid) {
 		t.Fatalf("unbounded usage grant error=%v", err)
 	}
-	if !(WorkspaceIdentityUsageRequest{PageSize: 10, Cursor: "opaque"}).Valid() || (WorkspaceIdentityUsageRequest{PageSize: 101}).Valid() {
-		t.Fatal("Workspace identity usage request bounds are invalid")
+	if !(TenantIdentityUsageRequest{PageSize: 10, Cursor: "opaque"}).Valid() || (TenantIdentityUsageRequest{PageSize: 101}).Valid() {
+		t.Fatal("Tenant identity usage request bounds are invalid")
 	}
-	if !(WorkspaceIdentityUsageResolveRequest{WorkspaceCode: "night-tokyo", ExpectedWorkspaceRevision: 7}).Valid() ||
-		(WorkspaceIdentityUsageResolveRequest{WorkspaceCode: " night-tokyo", ExpectedWorkspaceRevision: 7}).Valid() ||
-		(WorkspaceIdentityUsageResolveRequest{WorkspaceCode: "night-tokyo"}).Valid() {
-		t.Fatal("Workspace identity usage exact resolve request bounds are invalid")
+	if !(TenantIdentityUsageResolveRequest{TenantCode: "night-tokyo", ExpectedTenantRevision: 7}).Valid() ||
+		(TenantIdentityUsageResolveRequest{TenantCode: " night-tokyo", ExpectedTenantRevision: 7}).Valid() ||
+		(TenantIdentityUsageResolveRequest{TenantCode: "night-tokyo"}).Valid() {
+		t.Fatal("Tenant identity usage exact resolve request bounds are invalid")
 	}
 }
 
-func TestCrossWorkspaceAggregateGrantIsValidatedNormalizedAndFrozen(t *testing.T) {
+func TestCrossTenantAggregateGrantIsValidatedNormalizedAndFrozen(t *testing.T) {
 	handler := validTestBusinessHandler("sales.daily_totals")
-	handler.descriptor.CrossWorkspaceAggregates = []CrossWorkspaceAggregateCapability{{
+	handler.descriptor.CrossTenantAggregates = []CrossTenantAggregateCapability{{
 		Key: " daily ", ObjectKey: " sale ",
-		Dimensions:    []CrossWorkspaceAggregateDimension{{Key: " store ", Field: CrossWorkspaceDimensionWorkspace}, {Key: " status ", Field: " status "}},
-		Measures:      []CrossWorkspaceAggregateMeasure{{Key: " total ", Operation: AggregateSum, Field: " amount "}, {Key: " count ", Operation: AggregateCount}},
-		Filters:       []CrossWorkspaceAggregateFilterCapability{{Field: " status ", Operators: []string{" in ", "eq"}}},
-		MaxWorkspaces: 10, MaxSourceRows: 1000, MaxResultRows: 100, TimeoutMilliseconds: 500,
+		Dimensions: []CrossTenantAggregateDimension{{Key: " store ", Field: CrossTenantDimensionTenant}, {Key: " status ", Field: " status "}},
+		Measures:   []CrossTenantAggregateMeasure{{Key: " total ", Operation: AggregateSum, Field: " amount "}, {Key: " count ", Operation: AggregateCount}},
+		Filters:    []CrossTenantAggregateFilterCapability{{Field: " status ", Operators: []string{" in ", "eq"}}},
+		MaxTenants: 10, MaxSourceRows: 1000, MaxResultRows: 100, TimeoutMilliseconds: 500,
 	}}
 	registry := NewProjectExtensionRegistry()
 	if err := registry.RegisterBusinessHandler(handler); err != nil {
 		t.Fatal(err)
 	}
 	registry.Freeze()
-	handler.descriptor.CrossWorkspaceAggregates[0].Dimensions[0].Field = "workspace_id"
-	handler.descriptor.CrossWorkspaceAggregates[0].Filters[0].Operators[0] = "sql"
+	handler.descriptor.CrossTenantAggregates[0].Dimensions[0].Field = "tenant_id"
+	handler.descriptor.CrossTenantAggregates[0].Filters[0].Operators[0] = "sql"
 	binding, ok := registry.BusinessHandlerBinding("sales.daily_totals")
 	if !ok {
 		t.Fatal("frozen binding is missing")
 	}
-	grant := binding.Descriptor.CrossWorkspaceAggregates[0]
-	if grant.Key != "daily" || grant.ObjectKey != "sale" || grant.Dimensions[0].Field != "status" || grant.Dimensions[1].Field != CrossWorkspaceDimensionWorkspace || !reflect.DeepEqual(grant.Filters[0].Operators, []string{"eq", "in"}) {
+	grant := binding.Descriptor.CrossTenantAggregates[0]
+	if grant.Key != "daily" || grant.ObjectKey != "sale" || grant.Dimensions[0].Field != "status" || grant.Dimensions[1].Field != CrossTenantDimensionTenant || !reflect.DeepEqual(grant.Filters[0].Operators, []string{"eq", "in"}) {
 		t.Fatalf("normalized grant=%#v", grant)
 	}
-	binding.Descriptor.CrossWorkspaceAggregates[0].Measures[0].Field = "changed"
+	binding.Descriptor.CrossTenantAggregates[0].Measures[0].Field = "changed"
 	again, _ := registry.BusinessHandlerBinding("sales.daily_totals")
-	if again.Descriptor.CrossWorkspaceAggregates[0].Measures[0].Field == "changed" {
+	if again.Descriptor.CrossTenantAggregates[0].Measures[0].Field == "changed" {
 		t.Fatal("registry aggregate grant was mutable")
 	}
 
 	invalid := validTestBusinessHandler("sales.invalid").Descriptor()
-	invalid.CrossWorkspaceAggregates = []CrossWorkspaceAggregateCapability{{Key: "leak", ObjectKey: "sale", Measures: []CrossWorkspaceAggregateMeasure{{Key: "value", Operation: AggregateSum, Field: "workspace_id"}}, MaxWorkspaces: 1, MaxSourceRows: 1, MaxResultRows: 1, TimeoutMilliseconds: 1}}
+	invalid.CrossTenantAggregates = []CrossTenantAggregateCapability{{Key: "leak", ObjectKey: "sale", Measures: []CrossTenantAggregateMeasure{{Key: "value", Operation: AggregateSum, Field: "tenant_id"}}, MaxTenants: 1, MaxSourceRows: 1, MaxResultRows: 1, TimeoutMilliseconds: 1}}
 	if err := invalid.Validate(); !errors.Is(err, ErrHandlerCapabilityInvalid) {
-		t.Fatalf("physical Workspace field was accepted: %v", err)
+		t.Fatalf("physical Tenant field was accepted: %v", err)
 	}
 }
 
-func TestCrossWorkspaceDateBucketGrantIsStaticValidatedAndFrozen(t *testing.T) {
+func TestCrossTenantDateBucketGrantIsStaticValidatedAndFrozen(t *testing.T) {
 	handler := validTestBusinessHandler("sales.hourly_totals")
-	handler.descriptor.CrossWorkspaceAggregates = []CrossWorkspaceAggregateCapability{{
+	handler.descriptor.CrossTenantAggregates = []CrossTenantAggregateCapability{{
 		Key: " hourly ", ObjectKey: " sale ",
-		Dimensions:    []CrossWorkspaceAggregateDimension{{Key: " business_hour ", Field: " sold_at ", Transform: &CrossWorkspaceAggregateDimensionTransform{DateBucket: &CrossWorkspaceAggregateDateBucketTransform{Grain: " hour ", TimeZone: " Asia/Tokyo "}}}},
-		Measures:      []CrossWorkspaceAggregateMeasure{{Key: "count", Operation: AggregateCount}},
-		MaxWorkspaces: 2, MaxSourceRows: 10, MaxResultRows: 10, TimeoutMilliseconds: 100,
+		Dimensions: []CrossTenantAggregateDimension{{Key: " business_hour ", Field: " sold_at ", Transform: &CrossTenantAggregateDimensionTransform{DateBucket: &CrossTenantAggregateDateBucketTransform{Grain: " hour ", TimeZone: " Asia/Tokyo "}}}},
+		Measures:   []CrossTenantAggregateMeasure{{Key: "count", Operation: AggregateCount}},
+		MaxTenants: 2, MaxSourceRows: 10, MaxResultRows: 10, TimeoutMilliseconds: 100,
 	}}
 	registry := NewProjectExtensionRegistry()
 	if err := registry.RegisterBusinessHandler(handler); err != nil {
 		t.Fatal(err)
 	}
-	handler.descriptor.CrossWorkspaceAggregates[0].Dimensions[0].Transform.DateBucket.TimeZone = "Local"
+	handler.descriptor.CrossTenantAggregates[0].Dimensions[0].Transform.DateBucket.TimeZone = "Local"
 	binding, ok := registry.BusinessHandlerBinding("sales.hourly_totals")
 	if !ok {
 		t.Fatal("date-bucket binding is missing")
 	}
-	transform := binding.Descriptor.CrossWorkspaceAggregates[0].Dimensions[0].Transform.DateBucket
+	transform := binding.Descriptor.CrossTenantAggregates[0].Dimensions[0].Transform.DateBucket
 	if transform.Grain != "hour" || transform.TimeZone != "Asia/Tokyo" {
 		t.Fatalf("normalized transform=%#v", transform)
 	}
 	transform.Grain = "sql"
 	again, _ := registry.BusinessHandlerBinding("sales.hourly_totals")
-	if again.Descriptor.CrossWorkspaceAggregates[0].Dimensions[0].Transform.DateBucket.Grain != "hour" {
+	if again.Descriptor.CrossTenantAggregates[0].Dimensions[0].Transform.DateBucket.Grain != "hour" {
 		t.Fatal("registry date-bucket grant was mutable")
 	}
 
-	for _, invalidTransform := range []*CrossWorkspaceAggregateDimensionTransform{
-		{DateBucket: &CrossWorkspaceAggregateDateBucketTransform{Grain: "minute", TimeZone: "Asia/Tokyo"}},
-		{DateBucket: &CrossWorkspaceAggregateDateBucketTransform{Grain: "hour", TimeZone: "+09:00"}},
-		{DateBucket: &CrossWorkspaceAggregateDateBucketTransform{Grain: "hour", TimeZone: "Not/AZone"}},
+	for _, invalidTransform := range []*CrossTenantAggregateDimensionTransform{
+		{DateBucket: &CrossTenantAggregateDateBucketTransform{Grain: "minute", TimeZone: "Asia/Tokyo"}},
+		{DateBucket: &CrossTenantAggregateDateBucketTransform{Grain: "hour", TimeZone: "+09:00"}},
+		{DateBucket: &CrossTenantAggregateDateBucketTransform{Grain: "hour", TimeZone: "Not/AZone"}},
 	} {
 		invalid := validTestBusinessHandler("sales.invalid_bucket").Descriptor()
-		invalid.CrossWorkspaceAggregates = []CrossWorkspaceAggregateCapability{{Key: "bucket", ObjectKey: "sale", Dimensions: []CrossWorkspaceAggregateDimension{{Key: "hour", Field: "sold_at", Transform: invalidTransform}}, Measures: []CrossWorkspaceAggregateMeasure{{Key: "count", Operation: AggregateCount}}, MaxWorkspaces: 1, MaxSourceRows: 1, MaxResultRows: 1, TimeoutMilliseconds: 1}}
+		invalid.CrossTenantAggregates = []CrossTenantAggregateCapability{{Key: "bucket", ObjectKey: "sale", Dimensions: []CrossTenantAggregateDimension{{Key: "hour", Field: "sold_at", Transform: invalidTransform}}, Measures: []CrossTenantAggregateMeasure{{Key: "count", Operation: AggregateCount}}, MaxTenants: 1, MaxSourceRows: 1, MaxResultRows: 1, TimeoutMilliseconds: 1}}
 		if err := invalid.Validate(); !errors.Is(err, ErrHandlerCapabilityInvalid) {
 			t.Fatalf("invalid date bucket was accepted: %#v err=%v", invalidTransform, err)
 		}
@@ -529,17 +529,17 @@ func TestCrossWorkspaceDateBucketGrantIsStaticValidatedAndFrozen(t *testing.T) {
 
 func TestProjectExtensionRegistryProjectExtensionsAndDescriptorsAreDeterministic(t *testing.T) {
 	registry := NewProjectExtensionRegistry()
-	descriptor := WorkspaceBootstrapDescriptor{
+	descriptor := TenantBootstrapDescriptor{
 		Key: " store_settings ", InputType: "example.com/project.StoreSettingsInput", ParticipantRevision: " revision-1 ",
-		InputFields: []WorkspaceBootstrapInputField{{Key: " locale ", Type: WorkspaceBootstrapInputString, Enum: []string{"ja-JP", "en-US"}}},
-		Records:     []WorkspaceBootstrapRecordCapability{{Key: " settings ", ObjectKey: " store_settings ", Fields: []string{"timezone", "locale"}}},
+		InputFields: []TenantBootstrapInputField{{Key: " locale ", Type: TenantBootstrapInputString, Enum: []string{"ja-JP", "en-US"}}},
+		Records:     []TenantBootstrapRecordCapability{{Key: " settings ", ObjectKey: " store_settings ", Fields: []string{"timezone", "locale"}}},
 	}
 	descriptor.InputContractSHA256 = descriptor.ComputedInputContractSHA256()
-	participant := testWorkspaceBootstrapParticipant{descriptor: descriptor}
+	participant := testTenantBootstrapParticipant{descriptor: descriptor}
 	set := ProjectExtensions{BusinessHandlers: []BusinessHandler{
 		validTestBusinessHandler("group_class.cancel_booking"),
 		validTestBusinessHandler("group_class.book_class"),
-	}, AssigneeResolvers: []AssigneeResolver{validTestAssigneeResolver("finance.approver", "resolver-revision-1")}, WorkspaceBootstrapParticipant: participant}
+	}, AssigneeResolvers: []AssigneeResolver{validTestAssigneeResolver("finance.approver", "resolver-revision-1")}, TenantBootstrapParticipant: participant}
 	if err := registry.RegisterProjectExtensions(set); err != nil {
 		t.Fatal(err)
 	}
@@ -553,14 +553,14 @@ func TestProjectExtensionRegistryProjectExtensionsAndDescriptorsAreDeterministic
 	for _, current := range descriptors {
 		identities = append(identities, current.Kind+":"+current.Key)
 	}
-	if !reflect.DeepEqual(identities, []string{"business_handler:group_class.book_class", "business_handler:group_class.cancel_booking", "workflow_assignee_resolver:finance.approver", "workspace_bootstrap:store_settings"}) {
+	if !reflect.DeepEqual(identities, []string{"business_handler:group_class.book_class", "business_handler:group_class.cancel_booking", "tenant_bootstrap:store_settings", "workflow_assignee_resolver:finance.approver"}) {
 		t.Fatalf("project extension descriptors = %#v", descriptors)
 	}
-	descriptors[2].AssigneeResolver.RecordCapabilities[0].Fields[0] = "changed"
-	descriptors[3].WorkspaceBootstrap.Records[0].Fields[0] = "changed"
+	descriptors[2].TenantBootstrap.Records[0].Fields[0] = "changed"
+	descriptors[3].AssigneeResolver.RecordCapabilities[0].Fields[0] = "changed"
 	again := registry.Descriptors()
-	if again[2].AssigneeResolver.RecordCapabilities[0].Fields[0] == "changed" || again[3].WorkspaceBootstrap.Records[0].Fields[0] == "changed" {
-		t.Fatal("workspace bootstrap descriptor snapshot was mutable")
+	if again[2].TenantBootstrap.Records[0].Fields[0] == "changed" || again[3].AssigneeResolver.RecordCapabilities[0].Fields[0] == "changed" {
+		t.Fatal("tenant bootstrap descriptor snapshot was mutable")
 	}
 }
 

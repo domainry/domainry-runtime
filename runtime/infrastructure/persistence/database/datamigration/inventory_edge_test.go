@@ -37,7 +37,7 @@ func TestSQLiteInventoryEmptyAndUnsafeCatalogObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inventory.Tables) != 1 || len(inventory.Sequences) != 0 || inventory.Tables[0].WorkspaceScoped {
+	if len(inventory.Tables) != 1 || len(inventory.Sequences) != 0 || inventory.Tables[0].TenantScoped {
 		t.Fatalf("empty SQLite inventory = %#v", inventory)
 	}
 

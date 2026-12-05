@@ -27,7 +27,7 @@ func numericLimitValidation(config map[string]any) definitionmodel.ValidationSch
 }
 
 func TestValidateNumericLimitPoliciesDirectRelation(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	repository := &relatedPolicyRepositoryProbe{found: true, record: recordmodel.Record{RecordID: "budget-1", Data: map[string]any{"remaining": 100.0}}}
 	validator := newRelatedPolicyValidatorForTest(repository, map[string]definitionmodel.ObjectSchema{"budget": relatedPolicyObject("budget")}, nil)
 
@@ -53,7 +53,7 @@ func TestValidateNumericLimitPoliciesDirectRelation(t *testing.T) {
 }
 
 func TestValidateNumericLimitPoliciesMatchLookupAndSourceRelation(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	repository := &relatedPolicyRepositoryProbe{
 		found:  true,
 		record: recordmodel.Record{RecordID: "source-1", Data: map[string]any{"code": "A"}},
@@ -112,7 +112,7 @@ func TestValidateRelatedNumericTargetBranches(t *testing.T) {
 }
 
 func TestRelatedRecordBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	object := numericRelationObject()
 	repository := &relatedPolicyRepositoryProbe{}
 	allow := true
@@ -153,7 +153,7 @@ func TestRelatedRecordBranches(t *testing.T) {
 }
 
 func TestTargetRecordByMatchBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	repository := &relatedPolicyRepositoryProbe{pages: map[int]recordmodel.RecordPageResult{1: {Items: []recordmodel.Record{{RecordID: "budget-A"}}}}}
 	allow := true
 	objects := map[string]definitionmodel.ObjectSchema{"budget": relatedPolicyObject("budget")}

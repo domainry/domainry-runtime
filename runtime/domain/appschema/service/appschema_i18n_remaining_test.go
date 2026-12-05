@@ -45,7 +45,7 @@ func TestApplicationSchemaLocaleProjectsAllOwnedShapes(t *testing.T) {
 	}
 	values := []metadatasdk.LocalizedText{{EntityType: "app", EntityKey: "app", Property: "name", Text: "Anwendung"}}
 	service := NewApplicationSchemaDomainService(schemaServiceProviderStub{snapshot: snapshot}, metadataLocaleRepository{values: values})
-	localized := service.ForPrincipalLocale(t.Context(), principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}, " de ")
+	localized := service.ForPrincipalLocale(t.Context(), principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}, " de ")
 	if localized.Name != "Anwendung" || !strings.HasSuffix(localized.SchemaHash, ":de") || len(localized.Objects) != 2 || len(localized.Agents) != 1 {
 		t.Fatalf("localized snapshot=%#v", localized)
 	}

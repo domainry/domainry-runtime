@@ -24,7 +24,7 @@ func (decisionOnlyStore) CommitWorkflowDecision(context.Context, transactionmode
 
 func TestWorkflowExecuteAgentTaskFailureBranches(t *testing.T) {
 	principal := workflowProcessQueryPrincipal()
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: principal.WorkspaceID, Variables: map[string]any{}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: principal.TenantID, Variables: map[string]any{}}
 	node := definitionmodel.WorkflowGraphNode{ID: "agent", Type: "agent_task", Contract: &definitionmodel.WorkflowNodeContract{AgentTask: &definitionmodel.WorkflowAgentTaskNodeContract{TaskKey: "task", TaskVersion: "1"}}}
 	wantErr := errors.New("agent dispatch failure")
 	processes := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}
@@ -52,7 +52,7 @@ func TestWorkflowExecuteAgentTaskFailureBranches(t *testing.T) {
 			return agentsdk.TaskResult{Status: agentsdk.ProviderRunCompleted}, nil
 		}}).ProcessEngine(), node},
 		{"commit", NewWorkflowProcessRuntime(WorkflowDependencies{Processes: processes, Decisions: &workflowAgentTaskStateStub{err: wantErr}, StartAgentTask: func(_ context.Context, request WorkflowAgentTaskPreparation) (agentsdk.TaskResult, error) {
-			return agentsdk.TaskResult{ExternalRunID: request.WorkspaceID + "/" + request.RunID, Status: agentsdk.ProviderRunAccepted}, nil
+			return agentsdk.TaskResult{ExternalRunID: request.TenantID + "/" + request.RunID, Status: agentsdk.ProviderRunAccepted}, nil
 		}}).ProcessEngine(), node},
 	}
 	for _, test := range tests {
@@ -70,7 +70,7 @@ func TestWorkflowExecuteAgentTaskFailureBranches(t *testing.T) {
 	}
 	successState := &workflowAgentTaskStateStub{}
 	successEngine := NewWorkflowProcessRuntime(WorkflowDependencies{Processes: processes, Decisions: successState, StartAgentTask: func(_ context.Context, request WorkflowAgentTaskPreparation) (agentsdk.TaskResult, error) {
-		return agentsdk.TaskResult{ExternalRunID: request.WorkspaceID + "/" + request.RunID, Status: agentsdk.ProviderRunAccepted}, nil
+		return agentsdk.TaskResult{ExternalRunID: request.TenantID + "/" + request.RunID, Status: agentsdk.ProviderRunAccepted}, nil
 	}}).ProcessEngine()
 	if status, waiting, err := successEngine.executeAgentTaskNode(t.Context(), &process, node, principal); err != nil || status != "waiting" || !waiting {
 		t.Fatalf("status=%q waiting=%v err=%v", status, waiting, err)
@@ -101,7 +101,7 @@ func TestWorkflowAgentReferenceAndContinuationFailureBranches(t *testing.T) {
 	}
 
 	service := &WorkflowApplicationService{}
-	workerPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", UserID: "worker"}}, accessfixture.Bundle{Key: "worker"})
+	workerPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", UserID: "worker"}}, accessfixture.Bundle{Key: "worker"})
 	if got, err := service.agentTaskContinuationPrincipal(t.Context(), workflowmodel.WorkflowExecution{Result: map[string]any{"agent_task_run_id": ""}}, workflowmodel.WorkflowProcessInstance{}, workerPrincipal); err != nil || got.UserID != "worker" {
 		t.Fatalf("fallback=%+v err=%v", got, err)
 	}
@@ -112,18 +112,18 @@ func TestWorkflowAgentReferenceAndContinuationFailureBranches(t *testing.T) {
 	} {
 		_, _ = service.agentTaskContinuationPrincipal(t.Context(), workflowmodel.WorkflowExecution{Result: result}, workflowmodel.WorkflowProcessInstance{}, workerPrincipal)
 	}
-	for _, resolved := range []principalmodel.Principal{accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "other"}}, accessfixture.Bundle{Key: "role"}), accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "user"}}, accessfixture.Bundle{Key: "other"})} {
+	for _, resolved := range []principalmodel.Principal{accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "other"}}, accessfixture.Bundle{Key: "role"}), accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "user"}}, accessfixture.Bundle{Key: "other"})} {
 		service.principals = &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(resolved)}
-		_, _ = service.agentTaskContinuationPrincipal(t.Context(), workflowmodel.WorkflowExecution{Result: map[string]any{"agent_task_run_id": "run", "execution_user_id": "user", "execution_role_key": "role"}}, workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace"}, workerPrincipal)
+		_, _ = service.agentTaskContinuationPrincipal(t.Context(), workflowmodel.WorkflowExecution{Result: map[string]any{"agent_task_run_id": "run", "execution_user_id": "user", "execution_role_key": "role"}}, workflowmodel.WorkflowProcessInstance{TenantID: "tenant"}, workerPrincipal)
 	}
 
 	now := time.Now().UTC()
 	definition := workflowWorkerSchema("flow")
 	continuation := workflowMutationProcess("running")
-	continuation.WorkspaceID = "workspace-1"
+	continuation.TenantID = "tenant-1"
 	continuation.CurrentNodeIDs = []string{"start"}
 	resume := workflowDueExecution(now, definition.Key)
-	resume.WorkspaceID = "workspace-1"
+	resume.TenantID = "tenant-1"
 	resume.Result = map[string]any{"resume_process_id": continuation.ID, "resume_node_ids": []string{"start"}, "agent_task_run_id": "run"}
 	worker := &workflowRuntimeWorkerEdgeStub{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, list: []workflowmodel.WorkflowExecution{resume}, whereResults: []bool{true, true}, continuation: continuation, continuationFound: true}
 	result, err := workflowRecordWorkerService(now, worker, definition).ProcessDueWorkflowExecutions(t.Context(), 1, workflowExecutionPrincipal())

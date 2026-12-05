@@ -20,27 +20,27 @@ func (value identitySystemSubjectLifecycle) subjects() (identitysdk.SystemSubjec
 	}
 	return binding.SystemSubjects(), nil
 }
-func (value identitySystemSubjectLifecycle) PreviewSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
+func (value identitySystemSubjectLifecycle) PreviewSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
 	subjects, err := value.subjects()
 	if err != nil {
 		return nil, err
 	}
-	return subjects.PreviewSubject(requestcontext.WithWorkspaceID(ctx, workspaceID), workspaceID, subjectID)
+	return subjects.PreviewSubject(requestcontext.WithTenantID(ctx, tenantID), tenantID, subjectID)
 }
-func (value identitySystemSubjectLifecycle) ExportSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
+func (value identitySystemSubjectLifecycle) ExportSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
 	subjects, err := value.subjects()
 	if err != nil {
 		return nil, err
 	}
-	return subjects.ExportSubject(requestcontext.WithWorkspaceID(ctx, workspaceID), workspaceID, subjectID)
+	return subjects.ExportSubject(requestcontext.WithTenantID(ctx, tenantID), tenantID, subjectID)
 }
-func (value identitySystemSubjectLifecycle) ExportSubjectForRequest(ctx context.Context, _ string, workspaceID, subjectID string) (json.RawMessage, error) {
-	return value.ExportSubject(ctx, workspaceID, subjectID)
+func (value identitySystemSubjectLifecycle) ExportSubjectForRequest(ctx context.Context, _ string, tenantID, subjectID string) (json.RawMessage, error) {
+	return value.ExportSubject(ctx, tenantID, subjectID)
 }
-func (value identitySystemSubjectLifecycle) EraseSubject(ctx context.Context, workspaceID, subjectID string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
-	return value.EraseSubjectForRequest(ctx, "subject:"+subjectID, workspaceID, subjectID, holds)
+func (value identitySystemSubjectLifecycle) EraseSubject(ctx context.Context, tenantID, subjectID string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+	return value.EraseSubjectForRequest(ctx, "subject:"+subjectID, tenantID, subjectID, holds)
 }
-func (value identitySystemSubjectLifecycle) EraseSubjectForRequest(ctx context.Context, requestID, workspaceID, subjectID string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
+func (value identitySystemSubjectLifecycle) EraseSubjectForRequest(ctx context.Context, requestID, tenantID, subjectID string, holds []lifecyclemodel.LegalHold) (json.RawMessage, error) {
 	subjects, err := value.subjects()
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func (value identitySystemSubjectLifecycle) EraseSubjectForRequest(ctx context.C
 	if err != nil {
 		return nil, err
 	}
-	return subjects.EraseSubjectForRequest(requestcontext.WithWorkspaceID(ctx, workspaceID), identitysdk.SubjectErasureRequest{WorkspaceID: workspaceID, SubjectID: subjectID, RequestID: requestID, LegalHolds: evidence})
+	return subjects.EraseSubjectForRequest(requestcontext.WithTenantID(ctx, tenantID), identitysdk.SubjectErasureRequest{TenantID: tenantID, SubjectID: subjectID, RequestID: requestID, LegalHolds: evidence})
 }
 
 var _ lifecyclecontract.SubjectExecutionHandler = identitySystemSubjectLifecycle{}

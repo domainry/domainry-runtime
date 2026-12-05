@@ -99,10 +99,10 @@ func scheduledAgentPayload(t *testing.T, owner schedulersdk.ScheduledPlanOwner) 
 }
 
 func TestScheduledAgentTargetResolvesCurrentIdentityAndMapsOnlyPublicContracts(t *testing.T) {
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "product"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "product"}
 	resolver := &scheduledPrincipalResolver{resolution: identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: owner.WorkspaceID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
-		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(owner.WorkspaceID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
+		Principal:    identitysdk.Principal{Known: true, TenantID: owner.TenantID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
+		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(owner.TenantID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
 	}}
 	starter := &scheduledTaskStarter{}
 	runtime := &runtimeAssembly{templateID: owner.ProductKey}
@@ -116,7 +116,7 @@ func TestScheduledAgentTargetResolvesCurrentIdentityAndMapsOnlyPublicContracts(t
 		t.Fatalf("receipt=%+v resolver=%d starter=%d authorized=%t err=%v", receipt, resolver.calls, starter.calls, starter.authorized, err)
 	}
 	request := starter.request
-	if request.ContractVersion != agentsdk.ScheduledConversationTaskContractVersion || request.PlanID != "plan-weekly" || request.SchedulerRunID != "scheduler-run-1" || request.IdempotencyKey != "window-1" || !request.ScheduledFor.Equal(dueAt) || request.ConversationID != "conversation-1" || request.SourceRunID != "source-run-1" || request.Authority.RuntimeID != "" || request.Authority.RoleKey != "" || request.Authority.WorkspaceID != owner.WorkspaceID || request.Authority.UserID != owner.UserID || len(request.AllowedActions) != 1 || request.Input.AllowedTools[0] != "todo_list" || request.Input.Input != `{"goal":"整理本周待办","include_status":"open","allowed_tools":["todo_list"]}` {
+	if request.ContractVersion != agentsdk.ScheduledConversationTaskContractVersion || request.PlanID != "plan-weekly" || request.SchedulerRunID != "scheduler-run-1" || request.IdempotencyKey != "window-1" || !request.ScheduledFor.Equal(dueAt) || request.ConversationID != "conversation-1" || request.SourceRunID != "source-run-1" || request.Authority.RuntimeID != "" || request.Authority.RoleKey != "" || request.Authority.TenantID != owner.TenantID || request.Authority.UserID != owner.UserID || len(request.AllowedActions) != 1 || request.Input.AllowedTools[0] != "todo_list" || request.Input.Input != `{"goal":"整理本周待办","include_status":"open","allowed_tools":["todo_list"]}` {
 		t.Fatalf("mapped request=%+v", request)
 	}
 	if resolver.request.SubjectID != identitysdk.SubjectID(owner.UserID) || resolver.request.RoleKey != "" || resolver.request.Workload != nil {
@@ -141,10 +141,10 @@ func TestScheduledAgentTargetPreservesExplicitFollowUpScope(t *testing.T) {
 }
 
 func TestScheduledAgentTargetRejectsStaleOwnerBeforeAgent(t *testing.T) {
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "product"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "product"}
 	valid := identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: owner.WorkspaceID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
-		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(owner.WorkspaceID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
+		Principal:    identitysdk.Principal{Known: true, TenantID: owner.TenantID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
+		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(owner.TenantID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
 	}
 	tests := []struct {
 		name       string
@@ -154,7 +154,7 @@ func TestScheduledAgentTargetRejectsStaleOwnerBeforeAgent(t *testing.T) {
 	}{
 		{name: "wrong product", productKey: "other", resolution: valid, want: "backend.dispatch.scheduled_agent_product_denied"},
 		{name: "disabled user", productKey: owner.ProductKey, resolution: identitysdk.PrincipalResolution{}, want: "backend.dispatch.scheduled_agent_principal_denied"},
-		{name: "moved workspace", productKey: owner.ProductKey, resolution: identitysdk.PrincipalResolution{Principal: identitysdk.Principal{Known: true, WorkspaceID: "other", UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}}, AccessBundle: valid.AccessBundle}, want: "backend.dispatch.scheduled_agent_principal_denied"},
+		{name: "moved tenant", productKey: owner.ProductKey, resolution: identitysdk.PrincipalResolution{Principal: identitysdk.Principal{Known: true, TenantID: "other", UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}}, AccessBundle: valid.AccessBundle}, want: "backend.dispatch.scheduled_agent_principal_denied"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -170,10 +170,10 @@ func TestScheduledAgentTargetRejectsStaleOwnerBeforeAgent(t *testing.T) {
 }
 
 func TestScheduledAgentTargetPropagatesCurrentAgentDenial(t *testing.T) {
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "product"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "product"}
 	resolver := &scheduledPrincipalResolver{resolution: identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: owner.WorkspaceID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
-		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(owner.WorkspaceID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
+		Principal:    identitysdk.Principal{Known: true, TenantID: owner.TenantID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
+		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(owner.TenantID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
 	}}
 	denied := &agentsdk.Error{Class: "forbidden", Code: "agent.conversation.tool_access_denied"}
 	starter := &scheduledTaskStarter{err: denied}
@@ -186,10 +186,10 @@ func TestScheduledAgentTargetPropagatesCurrentAgentDenial(t *testing.T) {
 
 func TestSignedSchedulerCallbackReauthorizesAndStartsAgentTask(t *testing.T) {
 	now := time.Date(2026, time.September, 14, 1, 0, 0, 0, time.UTC)
-	owner := schedulersdk.ScheduledPlanOwner{WorkspaceID: "workspace", UserID: "user", ProductKey: "product"}
+	owner := schedulersdk.ScheduledPlanOwner{TenantID: "tenant", UserID: "user", ProductKey: "product"}
 	resolver := &scheduledPrincipalResolver{resolution: identitysdk.PrincipalResolution{
-		Principal:    identitysdk.Principal{Known: true, WorkspaceID: owner.WorkspaceID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
-		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(owner.WorkspaceID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
+		Principal:    identitysdk.Principal{Known: true, TenantID: owner.TenantID, UserID: owner.UserID, User: identitysdk.User{UserID: owner.UserID}},
+		AccessBundle: identitysdk.AccessBundle{Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(owner.TenantID), SubjectID: identitysdk.SubjectID(owner.UserID)}},
 	}}
 	starter := &scheduledTaskStarter{}
 	executions := dispatchapplication.NewTargetExecutionApplicationService(nil)

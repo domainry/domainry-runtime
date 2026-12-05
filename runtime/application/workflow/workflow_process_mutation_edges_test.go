@@ -56,7 +56,7 @@ func workflowProcessMutationService(store *workflowProcessStoreEdgeStub, worker 
 
 func workflowMutationProcess(status string) workflowmodel.WorkflowProcessInstance {
 	return workflowmodel.WorkflowProcessInstance{
-		ProcessID: "process", WorkspaceID: "workspace", InitiatorID: "user", Status: status, ErrorCode: "failure", Result: map[string]any{},
+		ProcessID: "process", TenantID: "tenant", InitiatorID: "user", Status: status, ErrorCode: "failure", Result: map[string]any{},
 		DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: []definitionmodel.WorkflowGraphNode{{ID: "failed", Type: "condition", Contract: &definitionmodel.WorkflowNodeContract{Condition: &definitionmodel.WorkflowConditionContract{Type: "always"}}}}}},
 	}
 }
@@ -82,7 +82,7 @@ func TestCancelWorkflowProcessAuthorizationLookupReplayAndAtomicStorage(t *testi
 	process.CreatedAt, process.UpdatedAt = "2026-09-14T00:00:00Z", "2026-09-14T00:00:00Z"
 	store := &workflowAtomicWithdrawalStub{workflowProcessStoreEdgeStub: &workflowProcessStoreEdgeStub{workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{"process": process}}}}
 	service := NewWorkflowApplicationService(WorkflowDependencies{Processes: store})
-	if _, err := service.CancelWorkflowProcess(t.Context(), "process", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.CancelWorkflowProcess(t.Context(), "process", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	other := principal
@@ -142,7 +142,7 @@ func TestRetryWorkflowProcessContractsReplayFailedNodePersistenceAndExecutionOut
 	if _, err := workflowProcessMutationService(store, worker, nil).RetryWorkflowProcess(cancelled, "process", admin); err != context.Canceled {
 		t.Fatalf("cancel error=%v", err)
 	}
-	if _, err := workflowProcessMutationService(store, worker, nil).RetryWorkflowProcess(t.Context(), "process", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := workflowProcessMutationService(store, worker, nil).RetryWorkflowProcess(t.Context(), "process", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	store.getProcessErr = errors.New("get")
@@ -214,7 +214,7 @@ func TestResolveWorkflowProcessFailureContractsStateStoreAndPersistenceOutcomes(
 	}
 	decision := &workflowStateDecisionEdgeStub{}
 	service := workflowProcessMutationService(store, &workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, decision)
-	if _, err := service.ResolveWorkflowProcessFailure(t.Context(), "process", "note", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ResolveWorkflowProcessFailure(t.Context(), "process", "note", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	if _, err := service.ResolveWorkflowProcessFailure(t.Context(), "process", " ", admin); apperror.CodeOf(err) != "backend.workflow.process_resolution_note_required" {
@@ -281,7 +281,7 @@ func TestDecideTaskCancellationAuthorizationIdempotencyAndRuntimeOutcomes(t *tes
 	if _, err := service.DecideTask(cancelled, "task", request, principal); err != context.Canceled {
 		t.Fatalf("cancel error=%v", err)
 	}
-	if _, err := service.DecideTask(t.Context(), "task", request, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.DecideTask(t.Context(), "task", request, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	store := base()

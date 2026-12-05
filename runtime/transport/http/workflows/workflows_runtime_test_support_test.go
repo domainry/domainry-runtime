@@ -151,7 +151,7 @@ func (s *workflowHTTPProcessStore) CommitWorkflowState(_ context.Context, commit
 		s.processes[commit.Process.ProcessID] = *commit.Process
 	}
 	for _, node := range commit.UpdateNodes {
-		_ = s.UpdateNode(context.Background(), commit.WorkspaceID, node)
+		_ = s.UpdateNode(context.Background(), commit.TenantID, node)
 	}
 	for _, task := range commit.UpdateTasks {
 		s.tasks[task.TaskID] = task
@@ -231,20 +231,20 @@ func (s *workflowHTTPWorkerStore) UpdateExecutionWhere(_ context.Context, _ stri
 	}
 	return s.err == nil, s.err
 }
-func (s *workflowHTTPWorkerStore) ListTasks(ctx context.Context, workspaceID, processID, assigneeID, status string, limit int) ([]workflowmodel.WorkflowTask, error) {
-	return s.processes.ListTasks(ctx, workspaceID, processID, assigneeID, status, limit)
+func (s *workflowHTTPWorkerStore) ListTasks(ctx context.Context, tenantID, processID, assigneeID, status string, limit int) ([]workflowmodel.WorkflowTask, error) {
+	return s.processes.ListTasks(ctx, tenantID, processID, assigneeID, status, limit)
 }
-func (s *workflowHTTPWorkerStore) GetProcess(ctx context.Context, workspaceID, processID string) (workflowmodel.WorkflowProcessInstance, bool, error) {
-	return s.processes.GetProcess(ctx, workspaceID, processID)
+func (s *workflowHTTPWorkerStore) GetProcess(ctx context.Context, tenantID, processID string) (workflowmodel.WorkflowProcessInstance, bool, error) {
+	return s.processes.GetProcess(ctx, tenantID, processID)
 }
-func (s *workflowHTTPWorkerStore) ListProcessEvents(ctx context.Context, workspaceID, processID string, limit int) ([]workflowmodel.WorkflowProcessEvent, error) {
-	return s.processes.ListEvents(ctx, workspaceID, processID, limit)
+func (s *workflowHTTPWorkerStore) ListProcessEvents(ctx context.Context, tenantID, processID string, limit int) ([]workflowmodel.WorkflowProcessEvent, error) {
+	return s.processes.ListEvents(ctx, tenantID, processID, limit)
 }
-func (s *workflowHTTPWorkerStore) UpdateTask(ctx context.Context, workspaceID string, task workflowmodel.WorkflowTask) error {
-	return s.processes.UpdateTask(ctx, workspaceID, task)
+func (s *workflowHTTPWorkerStore) UpdateTask(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask) error {
+	return s.processes.UpdateTask(ctx, tenantID, task)
 }
-func (s *workflowHTTPWorkerStore) InsertProcessEvent(ctx context.Context, workspaceID string, event workflowmodel.WorkflowProcessEvent) error {
-	return s.processes.InsertEvent(ctx, workspaceID, event)
+func (s *workflowHTTPWorkerStore) InsertProcessEvent(ctx context.Context, tenantID string, event workflowmodel.WorkflowProcessEvent) error {
+	return s.processes.InsertEvent(ctx, tenantID, event)
 }
 
 type workflowHTTPScheduler struct {
@@ -295,10 +295,10 @@ func seedWorkflowHTTPProcess(processes *workflowHTTPProcessStore, status string)
 		{ID: "start", Type: "trigger"},
 		{ID: "approval", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &definitionmodel.WorkflowApprovalNodeContract{Mode: "all"}}},
 	}, Edges: []definitionmodel.WorkflowGraphEdge{{ID: "start-approval", Source: "start", Target: "approval"}}}
-	processes.processes["process-1"] = workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace-1", ProcessID: "process-1", WorkflowKey: "order.approve", WorkflowName: "Order approve", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "order.approve", Name: "Order approve", Graph: graph}, InitiatorID: "admin-1", Status: status, UpdatedAt: "2026-09-14T00:00:00Z", CurrentNodeIDs: []string{"approval"}, Variables: map[string]any{}, Result: map[string]any{}}
-	processes.nodes["process-1"] = []workflowmodel.WorkflowNodeInstance{{WorkspaceID: "workspace-1", NodeInstanceID: "node-1", ProcessID: "process-1", NodeID: "approval", NodeType: "approval", Status: "waiting"}}
-	processes.tasks["task-1"] = workflowmodel.WorkflowTask{WorkspaceID: "workspace-1", TaskID: "task-1", ProcessID: "process-1", NodeID: "approval", AssigneeUserID: "admin-1", Status: "open"}
-	processes.tasks["task-2"] = workflowmodel.WorkflowTask{WorkspaceID: "workspace-1", TaskID: "task-2", ProcessID: "process-1", NodeID: "approval", AssigneeUserID: "reviewer-2", Status: "open"}
+	processes.processes["process-1"] = workflowmodel.WorkflowProcessInstance{TenantID: "tenant-1", ProcessID: "process-1", WorkflowKey: "order.approve", WorkflowName: "Order approve", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "order.approve", Name: "Order approve", Graph: graph}, InitiatorID: "admin-1", Status: status, UpdatedAt: "2026-09-14T00:00:00Z", CurrentNodeIDs: []string{"approval"}, Variables: map[string]any{}, Result: map[string]any{}}
+	processes.nodes["process-1"] = []workflowmodel.WorkflowNodeInstance{{TenantID: "tenant-1", NodeInstanceID: "node-1", ProcessID: "process-1", NodeID: "approval", NodeType: "approval", Status: "waiting"}}
+	processes.tasks["task-1"] = workflowmodel.WorkflowTask{TenantID: "tenant-1", TaskID: "task-1", ProcessID: "process-1", NodeID: "approval", AssigneeUserID: "admin-1", Status: "open"}
+	processes.tasks["task-2"] = workflowmodel.WorkflowTask{TenantID: "tenant-1", TaskID: "task-2", ProcessID: "process-1", NodeID: "approval", AssigneeUserID: "reviewer-2", Status: "open"}
 }
 
 func (s *workflowHTTPProcessStore) CommitWorkflowWithdrawal(_ context.Context, commit transactionmodel.WorkflowWithdrawalCommit) error {

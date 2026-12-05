@@ -4,7 +4,7 @@ import definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/defi
 
 type WorkflowProcessInstance struct {
 	ID                  int64                          `json:"id"`
-	WorkspaceID         string                         `json:"workspace_id"`
+	TenantID            string                         `json:"tenant_id"`
 	ProcessID           string                         `json:"process_id"`
 	OperationID         string                         `json:"operation_id,omitempty"`
 	WorkflowKey         string                         `json:"workflow_key"`
@@ -55,7 +55,7 @@ type WorkflowProcessFilter struct {
 
 type WorkflowNodeInstance struct {
 	ID             int64          `json:"id"`
-	WorkspaceID    string         `json:"workspace_id"`
+	TenantID       string         `json:"tenant_id"`
 	NodeInstanceID string         `json:"node_instance_id"`
 	ProcessID      string         `json:"process_id"`
 	NodeID         string         `json:"node_id"`
@@ -96,7 +96,7 @@ type AssigneeEvidenceFact struct {
 
 type WorkflowTask struct {
 	ID                    int64                                      `json:"id"`
-	WorkspaceID           string                                     `json:"workspace_id"`
+	TenantID              string                                     `json:"tenant_id"`
 	TaskID                string                                     `json:"task_id"`
 	ProcessID             string                                     `json:"process_id"`
 	NodeInstanceID        string                                     `json:"node_instance_id"`
@@ -122,17 +122,17 @@ type WorkflowTask struct {
 }
 
 type WorkflowProcessEvent struct {
-	ID          int64          `json:"id"`
-	WorkspaceID string         `json:"workspace_id"`
-	EventID     string         `json:"event_id"`
-	ProcessID   string         `json:"process_id"`
-	NodeID      string         `json:"node_id,omitempty"`
-	TaskID      string         `json:"task_id,omitempty"`
-	Event       string         `json:"event"`
-	ActorID     string         `json:"actor_id"`
-	Summary     string         `json:"summary"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
-	CreatedAt   string         `json:"created_at"`
+	ID        int64          `json:"id"`
+	TenantID  string         `json:"tenant_id"`
+	EventID   string         `json:"event_id"`
+	ProcessID string         `json:"process_id"`
+	NodeID    string         `json:"node_id,omitempty"`
+	TaskID    string         `json:"task_id,omitempty"`
+	Event     string         `json:"event"`
+	ActorID   string         `json:"actor_id"`
+	Summary   string         `json:"summary"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
+	CreatedAt string         `json:"created_at"`
 }
 
 type WorkflowTaskDecisionRequest struct {

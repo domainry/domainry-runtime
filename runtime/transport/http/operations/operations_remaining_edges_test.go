@@ -128,7 +128,7 @@ func operationsEdgeHandler(service OperationsService) (*OperationsHandler, *int)
 	handler := NewOperationsHandler(OperationsDependencies{
 		Service: service,
 		Principal: func(*http.Request) principalmodel.Principal {
-			return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "admin", WorkspaceID: "workspace"}}
+			return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "admin", TenantID: "tenant"}}
 		},
 		DecodeJSON: func(_ http.ResponseWriter, _ *http.Request, _ any) bool { return true },
 		WriteJSON:  func(w http.ResponseWriter, status int, _ any) { w.WriteHeader(status) },

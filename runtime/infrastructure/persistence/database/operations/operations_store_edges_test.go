@@ -15,7 +15,7 @@ import (
 func operationsReceiptFixture(now time.Time) operationsmodel.OperationsReceipt {
 	return operationsmodel.OperationsReceipt{Command: operationsmodel.OperationsCommand{
 		OperationID: "operation", Owner: "lifecycle", Kind: "retention.cleanup", ActionKey: "runtime.operations.run_lifecycle_cleanup_job",
-		Scope:          operationsmodel.OperationsScope{WorkspaceID: "workspace", ResourceType: "retention_policy", ResourceID: "policy"},
+		Scope:          operationsmodel.OperationsScope{TenantID: "tenant", ResourceType: "retention_policy", ResourceID: "policy"},
 		IdempotencyKey: "key", RequestFingerprint: "fingerprint", RequestedBy: "operator", Reason: "reason",
 		Status: operationsmodel.OperationsStatusCreated, CreatedAt: now, UpdatedAt: now,
 	}, StatusURL: "/operations/operation", Result: []byte(`{"ok":true}`), RelatedIDs: []string{"related"}, Evidence: []string{"evidence"}}
@@ -25,7 +25,7 @@ func operationsReceiptRow(receipt operationsmodel.OperationsReceipt, startedAt, 
 	record := operationsRecord(receipt)
 	record.StartedAt, record.FinishedAt = startedAt, finishedAt
 	values := []any{
-		record.ID, record.OperationID, record.WorkspaceID, record.SystemPurpose, record.Owner, record.Kind, record.ActionKey, record.ParentOperationID,
+		record.ID, record.OperationID, record.TenantID, record.SystemPurpose, record.Owner, record.Kind, record.ActionKey, record.ParentOperationID,
 		record.ResourceType, record.ResourceID, record.IdempotencyKey, record.RequestFingerprint, record.RequestedBy,
 		record.Reason, record.Reference, record.Status, record.StatusURL, string(record.ResultJSON), string(record.MetadataJSON),
 		record.ErrorCode, record.FailureClass, record.NextAction, string(record.RelatedIDsJSON),
@@ -40,7 +40,7 @@ func operationsReceiptRow(receipt operationsmodel.OperationsReceipt, startedAt, 
 }
 
 func operationsRecordColumns() []string {
-	return []string{"id", "operation_id", "workspace_id", "system_purpose", "owner", "kind", "action_key", "parent_operation_id", "resource_type", "resource_id", "idempotency_key", "request_fingerprint", "requested_by", "reason", "reference", "status", "status_url", "result_json", "metadata_json", "error_code", "failure_class", "next_action", "related_ids_json", "evidence_json", "lease_owner", "lease_expires_at", "fencing_token", "expires_at", "created_at", "started_at", "finished_at", "updated_at"}
+	return []string{"id", "operation_id", "tenant_id", "system_purpose", "owner", "kind", "action_key", "parent_operation_id", "resource_type", "resource_id", "idempotency_key", "request_fingerprint", "requested_by", "reason", "reference", "status", "status_url", "result_json", "metadata_json", "error_code", "failure_class", "next_action", "related_ids_json", "evidence_json", "lease_owner", "lease_expires_at", "fencing_token", "expires_at", "created_at", "started_at", "finished_at", "updated_at"}
 }
 
 func TestOperationsStoreSQLFailureStagesAndScopeEdges(t *testing.T) {
@@ -120,7 +120,7 @@ func TestOperationsStoreSQLFailureStagesAndScopeEdges(t *testing.T) {
 
 func TestOperationsStoreSearchFailureAndSummaryEdges(t *testing.T) {
 	zero := OperationsStore{}
-	if _, err := zero.SearchOperationsReceipts(t.Context(), operationsmodel.OperationsScope{WorkspaceID: "workspace"}, operationsmodel.OperationsReceiptFilter{Limit: 10}); err == nil {
+	if _, err := zero.SearchOperationsReceipts(t.Context(), operationsmodel.OperationsScope{TenantID: "tenant"}, operationsmodel.OperationsReceiptFilter{Limit: 10}); err == nil {
 		t.Fatal("unavailable search succeeded")
 	}
 

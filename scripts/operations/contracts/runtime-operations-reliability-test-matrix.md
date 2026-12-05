@@ -12,7 +12,7 @@ infrastructure-owned executable configured by `RUNTIME_DRILL_DRIVER`.
 | --- | --- | --- | --- |
 | `deterministic` | local Go toolchain and SQLite | correctness, worker recovery, HTTP route/handler contracts, Runbook, migration and bounded-capacity logs | deterministic mock and local database contract |
 | `race` | race-capable Go platform | worker, metrics/capacity/cache, lifecycle, Operations and Runtime drain logs | no detected shared-memory race in the reviewed operational paths |
-| `real-dialects` | real PostgreSQL and MySQL DSNs; SQLite is created locally | serialized cross-package logs; concurrent tests still run inside packages | the same idempotency, fencing, migration and workspace contracts hold on all three SQL dialects |
+| `real-dialects` | real PostgreSQL and MySQL DSNs; SQLite is created locally | serialized cross-package logs; concurrent tests still run inside packages | the same idempotency, fencing, migration and tenant contracts hold on all three SQL dialects |
 | `drill` | absolute executable `RUNTIME_DRILL_DRIVER`, real PostgreSQL and MySQL DSNs | per-engine restore JSON with actual RPO/RTO plus lifecycle-retention logs | backup/restore remains infrastructure-owned while Runtime verifies migrations and restored module state |
 | `ci` | release workflow PostgreSQL 16 and MySQL 8.4 services | one versioned gate summary and all logs | mandatory precondition of Runtime release artifact construction |
 
@@ -27,7 +27,7 @@ inside each package remains enabled.
 | --- | --- |
 | replay, fingerprint conflict, crash/reclaim | Operations store/application tests; record idempotency crash-window tests |
 | cross-owner rollback and recovery | transaction fault injection, action atomic rollback, workflow/integration worker tests |
-| Workspace A/B and explicit system scope | Operations store/application scope tests and workspace owner dialect matrix |
+| Tenant A/B and explicit system scope | Operations store/application scope tests and tenant owner dialect matrix |
 | fencing, retry, DLQ, cancel and drain | worker testkit scenarios, owner DLQ adapters, lease release and two-instance rolling drain tests |
 | three SQL dialects and two Runtime instances | `TestOperationsContractAcrossRealDialects` plus existing dialect lock/lease suites |
 | migration, checksum, lock and restore | Runtime migration tests plus the infrastructure-owned `RUNTIME_DRILL_DRIVER` receipt contract |

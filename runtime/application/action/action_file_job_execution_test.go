@@ -31,9 +31,9 @@ func TestOpenVerifiedFileRequiresExactReadableRecordBinding(t *testing.T) {
 			},
 			ObjectForKey: func(key string) (definitionmodel.ObjectSchema, bool) { return object, key == object.Key },
 		},
-		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}},
+		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}},
 		action:     definitionmodel.ActionSchema{Key: "document.process", EffectSet: &definitionmodel.ActionEffectSet{Read: []definitionmodel.ActionObjectEffect{{ObjectKey: "document_source"}}}},
-		workspace:  runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationOpenVerified},
+		tenant:     runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationOpenVerified},
 	}
 	_, err := execution.OpenVerifiedFile(t.Context(), runtimeext.VerifiedFileRequest{
 		FileVerificationRequest: runtimeext.FileVerificationRequest{FileID: "file-1", ContentSHA256: "sha", ScanReceipt: "receipt"},
@@ -52,19 +52,19 @@ func TestIssueFileDownloadRequiresGrantAndExactReadableRecordBinding(t *testing.
 			GetRecord: func(context.Context, string, string, principalmodel.Principal) (recordmodel.Record, error) {
 				return recordmodel.Record{RecordID: "source-1", Data: map[string]any{"file_id": verifiedFileReference("file-1")}}, nil
 			},
-			IssueFileDownload: func(_ context.Context, workspaceID string, principal runtimeext.Principal, request runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error) {
+			IssueFileDownload: func(_ context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error) {
 				issueCalls++
-				if workspaceID != "workspace-a" || principal.UserID != "user-a" || request.Binding.RecordID != "source-1" {
-					t.Fatalf("unexpected issue request: workspace=%q principal=%+v request=%+v", workspaceID, principal, request)
+				if tenantID != "tenant-a" || principal.UserID != "user-a" || request.Binding.RecordID != "source-1" {
+					t.Fatalf("unexpected issue request: tenant=%q principal=%+v request=%+v", tenantID, principal, request)
 				}
 				return runtimeext.FileDownloadTicket{ProtectedDownload: "/uploads/file-1?download_ticket=token"}, nil
 			},
 			ObjectForKey: func(key string) (definitionmodel.ObjectSchema, bool) { return object, key == object.Key },
 		},
 		principal:  runtimeext.Principal{Known: true, UserID: "user-a", AuthorizationRevision: "auth-1"},
-		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-a", WorkspaceID: "workspace-a"}}},
+		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-a", TenantID: "tenant-a"}}},
 		action:     definitionmodel.ActionSchema{Key: "document.query", EffectSet: &definitionmodel.ActionEffectSet{Read: []definitionmodel.ActionObjectEffect{{ObjectKey: "document_source"}}}},
-		workspace:  runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(),
+		tenant:     runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(),
 	}
 	request := runtimeext.FileDownloadRequest{
 		FileVerificationRequest: runtimeext.FileVerificationRequest{FileID: "file-1", ContentSHA256: "sha", ScanReceipt: "receipt"},
@@ -92,18 +92,18 @@ func verifiedFileReference(fileID string) map[string]any {
 }
 
 func TestCreateDerivedFilePassesTheInvocationPrincipal(t *testing.T) {
-	expected := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-a", WorkspaceID: "workspace-a"}}
+	expected := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-a", TenantID: "tenant-a"}}
 	var received principalmodel.Principal
 	execution := &businessActionExecution{
-		dependencies: BusinessHandlerExecutionDependencies{CreateDerivedFile: func(_ context.Context, workspaceID string, principal principalmodel.Principal, request runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error) {
-			if workspaceID != expected.WorkspaceID || request.IdempotencyKey != "attachment-1" {
-				t.Fatalf("unexpected derived file request: workspace=%q request=%+v", workspaceID, request)
+		dependencies: BusinessHandlerExecutionDependencies{CreateDerivedFile: func(_ context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error) {
+			if tenantID != expected.TenantID || request.IdempotencyKey != "attachment-1" {
+				t.Fatalf("unexpected derived file request: tenant=%q request=%+v", tenantID, request)
 			}
 			received = principal
 			return runtimeext.DerivedFileEvidence{FileVerificationEvidence: runtimeext.FileVerificationEvidence{FileID: "derived-1"}}, nil
 		}},
 		invocation: actionmodel.ActionInvocation{Principal: expected},
-		workspace:  runtimeext.Workspace{ID: expected.WorkspaceID}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationCreateDerived},
+		tenant:     runtimeext.Tenant{ID: expected.TenantID}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationCreateDerived},
 	}
 	created, err := execution.CreateDerivedFile(t.Context(), runtimeext.DerivedFileRequest{IdempotencyKey: "attachment-1", ObjectKey: "attachment", FieldKey: "file_id", Filename: "source.txt", ContentType: "text/plain", Content: strings.NewReader("source")})
 	if err != nil {
@@ -118,22 +118,22 @@ func TestKnowledgeFilesRequireExplicitGrantsAndRunBeforeWrites(t *testing.T) {
 	readCalls, bindCalls := 0, 0
 	execution := &businessActionExecution{
 		dependencies: BusinessHandlerExecutionDependencies{
-			ReadKnowledgeFile: func(_ context.Context, workspaceID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {
+			ReadKnowledgeFile: func(_ context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {
 				readCalls++
-				if workspaceID != "workspace-a" || principal.UserID != "user-a" || request.FileID != "file-a" {
-					t.Fatalf("unexpected Knowledge read authority: workspace=%q principal=%+v request=%+v", workspaceID, principal, request)
+				if tenantID != "tenant-a" || principal.UserID != "user-a" || request.FileID != "file-a" {
+					t.Fatalf("unexpected Knowledge read authority: tenant=%q principal=%+v request=%+v", tenantID, principal, request)
 				}
-				return runtimeext.KnowledgeFileEvidence{ID: request.FileID, WorkspaceID: workspaceID, CreatedBy: principal.UserID}, nil
+				return runtimeext.KnowledgeFileEvidence{ID: request.FileID, TenantID: tenantID, CreatedBy: principal.UserID}, nil
 			},
-			BindKnowledgeFile: func(_ context.Context, workspaceID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileBindingRequest) error {
+			BindKnowledgeFile: func(_ context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileBindingRequest) error {
 				bindCalls++
-				if workspaceID != "workspace-a" || principal.UserID != "user-a" || request.ResourceID != "report-a" {
-					t.Fatalf("unexpected Knowledge binding authority: workspace=%q principal=%+v request=%+v", workspaceID, principal, request)
+				if tenantID != "tenant-a" || principal.UserID != "user-a" || request.ResourceID != "report-a" {
+					t.Fatalf("unexpected Knowledge binding authority: tenant=%q principal=%+v request=%+v", tenantID, principal, request)
 				}
 				return nil
 			},
 		},
-		principal: runtimeext.Principal{Known: true, UserID: "user-a"}, workspace: runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(),
+		principal: runtimeext.Principal{Known: true, UserID: "user-a"}, tenant: runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(),
 	}
 	if _, err := execution.ReadKnowledgeFile(t.Context(), runtimeext.KnowledgeFileReadRequest{FileID: "file-a"}); apperror.CodeOf(err) != runtimeext.FileActionGrantDeniedErrorCode {
 		t.Fatalf("missing read grant code=%q err=%v", apperror.CodeOf(err), err)
@@ -167,7 +167,7 @@ func TestRunBusinessJobRequiresGrantAndBusinessMutation(t *testing.T) {
 				commit := transactionmodel.RecordMutationCommit{Operation: "create", Object: definitionmodel.ObjectSchema{Key: "record_timer"}, Record: recordmodel.Record{RecordID: "job-1"}, RecordID: "job-1"}
 				return commit, runtimeext.BusinessJobReceipt{JobID: "job-1"}, nil
 			}},
-			workspace: runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: grants,
+			tenant: runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: grants,
 		}
 	}
 	request := runtimeext.BusinessJobRequest{JobKey: "import", ObjectKey: "document_import", RecordID: "import-1", ActionKey: "document.process_import", Payload: json.RawMessage(`{}`)}
@@ -197,7 +197,7 @@ func TestRunBusinessJobRejectsInvalidOrUnboundedRequestsBeforeStaging(t *testing
 			stageCalls++
 			return transactionmodel.RecordMutationCommit{}, runtimeext.BusinessJobReceipt{}, nil
 		}},
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationRunJob},
+		tenant: runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationRunJob},
 	}
 	for _, request := range []runtimeext.BusinessJobRequest{
 		{JobKey: "job", ObjectKey: "object", RecordID: "record", ActionKey: "action", Payload: json.RawMessage(`[]`)},
@@ -224,10 +224,10 @@ func TestRunBusinessJobWorkloadCannotEscalateItsTargetAction(t *testing.T) {
 			return transactionmodel.RecordMutationCommit{}, runtimeext.BusinessJobReceipt{}, nil
 		}},
 		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{
-			Known: true, WorkspaceID: "workspace-a", UserID: "workflow:directory-sync", RoleKey: "directory_sync_service", AccessBundle: &bundle,
+			Known: true, TenantID: "tenant-a", UserID: "workflow:directory-sync", RoleKey: "directory_sync_service", AccessBundle: &bundle,
 			Workload: &identitysdk.WorkflowWorkloadPrincipalContext{WorkflowKey: "directory-sync", DefinitionVersionID: "definition-1", DefinitionVersion: 1, ReleaseID: "release-1", ReleaseDigest: "digest-1"},
 		}}},
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationRunJob},
+		tenant: runtimeext.Tenant{ID: "tenant-a"}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationRunJob},
 	}
 	request := runtimeext.BusinessJobRequest{JobKey: "disable", ObjectKey: "identity", RecordID: "identity-1", ActionKey: "identity.disable", Payload: json.RawMessage(`{}`)}
 	if _, err := execution.RunBusinessJob(t.Context(), request); apperror.CodeOf(err) != "backend.business_job.target_denied" || stageCalls != 0 {

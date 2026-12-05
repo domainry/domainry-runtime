@@ -40,12 +40,12 @@ func TestWorkflowApprovalModesAggregateTasks(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store, records := approvalModeTestRuntime(t, test.mode)
 			defer store.Close()
-			initiator := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "initiator", WorkspaceID: "workspace-primary"}}, accessfixture.Bundle{Key: "employee", Permissions: []string{"workflow.approval_modes.run"}})
+			initiator := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "initiator", TenantID: "tenant-primary"}}, accessfixture.Bundle{Key: "employee", Permissions: []string{"workflow.approval_modes.run"}})
 			process, err := runWorkflowProcess(t, store, records, "approval_modes", map[string]any{"record_id": "request_1"}, initiator)
 			if err != nil {
 				t.Fatalf("start: %v", err)
 			}
-			tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "workspace-primary", process.ProcessID, "", "", 10)
+			tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "tenant-primary", process.ProcessID, "", "", 10)
 			if err != nil || len(tasks) != 2 {
 				t.Fatalf("tasks=%#v err=%v", tasks, err)
 			}
@@ -53,7 +53,7 @@ func TestWorkflowApprovalModesAggregateTasks(t *testing.T) {
 			if test.mode == "sequential" && (tasks[0].Status != "open" || tasks[1].Status != "pending") {
 				t.Fatalf("expected sequential open/pending tasks, got %#v", tasks)
 			}
-			first := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: tasks[0].AssigneeUserID, WorkspaceID: "workspace-primary"}}, accessfixture.Bundle{Key: "approver", Permissions: integrationWorkflowTaskDecisionPermissions()})
+			first := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: tasks[0].AssigneeUserID, TenantID: "tenant-primary"}}, accessfixture.Bundle{Key: "approver", Permissions: integrationWorkflowTaskDecisionPermissions()})
 			application := records.Applications().Workflows
 			afterFirst, err := application.DecideTask(t.Context(), tasks[0].TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: test.firstDecision}, first)
 			if err != nil {
@@ -62,14 +62,14 @@ func TestWorkflowApprovalModesAggregateTasks(t *testing.T) {
 			if afterFirst.Status != test.wantAfterFirst {
 				t.Fatalf("expected %s after first decision, got %#v", test.wantAfterFirst, afterFirst)
 			}
-			second, _, err := workflowProcessStore(store).GetTask(t.Context(), "workspace-primary", tasks[1].TaskID)
+			second, _, err := workflowProcessStore(store).GetTask(t.Context(), "tenant-primary", tasks[1].TaskID)
 			if err != nil || second.Status != test.wantSecondStatus {
 				t.Fatalf("expected second task %s, got %#v err=%v", test.wantSecondStatus, second, err)
 			}
 			if test.wantAfterFirst != "waiting" {
 				return
 			}
-			secondPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: second.AssigneeUserID, WorkspaceID: "workspace-primary"}}, accessfixture.Bundle{Key: "approver", Permissions: integrationWorkflowTaskDecisionPermissions()})
+			secondPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: second.AssigneeUserID, TenantID: "tenant-primary"}}, accessfixture.Bundle{Key: "approver", Permissions: integrationWorkflowTaskDecisionPermissions()})
 			final, err := application.DecideTask(t.Context(), second.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, secondPrincipal)
 			if err != nil || final.Status != test.wantFinal {
 				t.Fatalf("expected final %s, got %#v err=%v cause=%v", test.wantFinal, final, err, errors.Unwrap(err))

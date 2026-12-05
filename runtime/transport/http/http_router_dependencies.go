@@ -26,9 +26,9 @@ import (
 	operationshttp "github.com/domainry/domainry-runtime/runtime/transport/http/operations"
 	publicationhandoffhttp "github.com/domainry/domainry-runtime/runtime/transport/http/publicationhandoff"
 	recordhttp "github.com/domainry/domainry-runtime/runtime/transport/http/records"
+	tenantprovisionhttp "github.com/domainry/domainry-runtime/runtime/transport/http/tenantprovision"
 	uploadhttp "github.com/domainry/domainry-runtime/runtime/transport/http/uploads"
 	workflowhttp "github.com/domainry/domainry-runtime/runtime/transport/http/workflows"
-	workspaceprovisionhttp "github.com/domainry/domainry-runtime/runtime/transport/http/workspaceprovision"
 )
 
 func cloneStringAnyMap(value map[string]any) map[string]any {
@@ -58,8 +58,8 @@ func responseParams(values ...string) map[string]string {
 }
 
 type HTTPRouterConfig struct {
-	WorkspaceProvisionClientID        string
-	WorkspaceProvisionSigningSecret   string
+	TenantProvisionClientID           string
+	TenantProvisionSigningSecret      string
 	ProductBrandName                  string
 	CORSAllowedOrigins                []string
 	AllowDevAuthHeaders               bool
@@ -71,7 +71,7 @@ type HTTPRouterConfig struct {
 	BusinessEventReplayLimit          int
 	BusinessEventSubscriberBuffer     int
 	BusinessEventGlobalConnections    int
-	BusinessEventWorkspaceConnections int
+	BusinessEventTenantConnections    int
 	BusinessEventPrincipalConnections int
 	BusinessEventHeartbeatInterval    time.Duration
 	BusinessEventRetryInterval        time.Duration
@@ -115,8 +115,8 @@ type BusinessPrincipalResolver interface {
 	ResolveBusinessPrincipal(context.Context, principalmodel.Principal, string, string) (principalmodel.Principal, error)
 }
 
-type WorkspaceAdmission interface {
-	WorkspaceActive(context.Context, string) (bool, error)
+type TenantAdmission interface {
+	TenantActive(context.Context, string) (bool, error)
 }
 
 type SecurityAuditAppender interface {
@@ -147,7 +147,7 @@ type HTTPRouterDependencies struct {
 	IdentityAuthorization     identitysdk.PrincipalResolver
 	AuthorizationActions      func() *actioncontract.Registry
 	BusinessPrincipal         BusinessPrincipalResolver
-	WorkspaceAdmission        WorkspaceAdmission
+	TenantAdmission           TenantAdmission
 	SecurityAudit             SecurityAuditAppender
 	RuntimeHealth             DeploymentRuntimeHealthProvider
 	RuntimeReadiness          DeploymentRuntimeReadinessProvider
@@ -175,7 +175,7 @@ type HTTPRouterHandlers struct {
 	Operations         *operationshttp.OperationsHandler
 	Lifecycle          *lifecyclehttp.LifecycleHandler
 	BusinessEvents     *businesseventhttp.BusinessEventsHandler
-	WorkspaceProvision *workspaceprovisionhttp.WorkspaceProvisionHandler
+	TenantProvision    *tenantprovisionhttp.TenantProvisionHandler
 }
 
 type HandlerCallbacks struct {

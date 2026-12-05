@@ -50,12 +50,12 @@ func (s *RecordValidationDomainService) ValidateDomainPolicies(ctx context.Conte
 	return s.relatedPolicies.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal, nil)
 }
 
-func (s *RecordValidationDomainService) ValidateDuplicateIdentity(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
-	return s.uniqueness.ValidateDuplicateIdentity(ctx, workspaceID, object, currentID, data)
+func (s *RecordValidationDomainService) ValidateDuplicateIdentity(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
+	return s.uniqueness.ValidateDuplicateIdentity(ctx, tenantID, object, currentID, data)
 }
 
-func (s *RecordValidationDomainService) ValidateUnique(ctx context.Context, workspaceID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
-	return s.uniqueness.ValidateUnique(ctx, workspaceID, objectKey, object, currentID, data)
+func (s *RecordValidationDomainService) ValidateUnique(ctx context.Context, tenantID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
+	return s.uniqueness.ValidateUnique(ctx, tenantID, objectKey, object, currentID, data)
 }
 
 func (s *RecordValidationDomainService) ValidateStateMachinePolicies(object definitionmodel.ObjectSchema, before, next map[string]any, principal principalmodel.Principal) error {

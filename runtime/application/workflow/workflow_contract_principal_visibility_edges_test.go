@@ -59,17 +59,17 @@ func (s workflowRecordReaderEdgeStub) ListWorkflowRecords(_ context.Context, _ s
 }
 
 func TestWorkflowContractHelpersCoverSuccessAndFailureOutcomes(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", WorkspaceID: "workspace-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-1", TenantID: "tenant-1"}}
 	if err := workflowAuthorizeQuery(principal); err != nil {
 		t.Fatal(err)
 	}
 	if err := workflowAuthorizeCommand(principal); err != nil {
 		t.Fatal(err)
 	}
-	if err := workflowAuthorizeQuery(principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err := workflowAuthorizeQuery(principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("query error=%v", err)
 	}
-	if err := workflowAuthorizeCommand(principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err := workflowAuthorizeCommand(principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("command error=%v", err)
 	}
 	validScope := principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "workflow test")
@@ -163,13 +163,13 @@ func TestWorkflowContractHelpersCoverSuccessAndFailureOutcomes(t *testing.T) {
 
 func TestWorkflowPrincipalResolverUsesIdentityAccessBundle(t *testing.T) {
 	const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
-	initiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "initiator", WorkspaceID: "workspace-1"}, RequestID: traceID}
+	initiator := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "initiator", TenantID: "tenant-1"}, RequestID: traceID}
 	unchanged, err := NewWorkflowPrincipalResolver(nil).ResolveWorkflowPrincipal(t.Context(), definitionmodel.WorkflowSchema{Key: "flow"}, initiator)
 	if err != nil || unchanged.UserID != initiator.UserID {
 		t.Fatalf("unchanged=%+v err=%v", unchanged, err)
 	}
 	bundle := identitysdk.AccessBundle{}
-	resolved := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "workflow:flow", WorkspaceID: "workspace-1", AccessBundle: &bundle}}, accessfixture.Bundle{Key: "configured"})
+	resolved := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "workflow:flow", TenantID: "tenant-1", AccessBundle: &bundle}}, accessfixture.Bundle{Key: "configured"})
 	resolver := &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(resolved)}
 	principal, err := NewWorkflowPrincipalResolver(resolver).ResolveWorkflowPrincipal(t.Context(), definitionmodel.WorkflowSchema{Key: "flow", RunAs: " configured "}, initiator)
 	if err != nil || principal.UserID != "workflow:flow" || principal.RoleKey != "configured" || principal.AccessBundle == nil || principal.RequestID != traceID {
@@ -183,15 +183,15 @@ func TestWorkflowPrincipalResolverUsesIdentityAccessBundle(t *testing.T) {
 	if _, err := NewWorkflowPrincipalResolver(&workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(unknown)}).ResolveWorkflowPrincipal(t.Context(), definitionmodel.WorkflowSchema{Key: "flow", RunAs: "configured"}, initiator); err == nil {
 		t.Fatal("unknown Identity principal did not fail closed")
 	}
-	wrongWorkspace := resolved
-	wrongWorkspace.WorkspaceID = "workspace-2"
-	if _, err := NewWorkflowPrincipalResolver(&workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(wrongWorkspace)}).ResolveWorkflowPrincipal(t.Context(), definitionmodel.WorkflowSchema{Key: "flow", RunAs: "configured"}, initiator); err == nil {
-		t.Fatal("cross-workspace principal did not fail closed")
+	wrongTenant := resolved
+	wrongTenant.TenantID = "tenant-2"
+	if _, err := NewWorkflowPrincipalResolver(&workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(wrongTenant)}).ResolveWorkflowPrincipal(t.Context(), definitionmodel.WorkflowSchema{Key: "flow", RunAs: "configured"}, initiator); err == nil {
+		t.Fatal("cross-tenant principal did not fail closed")
 	}
 }
 
 func TestWorkflowExecutionVisibilityCoversAuthorizationAndRecordOutcomes(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant-1"}}
 	object := definitionmodel.ObjectSchema{Key: "order"}
 	execution := workflowmodel.WorkflowExecution{ObjectKey: "order", RecordID: "denied", Payload: map[string]any{"object_key": "order", "record_id": "allowed"}}
 	reader := workflowRecordReaderEdgeStub{records: map[string]recordmodel.Record{
@@ -220,7 +220,7 @@ func TestWorkflowExecutionVisibilityCoversAuthorizationAndRecordOutcomes(t *test
 	if err != nil || visible {
 		t.Fatalf("denied visible=%v err=%v", visible, err)
 	}
-	if _, err := service.WorkflowExecutionVisible(t.Context(), principalmodel.Principal{}, object, execution); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.WorkflowExecutionVisible(t.Context(), principalmodel.Principal{}, object, execution); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization error=%v", err)
 	}
 	service = NewWorkflowExecutionVisibilityApplicationService(workflowRecordReaderEdgeStub{errID: "denied"}, func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool {

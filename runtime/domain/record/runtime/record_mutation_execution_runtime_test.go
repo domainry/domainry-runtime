@@ -66,12 +66,12 @@ func (s *mutationExecutionStoreStub) CompleteRecordMutationExecution(_ context.C
 }
 
 func completionExecution(completion recordmodel.RecordMutationCompletion) recordmodel.RecordMutationExecution {
-	return recordmodel.RecordMutationExecution{OperationID: completion.OperationID, WorkspaceID: completion.WorkspaceID}
+	return recordmodel.RecordMutationExecution{OperationID: completion.OperationID, TenantID: completion.TenantID}
 }
 
 func TestRecordMutationFailureCompletionIsSanitizedAndTerminalReplayPreservesHTTPError(t *testing.T) {
 	claim := recordmodel.RecordMutationClaimResult{Decision: idempotency.DecisionAcquired, Execution: recordmodel.RecordMutationExecution{
-		OperationID: "record_mutation:failure", WorkspaceID: "workspace-primary", Operation: "update", ObjectKey: "floor_category", TargetID: "category-1",
+		OperationID: "record_mutation:failure", TenantID: "tenant-primary", Operation: "update", ObjectKey: "floor_category", TargetID: "category-1",
 		LeaseOwner: "request-a", FencingToken: 4,
 	}}
 	store := &mutationExecutionStoreStub{}
@@ -99,7 +99,7 @@ func TestRecordMutationFailureCompletionIsSanitizedAndTerminalReplayPreservesHTT
 }
 
 func TestRecordMutationTransientFailureIsReclaimableAndUnknownCommitIsNotOverwritten(t *testing.T) {
-	claim := recordmodel.RecordMutationClaimResult{Execution: recordmodel.RecordMutationExecution{OperationID: "record_mutation:retry", WorkspaceID: "workspace-primary", LeaseOwner: "request-a", FencingToken: 2}}
+	claim := recordmodel.RecordMutationClaimResult{Execution: recordmodel.RecordMutationExecution{OperationID: "record_mutation:retry", TenantID: "tenant-primary", LeaseOwner: "request-a", FencingToken: 2}}
 	store := &mutationExecutionStoreStub{}
 	runtime := NewRecordMutationExecutionRuntime(store)
 	if err := runtime.Fail(t.Context(), claim, apperror.New(apperror.KindUnavailable, "backend.storage.unavailable", nil, nil)); err != nil {
@@ -116,7 +116,7 @@ func TestRecordMutationTransientFailureIsReclaimableAndUnknownCommitIsNotOverwri
 }
 
 func initializedMutationPrincipal() principalmodel.Principal {
-	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-primary"}}
+	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary"}}
 }
 
 func TestBeginCreateValidatesDependenciesFingerprintAndClaimFailure(t *testing.T) {
@@ -143,7 +143,7 @@ func TestBeginCreateValidatesDependenciesFingerprintAndClaimFailure(t *testing.T
 		t.Fatalf("claim error was not preserved: %v", err)
 	}
 	request := store.beginRequests[len(store.beginRequests)-1]
-	if request.Execution.WorkspaceID != "workspace-primary" || request.Execution.ObjectKey != "customer" || request.Execution.IdempotencyKey != "key" || requestcontext.NormalizeTraceID(request.LeaseOwner) == "" || request.LeaseTTL != recordMutationLeaseTTL || request.RequestFingerprint == "" {
+	if request.Execution.TenantID != "tenant-primary" || request.Execution.ObjectKey != "customer" || request.Execution.IdempotencyKey != "key" || requestcontext.NormalizeTraceID(request.LeaseOwner) == "" || request.LeaseTTL != recordMutationLeaseTTL || request.RequestFingerprint == "" {
 		t.Fatalf("initialized claim request=%+v", request)
 	}
 }
@@ -165,7 +165,7 @@ func TestBeginCreateClaimDecisionMatrixAndOwnerPrecedence(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store := &mutationExecutionStoreStub{claim: recordmodel.RecordMutationClaimResult{Decision: test.decision, Execution: recordmodel.RecordMutationExecution{Result: replayRecord, LeaseExpiresAt: "invalid"}}}
 			runtime := NewRecordMutationExecutionRuntime(store)
-			result, claim, replay, err := runtime.BeginCreate(requestcontext.WithRequestID(t.Context(), "context-owner"), "customer", "key", map[string]any{"name": "Alice"}, principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", UserID: "user"}, RequestID: "principal-owner"})
+			result, claim, replay, err := runtime.BeginCreate(requestcontext.WithRequestID(t.Context(), "context-owner"), "customer", "key", map[string]any{"name": "Alice"}, principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", UserID: "user"}, RequestID: "principal-owner"})
 			if claim.Decision != test.decision || replay != test.wantReplay || errorCodeFromRecordRuntime(err) != test.wantCode {
 				t.Fatalf("result=%#v claim=%#v replay=%v err=%v", result, claim, replay, err)
 			}
@@ -173,7 +173,7 @@ func TestBeginCreateClaimDecisionMatrixAndOwnerPrecedence(t *testing.T) {
 				t.Fatalf("replay result=%#v", result)
 			}
 			request := store.beginRequests[0]
-			if request.LeaseOwner != "principal-owner" || request.Execution.WorkspaceID != "workspace" || request.Execution.ActorID != "user" {
+			if request.LeaseOwner != "principal-owner" || request.Execution.TenantID != "tenant" || request.Execution.ActorID != "user" {
 				t.Fatalf("principal claim request=%+v", request)
 			}
 		})
@@ -211,7 +211,7 @@ func TestBeginUpdateScopesReceiptToTargetAndReplaysResult(t *testing.T) {
 			result, claim, replay, err := NewRecordMutationExecutionRuntime(store).BeginUpdate(
 				t.Context(), " member_profile ", " member-1 ", " blacklist-1 ",
 				map[string]any{"status": "blacklisted"},
-				principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", UserID: "operator"}, RequestID: "request"},
+				principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", UserID: "operator"}, RequestID: "request"},
 			)
 			if claim.Decision != test.decision || replay != test.wantReplay || errorCodeFromRecordRuntime(err) != test.wantCode {
 				t.Fatalf("result=%#v claim=%#v replay=%v err=%v", result, claim, replay, err)
@@ -239,7 +239,7 @@ func TestBeginDeleteScopesFingerprintAndReplaysWithoutReadingDeletedRecord(t *te
 	}}
 	claim, replayed, err := NewRecordMutationExecutionRuntime(store).BeginDelete(
 		t.Context(), " customer ", " customer-1 ", " delete-1 ", " revision-1 ",
-		principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace", UserID: "operator"}, RequestID: "request"},
+		principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant", UserID: "operator"}, RequestID: "request"},
 	)
 	if err != nil || !replayed || claim.Decision != idempotency.DecisionReplay {
 		t.Fatalf("claim=%+v replayed=%v err=%v", claim, replayed, err)
@@ -280,8 +280,8 @@ func TestBeginImportDecisionReplayAndDecodeMatrix(t *testing.T) {
 		}
 	}
 	ownerStore := &mutationExecutionStoreStub{claim: recordmodel.RecordMutationClaimResult{Decision: idempotency.DecisionAcquired}}
-	_, _, _, err = NewRecordMutationExecutionRuntime(ownerStore).BeginImport(requestcontext.WithRequestID(t.Context(), "context-owner"), "customer", "key", []byte("csv"), principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}, RequestID: "principal-owner"})
-	if err != nil || ownerStore.beginRequests[0].LeaseOwner != "principal-owner" || ownerStore.beginRequests[0].Execution.WorkspaceID != "workspace" {
+	_, _, _, err = NewRecordMutationExecutionRuntime(ownerStore).BeginImport(requestcontext.WithRequestID(t.Context(), "context-owner"), "customer", "key", []byte("csv"), principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}, RequestID: "principal-owner"})
+	if err != nil || ownerStore.beginRequests[0].LeaseOwner != "principal-owner" || ownerStore.beginRequests[0].Execution.TenantID != "tenant" {
 		t.Fatalf("principal import owner request=%+v err=%v", ownerStore.beginRequests[0], err)
 	}
 	contextOwnerStore := &mutationExecutionStoreStub{claim: recordmodel.RecordMutationClaimResult{Decision: idempotency.DecisionAcquired}}
@@ -335,7 +335,7 @@ func TestReplayImportLookupAndDecodeMatrix(t *testing.T) {
 	store := &mutationExecutionLookupStore{mutationExecutionStoreStub: &mutationExecutionStoreStub{}, err: lookupErr}
 	_, _, err := NewRecordMutationExecutionRuntime(store).ReplayImport(t.Context(), " customer ", " key ", []byte("csv"), initializedMutationPrincipal())
 	assertRecordAppError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "lookup record import replay"})
-	if !errors.Is(err, lookupErr) || store.scope.WorkspaceID != "workspace-primary" || store.scope.ObjectKey != "customer" || store.scope.IdempotencyKey != "key" {
+	if !errors.Is(err, lookupErr) || store.scope.TenantID != "tenant-primary" || store.scope.ObjectKey != "customer" || store.scope.IdempotencyKey != "key" {
 		t.Fatalf("scope=%+v err=%v", store.scope, err)
 	}
 
@@ -361,7 +361,7 @@ func TestReplayImportLookupAndDecodeMatrix(t *testing.T) {
 				fingerprint, _ = idempotency.Fingerprint(idempotency.FingerprintInput{UseCase: "record.import", ResourceType: "record_collection", TargetID: "customer", Payload: []byte("csv")})
 			}
 			store := &mutationExecutionLookupStore{mutationExecutionStoreStub: &mutationExecutionStoreStub{}, found: test.found, execution: recordmodel.RecordMutationExecution{Status: test.status, RequestFingerprint: fingerprint, OperationResult: test.payload}}
-			result, found, err := NewRecordMutationExecutionRuntime(store).ReplayImport(t.Context(), "customer", "key", []byte("csv"), principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}})
+			result, found, err := NewRecordMutationExecutionRuntime(store).ReplayImport(t.Context(), "customer", "key", []byte("csv"), principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}})
 			if found != test.wantFound || errorCodeFromRecordRuntime(err) != test.wantCode || result.Created != map[bool]int{true: 2}[test.wantFound] {
 				t.Fatalf("result=%+v found=%v err=%v", result, found, err)
 			}
@@ -370,7 +370,7 @@ func TestReplayImportLookupAndDecodeMatrix(t *testing.T) {
 }
 
 func TestCommitAndCompleteOperationValidateAndForwardCompletion(t *testing.T) {
-	claim := recordmodel.RecordMutationClaimResult{Execution: recordmodel.RecordMutationExecution{OperationID: "execution-1", WorkspaceID: "workspace", LeaseOwner: "owner", FencingToken: 7}}
+	claim := recordmodel.RecordMutationClaimResult{Execution: recordmodel.RecordMutationExecution{OperationID: "execution-1", TenantID: "tenant", LeaseOwner: "owner", FencingToken: 7}}
 	commit := transactionmodel.RecordMutationCommit{Operation: "create", Record: recordmodel.Record{RecordID: "record-1"}}
 	var nilRuntime *RecordMutationExecutionRuntime
 	assertRecordAppError(t, nilRuntime.Commit(t.Context(), claim, commit), apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil)

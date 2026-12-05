@@ -14,14 +14,14 @@ import (
 	querypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/query"
 )
 
-func recordMutationScopeAllowedTx(ctx context.Context, tx TransactionExecutor, store *database.RuntimeStore, workspaceID string, object definitionmodel.ObjectSchema, recordID string, scope *recordmodel.RecordScopeExpression) (bool, error) {
-	predicate, err := querypersistence.BuildTenantPredicate(store, workspaceID, recordmodel.RecordListQuery{
+func recordMutationScopeAllowedTx(ctx context.Context, tx TransactionExecutor, store *database.RuntimeStore, tenantID string, object definitionmodel.ObjectSchema, recordID string, scope *recordmodel.RecordScopeExpression) (bool, error) {
+	predicate, err := querypersistence.BuildTenantPredicate(store, tenantID, recordmodel.RecordListQuery{
 		AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: scope,
 	})
 	if err != nil {
 		return false, fmt.Errorf("compile record mutation scope inspection: %w", err)
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(store.SQLRenderer, object.Key, workspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(store.SQLRenderer, object.Key, tenantID).
 		Columns(recordBusinessIDColumn(object.Key)).
 		Where(query.And(query.Equal(recordBusinessIDColumn(object.Key), recordID), predicate)).
 		Limit(1).

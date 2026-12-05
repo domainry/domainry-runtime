@@ -27,7 +27,7 @@ func (p agentFollowUpNotificationPublisher) PublishConversationFollowUp(ctx cont
 	if p.principals == nil || p.publish == nil {
 		return fmt.Errorf("Agent follow-up notification publisher is unavailable")
 	}
-	if !event.Authority.Known || event.Authority.RuntimeID != p.runtimeID || event.Authority.WorkspaceID != string(p.application.WorkspaceID) ||
+	if !event.Authority.Known || event.Authority.RuntimeID != p.runtimeID || event.Authority.TenantID != string(p.application.TenantID) ||
 		strings.TrimSpace(event.Authority.UserID) == "" || strings.TrimSpace(event.ID) == "" || strings.TrimSpace(event.PlanID) == "" ||
 		strings.TrimSpace(event.TaskID) == "" || strings.TrimSpace(event.RunID) == "" || strings.TrimSpace(event.Goal) == "" || event.Occurrence < 1 || event.OccurredAt.IsZero() {
 		return fmt.Errorf("Agent follow-up event is invalid")
@@ -52,16 +52,16 @@ func (p agentFollowUpNotificationPublisher) PublishConversationFollowUp(ctx cont
 	default:
 		return fmt.Errorf("Agent follow-up event kind is invalid")
 	}
-	resolution, err := p.principals.Resolve(requestcontext.WithWorkspaceID(ctx, event.Authority.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(event.Authority.UserID), RoleKey: event.Authority.RoleKey})
+	resolution, err := p.principals.Resolve(requestcontext.WithTenantID(ctx, event.Authority.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(event.Authority.UserID), RoleKey: event.Authority.RoleKey})
 	if err != nil {
 		return err
 	}
 	principal := resolution.Principal
-	if !principal.Known || principal.WorkspaceID != event.Authority.WorkspaceID || principal.UserID != event.Authority.UserID {
+	if !principal.Known || principal.TenantID != event.Authority.TenantID || principal.UserID != event.Authority.UserID {
 		return fmt.Errorf("Agent follow-up principal is no longer available")
 	}
 	_, _, err = p.publish(ctx, notificationmodel.NotificationIntent{
-		WorkspaceID: principal.WorkspaceID, SourceEventID: event.ID, EventType: eventType, Severity: severity,
+		TenantID: principal.TenantID, SourceEventID: event.ID, EventType: eventType, Severity: severity,
 		RecipientUserIDs: []string{principal.UserID}, SubjectType: "agent_follow_up", SubjectID: event.TaskID,
 		SubjectVersion: strconv.Itoa(event.Occurrence), GroupKey: event.PlanID, DedupeKey: event.ID,
 		OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), Locale: strings.TrimSpace(principal.User.Locale),

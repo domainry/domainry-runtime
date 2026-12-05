@@ -30,26 +30,26 @@ type Host struct {
 }
 
 func New(runtimeID string, application identitysdk.ApplicationScope, principals identitysdk.PrincipalResolver, projection identitysdk.Projection, records Records) (*Host, error) {
-	if len(strings.TrimSpace(runtimeID)) == 0 || len(strings.TrimSpace(string(application.WorkspaceID))) == 0 || len(strings.TrimSpace(string(application.ApplicationKey))) == 0 || principals == nil || projection == nil || records == nil {
+	if len(strings.TrimSpace(runtimeID)) == 0 || len(strings.TrimSpace(string(application.TenantID))) == 0 || len(strings.TrimSpace(string(application.ApplicationKey))) == 0 || principals == nil || projection == nil || records == nil {
 		return nil, &knowledgesdk.Error{Class: "unavailable", Code: "knowledge.host_incomplete"}
 	}
 	return &Host{runtimeID: strings.TrimSpace(runtimeID), application: application, principals: principals, projection: projection, records: records}, nil
 }
 
 func (h *Host) resolve(ctx context.Context, authority knowledgesdk.Authority) (principalmodel.Principal, error) {
-	if !authority.Known || authority.RuntimeID != h.runtimeID || len(strings.TrimSpace(authority.WorkspaceID)) == 0 || len(strings.TrimSpace(authority.UserID)) == 0 {
+	if !authority.Known || authority.RuntimeID != h.runtimeID || len(strings.TrimSpace(authority.TenantID)) == 0 || len(strings.TrimSpace(authority.UserID)) == 0 {
 		return principalmodel.Principal{}, denied("knowledge.library_access_denied")
 	}
-	// The authenticated principal owns the request Workspace. External Identity
+	// The authenticated principal owns the request Tenant. External Identity
 	// providers may resolve one application installation to multiple tenant
-	// Workspaces, so the installation Workspace is not an authorization bound.
-	// Resolve in the selected Workspace and verify the returned principal below.
-	resolution, err := h.principals.Resolve(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(authority.UserID), SessionRoleKey: authority.RoleKey})
+	// Tenants, so the installation Tenant is not an authorization bound.
+	// Resolve in the selected Tenant and verify the returned principal below.
+	resolution, err := h.principals.Resolve(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(authority.UserID), SessionRoleKey: authority.RoleKey})
 	if err != nil {
 		return principalmodel.Principal{}, classify("knowledge.identity_unavailable", err)
 	}
 	principal := resolution.Principal
-	if !principal.Known || principal.UserID != authority.UserID || principal.WorkspaceID != authority.WorkspaceID {
+	if !principal.Known || principal.UserID != authority.UserID || principal.TenantID != authority.TenantID {
 		return principalmodel.Principal{}, denied("knowledge.library_access_denied")
 	}
 	principal.AccessBundle = &resolution.AccessBundle
@@ -76,7 +76,7 @@ func (h *Host) AuthorizeKnowledgeLibrary(ctx context.Context, operation string, 
 		return nil
 	}
 	facts := identitysdk.ResourceFacts{
-		"workspace_id": authority.WorkspaceID, "library_id": library.ID, "library_kind": library.Kind,
+		"tenant_id": authority.TenantID, "library_id": library.ID, "library_kind": library.Kind,
 		"library_role": library.Role, "owner_user_id": library.OwnerUserID,
 	}
 	decision, err := evaluator.Evaluate(*principal.AccessBundle, identitysdk.AccessRequest{ObjectKey: action.Permission.ResourceKey, Action: action.Permission.OperationKey}, facts, time.Now().UTC())
@@ -96,8 +96,8 @@ func (h *Host) ValidateKnowledgeLibraryMember(ctx context.Context, userID string
 	if _, err := h.resolve(ctx, authority); err != nil {
 		return err
 	}
-	resolution, err := h.principals.Resolve(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID)})
-	if err != nil || !resolution.Principal.Known || resolution.Principal.UserID != userID || resolution.Principal.WorkspaceID != authority.WorkspaceID {
+	resolution, err := h.principals.Resolve(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID)})
+	if err != nil || !resolution.Principal.Known || resolution.Principal.UserID != userID || resolution.Principal.TenantID != authority.TenantID {
 		return &knowledgesdk.Error{Class: "bad_request", Code: "knowledge.library_member_unavailable"}
 	}
 	return nil
@@ -111,7 +111,7 @@ func (h *Host) ValidateKnowledgeLibraryOrganizationMember(ctx context.Context, o
 	if _, err := h.resolve(ctx, authority); err != nil {
 		return err
 	}
-	organization, found, err := h.projection.FindOrganizationUnit(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.OrganizationUnitLookup{OrgID: organizationID})
+	organization, found, err := h.projection.FindOrganizationUnit(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.OrganizationUnitLookup{OrgID: organizationID})
 	if err != nil || !found || organization.OrganizationUnitID != organizationID || !strings.EqualFold(strings.TrimSpace(organization.Status), "active") {
 		return &knowledgesdk.Error{Class: "bad_request", Code: "knowledge.library_organization_member_unavailable"}
 	}
@@ -146,7 +146,7 @@ func (h *Host) SearchKnowledgePrincipals(ctx context.Context, query, after strin
 	if limit > 100 {
 		return knowledgesdk.KnowledgePrincipalPage{}, &knowledgesdk.Error{Class: "bad_request", Code: "knowledge.principal_limit_invalid"}
 	}
-	users, err := h.projection.ListUsers(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.ProjectionQuery{})
+	users, err := h.projection.ListUsers(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.ProjectionQuery{})
 	if err != nil {
 		return knowledgesdk.KnowledgePrincipalPage{}, classify("knowledge.principal_directory_unavailable", err)
 	}
@@ -180,7 +180,7 @@ func (h *Host) ResolveKnowledgePrincipals(ctx context.Context, userIDs []string,
 	}
 	result := make([]knowledgesdk.KnowledgePrincipal, 0, len(userIDs))
 	for _, userID := range userIDs {
-		user, found, err := h.projection.FindUser(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
+		user, found, err := h.projection.FindUser(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
 		if err != nil {
 			return nil, classify("knowledge.principal_directory_unavailable", err)
 		}
@@ -203,7 +203,7 @@ func (h *Host) ResolveKnowledgeOrganizationPrincipals(ctx context.Context, organ
 	result := make([]knowledgesdk.KnowledgeOrganizationPrincipal, 0, len(organizationIDs))
 	for _, organizationID := range organizationIDs {
 		organizationID = strings.TrimSpace(organizationID)
-		organization, found, err := h.projection.FindOrganizationUnit(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.OrganizationUnitLookup{OrgID: organizationID})
+		organization, found, err := h.projection.FindOrganizationUnit(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.OrganizationUnitLookup{OrgID: organizationID})
 		if err != nil {
 			return nil, classify("knowledge.principal_directory_unavailable", err)
 		}
@@ -220,8 +220,8 @@ func (h *Host) KnowledgePrincipalDirectorySnapshot(ctx context.Context, authorit
 	if _, err := h.resolve(ctx, authority); err != nil {
 		return knowledgesdk.KnowledgePrincipalDirectorySnapshot{}, err
 	}
-	workspaceContext := requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID)
-	users, err := h.projection.ListUsers(workspaceContext, identitysdk.ProjectionQuery{})
+	tenantContext := requestcontext.WithTenantID(ctx, authority.TenantID)
+	users, err := h.projection.ListUsers(tenantContext, identitysdk.ProjectionQuery{})
 	if err != nil {
 		return knowledgesdk.KnowledgePrincipalDirectorySnapshot{}, classify("knowledge.principal_directory_unavailable", err)
 	}
@@ -254,7 +254,7 @@ func (h *Host) KnowledgePrincipalDirectorySnapshot(ctx context.Context, authorit
 	for len(organizationQueue) > 0 {
 		organizationID := organizationQueue[0]
 		organizationQueue = organizationQueue[1:]
-		organization, found, lookupErr := h.projection.FindOrganizationUnit(workspaceContext, identitysdk.OrganizationUnitLookup{OrgID: organizationID})
+		organization, found, lookupErr := h.projection.FindOrganizationUnit(tenantContext, identitysdk.OrganizationUnitLookup{OrgID: organizationID})
 		if lookupErr != nil {
 			return knowledgesdk.KnowledgePrincipalDirectorySnapshot{}, classify("knowledge.principal_directory_unavailable", lookupErr)
 		}
@@ -318,18 +318,18 @@ func (h *Host) KnowledgePrincipalDirectorySnapshot(ctx context.Context, authorit
 
 func (h *Host) ResolveKnowledgeAccessAuthority(ctx context.Context, userID string, authority knowledgesdk.Authority) (knowledgesdk.Authority, error) {
 	userID = strings.TrimSpace(userID)
-	if !authority.Known || authority.RuntimeID != h.runtimeID || authority.WorkspaceID != string(h.application.WorkspaceID) || userID == "" || len(userID) > 255 {
+	if !authority.Known || authority.RuntimeID != h.runtimeID || authority.TenantID != string(h.application.TenantID) || userID == "" || len(userID) > 255 {
 		return knowledgesdk.Authority{}, &knowledgesdk.Error{Class: "bad_request", Code: "knowledge.access_explain_invalid"}
 	}
-	resolution, err := h.principals.Resolve(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID)})
+	resolution, err := h.principals.Resolve(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(userID)})
 	if err != nil {
 		return knowledgesdk.Authority{}, classify("knowledge.identity_unavailable", err)
 	}
 	principal := resolution.Principal
-	if !principal.Known || principal.WorkspaceID != authority.WorkspaceID || principal.UserID != userID {
+	if !principal.Known || principal.TenantID != authority.TenantID || principal.UserID != userID {
 		return knowledgesdk.Authority{}, &knowledgesdk.Error{Class: "not_found", Code: "knowledge.access_principal_unavailable"}
 	}
-	return knowledgesdk.Authority{Known: true, RuntimeID: authority.RuntimeID, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, RoleKey: principal.RoleKey, OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), AccountType: principal.User.AccountType}, nil
+	return knowledgesdk.Authority{Known: true, RuntimeID: authority.RuntimeID, TenantID: principal.TenantID, UserID: principal.UserID, RoleKey: principal.RoleKey, OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), AccountType: principal.User.AccountType}, nil
 }
 
 func (h *Host) ExplainKnowledgeAccess(ctx context.Context, input knowledgesdk.KnowledgeAccessExplainRequest, library knowledgesdk.KnowledgeLibrary, authority knowledgesdk.Authority) (knowledgesdk.KnowledgeAccessExplanation, error) {
@@ -344,16 +344,16 @@ func (h *Host) ExplainKnowledgeAccess(ctx context.Context, input knowledgesdk.Kn
 	if _, err := h.resolve(ctx, authority); err != nil {
 		return result, err
 	}
-	resolution, err := h.principals.Resolve(requestcontext.WithWorkspaceID(ctx, authority.WorkspaceID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(input.UserID)})
+	resolution, err := h.principals.Resolve(requestcontext.WithTenantID(ctx, authority.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(input.UserID)})
 	if err != nil {
 		return result, classify("knowledge.identity_unavailable", err)
 	}
-	if !resolution.Principal.Known || resolution.Principal.WorkspaceID != authority.WorkspaceID {
+	if !resolution.Principal.Known || resolution.Principal.TenantID != authority.TenantID {
 		result.Identity = knowledgesdk.KnowledgeAccessLayer{Allowed: false, Code: "identity_principal_unavailable", Label: "Identity 功能权限"}
 		return result, nil
 	}
 	facts := identitysdk.ResourceFacts{
-		"workspace_id": authority.WorkspaceID, "library_id": library.ID, "library_kind": library.Kind,
+		"tenant_id": authority.TenantID, "library_id": library.ID, "library_kind": library.Kind,
 		"library_role": library.Role, "owner_user_id": library.OwnerUserID,
 	}
 	decision, err := evaluator.Evaluate(resolution.AccessBundle, identitysdk.AccessRequest{ObjectKey: action.Permission.ResourceKey, Action: action.Permission.OperationKey}, facts, time.Now().UTC())

@@ -14,7 +14,7 @@ import (
 
 type Limits struct {
 	GlobalConnections    int
-	WorkspaceConnections int
+	TenantConnections    int
 	PrincipalConnections int
 }
 
@@ -35,7 +35,7 @@ type BusinessEventApplicationService struct {
 	limits        Limits
 	mu            sync.Mutex
 	global        int
-	workspace     map[string]int
+	tenant        map[string]int
 	principal     map[string]int
 	opened        uint64
 	closed        uint64
@@ -49,19 +49,19 @@ func NewBusinessEventApplicationService(backplane businesseventcontract.Backplan
 	if limits.GlobalConnections < 1 {
 		limits.GlobalConnections = 512
 	}
-	if limits.WorkspaceConnections < 1 {
-		limits.WorkspaceConnections = 64
+	if limits.TenantConnections < 1 {
+		limits.TenantConnections = 64
 	}
 	if limits.PrincipalConnections < 1 {
 		limits.PrincipalConnections = 8
 	}
-	return &BusinessEventApplicationService{backplane: backplane, limits: limits, workspace: map[string]int{}, principal: map[string]int{}}
+	return &BusinessEventApplicationService{backplane: backplane, limits: limits, tenant: map[string]int{}, principal: map[string]int{}}
 }
 
-func (s *BusinessEventApplicationService) Publish(ctx context.Context, workspaceID, objectKey, reason string) (businesseventmodel.BusinessEvent, error) {
-	workspaceScopeID := strings.TrimSpace(workspaceID)
-	if len(workspaceScopeID) == 0 {
-		return businesseventmodel.BusinessEvent{}, apperror.New(apperror.KindForbidden, "backend.event_stream.workspace_required", nil, nil)
+func (s *BusinessEventApplicationService) Publish(ctx context.Context, tenantID, objectKey, reason string) (businesseventmodel.BusinessEvent, error) {
+	tenantScopeID := strings.TrimSpace(tenantID)
+	if len(tenantScopeID) == 0 {
+		return businesseventmodel.BusinessEvent{}, apperror.New(apperror.KindForbidden, "backend.event_stream.tenant_required", nil, nil)
 	}
 	if s == nil || s.backplane == nil {
 		if s != nil {
@@ -70,7 +70,7 @@ func (s *BusinessEventApplicationService) Publish(ctx context.Context, workspace
 		return businesseventmodel.BusinessEvent{}, apperror.New(apperror.KindUnavailable, "backend.event_stream.unavailable", nil, nil)
 	}
 	event, err := s.backplane.Publish(ctx, businesseventmodel.BusinessEvent{
-		Type: businesseventmodel.EventTypeRefresh, WorkspaceID: workspaceScopeID,
+		Type: businesseventmodel.EventTypeRefresh, TenantID: tenantScopeID,
 		ObjectKey: strings.TrimSpace(objectKey), Reason: strings.TrimSpace(reason), OccurredAt: time.Now().UTC(),
 	})
 	if err != nil {
@@ -90,21 +90,21 @@ func (s *BusinessEventApplicationService) Open(ctx context.Context, principal pr
 		}
 		return businesseventcontract.Subscription{}, apperror.New(apperror.KindUnavailable, "backend.event_stream.unavailable", nil, nil)
 	}
-	workspaceScopeID := strings.TrimSpace(principal.WorkspaceID)
+	tenantScopeID := strings.TrimSpace(principal.TenantID)
 	userID := strings.TrimSpace(principal.UserID)
-	if len(workspaceScopeID) == 0 {
-		return businesseventcontract.Subscription{}, apperror.New(apperror.KindForbidden, "backend.event_stream.workspace_required", nil, nil)
+	if len(tenantScopeID) == 0 {
+		return businesseventcontract.Subscription{}, apperror.New(apperror.KindForbidden, "backend.event_stream.tenant_required", nil, nil)
 	}
 	if !principal.Known || userID == "" {
 		return businesseventcontract.Subscription{}, apperror.New(apperror.KindForbidden, "backend.event_stream.identity_required", nil, nil)
 	}
-	principalKey := workspaceScopeID + "\x00" + userID
-	if !s.acquire(workspaceScopeID, principalKey) {
+	principalKey := tenantScopeID + "\x00" + userID
+	if !s.acquire(tenantScopeID, principalKey) {
 		return businesseventcontract.Subscription{}, apperror.New(apperror.KindRateLimited, "backend.event_stream.capacity_exceeded", nil, nil)
 	}
-	subscription, err := s.backplane.Open(ctx, workspaceScopeID, strings.TrimSpace(lastEventID))
+	subscription, err := s.backplane.Open(ctx, tenantScopeID, strings.TrimSpace(lastEventID))
 	if err != nil {
-		s.release(workspaceScopeID, principalKey, false)
+		s.release(tenantScopeID, principalKey, false)
 		s.recordOpenFailure()
 		return businesseventcontract.Subscription{}, apperror.New(apperror.KindUnavailable, "backend.event_stream.unavailable", err, nil)
 	}
@@ -116,7 +116,7 @@ func (s *BusinessEventApplicationService) Open(ctx context.Context, principal pr
 			if closeBackplane != nil {
 				closeBackplane()
 			}
-			s.release(workspaceScopeID, principalKey, true)
+			s.release(tenantScopeID, principalKey, true)
 		})
 	}
 	return subscription, nil
@@ -149,20 +149,20 @@ func (s *BusinessEventApplicationService) Snapshot(ctx context.Context) Stats {
 	}
 }
 
-func (s *BusinessEventApplicationService) acquire(workspaceID, principalKey string) bool {
+func (s *BusinessEventApplicationService) acquire(tenantID, principalKey string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.global >= s.limits.GlobalConnections || s.workspace[workspaceID] >= s.limits.WorkspaceConnections || s.principal[principalKey] >= s.limits.PrincipalConnections {
+	if s.global >= s.limits.GlobalConnections || s.tenant[tenantID] >= s.limits.TenantConnections || s.principal[principalKey] >= s.limits.PrincipalConnections {
 		s.rejected++
 		return false
 	}
 	s.global++
-	s.workspace[workspaceID]++
+	s.tenant[tenantID]++
 	s.principal[principalKey]++
 	return true
 }
 
-func (s *BusinessEventApplicationService) release(workspaceID, principalKey string, countClosed bool) {
+func (s *BusinessEventApplicationService) release(tenantID, principalKey string, countClosed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.global > 0 {
@@ -171,10 +171,10 @@ func (s *BusinessEventApplicationService) release(workspaceID, principalKey stri
 			s.closed++
 		}
 	}
-	if s.workspace[workspaceID] <= 1 {
-		delete(s.workspace, workspaceID)
+	if s.tenant[tenantID] <= 1 {
+		delete(s.tenant, tenantID)
 	} else {
-		s.workspace[workspaceID]--
+		s.tenant[tenantID]--
 	}
 	if s.principal[principalKey] <= 1 {
 		delete(s.principal, principalKey)

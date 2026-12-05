@@ -43,8 +43,8 @@ func (identityBindingStub) Descriptor() identitysdk.Descriptor {
 
 type acceptingCredentialDelivery struct{}
 
-func (acceptingCredentialDelivery) DeliverInitialWorkspaceCredential(context.Context, InitialWorkspaceCredential) (InitialWorkspaceCredentialDeliveryAcknowledgment, error) {
-	return InitialWorkspaceCredentialDeliveryAcknowledgment{Accepted: true}, nil
+func (acceptingCredentialDelivery) DeliverInitialTenantCredential(context.Context, InitialTenantCredential) (InitialTenantCredentialDeliveryAcknowledgment, error) {
+	return InitialTenantCredentialDeliveryAcknowledgment{Accepted: true}, nil
 }
 
 func privateTempDir(t interface {
@@ -63,9 +63,9 @@ func privateTempDir(t interface {
 func serverTestConfig() config.Config {
 	return config.Config{
 		Port: ":0", TelemetryExportTimeout: time.Second,
-		IdentityAudience: "domainry-runtime", InitialWorkspaceRequestID: "initial-workspace", InitialWorkspaceCode: "primary",
-		InitialWorkspaceName:         "Primary",
-		InitialWorkspaceAdminLoginID: "admin@example.test", InitialWorkspaceAdminName: "Admin", AuthDefaultPassword: "Domainry!123",
+		IdentityAudience: "domainry-runtime", InitialTenantRequestID: "initial-tenant", InitialTenantCode: "primary",
+		InitialTenantName:         "Primary",
+		InitialTenantAdminLoginID: "admin@example.test", InitialTenantAdminName: "Admin", AuthDefaultPassword: "Domainry!123",
 		AuthInitialCredentialRotationRequired: true,
 		HTTPReadHeaderTimeout:                 time.Second, HTTPReadTimeout: time.Second, HTTPWriteTimeout: time.Second,
 		HTTPIdleTimeout: time.Second, HTTPShutdownTimeout: time.Second, HTTPMaxHeaderBytes: 1024,

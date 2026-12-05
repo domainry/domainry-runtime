@@ -110,7 +110,7 @@ func TestModuleIdentityHTTPPublishesSourceOwnedRouteToHostObservability(t *testi
 }
 
 func TestProjectIdentityTopologyRejectsMissingModuleHTTPAndSaaSSurfaces(t *testing.T) {
-	cfg := config.Config{IdentityWorkspaceID: "workspace-primary", IdentityAudience: "orders"}
+	cfg := config.Config{IdentityTenantID: "tenant-primary", IdentityAudience: "orders"}
 	if _, _, err := openProjectIdentity(t.Context(), cfg, identityFactoryStub{binding: moduleBindingStub{}}); err == nil {
 		t.Fatal("module binding without HTTP adapters was accepted")
 	}

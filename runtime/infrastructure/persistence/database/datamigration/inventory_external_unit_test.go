@@ -13,11 +13,11 @@ func TestPostgresInventoryCatalogContract(t *testing.T) {
 		inventoryRows([]string{"size"}, []driver.Value{int64(4096)}),
 		inventoryRows([]string{"column_name", "data_type", "is_nullable", "column_default"},
 			[]driver.Value{"id", "text", "NO", ""},
-			[]driver.Value{"workspace_id", "text", "NO", ""},
+			[]driver.Value{"tenant_id", "text", "NO", ""},
 			[]driver.Value{"payload", "bytea", "YES", ""},
 		),
 		inventoryRows([]string{"attname"}, []driver.Value{"id"}),
-		inventoryRows([]string{"index_name", "unique", "columns"}, []driver.Value{"records_pkey", true, `["id"]`}, []driver.Value{"records_workspace", false, `["workspace_id","id"]`}),
+		inventoryRows([]string{"index_name", "unique", "columns"}, []driver.Value{"records_pkey", true, `["id"]`}, []driver.Value{"records_tenant", false, `["tenant_id","id"]`}),
 		inventoryRows([]string{"constraint_name", "column_name", "foreign_table_name", "foreign_column_name"}, []driver.Value{"records_parent_fk", "id", "parents", "id"}),
 		inventoryRows([]string{"constraint_name", "constraint_type"}, []driver.Value{"records_pkey", "PRIMARY KEY"}, []driver.Value{"records_parent_fk", "FOREIGN KEY"}),
 		inventoryRows([]string{"maximum"}, []driver.Value{int64(128)}),
@@ -35,7 +35,7 @@ func TestPostgresInventoryCatalogContract(t *testing.T) {
 		t.Fatalf("PostgreSQL inventory = %#v", inventory)
 	}
 	table := inventory.Tables[0]
-	if table.Rows != 2 || table.EstimatedBytes != 4096 || !table.WorkspaceScoped || table.InvalidWorkspaceRows != 1 || table.MaximumLargeObjectSize != 128 || len(table.Columns) != 3 || table.Columns[0].PrimaryKey != 1 || len(table.Indexes) != 2 || len(table.ForeignKeys) != 1 || len(table.Constraints) != 2 {
+	if table.Rows != 2 || table.EstimatedBytes != 4096 || !table.TenantScoped || table.InvalidTenantRows != 1 || table.MaximumLargeObjectSize != 128 || len(table.Columns) != 3 || table.Columns[0].PrimaryKey != 1 || len(table.Indexes) != 2 || len(table.ForeignKeys) != 1 || len(table.Constraints) != 2 {
 		t.Fatalf("PostgreSQL table inventory = %#v", table)
 	}
 	if inventory.Sequences[0].CurrentValue != 9 || inventory.Sequences[0].OwnedColumn != "id" {
@@ -73,10 +73,10 @@ func TestMySQLInventoryCatalogContract(t *testing.T) {
 		inventoryRows([]string{"count"}, []driver.Value{int64(3)}),
 		inventoryRows([]string{"column_name", "column_type", "is_nullable", "column_default", "column_key"},
 			[]driver.Value{"id", "varchar(64)", "NO", "", "PRI"},
-			[]driver.Value{"workspace_id", "varchar(64)", "NO", "", ""},
+			[]driver.Value{"tenant_id", "varchar(64)", "NO", "", ""},
 			[]driver.Value{"payload", "longblob", "YES", "", ""},
 		),
-		inventoryRows([]string{"index_name", "non_unique", "column_name"}, []driver.Value{"PRIMARY", int64(0), "id"}, []driver.Value{"records_workspace", int64(1), "workspace_id"}, []driver.Value{"records_workspace", int64(1), "id"}),
+		inventoryRows([]string{"index_name", "non_unique", "column_name"}, []driver.Value{"PRIMARY", int64(0), "id"}, []driver.Value{"records_tenant", int64(1), "tenant_id"}, []driver.Value{"records_tenant", int64(1), "id"}),
 		inventoryRows([]string{"constraint_name", "column_name", "referenced_table_name", "referenced_column_name"}, []driver.Value{"records_parent_fk", "id", "parents", "id"}),
 		inventoryRows([]string{"constraint_name", "constraint_type"}, []driver.Value{"PRIMARY", "PRIMARY KEY"}, []driver.Value{"records_parent_fk", "FOREIGN KEY"}),
 		inventoryRows([]string{"invalid"}, []driver.Value{int64(2)}),
@@ -92,7 +92,7 @@ func TestMySQLInventoryCatalogContract(t *testing.T) {
 		t.Fatalf("MySQL inventory = %#v", inventory)
 	}
 	table := inventory.Tables[0]
-	if table.Rows != 3 || table.EstimatedBytes != 3072 || !table.WorkspaceScoped || table.InvalidWorkspaceRows != 2 || table.MaximumLargeObjectSize != 256 || len(table.PrimaryKey) != 1 || len(table.Indexes) != 2 || len(table.ForeignKeys) != 1 || len(table.Constraints) != 2 {
+	if table.Rows != 3 || table.EstimatedBytes != 3072 || !table.TenantScoped || table.InvalidTenantRows != 2 || table.MaximumLargeObjectSize != 256 || len(table.PrimaryKey) != 1 || len(table.Indexes) != 2 || len(table.ForeignKeys) != 1 || len(table.Constraints) != 2 {
 		t.Fatalf("MySQL table inventory = %#v", table)
 	}
 }

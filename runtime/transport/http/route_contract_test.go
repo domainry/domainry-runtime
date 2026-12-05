@@ -28,7 +28,7 @@ func TestPublicListenerIncludesPermissionedHumanManagementButNotProvisioning(t *
 		}
 	}
 	for _, route := range []string{
-		"POST /workspaces",
+		"POST /tenants",
 		"POST /operations/break-glass-grants",
 		"PUT /operations/controls/{controlKind}/{owner}",
 	} {
@@ -72,7 +72,7 @@ func TestFallbackRouteCanReturnJSONBeforeAuthentication(t *testing.T) {
 func TestRoutePolicyUsesRegisteredPatternInsteadOfUserPathSegments(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /records/{objectKey}", func(http.ResponseWriter, *http.Request) {})
-	mux.HandleFunc("POST /integration/webhooks/{workspaceID}/{connectionKey}", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("POST /integration/webhooks/{tenantID}/{connectionKey}", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("/{path...}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 
 	recordRequest := httptest.NewRequest(http.MethodPost, "/records/report", nil)
@@ -81,7 +81,7 @@ func TestRoutePolicyUsesRegisteredPatternInsteadOfUserPathSegments(t *testing.T)
 		t.Fatalf("unexpected record route policy: %#v", recordPolicy)
 	}
 
-	webhookRequest := httptest.NewRequest(http.MethodPost, "/integration/webhooks/workspace-a/slack", nil)
+	webhookRequest := httptest.NewRequest(http.MethodPost, "/integration/webhooks/tenant-a/slack", nil)
 	webhookPolicy := routePolicyFor(mux, webhookRequest)
 	if webhookPolicy.anonymous() || webhookPolicy.fallback {
 		t.Fatalf("unexpected webhook route policy: %#v", webhookPolicy)
@@ -144,7 +144,7 @@ func TestEveryRuntimeRouteUsesItsOwnerNamespace(t *testing.T) {
 		"provision":          "/provision",
 		"uploads":            "/uploads",
 		"workflows":          "/workflow",
-		"workspaceprovision": "/workspaces",
+		"tenantprovision":    "/tenants",
 	}
 	for identity, contract := range runtimeEndpointContracts {
 		if contract.SourceOwner == "root" {
@@ -184,7 +184,7 @@ func TestRuntimeRoutesDoNotReintroduceTransportContainerSegments(t *testing.T) {
 		"/runtime/",
 		"/records/objects/",
 		"/workflow/operations/",
-		"/workspace/provision",
+		"/tenant/provision",
 		"/uploads/files",
 		"/operations/bulk/dead-letters",
 		"/automation/rules/capabilities",
@@ -231,11 +231,11 @@ func TestRoutesOnlyComposesDomainRegistrarsAndGlobalMiddleware(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := map[string]bool{
-		"discoveryHTTP":          false,
-		"applicationSchemaHTTP":  false,
-		"lifecycleHTTP":          false,
-		"workspaceProvisionHTTP": false,
-		"uploadHTTP":             false, "recordHTTP": false, "workflowHTTP": false,
+		"discoveryHTTP":         false,
+		"applicationSchemaHTTP": false,
+		"lifecycleHTTP":         false,
+		"tenantProvisionHTTP":   false,
+		"uploadHTTP":            false, "recordHTTP": false, "workflowHTTP": false,
 		"automationHTTP": false, "dispatchHTTP": false,
 		"operationsHTTP": false, "businessEventHTTP": false,
 	}
@@ -301,7 +301,7 @@ func declaredRuntimeRoutes(t *testing.T) map[string]bool {
 	files = append(files, filepath.Join(filepath.Dir(current), "operations", "operations_routes.go"))
 	files = append(files, filepath.Join(filepath.Dir(current), "businessevents", "businessevents_routes.go"))
 	files = append(files, filepath.Join(filepath.Dir(current), "notifications", "notifications_routes.go"))
-	files = append(files, filepath.Join(filepath.Dir(current), "workspaceprovision", "workspaceprovision_routes.go"))
+	files = append(files, filepath.Join(filepath.Dir(current), "tenantprovision", "tenantprovision_routes.go"))
 	routes := map[string]bool{}
 	for _, filename := range files {
 		file, parseErr := parser.ParseFile(token.NewFileSet(), filename, nil, 0)

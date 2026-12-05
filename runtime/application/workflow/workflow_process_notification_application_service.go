@@ -23,11 +23,11 @@ func (e *WorkflowProcessEngine) insertApprovalTaskWithNotification(ctx context.C
 	// not actionable yet. Its assignment notification is emitted only when the
 	// workflow promotes it to open.
 	if task.Status != "open" {
-		return e.runtime.dependencies.Processes.InsertTask(ctx, process.WorkspaceID, task)
+		return e.runtime.dependencies.Processes.InsertTask(ctx, process.TenantID, task)
 	}
 	compiler, committer := e.runtime.dependencies.CompileNotification, e.runtime.dependencies.TaskNotificationCommit
 	if compiler == nil && committer == nil {
-		return e.runtime.dependencies.Processes.InsertTask(ctx, process.WorkspaceID, task)
+		return e.runtime.dependencies.Processes.InsertTask(ctx, process.TenantID, task)
 	}
 	if compiler == nil || committer == nil {
 		return fmt.Errorf("workflow notification transaction dependencies are incomplete")
@@ -36,7 +36,7 @@ func (e *WorkflowProcessEngine) insertApprovalTaskWithNotification(ctx context.C
 	if err != nil {
 		return err
 	}
-	return committer.CommitWorkflowTaskNotification(ctx, process.WorkspaceID, task, event)
+	return committer.CommitWorkflowTaskNotification(ctx, process.TenantID, task, event)
 }
 
 func (e *WorkflowProcessEngine) compileTaskAssignedNotification(process workflowmodel.WorkflowProcessInstance, task workflowmodel.WorkflowTask, locale string, compiler func(notificationmodel.NotificationIntent) (notificationmodel.NotificationEvent, error), sourceEventIDs ...string) (notificationmodel.NotificationEvent, error) {
@@ -45,7 +45,7 @@ func (e *WorkflowProcessEngine) compileTaskAssignedNotification(process workflow
 		sourceEventID = strings.TrimSpace(sourceEventIDs[0])
 	}
 	return compiler(notificationmodel.NotificationIntent{
-		WorkspaceID:   process.WorkspaceID,
+		TenantID:      process.TenantID,
 		SourceEventID: sourceEventID, EventType: "workflow.task.assigned",
 		RecipientUserIDs: []string{task.AssigneeUserID}, SubjectType: "workflow_task", SubjectID: task.TaskID, SubjectVersion: task.UpdatedAt, GroupKey: workflowTaskNotificationGroupKey(task.TaskID),
 		OccurredAt: task.CreatedAt, ExpiresAt: task.DueAt, Locale: locale,
@@ -63,7 +63,7 @@ func compileWorkflowTaskLifecycleNotification(compiler func(notificationmodel.No
 		sourceEventID = strings.TrimSpace(sourceEventIDs[0])
 	}
 	return compiler(notificationmodel.NotificationIntent{
-		WorkspaceID:   process.WorkspaceID,
+		TenantID:      process.TenantID,
 		SourceEventID: sourceEventID, EventType: eventType,
 		RecipientUserIDs: []string{task.AssigneeUserID}, SubjectType: "workflow_task", SubjectID: task.TaskID, SubjectVersion: task.UpdatedAt,
 		GroupKey: workflowTaskNotificationGroupKey(task.TaskID), ActionState: actionState, OccurredAt: occurredAt, Locale: locale,
@@ -115,7 +115,7 @@ func prepareWorkflowDecisionNotifications(records *WorkflowProcessRuntime, commi
 func (e *WorkflowProcessEngine) openSequentialApprovalTask(ctx context.Context, process workflowmodel.WorkflowProcessInstance, task workflowmodel.WorkflowTask) error {
 	compiler, committer := e.runtime.dependencies.CompileNotification, e.runtime.dependencies.TaskNotificationCommit
 	if compiler == nil && committer == nil {
-		return e.runtime.dependencies.Processes.UpdateTask(ctx, process.WorkspaceID, task)
+		return e.runtime.dependencies.Processes.UpdateTask(ctx, process.TenantID, task)
 	}
 	if compiler == nil || committer == nil {
 		return fmt.Errorf("workflow notification transaction dependencies are incomplete")
@@ -128,7 +128,7 @@ func (e *WorkflowProcessEngine) openSequentialApprovalTask(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	return committer.CommitWorkflowTaskOpeningNotification(ctx, process.WorkspaceID, task, event)
+	return committer.CommitWorkflowTaskOpeningNotification(ctx, process.TenantID, task, event)
 }
 
 func (e *WorkflowProcessEngine) executeCCNode(ctx context.Context, process workflowmodel.WorkflowProcessInstance, node definitionmodel.WorkflowGraphNode, principal principalmodel.Principal) (map[string]any, error) {
@@ -163,7 +163,7 @@ func (e *WorkflowProcessEngine) executeCCNode(ctx context.Context, process workf
 	if err != nil {
 		return nil, err
 	}
-	e.appendEvent(ctx, process.WorkspaceID, process.ProcessID, node.ID, "", "cc_notified", "system", node.Name, map[string]any{
+	e.appendEvent(ctx, process.TenantID, process.ProcessID, node.ID, "", "cc_notified", "system", node.Name, map[string]any{
 		"recipients": recipients, "resolved_assignees": assignees, "action_key": contract.NotificationActionKey, "invocation_id": invocation.InvocationID,
 	})
 	return map[string]any{

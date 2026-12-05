@@ -14,15 +14,15 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/timevalue"
 )
 
-func (r WorkflowProcessStore) ListApprovalTasks(ctx context.Context, workspaceID, processID, nodeInstanceID string) ([]workflowmodel.WorkflowTask, error) {
-	workspaceID, err := requireWorkflowWorkspaceID(workspaceID)
+func (r WorkflowProcessStore) ListApprovalTasks(ctx context.Context, tenantID, processID, nodeInstanceID string) ([]workflowmodel.WorkflowTask, error) {
+	tenantID, err := requireWorkflowTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(processID) == "" || strings.TrimSpace(nodeInstanceID) == "" {
 		return nil, fmt.Errorf("workflow approval process and node instance are required")
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, "_workflow_tasks", workspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(r.store.SQLRenderer, "_workflow_tasks", tenantID).
 		Columns(workflowTaskSelectColumns()...).Where(query.And(query.Equal("process_id", processID), query.Equal("node_instance_id", nodeInstanceID))).
 		OrderBy(query.Ascending("sequence_no"), query.Ascending("id")).Build()
 	if err != nil {
@@ -54,7 +54,7 @@ func (r WorkflowDecisionStore) guardApprovalSnapshotTx(ctx context.Context, tx *
 	if process == nil || process.ProcessID != commit.DecidedTask.ProcessID || process.UpdatedAt == commit.ExpectedProcessUpdatedAt {
 		return fmt.Errorf("workflow decision requires an advanced process snapshot")
 	}
-	statement, args, err := query.NewWorkspaceUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", commit.WorkspaceID).
+	statement, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", commit.TenantID).
 		Set("updated_at", timevalue.Millis(process.UpdatedAt)).
 		Where(query.And(query.Equal("process_id", process.ProcessID), query.Equal("updated_at", timevalue.Millis(commit.ExpectedProcessUpdatedAt)), query.Equal("status", "waiting"))).Build()
 	if err != nil {

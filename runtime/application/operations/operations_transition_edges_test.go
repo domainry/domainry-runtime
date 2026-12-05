@@ -32,7 +32,7 @@ func TestOperationsSubmitAndStartFailureBoundaries(t *testing.T) {
 	admin := operationsAdminPrincipal()
 	request := OperationsSubmitRequest{Kind: "retention.cleanup", ResourceType: "retention_policy", Reason: "cleanup"}
 	var nilService *OperationsApplicationService
-	if _, _, err := nilService.submit(t.Context(), request, "lifecycle", "runtime.operations.run_lifecycle_cleanup_job", "key", admin.UserID, operationsmodel.OperationsScope{WorkspaceID: admin.WorkspaceID}); apperror.CodeOf(err) != "backend.operations.repository_unavailable" {
+	if _, _, err := nilService.submit(t.Context(), request, "lifecycle", "runtime.operations.run_lifecycle_cleanup_job", "key", admin.UserID, operationsmodel.OperationsScope{TenantID: admin.TenantID}); apperror.CodeOf(err) != "backend.operations.repository_unavailable" {
 		t.Fatalf("nil repository error = %v", err)
 	}
 	service := NewOperationsApplicationService(&operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}, nil, nil, nil)
@@ -48,23 +48,23 @@ func TestOperationsSubmitAndStartFailureBoundaries(t *testing.T) {
 	}
 	systemRequest := OperationsSubmitRequest{Kind: "runtime.maintenance.enable", ResourceType: "runtime", Reason: "maintenance"}
 	if _, _, err := service.Submit(t.Context(), systemRequest, "key", admin); apperror.CodeOf(err) != "backend.operations.system_entrypoint_required" {
-		t.Fatalf("workspace entrypoint error = %v", err)
+		t.Fatalf("tenant entrypoint error = %v", err)
 	}
 	if _, _, err := service.SubmitSystem(t.Context(), request, "key", "purpose", admin); apperror.CodeOf(err) != "backend.operations.system_scope_required" {
 		t.Fatalf("system entrypoint error = %v", err)
 	}
 
-	if _, err := service.Start(t.Context(), "missing", operationsmodel.OperationsScope{WorkspaceID: admin.WorkspaceID}, principalmodel.SystemScope{}); apperror.CodeOf(err) != "backend.system_scope_required" {
+	if _, err := service.Start(t.Context(), "missing", operationsmodel.OperationsScope{TenantID: admin.TenantID}, principalmodel.SystemScope{}); apperror.CodeOf(err) != "backend.system_scope_required" {
 		t.Fatalf("start scope error = %v", err)
 	}
 	scope := principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "start edge")
 	repository := service.repository.(*operationsRepositoryProbe)
 	repository.getErr = errors.New("read failed")
-	if _, err := service.Start(t.Context(), "missing", operationsmodel.OperationsScope{WorkspaceID: admin.WorkspaceID}, scope); apperror.KindOf(err) != apperror.KindNotFound {
+	if _, err := service.Start(t.Context(), "missing", operationsmodel.OperationsScope{TenantID: admin.TenantID}, scope); apperror.KindOf(err) != apperror.KindNotFound {
 		t.Fatalf("start read error = %v", err)
 	}
 	repository.getErr = nil
-	if _, err := service.Start(t.Context(), "missing", operationsmodel.OperationsScope{WorkspaceID: admin.WorkspaceID}, scope); apperror.KindOf(err) != apperror.KindNotFound {
+	if _, err := service.Start(t.Context(), "missing", operationsmodel.OperationsScope{TenantID: admin.TenantID}, scope); apperror.KindOf(err) != apperror.KindNotFound {
 		t.Fatalf("start not-found error = %v", err)
 	}
 }

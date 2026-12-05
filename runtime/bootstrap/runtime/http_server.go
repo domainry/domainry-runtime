@@ -39,7 +39,7 @@ func BindHTTP(ctx context.Context, runtime *Runtime) *Runtime {
 		ConversationToolsFactory: runtime.conversationToolsFactory,
 		ProjectModel:             runtime.projectModel,
 		SchemaCapabilities:       &runtime.schemaCapabilities,
-		WorkspaceRolePolicy:      runtime.workspaceRolePolicy,
+		TenantRolePolicy:         runtime.tenantRolePolicy,
 		WorkerControl:            runtime.worker.Control,
 		Clock:                    runtime.worker.Clock,
 		RuntimeInstanceID:        runtime.worker.WorkerID.String(),

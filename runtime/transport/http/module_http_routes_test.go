@@ -51,7 +51,7 @@ func TestModuleHTTPRouteAuthorizationUsesDeclaredPermissionPolicy(t *testing.T) 
 	}
 
 	known := moduleHTTPAuthorizationPrincipal()
-	workspaceAdmin := moduleHTTPAuthorizationPrincipal("runtime.appschema.validate_application_definition")
+	tenantAdmin := moduleHTTPAuthorizationPrincipal("runtime.appschema.validate_application_definition")
 	read := moduleHTTPAuthorizationPrincipal("module.resource.read")
 	for _, test := range []struct {
 		name      string
@@ -64,7 +64,7 @@ func TestModuleHTTPRouteAuthorizationUsesDeclaredPermissionPolicy(t *testing.T) 
 		{name: "authenticated missing principal", route: modulehttp.Route{Action: moduleHTTPTestAction("module.resource.self", actioncontract.AuthorizationAuthenticated, false)}, want: http.StatusUnauthorized},
 		{name: "principal only", route: modulehttp.Route{Action: moduleHTTPTestAction("module.resource.self", actioncontract.AuthorizationAuthenticated, false)}, principal: &known, want: http.StatusNoContent, executed: true},
 		{name: "required permission denied", route: modulehttp.Route{Action: moduleHTTPTestAction("module.resource.read", actioncontract.AuthorizationAuthenticated, true)}, principal: &known, want: http.StatusForbidden},
-		{name: "workspace admin is not an implicit module grant", route: modulehttp.Route{Action: moduleHTTPTestAction("module.resource.read", actioncontract.AuthorizationAuthenticated, true)}, principal: &workspaceAdmin, want: http.StatusForbidden},
+		{name: "tenant admin is not an implicit module grant", route: modulehttp.Route{Action: moduleHTTPTestAction("module.resource.read", actioncontract.AuthorizationAuthenticated, true)}, principal: &tenantAdmin, want: http.StatusForbidden},
 		{name: "required permission allowed", route: modulehttp.Route{Action: moduleHTTPTestAction("module.resource.read", actioncontract.AuthorizationAuthenticated, true)}, principal: &read, want: http.StatusNoContent, executed: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -102,7 +102,7 @@ func TestGuardAuthenticatedModuleHTTPRouteUsesListenerRateLimitAndRuntimeAPIKeyP
 		t.Fatal(err)
 	}
 	principal := moduleHTTPAuthorizationPrincipal("module.resource.read")
-	principal.WorkspaceID = "workspace-a"
+	principal.TenantID = "tenant-a"
 	principal.UserID = "service-a"
 	principal.Known = true
 	redis := miniredis.RunT(t)
@@ -144,7 +144,7 @@ func TestGuardAuthenticatedModuleHTTPRouteUsesListenerRateLimitAndRuntimeAPIKeyP
 		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, "/module-resource", nil)
 		request.Header.Set("X-API-Key", "itg_private")
-		request.Header.Set("X-Workspace-ID", "workspace-a")
+		request.Header.Set("X-Tenant-ID", "tenant-a")
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != status || calls != expectedAuthCalls || !strings.Contains(response.Body.String(), code) {

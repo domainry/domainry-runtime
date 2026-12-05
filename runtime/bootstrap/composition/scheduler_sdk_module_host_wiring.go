@@ -216,7 +216,7 @@ func (d *TargetExecutionDispatcher) Dispatch(ctx context.Context, trigger schedu
 }
 
 func (d *TargetExecutionDispatcher) Execute(ctx context.Context, request dispatchapplication.ExecutionRequest) (dispatchapplication.ExecutionReceipt, error) {
-	if !request.Principal.SystemScope.Valid() && strings.TrimSpace(request.Principal.WorkspaceID) == "" {
+	if !request.Principal.SystemScope.Valid() && strings.TrimSpace(request.Principal.TenantID) == "" {
 		request.Principal = targetExecutionSystemPrincipal()
 	}
 	if d != nil && request.Principal.SystemScope.Valid() && strings.TrimSpace(request.Target.Owner) == "report_snapshot_refresh" {
@@ -242,7 +242,7 @@ func (d *TargetExecutionDispatcher) Execute(ctx context.Context, request dispatc
 	if !json.Valid(payload) {
 		return dispatchapplication.ExecutionReceipt{}, fmt.Errorf("decode HTTP target payload: invalid JSON")
 	}
-	receipt, err := d.publications.Accept(ctx, integrationsdk.DeliveryRequest{MessageID: request.ExecutionID, DeduplicationKey: request.IdempotencyKey, WorkspaceID: principalmodel.InstallationWorkspaceID, ConnectorKey: connectorKey, ConnectionKey: request.Target.ConnectionKey, Operation: request.Target.Operation, Payload: payload}, "dispatch")
+	receipt, err := d.publications.Accept(ctx, integrationsdk.DeliveryRequest{MessageID: request.ExecutionID, DeduplicationKey: request.IdempotencyKey, TenantID: principalmodel.InstallationTenantID, ConnectorKey: connectorKey, ConnectionKey: request.Target.ConnectionKey, Operation: request.Target.Operation, Payload: payload}, "dispatch")
 	if err != nil {
 		return dispatchapplication.ExecutionReceipt{}, err
 	}

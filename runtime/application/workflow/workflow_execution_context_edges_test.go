@@ -22,14 +22,14 @@ func TestWorkflowExecutionContextPrincipalAndRendering(t *testing.T) {
 		t.Fatalf("worker=%+v", worker)
 	}
 	bundle := identitysdk.AccessBundle{}
-	resolvedPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "workflow:flow", WorkspaceID: "workspace", AccessBundle: &bundle}}, accessfixture.Bundle{Key: "configured"})
+	resolvedPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "workflow:flow", TenantID: "tenant", AccessBundle: &bundle}}, accessfixture.Bundle{Key: "configured"})
 	service := &WorkflowApplicationService{principals: &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(resolvedPrincipal)}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", WorkspaceID: "workspace"}, RequestID: "request"}, accessfixture.Bundle{Key: "operator"})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user", TenantID: "tenant"}, RequestID: "request"}, accessfixture.Bundle{Key: "operator"})
 	resolved, err := service.workflowPrincipal(t.Context(), definitionmodel.WorkflowSchema{Key: "flow", RunAs: "configured"}, principal)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.RoleKey != "configured" || resolved.WorkspaceID != "workspace" {
+	if resolved.RoleKey != "configured" || resolved.TenantID != "tenant" {
 		t.Fatalf("resolved=%+v", resolved)
 	}
 
@@ -141,13 +141,13 @@ func TestWorkflowExecutionContextPayloadRetryAndAuditProjection(t *testing.T) {
 		"request_id": "request", "initiating_user_id": "user", "initiating_role_key": "role", "scheduled_at": "time", "empty": "",
 	}}
 	retryPrincipal := workflowExecutionPrincipal()
-	refreshed := service.workflowRetryPayload(t.Context(), "workspace", previous, retryPrincipal)
+	refreshed := service.workflowRetryPayload(t.Context(), "tenant", previous, retryPrincipal)
 	if refreshed["name"] != "new" || refreshed["retry_source_execution_id"] != "previous" || refreshed["retry_source_last_error"] != "provider.timeout" || refreshed["request_id"] != "request" {
 		t.Fatalf("refreshed=%v", refreshed)
 	}
 	withoutLastError := previous
 	withoutLastError.LastError = ""
-	if _, exists := service.workflowRetryPayload(t.Context(), "workspace", withoutLastError, retryPrincipal)["retry_source_last_error"]; exists {
+	if _, exists := service.workflowRetryPayload(t.Context(), "tenant", withoutLastError, retryPrincipal)["retry_source_last_error"]; exists {
 		t.Fatal("empty last error projected")
 	}
 	for name, candidate := range map[string]workflowmodel.WorkflowExecution{
@@ -156,22 +156,22 @@ func TestWorkflowExecutionContextPayloadRetryAndAuditProjection(t *testing.T) {
 		"missing object":   {ObjectKey: "missing", RecordID: "record", Payload: map[string]any{"value": "kept"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if actual := service.workflowRetryPayload(t.Context(), "workspace", candidate, retryPrincipal); actual["value"] != "kept" {
+			if actual := service.workflowRetryPayload(t.Context(), "tenant", candidate, retryPrincipal); actual["value"] != "kept" {
 				t.Fatalf("payload=%v", actual)
 			}
 		})
 	}
 	partial := previous
 	partial.Payload = map[string]any{"request_id": "request", "scheduled_at": ""}
-	if actual := service.workflowRetryPayload(t.Context(), "workspace", partial, retryPrincipal); actual["request_id"] != "request" {
+	if actual := service.workflowRetryPayload(t.Context(), "tenant", partial, retryPrincipal); actual["request_id"] != "request" {
 		t.Fatalf("partial retry payload=%v", actual)
 	}
 	service.recordReader = workflowRecordReaderEdgeStub{errID: "record"}
-	if actual := service.workflowRetryPayload(t.Context(), "workspace", previous, retryPrincipal); actual["request_id"] != "request" {
+	if actual := service.workflowRetryPayload(t.Context(), "tenant", previous, retryPrincipal); actual["request_id"] != "request" {
 		t.Fatalf("failed read payload=%v", actual)
 	}
 	service.recordReader = workflowRecordReaderEdgeStub{records: map[string]recordmodel.Record{}}
-	if actual := service.workflowRetryPayload(t.Context(), "workspace", previous, retryPrincipal); actual["request_id"] != "request" {
+	if actual := service.workflowRetryPayload(t.Context(), "tenant", previous, retryPrincipal); actual["request_id"] != "request" {
 		t.Fatalf("missing record payload=%v", actual)
 	}
 

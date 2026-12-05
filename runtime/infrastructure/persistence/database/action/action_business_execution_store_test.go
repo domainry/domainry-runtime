@@ -49,7 +49,7 @@ func TestBusinessActionExecutionStoreAtomicClaimReplayConflictAndFencing(t *test
 	repository := NewActionBusinessExecutionStore(store)
 	now := time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)
 	request := actionmodel.ActionExecutionClaimRequest{
-		Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "customer", RecordID: "c-1", ActionKey: "activate", IdempotencyKey: "idem-1", ActorID: "admin", RoleKey: "admin"},
+		Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "customer", RecordID: "c-1", ActionKey: "activate", IdempotencyKey: "idem-1", ActorID: "admin", RoleKey: "admin"},
 		RequestFingerprint: "fingerprint-a", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	}
 	first, err := repository.TryBeginExecution(t.Context(), request)
@@ -105,7 +105,7 @@ func TestBusinessActionExecutionStoreReplaysTerminalFailureAndReclaimsRetryableF
 	newRequest := func(key, owner string) actionmodel.ActionExecutionClaimRequest {
 		return actionmodel.ActionExecutionClaimRequest{
 			Execution: actionmodel.ActionBusinessExecution{
-				WorkspaceID: "workspace-a", ObjectKey: "group_class", ActionKey: "book_class", IdempotencyKey: key,
+				TenantID: "tenant-a", ObjectKey: "group_class", ActionKey: "book_class", IdempotencyKey: key,
 			},
 			RequestFingerprint: "fingerprint", LeaseOwner: owner, LeaseTTL: time.Minute, Now: now,
 		}
@@ -166,7 +166,7 @@ func TestBusinessActionExecutionStoreRecordScopeAndExpiredReclaim(t *testing.T) 
 	claim := func(recordID, owner string, at time.Time) actionmodel.ActionExecutionClaimResult {
 		t.Helper()
 		result, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
-			Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "customer", RecordID: recordID, ActionKey: "activate", IdempotencyKey: "shared-key"},
+			Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "customer", RecordID: recordID, ActionKey: "activate", IdempotencyKey: "shared-key"},
 			RequestFingerprint: "same", LeaseOwner: owner, LeaseTTL: time.Minute, Now: at,
 		})
 		if err != nil {
@@ -209,7 +209,7 @@ func TestBusinessActionExecutionStoreHundredConcurrentClaimsHaveOneOwner(t *test
 		go func(worker int) {
 			defer wait.Done()
 			claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
-				Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "customer", RecordID: "c-1", ActionKey: "activate", IdempotencyKey: "concurrent-key"},
+				Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "customer", RecordID: "c-1", ActionKey: "activate", IdempotencyKey: "concurrent-key"},
 				RequestFingerprint: "same", LeaseOwner: fmt.Sprintf("runtime-%d", worker), LeaseTTL: time.Minute, Now: now,
 			})
 			if err != nil {
@@ -239,13 +239,13 @@ func TestBusinessActionExecutionStoreCommitsFactsAndReceiptInOneTransaction(t *t
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_atomic_record (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, action_atomic_record_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_atomic_record (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, action_atomic_record_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewActionBusinessExecutionStore(store)
 	now := time.Date(2026, 7, 19, 15, 0, 0, 0, time.UTC)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
-		Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "action_atomic_record", ActionKey: "create", IdempotencyKey: "atomic-commit"},
+		Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "action_atomic_record", ActionKey: "create", IdempotencyKey: "atomic-commit"},
 		RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	})
 	if err != nil {
@@ -258,7 +258,7 @@ func TestBusinessActionExecutionStoreCommitsFactsAndReceiptInOneTransaction(t *t
 		Operation: "create", Object: object,
 		Record:          recordmodel.Record{RecordID: "record-1", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"status": "created"}},
 		Audit:           &auditmodel.AuditEvent{AuditEventID: mutationAuditID, Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created", ObjectKey: object.Key, RecordID: "record-1", ActorID: "admin", RoleKey: "admin", Summary: "created", CreatedAt: now.Format(time.RFC3339Nano)},
-		Outbox:          []publicationmodel.Message{{MessageID: "durable_intent:execution-1:0", WorkspaceID: "workspace-a", ConnectorKey: "webhook", ConnectionKey: "primary", Operation: "notify", RequestRef: "atomic-commit", DedupKey: "atomic-commit", RequestFingerprint: strings.Repeat("a", 64), Payload: map[string]any{"record_id": "record-1"}}},
+		Outbox:          []publicationmodel.Message{{MessageID: "durable_intent:execution-1:0", TenantID: "tenant-a", ConnectorKey: "webhook", ConnectionKey: "primary", Operation: "notify", RequestRef: "atomic-commit", DedupKey: "atomic-commit", RequestFingerprint: strings.Repeat("a", 64), Payload: map[string]any{"record_id": "record-1"}}},
 		WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "workflow-1", WorkflowKey: "on_create", Trigger: "record_created:action_atomic_record", Status: "pending", ActionType: "record", ObjectKey: object.Key, RecordID: "record-1", ActorID: "admin", IdempotencyKey: "atomic-commit", MaxAttempts: 3, CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano)}},
 	}
 	completed, err := commitBusinessActionExecution(t.Context(), repository, []transactionmodel.RecordMutationCommit{commit}, actionmodel.ActionExecutionCompletion{
@@ -293,7 +293,7 @@ func TestBusinessActionExecutionStoreCommitsFactsAndReceiptInOneTransaction(t *t
 	if err := store.DB().QueryRow("SELECT connector_key, connection_key, operation, request_fingerprint, trace_execution_id FROM "+store.Identifier("_publication_outbox")+" WHERE message_id = "+store.Placeholder(1), "durable_intent:execution-1:0").Scan(&connectorKey, &connectionKey, &operationKey, &contractSHA256, &traceExecutionID); err != nil {
 		t.Fatal(err)
 	}
-	wantTraceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID("workspace-a", "durable_intent:execution-1:0")
+	wantTraceExecutionID, err := monitoringmodel.RuntimePublicationExecutionID("tenant-a", "durable_intent:execution-1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,26 +317,26 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 	}
 	if _, err := store.DB().Exec(`CREATE TABLE p8_group_class (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		p8_group_class_id TEXT NOT NULL UNIQUE,
 		created_at BIGINT NOT NULL,
 		updated_at BIGINT NOT NULL,
 		remaining_capacity INTEGER NOT NULL,
 		remaining_waitlist_capacity INTEGER NOT NULL,
-		UNIQUE (workspace_id, p8_group_class_id)
+		UNIQUE (tenant_id, p8_group_class_id)
 	)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().Exec(`CREATE TABLE p8_class_booking (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		p8_class_booking_id TEXT NOT NULL UNIQUE,
 		created_at BIGINT NOT NULL,
 		updated_at BIGINT NOT NULL,
 		class_id TEXT NOT NULL,
 		member_id TEXT NOT NULL,
 		status TEXT NOT NULL,
-		UNIQUE (workspace_id, p8_class_booking_id)
+		UNIQUE (tenant_id, p8_class_booking_id)
 	)`); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 		{Key: "status", Type: "select"},
 	}}
 	records := recordpersistence.NewRecordStore(store)
-	if err := records.InsertRecord(t.Context(), "workspace-a", groupClass, recordmodel.Record{
+	if err := records.InsertRecord(t.Context(), "tenant-a", groupClass, recordmodel.Record{
 		RecordID: "class-1", CreatedAt: stamp, UpdatedAt: stamp,
 		Data: map[string]any{"remaining_capacity": int64(1), "remaining_waitlist_capacity": int64(1)},
 	}); err != nil {
@@ -361,7 +361,7 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 	repository := NewActionBusinessExecutionStore(store)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
 		Execution: actionmodel.ActionBusinessExecution{
-			WorkspaceID: "workspace-a", ObjectKey: groupClass.Key,
+			TenantID: "tenant-a", ObjectKey: groupClass.Key,
 			ActionKey: "group_class.book_class", IdempotencyKey: "book-class-uow-1",
 			ActorID: "member-1", RoleKey: "member",
 		},
@@ -387,7 +387,7 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 				Field: "remaining_capacity", Operator: "gte", Value: int64(1), ErrorCode: "gym.class_capacity_full",
 			}},
 			Audit: &auditmodel.AuditEvent{
-				AuditEventID: classAuditID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_updated",
+				AuditEventID: classAuditID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_updated",
 				ObjectKey: groupClass.Key, RecordID: "class-1", ActorID: "member-1", CreatedAt: stamp,
 			},
 		},
@@ -398,18 +398,18 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 				Data: map[string]any{"class_id": "class-1", "member_id": "member-1", "status": "booked"},
 			},
 			Audit: &auditmodel.AuditEvent{
-				AuditEventID: bookingAuditID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created",
+				AuditEventID: bookingAuditID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created",
 				ObjectKey: classBooking.Key, RecordID: "booking-1", ActorID: "member-1", CreatedAt: stamp,
 			},
 			Outbox: []publicationmodel.Message{{
-				MessageID: outboxID, WorkspaceID: "workspace-a",
+				MessageID: outboxID, TenantID: "tenant-a",
 				ConnectorKey: "member_center", ConnectionKey: "primary", Operation: "send_notice",
 				RequestRef: claim.Execution.OperationID, DedupKey: claim.Execution.OperationID + ":intent:0",
 				RequestFingerprint: strings.Repeat("c", 64),
 				Payload:            map[string]any{"member_id": "member-1", "sequence": int64(1)},
 			}},
 			NotificationEvents: []notificationmodel.NotificationEvent{{
-				EventID: notificationID, WorkspaceID: "workspace-a", Source: "action", SourceEventID: claim.Execution.OperationID,
+				EventID: notificationID, TenantID: "tenant-a", Source: "action", SourceEventID: claim.Execution.OperationID,
 				EventType: "gym.class_booked", Status: "queued", CreatedAt: stamp, UpdatedAt: stamp,
 			}},
 		},
@@ -419,7 +419,7 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 		LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
 		Result: map[string]any{"booking_id": "booking-1", "status": "booked"}, ResponseStatus: 200,
 		AuditEvents: []auditmodel.AuditEvent{{
-			AuditEventID: actionAuditID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "gym.class_booked",
+			AuditEventID: actionAuditID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "gym.class_booked",
 			ObjectKey: groupClass.Key, ActorID: "member-1", CreatedAt: stamp,
 		}},
 		ExpiresAt: now.Add(24 * time.Hour), Now: now.Add(time.Second),
@@ -430,18 +430,18 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 	}
 	select {
 	case locator := <-notificationWakeups:
-		if locator != (workerplatform.DurableTaskLocator{QueueKind: "notification_inbox", WorkspaceID: "workspace-a", TaskID: notificationID}) {
+		if locator != (workerplatform.DurableTaskLocator{QueueKind: "notification_inbox", TenantID: "tenant-a", TaskID: notificationID}) {
 			t.Fatalf("notification locator=%+v", locator)
 		}
 	default:
 		t.Fatal("committed Action notification did not wake Inbox worker")
 	}
-	storedClass, found, err := records.GetRecord(t.Context(), "workspace-a", groupClass, "class-1")
+	storedClass, found, err := records.GetRecord(t.Context(), "tenant-a", groupClass, "class-1")
 	if err != nil || !found || storedClass.Data["remaining_capacity"] != int64(0) ||
 		storedClass.Data["remaining_waitlist_capacity"] != int64(1) {
 		t.Fatalf("stored class=%#v found=%v err=%v", storedClass, found, err)
 	}
-	storedBooking, found, err := records.GetRecord(t.Context(), "workspace-a", classBooking, "booking-1")
+	storedBooking, found, err := records.GetRecord(t.Context(), "tenant-a", classBooking, "booking-1")
 	if err != nil || !found || storedBooking.Data["class_id"] != "class-1" ||
 		storedBooking.Data["member_id"] != "member-1" || storedBooking.Data["status"] != "booked" {
 		t.Fatalf("stored booking=%#v found=%v err=%v", storedBooking, found, err)
@@ -464,7 +464,7 @@ func TestBookClassPersistsClassBookingAuditsOutboxAndReceiptInOneTransaction(t *
 		t.Fatalf("outbox=%q/%q/%q request_ref=%q", connectorKey, connectionKey, operationKey, requestRef)
 	}
 	receipt, found, err := repository.findExecutionByScope(
-		t.Context(), "workspace-a", groupClass.Key, "", "group_class.book_class", "book-class-uow-1",
+		t.Context(), "tenant-a", groupClass.Key, "", "group_class.book_class", "book-class-uow-1",
 	)
 	if err != nil || !found || receipt.Status != string(idempotency.StatusSucceeded) ||
 		receipt.Result["booking_id"] != "booking-1" || receipt.Result["status"] != "booked" {
@@ -478,18 +478,18 @@ func TestBusinessActionExecutionTransactionOwnsLockingReadAndFinalCommit(t *test
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_lazy_uow_record (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, action_lazy_uow_record_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_lazy_uow_record (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, action_lazy_uow_record_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC)
 	object := definitionmodel.ObjectSchema{Key: "action_lazy_uow_record", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
 	records := recordpersistence.NewRecordStore(store)
-	if err := records.InsertRecord(t.Context(), "workspace-a", object, recordmodel.Record{RecordID: "record-1", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"status": "pending"}}); err != nil {
+	if err := records.InsertRecord(t.Context(), "tenant-a", object, recordmodel.Record{RecordID: "record-1", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"status": "pending"}}); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewActionBusinessExecutionStore(store)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
-		Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: object.Key, RecordID: "record-1", ActionKey: "approve", IdempotencyKey: "lazy-uow"},
+		Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: object.Key, RecordID: "record-1", ActionKey: "approve", IdempotencyKey: "lazy-uow"},
 		RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	})
 	if err != nil {
@@ -499,7 +499,7 @@ func TestBusinessActionExecutionTransactionOwnsLockingReadAndFinalCommit(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := records.ListRecords(transaction.Context(t.Context()), "workspace-a", object, recordmodel.RecordListQuery{
+	page, err := records.ListRecords(transaction.Context(t.Context()), "tenant-a", object, recordmodel.RecordListQuery{
 		Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{"record-1"}}, LockIntent: recordmodel.RecordQueryLockForUpdate,
 	})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Data["status"] != "pending" {
@@ -518,7 +518,7 @@ func TestBusinessActionExecutionTransactionOwnsLockingReadAndFinalCommit(t *test
 	if err != nil || completed.Status != string(idempotency.StatusSucceeded) {
 		t.Fatalf("completion=%+v error=%v", completed, err)
 	}
-	stored, found, err := records.GetRecord(t.Context(), "workspace-a", object, "record-1")
+	stored, found, err := records.GetRecord(t.Context(), "tenant-a", object, "record-1")
 	if err != nil || !found || stored.Data["status"] != "approved" {
 		t.Fatalf("stored=%+v found=%v error=%v", stored, found, err)
 	}
@@ -530,10 +530,10 @@ func TestBusinessActionExecutionTransactionReservesSQLiteWriterAtBegin(t *testin
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_sqlite_lock_record (workspace_id TEXT NOT NULL, id TEXT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE (workspace_id, id))`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_sqlite_lock_record (tenant_id TEXT NOT NULL, id TEXT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE (tenant_id, id))`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`INSERT INTO action_sqlite_lock_record (workspace_id, id, updated_at) VALUES ('workspace-a', 'record-1', 1)`); err != nil {
+	if _, err := store.DB().Exec(`INSERT INTO action_sqlite_lock_record (tenant_id, id, updated_at) VALUES ('tenant-a', 'record-1', 1)`); err != nil {
 		t.Fatal(err)
 	}
 	var sequence int
@@ -554,14 +554,14 @@ func TestBusinessActionExecutionTransactionReservesSQLiteWriterAtBegin(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := competing.Exec(`UPDATE action_sqlite_lock_record SET updated_at = 2 WHERE workspace_id = 'workspace-a' AND id = 'record-1'`); err == nil {
+	if _, err := competing.Exec(`UPDATE action_sqlite_lock_record SET updated_at = 2 WHERE tenant_id = 'tenant-a' AND id = 'record-1'`); err == nil {
 		_ = transaction.RollBack(t.Context())
 		t.Fatal("competing SQLite writer was not blocked by Action BEGIN IMMEDIATE")
 	}
 	if err := transaction.RollBack(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := competing.Exec(`UPDATE action_sqlite_lock_record SET updated_at = 3 WHERE workspace_id = 'workspace-a' AND id = 'record-1'`); err != nil {
+	if _, err := competing.Exec(`UPDATE action_sqlite_lock_record SET updated_at = 3 WHERE tenant_id = 'tenant-a' AND id = 'record-1'`); err != nil {
 		t.Fatalf("competing writer remained blocked after rollback: %v", err)
 	}
 }
@@ -576,7 +576,7 @@ func TestBusinessActionExecutionStoreCommitsFailureReceiptAndDenialAuditAtomical
 	now := time.Date(2026, 7, 24, 19, 0, 0, 0, time.UTC)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
 		Execution: actionmodel.ActionBusinessExecution{
-			WorkspaceID: "workspace-a", ObjectKey: "booking", RecordID: "booking-south",
+			TenantID: "tenant-a", ObjectKey: "booking", RecordID: "booking-south",
 			ActionKey: "booking.lock", IdempotencyKey: "scope-denied",
 		},
 		RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
@@ -585,7 +585,7 @@ func TestBusinessActionExecutionStoreCommitsFailureReceiptAndDenialAuditAtomical
 		t.Fatal(err)
 	}
 	audit := auditmodel.AuditEvent{
-		AuditEventID: actionAuditTestID("scope-denial-audit"), WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "data_scope_access_denied",
+		AuditEventID: actionAuditTestID("scope-denial-audit"), TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "data_scope_access_denied",
 		ObjectKey: "booking", RecordID: "booking-south", ActorID: "operator-a", RoleKey: "operator",
 		Summary: "Data scope access denied", CreatedAt: now.Format(time.RFC3339Nano),
 	}
@@ -624,12 +624,12 @@ func TestBusinessActionExecutionStoreRollsBackFactsWhenAtomicCommitFails(t *test
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_atomic_rollback (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, action_atomic_rollback_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_atomic_rollback (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, action_atomic_rollback_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewActionBusinessExecutionStore(store)
 	now := time.Date(2026, 7, 19, 16, 0, 0, 0, time.UTC)
-	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "action_atomic_rollback", ActionKey: "create", IdempotencyKey: "rollback"}, RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now})
+	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "action_atomic_rollback", ActionKey: "create", IdempotencyKey: "rollback"}, RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestBusinessActionExecutionStoreRollsBackFactsWhenAtomicCommitFails(t *test
 	if err := store.DB().QueryRow(`SELECT COUNT(*) FROM action_atomic_rollback WHERE action_atomic_rollback_id = ?`, "must-rollback").Scan(&recordCount); err != nil || recordCount != 0 {
 		t.Fatalf("record count=%d err=%v", recordCount, err)
 	}
-	current, found, err := repository.findExecutionByScope(t.Context(), "workspace-a", "action_atomic_rollback", "", "create", "rollback")
+	current, found, err := repository.findExecutionByScope(t.Context(), "tenant-a", "action_atomic_rollback", "", "create", "rollback")
 	if err != nil || !found || current.Status != string(idempotency.StatusProcessing) {
 		t.Fatalf("receipt=%#v found=%v err=%v", current, found, err)
 	}
@@ -657,15 +657,15 @@ func TestBusinessActionConditionalMutationCommitsPredicateFactsAndReceiptInOneUo
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_capacity (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, action_capacity_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, reserved REAL, status TEXT)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_capacity (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, action_capacity_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, reserved REAL, status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`INSERT INTO action_capacity (workspace_id, action_capacity_id, created_at, updated_at, reserved, status) VALUES (?, ?, ?, ?, ?, ?)`, "workspace-a", "class-1", int64(1), int64(1), 19, "open"); err != nil {
+	if _, err := store.DB().Exec(`INSERT INTO action_capacity (tenant_id, action_capacity_id, created_at, updated_at, reserved, status) VALUES (?, ?, ?, ?, ?, ?)`, "tenant-a", "class-1", int64(1), int64(1), 19, "open"); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewActionBusinessExecutionStore(store)
 	now := time.Date(2026, 7, 21, 8, 0, 0, 0, time.UTC)
-	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "action_capacity", RecordID: "class-1", ActionKey: "reserve", IdempotencyKey: "reserve-20"}, RequestFingerprint: "reserve-20", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now})
+	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "action_capacity", RecordID: "class-1", ActionKey: "reserve", IdempotencyKey: "reserve-20"}, RequestFingerprint: "reserve-20", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +674,7 @@ func TestBusinessActionConditionalMutationCommitsPredicateFactsAndReceiptInOneUo
 		Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "class-1", CreatedAt: "v1", UpdatedAt: "v2", Data: map[string]any{"reserved": 20.0, "status": "open"}},
 		Predicates:      []transactionmodel.MutationPredicate{{Field: "reserved", Operator: "lt", Value: 20.0, ErrorCode: "capacity_full"}, {Field: "status", Operator: "eq", Value: "open", ErrorCode: "capacity_closed"}},
 		Audit:           &auditmodel.AuditEvent{AuditEventID: actionAuditTestID("capacity-audit-success"), Family: auditmodel.EventFamilyBusinessEntity, Event: "capacity_reserved", ObjectKey: object.Key, RecordID: "class-1", CreatedAt: now.Format(time.RFC3339Nano)},
-		Outbox:          []publicationmodel.Message{{MessageID: "capacity-outbox-success", WorkspaceID: "workspace-a", ConnectorKey: "test", Operation: "notify", DedupKey: "reserve-20", Payload: map[string]any{"record_id": "class-1"}}},
+		Outbox:          []publicationmodel.Message{{MessageID: "capacity-outbox-success", TenantID: "tenant-a", ConnectorKey: "test", Operation: "notify", DedupKey: "reserve-20", Payload: map[string]any{"record_id": "class-1"}}},
 		WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "capacity-workflow-success", WorkflowKey: "capacity_reserved", Trigger: "record_updated:action_capacity", Status: "pending", ActionType: "workflow_graph", ObjectKey: object.Key, RecordID: "class-1", MaxAttempts: 3, CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano)}},
 	}
 	completed, err := commitBusinessActionExecution(t.Context(), repository, []transactionmodel.RecordMutationCommit{commit}, actionmodel.ActionExecutionCompletion{Execution: claim.Execution, OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken, Result: map[string]any{"reserved": 20}, ResponseStatus: 200, ExpiresAt: now.Add(time.Hour), Now: now})
@@ -682,7 +682,7 @@ func TestBusinessActionConditionalMutationCommitsPredicateFactsAndReceiptInOneUo
 		t.Fatalf("conditional completion=%#v err=%v", completed, err)
 	}
 
-	conflictClaim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: object.Key, RecordID: "class-1", ActionKey: "reserve", IdempotencyKey: "reserve-21"}, RequestFingerprint: "reserve-21", LeaseOwner: "runtime-b", LeaseTTL: time.Minute, Now: now.Add(time.Second)})
+	conflictClaim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{Execution: actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: object.Key, RecordID: "class-1", ActionKey: "reserve", IdempotencyKey: "reserve-21"}, RequestFingerprint: "reserve-21", LeaseOwner: "runtime-b", LeaseTTL: time.Minute, Now: now.Add(time.Second)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,7 +698,7 @@ func TestBusinessActionConditionalMutationCommitsPredicateFactsAndReceiptInOneUo
 		t.Fatalf("conditional conflict=%#v err=%v", businessConflict, err)
 	}
 	var reserved float64
-	if err := store.DB().QueryRow(`SELECT reserved FROM action_capacity WHERE workspace_id = ? AND action_capacity_id = ?`, "workspace-a", "class-1").Scan(&reserved); err != nil || reserved != 20 {
+	if err := store.DB().QueryRow(`SELECT reserved FROM action_capacity WHERE tenant_id = ? AND action_capacity_id = ?`, "tenant-a", "class-1").Scan(&reserved); err != nil || reserved != 20 {
 		t.Fatalf("reserved=%v err=%v", reserved, err)
 	}
 	for tableAndID := range map[[2]string]bool{{"_audit_events", conflictAuditID}: true, {"_publication_outbox", "capacity-outbox-conflict"}: true, {"_workflow_executions", "capacity-workflow-conflict"}: true} {
@@ -708,7 +708,7 @@ func TestBusinessActionConditionalMutationCommitsPredicateFactsAndReceiptInOneUo
 			t.Fatalf("predicate conflict leaked %s/%s count=%d err=%v", tableAndID[0], tableAndID[1], count, err)
 		}
 	}
-	receipt, found, err := repository.findExecutionByScope(t.Context(), "workspace-a", object.Key, "class-1", "reserve", "reserve-21")
+	receipt, found, err := repository.findExecutionByScope(t.Context(), "tenant-a", object.Key, "class-1", "reserve", "reserve-21")
 	if err != nil || !found || receipt.Status != string(idempotency.StatusProcessing) {
 		t.Fatalf("conflict receipt=%#v found=%v err=%v", receipt, found, err)
 	}
@@ -720,13 +720,13 @@ func TestBusinessActionExecutionStoreRollsBackAuditIntentOutboxAndReceiptOnCompl
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_completion_rollback (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, action_completion_rollback_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_completion_rollback (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, action_completion_rollback_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewActionBusinessExecutionStore(store)
 	now := time.Date(2026, 7, 19, 16, 30, 0, 0, time.UTC)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
-		Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "action_completion_rollback", ActionKey: "create", IdempotencyKey: "completion-rollback"},
+		Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "action_completion_rollback", ActionKey: "create", IdempotencyKey: "completion-rollback"},
 		RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	})
 	if err != nil {
@@ -740,7 +740,7 @@ func TestBusinessActionExecutionStoreRollsBackAuditIntentOutboxAndReceiptOnCompl
 		Operation: "create", Object: object,
 		Record:          recordmodel.Record{RecordID: "record-rollback", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"status": "created"}},
 		Audit:           &auditmodel.AuditEvent{AuditEventID: actionAuditTestID("audit-rollback"), Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created", ObjectKey: object.Key, RecordID: "record-rollback", CreatedAt: now.Format(time.RFC3339Nano)},
-		Outbox:          []publicationmodel.Message{{MessageID: "outbox-rollback", WorkspaceID: "workspace-a", ConnectorKey: "webhook", ConnectionKey: "primary", Operation: "notify", RequestRef: "completion-rollback", DedupKey: "completion-rollback", RequestFingerprint: "fingerprint", Payload: map[string]any{"record_id": "record-rollback"}}},
+		Outbox:          []publicationmodel.Message{{MessageID: "outbox-rollback", TenantID: "tenant-a", ConnectorKey: "webhook", ConnectionKey: "primary", Operation: "notify", RequestRef: "completion-rollback", DedupKey: "completion-rollback", RequestFingerprint: "fingerprint", Payload: map[string]any{"record_id": "record-rollback"}}},
 		WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "workflow-rollback", WorkflowKey: "on_create", Trigger: "record_created:action_completion_rollback", Status: "pending", ActionType: "record", ObjectKey: object.Key, RecordID: "record-rollback", IdempotencyKey: "completion-rollback", MaxAttempts: 3, CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano)}},
 	}
 	if _, err := commitBusinessActionExecution(t.Context(), repository, []transactionmodel.RecordMutationCommit{commit}, actionmodel.ActionExecutionCompletion{
@@ -759,7 +759,7 @@ func TestBusinessActionExecutionStoreRollsBackAuditIntentOutboxAndReceiptOnCompl
 			t.Fatalf("half commit table=%s count=%d err=%v", table, count, err)
 		}
 	}
-	receipt, found, err := repository.findExecutionByScope(t.Context(), "workspace-a", object.Key, "", "create", "completion-rollback")
+	receipt, found, err := repository.findExecutionByScope(t.Context(), "tenant-a", object.Key, "", "create", "completion-rollback")
 	if err != nil || !found || receipt.Status != string(idempotency.StatusProcessing) {
 		t.Fatalf("receipt=%+v found=%v err=%v", receipt, found, err)
 	}
@@ -771,20 +771,20 @@ func TestBusinessActionExecutionStoreRollsBackMutationAndDurableIntentWhenAction
 	if err := store.EnsureRuntimeSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().Exec(`CREATE TABLE action_audit_rollback (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, action_audit_rollback_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
+	if _, err := store.DB().Exec(`CREATE TABLE action_audit_rollback (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, action_audit_rollback_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewActionBusinessExecutionStore(store)
 	now := time.Date(2026, 7, 22, 15, 0, 0, 0, time.UTC)
 	claim, err := repository.TryBeginExecution(t.Context(), actionmodel.ActionExecutionClaimRequest{
-		Execution:          actionmodel.ActionBusinessExecution{WorkspaceID: "workspace-a", ObjectKey: "action_audit_rollback", ActionKey: "create", IdempotencyKey: "audit-rollback"},
+		Execution:          actionmodel.ActionBusinessExecution{TenantID: "tenant-a", ObjectKey: "action_audit_rollback", ActionKey: "create", IdempotencyKey: "audit-rollback"},
 		RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicateAudit := auditmodel.AuditEvent{AuditEventID: actionAuditTestID("action-audit-duplicate"), WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "existing_event", CreatedAt: now.Format(time.RFC3339Nano)}
-	if err := auditpersistence.NewAuditStoreFromRuntimeStore(store).InsertAuditEvent(t.Context(), "workspace-a", duplicateAudit); err != nil {
+	duplicateAudit := auditmodel.AuditEvent{AuditEventID: actionAuditTestID("action-audit-duplicate"), TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "existing_event", CreatedAt: now.Format(time.RFC3339Nano)}
+	if err := auditpersistence.NewAuditStoreFromRuntimeStore(store).InsertAuditEvent(t.Context(), "tenant-a", duplicateAudit); err != nil {
 		t.Fatal(err)
 	}
 	object := definitionmodel.ObjectSchema{Key: "action_audit_rollback", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
@@ -792,12 +792,12 @@ func TestBusinessActionExecutionStoreRollsBackMutationAndDurableIntentWhenAction
 		Operation: "create", Object: object,
 		Record: recordmodel.Record{RecordID: "record-audit-rollback", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"status": "created"}},
 		Audit:  &auditmodel.AuditEvent{AuditEventID: actionAuditTestID("mutation-audit-rollback"), Family: auditmodel.EventFamilyBusinessEntity, Event: "record_created", ObjectKey: object.Key, RecordID: "record-audit-rollback", CreatedAt: now.Format(time.RFC3339Nano)},
-		Outbox: []publicationmodel.Message{{MessageID: "durable-intent-rollback", WorkspaceID: "workspace-a", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send", RequestRef: "audit-rollback", DedupKey: "audit-rollback", RequestFingerprint: "fingerprint", Payload: map[string]any{"record_id": "record-audit-rollback"}}},
+		Outbox: []publicationmodel.Message{{MessageID: "durable-intent-rollback", TenantID: "tenant-a", ConnectorKey: "email", ConnectionKey: "primary", Operation: "send", RequestRef: "audit-rollback", DedupKey: "audit-rollback", RequestFingerprint: "fingerprint", Payload: map[string]any{"record_id": "record-audit-rollback"}}},
 	}
 	if _, err := commitBusinessActionExecution(t.Context(), repository, []transactionmodel.RecordMutationCommit{commit}, actionmodel.ActionExecutionCompletion{
 		Execution: claim.Execution, OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
 		Result: map[string]any{"record_id": "record-audit-rollback"}, ResponseStatus: 200,
-		AuditEvents: []auditmodel.AuditEvent{{AuditEventID: duplicateAudit.AuditEventID, WorkspaceID: "workspace-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "business_action_executed", ObjectKey: object.Key, RecordID: "record-audit-rollback", CreatedAt: now.Format(time.RFC3339Nano)}},
+		AuditEvents: []auditmodel.AuditEvent{{AuditEventID: duplicateAudit.AuditEventID, TenantID: "tenant-a", Family: auditmodel.EventFamilyBusinessEntity, Event: "business_action_executed", ObjectKey: object.Key, RecordID: "record-audit-rollback", CreatedAt: now.Format(time.RFC3339Nano)}},
 		ExpiresAt:   now.Add(time.Hour), Now: now,
 	}); err == nil {
 		t.Fatal("expected duplicate Action audit to fail the transaction")
@@ -813,7 +813,7 @@ func TestBusinessActionExecutionStoreRollsBackMutationAndDurableIntentWhenAction
 	if err := store.DB().QueryRow("SELECT COUNT(*) FROM "+store.Identifier("_audit_events")+" WHERE audit_event_id = "+store.Placeholder(1), duplicateAudit.AuditEventID).Scan(&duplicateCount); err != nil || duplicateCount != 1 {
 		t.Fatalf("pre-existing duplicate audit count=%d err=%v", duplicateCount, err)
 	}
-	receipt, found, err := repository.findExecutionByScope(t.Context(), "workspace-a", object.Key, "", "create", "audit-rollback")
+	receipt, found, err := repository.findExecutionByScope(t.Context(), "tenant-a", object.Key, "", "create", "audit-rollback")
 	if err != nil || !found || receipt.Status != string(idempotency.StatusProcessing) {
 		t.Fatalf("receipt=%+v found=%v err=%v", receipt, found, err)
 	}

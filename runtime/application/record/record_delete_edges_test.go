@@ -71,7 +71,7 @@ func TestDeleteIdempotentVersionConflictCompletesAndReplaysTerminalReceipt(t *te
 	dependencies := recordDeleteEdgeDependencies(repository, object)
 	dependencies.ExecutionRuntime = recordruntime.NewRecordMutationExecutionRuntime(executions)
 	service := NewRecordDeleteApplicationService(dependencies)
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}, RequestID: "request-a"})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}, RequestID: "request-a"})
 	for attempt := 0; attempt < 2; attempt++ {
 		replayed, err := service.DeleteExpectedIdempotent(t.Context(), object.Key, "customer-1", "stale-version", "stale-delete", principal)
 		if replayed || apperror.KindOf(err) != apperror.KindConflict || apperror.CodeOf(err) != "backend.record.version_conflict" {
@@ -85,7 +85,7 @@ func TestDeleteIdempotentVersionConflictCompletesAndReplaysTerminalReceipt(t *te
 
 func TestDeletePreconditionFailuresStopBeforeCommit(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	for _, stage := range []string{"cancelled", "object", "repository", "not found", "outside scope", "before", "cancelled after before"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := errors.New(stage + " failed")
@@ -142,7 +142,7 @@ func TestDeletePreconditionFailuresStopBeforeCommit(t *testing.T) {
 
 func TestSoftDeleteFailureEdges(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "version", Type: "number"}}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	for _, stage := range []string{"already deleted", "write scope", "policy", "workflow", "commit", "cancelled after commit"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := errors.New(stage + " failed")
@@ -194,7 +194,7 @@ func TestSoftDeleteFailureEdges(t *testing.T) {
 
 func TestHardDeletePolicyAndCommitFailures(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	for _, stage := range []string{"policy", "commit"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := errors.New(stage + " failed")

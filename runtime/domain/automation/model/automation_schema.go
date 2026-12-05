@@ -100,20 +100,20 @@ type AutomationNodePosition struct {
 
 const AutomationRuleDraftStatus = "draft"
 
-// AutomationRuleDefinition is the workspace-owned authoring state for one
+// AutomationRuleDefinition is the tenant-owned authoring state for one
 // rule key. Project source remains the default published definition; a
-// workspace publication replaces it only inside that workspace.
+// tenant publication replaces it only inside that tenant.
 type AutomationRuleDefinition struct {
-	WorkspaceID string                 `json:"workspace_id"`
-	RuleKey     string                 `json:"rule_key"`
-	Revision    int                    `json:"revision"`
-	Enabled     *bool                  `json:"enabled,omitempty"`
-	Draft       *AutomationRuleDraft   `json:"draft,omitempty"`
-	Published   *AutomationRuleVersion `json:"published,omitempty"`
-	CreatedBy   string                 `json:"created_by"`
-	UpdatedBy   string                 `json:"updated_by"`
-	CreatedAt   string                 `json:"created_at"`
-	UpdatedAt   string                 `json:"updated_at"`
+	TenantID  string                 `json:"tenant_id"`
+	RuleKey   string                 `json:"rule_key"`
+	Revision  int                    `json:"revision"`
+	Enabled   *bool                  `json:"enabled,omitempty"`
+	Draft     *AutomationRuleDraft   `json:"draft,omitempty"`
+	Published *AutomationRuleVersion `json:"published,omitempty"`
+	CreatedBy string                 `json:"created_by"`
+	UpdatedBy string                 `json:"updated_by"`
+	CreatedAt string                 `json:"created_at"`
+	UpdatedAt string                 `json:"updated_at"`
 }
 
 type AutomationRuleDraft struct {

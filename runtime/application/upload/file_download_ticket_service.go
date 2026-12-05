@@ -20,7 +20,7 @@ const fileDownloadTicketVersion = "v1"
 const fileDownloadTicketLifetime = 2 * time.Minute
 
 type FileDownloadTicketClaims struct {
-	WorkspaceID           string `json:"workspace_id"`
+	TenantID              string `json:"tenant_id"`
 	UserID                string `json:"user_id"`
 	AuthorizationRevision string `json:"authorization_revision,omitempty"`
 	FileID                string `json:"file_id"`
@@ -45,12 +45,12 @@ func NewFileDownloadTicketService(key []byte, clock func() time.Time) (*FileDown
 	return &FileDownloadTicketService{key: append([]byte(nil), key...), clock: clock}, nil
 }
 
-func (s *FileDownloadTicketService) Issue(ctx context.Context, workspaceID, userID, authorizationRevision string, request runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error) {
+func (s *FileDownloadTicketService) Issue(ctx context.Context, tenantID, userID, authorizationRevision string, request runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error) {
 	if err := ctx.Err(); err != nil {
 		return runtimeext.FileDownloadTicket{}, err
 	}
 	claims := FileDownloadTicketClaims{
-		WorkspaceID: strings.TrimSpace(workspaceID), UserID: strings.TrimSpace(userID), AuthorizationRevision: strings.TrimSpace(authorizationRevision),
+		TenantID: strings.TrimSpace(tenantID), UserID: strings.TrimSpace(userID), AuthorizationRevision: strings.TrimSpace(authorizationRevision),
 		FileID: strings.TrimSpace(request.FileID), ObjectKey: strings.TrimSpace(request.Binding.ObjectKey), RecordID: strings.TrimSpace(request.Binding.RecordID),
 		FieldKey: strings.TrimSpace(request.Binding.FileIDField), ExpiresAtUnix: s.clock().UTC().Add(fileDownloadTicketLifetime).Unix(),
 	}
@@ -69,12 +69,12 @@ func (s *FileDownloadTicketService) Issue(ctx context.Context, workspaceID, user
 	return runtimeext.FileDownloadTicket{ProtectedDownload: path, ExpiresAt: time.Unix(claims.ExpiresAtUnix, 0).UTC()}, nil
 }
 
-func (s *FileDownloadTicketService) Authorize(ctx context.Context, token, workspaceID, userID, authorizationRevision, fileID string) (FileDownloadTicketClaims, error) {
+func (s *FileDownloadTicketService) Authorize(ctx context.Context, token, tenantID, userID, authorizationRevision, fileID string) (FileDownloadTicketClaims, error) {
 	claims, err := s.Authenticate(ctx, token, fileID)
 	if err != nil {
 		return FileDownloadTicketClaims{}, err
 	}
-	if claims.WorkspaceID != strings.TrimSpace(workspaceID) || claims.UserID != strings.TrimSpace(userID) ||
+	if claims.TenantID != strings.TrimSpace(tenantID) || claims.UserID != strings.TrimSpace(userID) ||
 		claims.AuthorizationRevision != strings.TrimSpace(authorizationRevision) {
 		return FileDownloadTicketClaims{}, invalidFileDownloadTicket()
 	}
@@ -83,7 +83,7 @@ func (s *FileDownloadTicketService) Authorize(ctx context.Context, token, worksp
 
 // Authenticate validates a signed Action download ticket without requiring a
 // second browser session credential. The ticket itself is the short-lived,
-// exact-file capability: workspace, actor, authorization revision, record
+// exact-file capability: tenant, actor, authorization revision, record
 // binding, file identity and expiry are all covered by the HMAC. Callers that
 // already have an authenticated Principal should continue to use Authorize so
 // the current request identity is also compared with the signed claims.
@@ -129,7 +129,7 @@ func (s *FileDownloadTicketService) Authenticate(ctx context.Context, token, fil
 }
 
 func (claims FileDownloadTicketClaims) valid() bool {
-	return claims.WorkspaceID != "" && claims.UserID != "" && claims.FileID != "" && claims.ObjectKey != "" && claims.RecordID != "" && claims.FieldKey != "" && claims.ExpiresAtUnix > 0
+	return claims.TenantID != "" && claims.UserID != "" && claims.FileID != "" && claims.ObjectKey != "" && claims.RecordID != "" && claims.FieldKey != "" && claims.ExpiresAtUnix > 0
 }
 
 func invalidFileDownloadTicket() error {

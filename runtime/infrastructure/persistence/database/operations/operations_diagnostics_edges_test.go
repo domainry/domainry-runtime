@@ -19,7 +19,7 @@ func leaseCountSteps(count int, live, expired int64) []operationsSQLQueryStep {
 
 func TestOperationsDiagnosticsFailureAndPaginationEdges(t *testing.T) {
 	now := time.Now().UTC()
-	request := operationsmodel.OperationsDiagnosticsRequest{Now: now, Page: 1, PageSize: 1, InstanceID: "instance", WorkspaceID: "workspace"}
+	request := operationsmodel.OperationsDiagnosticsRequest{Now: now, Page: 1, PageSize: 1, InstanceID: "instance", TenantID: "tenant"}
 	zero := OperationsStore{}
 	if _, err := zero.OperationsDiagnosticsSnapshot(t.Context(), request); err == nil {
 		t.Fatal("unavailable diagnostics succeeded")
@@ -82,10 +82,10 @@ func TestOperationsLeaseReleaseSQLStages(t *testing.T) {
 	if _, _, err := store.ForceReleaseOperationsLease(t.Context(), invalidOwner); err == nil {
 		t.Fatal("unknown lease owner accepted")
 	}
-	workspaceRequest := request
-	workspaceRequest.Owner = "workflow"
-	if _, _, err := store.ForceReleaseOperationsLease(t.Context(), workspaceRequest); err == nil {
-		t.Fatal("workspace-scoped release without workspace accepted")
+	tenantRequest := request
+	tenantRequest.Owner = "workflow"
+	if _, _, err := store.ForceReleaseOperationsLease(t.Context(), tenantRequest); err == nil {
+		t.Fatal("tenant-scoped release without tenant accepted")
 	}
 
 	expired := now.Add(-time.Minute).UnixMilli()
@@ -130,14 +130,14 @@ func TestOperationsLeaseReleaseSQLStages(t *testing.T) {
 	if err != nil || !changed || result.NextFencingToken != 3 {
 		t.Fatalf("result=%+v changed=%v err=%v", result, changed, err)
 	}
-	workspaceRequest.WorkspaceID = "workspace"
-	workspaceStore := scriptedOperationsStore(t, &operationsSQLState{querySteps: []operationsSQLQueryStep{{}}})
-	if _, changed, err := workspaceStore.ForceReleaseOperationsLease(t.Context(), workspaceRequest); err != nil || changed {
-		t.Fatalf("missing workspace lease changed=%v err=%v", changed, err)
+	tenantRequest.TenantID = "tenant"
+	tenantStore := scriptedOperationsStore(t, &operationsSQLState{querySteps: []operationsSQLQueryStep{{}}})
+	if _, changed, err := tenantStore.ForceReleaseOperationsLease(t.Context(), tenantRequest); err != nil || changed {
+		t.Fatalf("missing tenant lease changed=%v err=%v", changed, err)
 	}
-	where, args := store.operationsLeaseReleaseIdentity(operationsLeaseReleaseSpecs["workflow"], workspaceRequest)
+	where, args := store.operationsLeaseReleaseIdentity(operationsLeaseReleaseSpecs["workflow"], tenantRequest)
 	if where == "" || len(args) != 2 {
-		t.Fatalf("workspace identity where=%q args=%v", where, args)
+		t.Fatalf("tenant identity where=%q args=%v", where, args)
 	}
 }
 

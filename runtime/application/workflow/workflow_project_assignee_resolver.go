@@ -19,7 +19,7 @@ import (
 type projectAssigneeResolverCapabilities struct {
 	dependencies WorkflowDependencies
 	descriptor   runtimeext.AssigneeResolverDescriptor
-	workspaceID  string
+	tenantID     string
 	principal    principalmodel.Principal
 	mu           sync.Mutex
 	reads        int
@@ -40,9 +40,9 @@ func (e *WorkflowProcessEngine) resolveProjectAssignees(ctx context.Context, pro
 	timeout := time.Duration(binding.Descriptor.TimeoutMilliseconds) * time.Millisecond
 	resolverCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	capabilities := &projectAssigneeResolverCapabilities{dependencies: e.runtime.dependencies, descriptor: binding.Descriptor, workspaceID: process.WorkspaceID, principal: principal}
+	capabilities := &projectAssigneeResolverCapabilities{dependencies: e.runtime.dependencies, descriptor: binding.Descriptor, tenantID: process.TenantID, principal: principal}
 	candidates, err := binding.Resolver.Resolve(resolverCtx, capabilities, runtimeext.AssigneeResolverContext{
-		WorkspaceID: process.WorkspaceID, ProcessID: process.ProcessID, WorkflowKey: process.WorkflowKey, DefinitionVersion: process.DefinitionVersion,
+		TenantID: process.TenantID, ProcessID: process.ProcessID, WorkflowKey: process.WorkflowKey, DefinitionVersion: process.DefinitionVersion,
 		NodeID: nodeID, ObjectKey: process.ObjectKey, RecordID: process.RecordID, InitiatorUserID: process.InitiatorID, InitiatorRoleKey: process.InitiatorRoleKey,
 		Variables: cloneAssigneeMap(process.Variables), Config: cloneAssigneeMap(config),
 	})
@@ -143,7 +143,7 @@ func (c *projectAssigneeResolverCapabilities) ListRecords(ctx context.Context, r
 	if !exists {
 		return nil, runtimeext.ErrAssigneeResolverGrantDenied
 	}
-	page, err := c.dependencies.RecordReader.ListWorkflowRecords(ctx, c.workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: request.Limit, SkipTotal: true, Filters: filters, SelectFields: append([]string(nil), capability.Fields...)}, c.principal)
+	page, err := c.dependencies.RecordReader.ListWorkflowRecords(ctx, c.tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: request.Limit, SkipTotal: true, Filters: filters, SelectFields: append([]string(nil), capability.Fields...)}, c.principal)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +253,7 @@ func (c *projectAssigneeResolverCapabilities) getRecord(ctx context.Context, obj
 	if !exists {
 		return runtimeext.AssigneeRecord{}, false, runtimeext.ErrAssigneeResolverGrantDenied
 	}
-	record, found, err := c.dependencies.RecordReader.GetWorkflowRecord(ctx, c.workspaceID, object, strings.TrimSpace(recordID), c.principal)
+	record, found, err := c.dependencies.RecordReader.GetWorkflowRecord(ctx, c.tenantID, object, strings.TrimSpace(recordID), c.principal)
 	if err != nil || !found {
 		return runtimeext.AssigneeRecord{}, found, err
 	}

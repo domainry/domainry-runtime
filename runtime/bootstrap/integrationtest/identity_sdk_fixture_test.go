@@ -153,16 +153,16 @@ func integrationIdentityRolePermissions(roleKey string) []string {
 
 func newIntegrationIdentityBinding(t *testing.T, cfg config.Config) identitysdk.Binding {
 	t.Helper()
-	workspaceID := strings.TrimSpace(cfg.IdentityWorkspaceID)
-	if workspaceID == "" {
-		workspaceID = "workspace-primary"
+	tenantID := strings.TrimSpace(cfg.IdentityTenantID)
+	if tenantID == "" {
+		tenantID = "tenant-primary"
 	}
 	applicationKey := strings.TrimSpace(cfg.IdentityAudience)
 	if applicationKey == "" {
 		applicationKey = "domainry-runtime"
 	}
 	binding, err := newIntegrationIdentityFactory().Open(t.Context(), identitysdk.ApplicationRef{
-		WorkspaceID: identitysdk.WorkspaceID(workspaceID), ApplicationKey: identitysdk.ApplicationKey(applicationKey),
+		TenantID: identitysdk.TenantID(tenantID), ApplicationKey: identitysdk.ApplicationKey(applicationKey),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func roleForParticipantWorkflowRole(role string) string {
 
 func applyIntegrationIdentity(request *http.Request, role string) {
 	request.Header.Set("Authorization", "Bearer "+integrationIdentityAccessToken(role))
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 }
 
 func integrationIdentityRole(key, name string, permissions []string, allowAllBusinessData bool) runtimetestkit.IdentityFixtureRole {

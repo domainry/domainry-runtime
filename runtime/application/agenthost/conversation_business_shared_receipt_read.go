@@ -16,7 +16,7 @@ func (h *ConversationBusinessHost) AuthorizeSharedBusinessResultRead(ctx context
 	if producer == a {
 		return h.AuthorizeBusinessResultRead(ctx, e, a)
 	}
-	if !a.Known || !producer.Known || a.RuntimeID != producer.RuntimeID || a.WorkspaceID != producer.WorkspaceID || e.Version != 1 || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, producer.RuntimeID, producer.WorkspaceID, producer.UserID}) || !json.Valid(e.Input) || !json.Valid(e.Data) {
+	if !a.Known || !producer.Known || a.RuntimeID != producer.RuntimeID || a.TenantID != producer.TenantID || e.Version != 1 || e.Source != h.source || e.ScopeSHA256 != conversationBusinessDigest([]string{h.source, producer.RuntimeID, producer.TenantID, producer.UserID}) || !json.Valid(e.Input) || !json.Valid(e.Data) {
 		return conversationBusinessError("forbidden")
 	}
 	p, err := h.principal(ctx, a)

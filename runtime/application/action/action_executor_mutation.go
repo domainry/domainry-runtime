@@ -153,8 +153,8 @@ func (e *businessActionExecution) canonicalCommits() ([]transactionmodel.RecordM
 			dedupKey = fmt.Sprintf("%s:intent:%d", e.identity.ExecutionID, index)
 		}
 		commits[len(commits)-1].Outbox = append(commits[len(commits)-1].Outbox, publicationmodel.Message{
-			MessageID:   intent.IntentID,
-			WorkspaceID: e.workspace.ID, ConnectorKey: intent.ConsumerKey, ConnectionKey: intent.ConnectionKey, Operation: intent.OperationKey,
+			MessageID: intent.IntentID,
+			TenantID:  e.tenant.ID, ConnectorKey: intent.ConsumerKey, ConnectionKey: intent.ConnectionKey, Operation: intent.OperationKey,
 			Payload: intent.Payload, DedupKey: dedupKey, RequestFingerprint: intent.ContractSHA256,
 			RequestRef: e.identity.ExecutionID, CreatedBy: e.principal.UserID,
 		})
@@ -162,12 +162,12 @@ func (e *businessActionExecution) canonicalCommits() ([]transactionmodel.RecordM
 	if len(e.notifications) > 0 {
 		commits[len(commits)-1].NotificationEvents = append(commits[len(commits)-1].NotificationEvents, e.notifications...)
 		for index, event := range e.notifications {
-			auditEventID, err := entityid.Derive("audevt", "runtime.action.notification-audit", e.workspace.ID, e.identity.ExecutionID, fmt.Sprint(index))
+			auditEventID, err := entityid.Derive("audevt", "runtime.action.notification-audit", e.tenant.ID, e.identity.ExecutionID, fmt.Sprint(index))
 			if err != nil {
 				return nil, err
 			}
 			commits[len(commits)-1].Audits = append(commits[len(commits)-1].Audits, auditmodel.AuditEvent{
-				AuditEventID: auditEventID, WorkspaceID: e.workspace.ID,
+				AuditEventID: auditEventID, TenantID: e.tenant.ID,
 				OperationID: strings.TrimSpace(e.identity.ReceiptID), CausationID: strings.TrimSpace(e.principal.CausationID),
 				Family: auditmodel.EventFamilyRuntimeNotification,
 				Event:  runtimeext.NotificationDispatchOperationKey, ObjectKey: event.SubjectType, RecordID: event.SubjectID,

@@ -50,7 +50,7 @@ func TestAPIKeyAuthenticationPropagatesPrincipalAndAuditsSuccess(t *testing.T) {
 			DataScopes: []identitysdk.DataScope{identitysdk.DataScopeAll},
 		}},
 	}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "service-a", RoleKey: "sales", AccessBundle: bundle}, RequestID: "request-a"}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "service-a", RoleKey: "sales", AccessBundle: bundle}, RequestID: "request-a"}
 	router := NewHTTPRouter(HTTPRouterConfig{}, HTTPRouterDependencies{
 		IntegrationAuthentication: integrationAuthenticationStub{
 			principal: principal,
@@ -62,7 +62,7 @@ func TestAPIKeyAuthenticationPropagatesPrincipalAndAuditsSuccess(t *testing.T) {
 	routes := http.NewServeMux()
 	routes.HandleFunc("GET /records/{objectKey}", func(response http.ResponseWriter, request *http.Request) {
 		resolved, ok := principalFromContext(request)
-		if !ok || !resolved.Known || resolved.UserID != "service-a" || resolved.WorkspaceID != "workspace-a" || !resolved.HasPermission("account.read") {
+		if !ok || !resolved.Known || resolved.UserID != "service-a" || resolved.TenantID != "tenant-a" || !resolved.HasPermission("account.read") {
 			t.Fatalf("API key principal was not propagated: %#v", resolved)
 		}
 		requestIdentity, ok := identitysdk.RequestIdentityFromContext(request.Context())
@@ -73,7 +73,7 @@ func TestAPIKeyAuthenticationPropagatesPrincipalAndAuditsSuccess(t *testing.T) {
 	})
 	request := httptest.NewRequest(http.MethodGet, "/records/account", nil)
 	request.Header.Set("X-API-Key", "itg_private")
-	request.Header.Set("X-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Tenant-ID", "tenant-a")
 	response := httptest.NewRecorder()
 
 	router.withAuth(routes, routes).ServeHTTP(response, request)
@@ -101,7 +101,7 @@ func TestAPIKeyAuthenticationFailsClosedWhenProviderIsUnavailable(t *testing.T) 
 	})
 	request := httptest.NewRequest(http.MethodGet, "/records/account", nil)
 	request.Header.Set("X-API-Key", "itg_private")
-	request.Header.Set("X-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Tenant-ID", "tenant-a")
 	response := httptest.NewRecorder()
 
 	router.withAuth(routes, routes).ServeHTTP(response, request)
@@ -124,7 +124,7 @@ func TestAPIKeyAuthenticationReturnsServiceUnavailableForProviderFailure(t *test
 	})
 	request := httptest.NewRequest(http.MethodGet, "/records/account", nil)
 	request.Header.Set("X-API-Key", "itg_private")
-	request.Header.Set("X-Workspace-ID", "workspace-a")
+	request.Header.Set("X-Tenant-ID", "tenant-a")
 	response := httptest.NewRecorder()
 
 	router.withAuth(routes, routes).ServeHTTP(response, request)

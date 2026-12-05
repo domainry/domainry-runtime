@@ -18,7 +18,7 @@ func TestRecordUpdateDeniedAuditPolicy(t *testing.T) {
 		event, objectKey, recordID, summary, metadata = gotEvent, gotObjectKey, gotRecordID, gotSummary, gotMetadata
 	}
 
-	recordAppendUpdateDeniedAudit(t.Context(), audit, "employee", "employee-1", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.field.write_denied"}, " field permission ", map[string]any{"z": 1, " a ": 2, "": 3})
+	recordAppendUpdateDeniedAudit(t.Context(), audit, "employee", "employee-1", principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.field.write_denied"}, " field permission ", map[string]any{"z": 1, " a ": 2, "": 3})
 
 	if event != "record_update_denied" || objectKey != "employee" || recordID != "employee-1" || summary != "Update denied for employee record" {
 		t.Fatalf("event=%q object=%q record=%q summary=%q", event, objectKey, recordID, summary)

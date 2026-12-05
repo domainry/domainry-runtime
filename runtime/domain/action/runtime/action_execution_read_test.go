@@ -31,13 +31,13 @@ func (*actionReceiptReadProbe) TryBeginExecution(context.Context, actionmodel.Ac
 }
 
 func TestExecutionRuntimeReadReceiptRequiresOwnedExactUnexpiredScope(t *testing.T) {
-	p := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "owner"}}
+	p := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "owner"}}
 	input := idempotency.FingerprintInput{UseCase: "action.invoke", ResourceType: "action", TargetID: "customer.rename", Payload: map[string]any{"name": "new"}}
 	fingerprint, err := idempotency.Fingerprint(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := actionmodel.ActionBusinessExecution{OperationID: "receipt", WorkspaceID: p.WorkspaceID, ObjectKey: "customer", RecordID: "customer-1", ActionKey: "customer.rename", IdempotencyKey: "call", ActorID: p.UserID, RequestFingerprint: fingerprint, Status: string(idempotency.StatusSucceeded), Result: map[string]any{"action_key": "customer.rename"}, ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)}
+	base := actionmodel.ActionBusinessExecution{OperationID: "receipt", TenantID: p.TenantID, ObjectKey: "customer", RecordID: "customer-1", ActionKey: "customer.rename", IdempotencyKey: "call", ActorID: p.UserID, RequestFingerprint: fingerprint, Status: string(idempotency.StatusSucceeded), Result: map[string]any{"action_key": "customer.rename"}, ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)}
 	for _, status := range []idempotency.Status{idempotency.StatusSucceeded, idempotency.StatusProcessing, idempotency.StatusFailedTerminal, idempotency.StatusFailedRetryable} {
 		receipt := base
 		receipt.Status = string(status)
@@ -47,14 +47,14 @@ func TestExecutionRuntimeReadReceiptRequiresOwnedExactUnexpiredScope(t *testing.
 			t.Fatal(got, found, err)
 		}
 	}
-	for _, field := range []string{"actor", "workspace", "object", "record", "action", "key", "fingerprint", "expired", "invalid-expiry"} {
+	for _, field := range []string{"actor", "tenant", "object", "record", "action", "key", "fingerprint", "expired", "invalid-expiry"} {
 		t.Run(field, func(t *testing.T) {
 			receipt := base
 			switch field {
 			case "actor":
 				receipt.ActorID = "other"
-			case "workspace":
-				receipt.WorkspaceID = "other"
+			case "tenant":
+				receipt.TenantID = "other"
 			case "object":
 				receipt.ObjectKey = "other"
 			case "record":

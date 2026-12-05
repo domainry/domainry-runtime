@@ -11,12 +11,12 @@ const (
 // not carry record data: clients must re-read durable state through the normal
 // authorized Runtime APIs after receiving it.
 type BusinessEvent struct {
-	ID          string    `json:"id"`
-	Type        string    `json:"type"`
-	WorkspaceID string    `json:"-"`
-	ObjectKey   string    `json:"object_key,omitempty"`
-	Reason      string    `json:"reason"`
-	OccurredAt  time.Time `json:"occurred_at"`
+	ID         string    `json:"id"`
+	Type       string    `json:"type"`
+	TenantID   string    `json:"-"`
+	ObjectKey  string    `json:"object_key,omitempty"`
+	Reason     string    `json:"reason"`
+	OccurredAt time.Time `json:"occurred_at"`
 }
 
 type Filter struct {

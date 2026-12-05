@@ -18,7 +18,7 @@ const workflowAgentEvidenceKey = "_runtime_agent_task_evidence"
 
 // Constructed only from an already-authorized Workflow Action invocation.
 type WorkflowActionAgentEvidenceScope struct {
-	WorkspaceID, ProcessID, CurrentNodeID, CurrentActionKey, ObjectKey, RecordID string
+	TenantID, ProcessID, CurrentNodeID, CurrentActionKey, ObjectKey, RecordID string
 }
 
 func workflowAgentEvidenceContinuationAllowed(graph *definitionmodel.WorkflowGraphSchema, sourceNodeID, targetNodeID, outcome string) bool {
@@ -64,7 +64,7 @@ func (s *WorkflowApplicationService) ReadActionAgentTaskEvidence(ctx context.Con
 	unavailable := func() (runtimeext.WorkflowAgentTaskEvidence, error) {
 		return runtimeext.WorkflowAgentTaskEvidence{}, apperror.New(apperror.KindUnavailable, runtimeext.WorkflowAgentTaskEvidenceUnavailableErrorCode, nil, nil)
 	}
-	for _, v := range []string{request.WorkflowKey, request.NodeID, request.TaskKey, request.TaskVersion, scope.WorkspaceID, scope.ProcessID, scope.CurrentNodeID, scope.CurrentActionKey, scope.ObjectKey, scope.RecordID} {
+	for _, v := range []string{request.WorkflowKey, request.NodeID, request.TaskKey, request.TaskVersion, scope.TenantID, scope.ProcessID, scope.CurrentNodeID, scope.CurrentActionKey, scope.ObjectKey, scope.RecordID} {
 		if strings.TrimSpace(v) == "" || len(v) > 255 {
 			return denied()
 		}
@@ -72,11 +72,11 @@ func (s *WorkflowApplicationService) ReadActionAgentTaskEvidence(ctx context.Con
 	if s == nil || s.processRepo == nil {
 		return unavailable()
 	}
-	process, found, err := s.processRepo.GetProcess(ctx, scope.WorkspaceID, scope.ProcessID)
+	process, found, err := s.processRepo.GetProcess(ctx, scope.TenantID, scope.ProcessID)
 	if err != nil {
 		return runtimeext.WorkflowAgentTaskEvidence{}, err
 	}
-	if !found || process.WorkspaceID != scope.WorkspaceID || process.WorkflowKey != request.WorkflowKey || process.ObjectKey != scope.ObjectKey || process.RecordID != scope.RecordID || process.Status == "cancelled" {
+	if !found || process.TenantID != scope.TenantID || process.WorkflowKey != request.WorkflowKey || process.ObjectKey != scope.ObjectKey || process.RecordID != scope.RecordID || process.Status == "cancelled" {
 		return denied()
 	}
 	current, found := workflowpolicy.WorkflowGraphNode(process.DefinitionSnapshot.Graph, scope.CurrentNodeID)
@@ -87,7 +87,7 @@ func (s *WorkflowApplicationService) ReadActionAgentTaskEvidence(ctx context.Con
 	if !found || source.Type != "agent_task" || source.Contract == nil || source.Contract.AgentTask == nil || source.Contract.AgentTask.TaskKey != request.TaskKey || source.Contract.AgentTask.TaskVersion != request.TaskVersion {
 		return denied()
 	}
-	nodes, err := s.processRepo.ListNodes(ctx, scope.WorkspaceID, scope.ProcessID)
+	nodes, err := s.processRepo.ListNodes(ctx, scope.TenantID, scope.ProcessID)
 	if err != nil {
 		return runtimeext.WorkflowAgentTaskEvidence{}, err
 	}
@@ -100,7 +100,7 @@ func (s *WorkflowApplicationService) ReadActionAgentTaskEvidence(ctx context.Con
 		if n.NodeID != request.NodeID {
 			continue
 		}
-		if n.WorkspaceID != scope.WorkspaceID || n.ProcessID != scope.ProcessID {
+		if n.TenantID != scope.TenantID || n.ProcessID != scope.ProcessID {
 			return denied()
 		}
 		if selected == nil || n.Iteration > selected.Iteration {

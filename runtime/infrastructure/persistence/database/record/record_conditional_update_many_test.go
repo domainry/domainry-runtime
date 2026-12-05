@@ -37,7 +37,7 @@ func TestConditionalUpdateManyUsesOneLockedSelectAndOneUpdate(t *testing.T) {
 		{Field: "clock_out", Operator: "is_null"},
 	}}
 	ctx := WithActionExecutionTransaction(t.Context(), store.database())
-	page, err := store.ListRecords(ctx, "workspace-a", object, recordmodel.RecordListQuery{
+	page, err := store.ListRecords(ctx, "tenant-a", object, recordmodel.RecordListQuery{
 		Page: 1, PageSize: 2, SkipTotal: true, FilterExpression: filter,
 		Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}}, LockIntent: recordmodel.RecordQueryLockForUpdate,
 		AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: "store-a",
@@ -52,7 +52,7 @@ func TestConditionalUpdateManyUsesOneLockedSelectAndOneUpdate(t *testing.T) {
 		SetExpectedAffected: 2, SetOwnerOrganizationScope: "store-a",
 		SetExactCoverageField: "staff_id", SetExactCoverageValues: []any{"staff-1", "staff-2"},
 	}
-	if err := store.ApplyRecordMutationTx(ctx, store.database(), "workspace-a", commit); err != nil {
+	if err := store.ApplyRecordMutationTx(ctx, store.database(), "tenant-a", commit); err != nil {
 		t.Fatal(err)
 	}
 	if len(state.queryStatements) != 1 || len(state.execStatements) != 1 {
@@ -75,7 +75,7 @@ func TestConditionalUpdateManyAffectedMismatchFailsClosed(t *testing.T) {
 		SetRecordIDs: []string{"shift-1", "shift-2"}, SetFilterExpression: filter, SetExpectedAffected: 2,
 		SetExactCoverageField: "id", SetExactCoverageValues: []any{"shift-1", "shift-2"},
 	}
-	err := store.ApplyRecordMutationTx(t.Context(), store.database(), "workspace-a", commit)
+	err := store.ApplyRecordMutationTx(t.Context(), store.database(), "tenant-a", commit)
 	var conflict *mutation.PolicyConflictError
 	if !errors.As(err, &conflict) || conflict.Code != "backend.action.conditional_update_many_affected_mismatch" {
 		t.Fatalf("affected mismatch error=%v", err)
@@ -96,7 +96,7 @@ func TestConditionalUpdateManyPersistenceRejectsNonDistinctExactCoverageWithoutW
 		SetRecordIDs: []string{"shift-1", "shift-2"}, SetFilterExpression: filter, SetExpectedAffected: 2,
 		SetExactCoverageField: "staff_id", SetExactCoverageValues: []any{"staff-1", "staff-1"},
 	}
-	if err := store.ApplyRecordMutationTx(t.Context(), store.database(), "workspace-a", commit); err == nil || !strings.Contains(err.Error(), "not distinct") {
+	if err := store.ApplyRecordMutationTx(t.Context(), store.database(), "tenant-a", commit); err == nil || !strings.Contains(err.Error(), "not distinct") {
 		t.Fatalf("non-distinct coverage error=%v", err)
 	}
 	if len(state.execStatements) != 0 {
@@ -112,7 +112,7 @@ func TestConditionalUpdateManyAffectedMismatchRollsBackTransaction(t *testing.T)
 	createTestRecordTable(t, runtimeStore, "shift", ormschema.Column("status", ormschema.Text()))
 	store := NewRecordStore(runtimeStore)
 	object := definitionmodel.ObjectSchema{Key: "shift", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
-	if err := store.InsertRecord(t.Context(), "workspace-a", object, recordmodel.Record{RecordID: "shift-1", CreatedAt: "2026-09-06T22:00:00Z", UpdatedAt: "2026-09-06T22:00:00Z", Data: map[string]any{"status": "working"}}); err != nil {
+	if err := store.InsertRecord(t.Context(), "tenant-a", object, recordmodel.Record{RecordID: "shift-1", CreatedAt: "2026-09-06T22:00:00Z", UpdatedAt: "2026-09-06T22:00:00Z", Data: map[string]any{"status": "working"}}); err != nil {
 		t.Fatal(err)
 	}
 	filter := &recordmodel.RecordFilterExpression{Field: "status", Operator: "eq", Value: "working"}
@@ -122,12 +122,12 @@ func TestConditionalUpdateManyAffectedMismatchRollsBackTransaction(t *testing.T)
 		SetRecordIDs: []string{"shift-1", "missing-shift"}, SetFilterExpression: filter, SetExpectedAffected: 2,
 		SetExactCoverageField: "id", SetExactCoverageValues: []any{"shift-1", "missing-shift"},
 	}
-	err := store.CommitRecordMutationBatch(t.Context(), "workspace-a", []transactionmodel.RecordMutationCommit{commit})
+	err := store.CommitRecordMutationBatch(t.Context(), "tenant-a", []transactionmodel.RecordMutationCommit{commit})
 	var conflict *mutation.PolicyConflictError
 	if !errors.As(err, &conflict) || conflict.Code != "backend.action.conditional_update_many_affected_mismatch" {
 		t.Fatalf("affected mismatch error=%v", err)
 	}
-	record, found, err := store.GetRecord(t.Context(), "workspace-a", object, "shift-1")
+	record, found, err := store.GetRecord(t.Context(), "tenant-a", object, "shift-1")
 	if err != nil || !found || record.Data["status"] != "working" || record.UpdatedAt != "2026-09-06T22:00:00Z" {
 		t.Fatalf("rolled-back record=%+v found=%v error=%v", record, found, err)
 	}

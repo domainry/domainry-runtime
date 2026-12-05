@@ -315,7 +315,7 @@ func (s *RecordImportApplicationService) appendPreviewRow(ctx context.Context, o
 		} else {
 			seenImportKeys[identityKey] = row.Row
 		}
-		exists, err := s.dependencies.Repository.UniqueExists(ctx, principal.WorkspaceID, object.Key, field.Key, "", value)
+		exists, err := s.dependencies.Repository.UniqueExists(ctx, principal.TenantID, object.Key, field.Key, "", value)
 		if err != nil {
 			return recordImportInternalError("check duplicate field", err)
 		}

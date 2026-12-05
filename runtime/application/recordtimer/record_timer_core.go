@@ -24,24 +24,24 @@ type RecordTimerBusinessCalendarCatalog = recordtimerpolicy.BusinessCalendarCata
 
 var NewRecordTimerBusinessCalendarCatalog = recordtimerpolicy.NewBusinessCalendarCatalog
 
-func (s *RecordTimerApplicationService) BuildRecordTimerMutationFromSource(ctx context.Context, workspaceID string, request RecordTimerSchedule, source recordmodel.Record, calendar RecordTimerBusinessCalendar, now time.Time) (transactionmodel.RecordMutationCommit, error) {
+func (s *RecordTimerApplicationService) BuildRecordTimerMutationFromSource(ctx context.Context, tenantID string, request RecordTimerSchedule, source recordmodel.Record, calendar RecordTimerBusinessCalendar, now time.Time) (transactionmodel.RecordMutationCommit, error) {
 	resolved, err := recordtimerpolicy.ResolveSchedule(ctx, request, source, calendar)
 	if err != nil {
 		return transactionmodel.RecordMutationCommit{}, err
 	}
-	return s.BuildRecordTimerMutation(ctx, workspaceID, resolved, now)
+	return s.BuildRecordTimerMutation(ctx, tenantID, resolved, now)
 }
 
-func (s *RecordTimerApplicationService) Schedule(ctx context.Context, workspaceID string, request RecordTimerSchedule, source recordmodel.Record, calendar RecordTimerBusinessCalendar, now time.Time, scope principalmodel.SystemScope) (recordmodel.Record, error) {
+func (s *RecordTimerApplicationService) Schedule(ctx context.Context, tenantID string, request RecordTimerSchedule, source recordmodel.Record, calendar RecordTimerBusinessCalendar, now time.Time, scope principalmodel.SystemScope) (recordmodel.Record, error) {
 	if _, err := principalmodel.NewSystemCommandScope(scope); err != nil {
 		return recordmodel.Record{}, recordTimerError(apperror.KindForbidden, "backend.system_scope_required", err)
 	}
-	commit, err := s.BuildRecordTimerMutationFromSource(ctx, workspaceID, request, source, calendar, now)
+	commit, err := s.BuildRecordTimerMutationFromSource(ctx, tenantID, request, source, calendar, now)
 	if err != nil {
 		return recordmodel.Record{}, err
 	}
-	if err := s.repository.CommitRecordMutationBatch(ctx, workspaceID, []transactionmodel.RecordMutationCommit{commit}); err != nil {
-		if existing, found, getErr := s.repository.GetRecord(ctx, workspaceID, commit.Object, commit.Record.RecordID); getErr == nil && found {
+	if err := s.repository.CommitRecordMutationBatch(ctx, tenantID, []transactionmodel.RecordMutationCommit{commit}); err != nil {
+		if existing, found, getErr := s.repository.GetRecord(ctx, tenantID, commit.Object, commit.Record.RecordID); getErr == nil && found {
 			return existing, nil
 		}
 		return recordmodel.Record{}, err
@@ -51,7 +51,7 @@ func (s *RecordTimerApplicationService) Schedule(ctx context.Context, workspaceI
 
 // BuildRecordTimerMutation returns the canonical record commit that callers
 // append to the same mutation batch as the source business record.
-func (s *RecordTimerApplicationService) BuildRecordTimerMutation(ctx context.Context, workspaceID string, request RecordTimerSchedule, now time.Time) (transactionmodel.RecordMutationCommit, error) {
+func (s *RecordTimerApplicationService) BuildRecordTimerMutation(ctx context.Context, tenantID string, request RecordTimerSchedule, now time.Time) (transactionmodel.RecordMutationCommit, error) {
 	if err := ctx.Err(); err != nil {
 		return transactionmodel.RecordMutationCommit{}, err
 	}
@@ -67,7 +67,7 @@ func (s *RecordTimerApplicationService) BuildRecordTimerMutation(ctx context.Con
 		now = s.worker.Clock.Now()
 	}
 	stamp := now.UTC().Format(time.RFC3339Nano)
-	timerID, err := recordTimerID(workspaceID, request)
+	timerID, err := recordTimerID(tenantID, request)
 	if err != nil {
 		return transactionmodel.RecordMutationCommit{}, recordTimerInternalError("derive record timer identity", err)
 	}
@@ -114,20 +114,20 @@ func (s *RecordTimerApplicationService) BuildRecordTimerTerminalMutation(ctx con
 	return transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: timer, Conditions: map[string]any{"status": previousStatus, "fencing_token": recordTimerInt(timer.Data["fencing_token"], 0)}}, nil
 }
 
-func (s *RecordTimerApplicationService) BuildRecordTimerSupersedeMutations(ctx context.Context, workspaceID string, current recordmodel.Record, replacement RecordTimerSchedule, now time.Time) ([]transactionmodel.RecordMutationCommit, error) {
+func (s *RecordTimerApplicationService) BuildRecordTimerSupersedeMutations(ctx context.Context, tenantID string, current recordmodel.Record, replacement RecordTimerSchedule, now time.Time) ([]transactionmodel.RecordMutationCommit, error) {
 	terminal, err := s.BuildRecordTimerTerminalMutation(ctx, current, "superseded", now)
 	if err != nil {
 		return nil, err
 	}
 	replacement.SupersedesTimerID = current.RecordID
-	created, err := s.BuildRecordTimerMutation(ctx, workspaceID, replacement, now)
+	created, err := s.BuildRecordTimerMutation(ctx, tenantID, replacement, now)
 	if err != nil {
 		return nil, err
 	}
 	return []transactionmodel.RecordMutationCommit{terminal, created}, nil
 }
 
-func (s *RecordTimerApplicationService) CancelRecordTimers(ctx context.Context, workspaceID, objectKey, recordID, purpose string, now time.Time, scope principalmodel.SystemScope) (int, error) {
+func (s *RecordTimerApplicationService) CancelRecordTimers(ctx context.Context, tenantID, objectKey, recordID, purpose string, now time.Time, scope principalmodel.SystemScope) (int, error) {
 	if _, err := principalmodel.NewSystemCommandScope(scope); err != nil {
 		return 0, recordTimerError(apperror.KindForbidden, "backend.system_scope_required", err)
 	}
@@ -141,7 +141,7 @@ func (s *RecordTimerApplicationService) CancelRecordTimers(ctx context.Context, 
 	}
 	cancelled := 0
 	for {
-		page, listErr := s.repository.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 500, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters, Sort: []recordmodel.RecordSortRule{{Field: "due_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}}})
+		page, listErr := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 500, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters, Sort: []recordmodel.RecordSortRule{{Field: "due_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}}})
 		if listErr != nil {
 			return cancelled, recordTimerInternalError("list record timers to cancel", listErr)
 		}
@@ -156,7 +156,7 @@ func (s *RecordTimerApplicationService) CancelRecordTimers(ctx context.Context, 
 			}
 			commits = append(commits, commit)
 		}
-		if err := s.repository.CommitRecordMutationBatch(ctx, workspaceID, commits); err != nil {
+		if err := s.repository.CommitRecordMutationBatch(ctx, tenantID, commits); err != nil {
 			return cancelled, err
 		}
 		cancelled += len(commits)
@@ -191,6 +191,6 @@ func cloneRecordTimer(record recordmodel.Record) recordmodel.Record {
 	return record
 }
 
-func recordTimerID(workspaceID string, request RecordTimerSchedule) (string, error) {
-	return entityid.Derive("timer", "runtime.record-timer", workspaceID, request.TimerKey, request.ObjectKey, request.RecordID, request.Purpose)
+func recordTimerID(tenantID string, request RecordTimerSchedule) (string, error) {
+	return entityid.Derive("timer", "runtime.record-timer", tenantID, request.TimerKey, request.ObjectKey, request.RecordID, request.Purpose)
 }

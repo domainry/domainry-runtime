@@ -64,15 +64,15 @@ func (s *RecordSubjectLifecycleApplicationService) BindSubjectUploads(resolve fu
 
 func (s *RecordSubjectLifecycleApplicationService) Owner(context.Context) string { return "record" }
 
-func (s *RecordSubjectLifecycleApplicationService) ResolveSubject(_ context.Context, workspaceID, subjectType, subjectID string) (string, error) {
-	if strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(subjectType) == "" || strings.TrimSpace(subjectID) == "" {
-		return "", fmt.Errorf("record subject workspace, type, and identity are required")
+func (s *RecordSubjectLifecycleApplicationService) ResolveSubject(_ context.Context, tenantID, subjectType, subjectID string) (string, error) {
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(subjectType) == "" || strings.TrimSpace(subjectID) == "" {
+		return "", fmt.Errorf("record subject tenant, type, and identity are required")
 	}
 	return strings.TrimSpace(subjectID), nil
 }
 
-func (s *RecordSubjectLifecycleApplicationService) PreviewSubject(ctx context.Context, workspaceID, resolvedIdentity string) (json.RawMessage, error) {
-	matches, err := s.subjectRecords(ctx, workspaceID, resolvedIdentity)
+func (s *RecordSubjectLifecycleApplicationService) PreviewSubject(ctx context.Context, tenantID, resolvedIdentity string) (json.RawMessage, error) {
+	matches, err := s.subjectRecords(ctx, tenantID, resolvedIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -96,13 +96,13 @@ func (s *RecordSubjectLifecycleApplicationService) PreviewSubject(ctx context.Co
 		}
 	}
 	if s.subjectUploads != nil {
-		refs, err := s.subjectUploads(ctx, workspaceID, resolvedIdentity)
+		refs, err := s.subjectUploads(ctx, tenantID, resolvedIdentity)
 		if err != nil {
 			return nil, err
 		}
 		for _, ref := range refs {
-			if ref.WorkspaceID != workspaceID {
-				return nil, fmt.Errorf("upload subject workspace mismatch")
+			if ref.TenantID != tenantID {
+				return nil, fmt.Errorf("upload subject tenant mismatch")
 			}
 			fileReferences[ref.Reference] = true
 		}
@@ -110,8 +110,8 @@ func (s *RecordSubjectLifecycleApplicationService) PreviewSubject(ctx context.Co
 	return json.Marshal(map[string]any{"objects": objectCounts, "files": len(fileReferences)})
 }
 
-func (s *RecordSubjectLifecycleApplicationService) ExportSubject(ctx context.Context, workspaceID, resolvedIdentity string) (json.RawMessage, error) {
-	matches, err := s.subjectRecords(ctx, workspaceID, resolvedIdentity)
+func (s *RecordSubjectLifecycleApplicationService) ExportSubject(ctx context.Context, tenantID, resolvedIdentity string) (json.RawMessage, error) {
+	matches, err := s.subjectRecords(ctx, tenantID, resolvedIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -122,14 +122,14 @@ func (s *RecordSubjectLifecycleApplicationService) ExportSubject(ctx context.Con
 			continue
 		}
 		export.Objects = append(export.Objects, recordSubjectObjectExport{ObjectKey: object.Key, Records: records})
-		files, fileErr := s.exportRecordFiles(ctx, workspaceID, object, records)
+		files, fileErr := s.exportRecordFiles(ctx, tenantID, object, records)
 		if fileErr != nil {
 			return nil, fileErr
 		}
 		export.Files = append(export.Files, files...)
 	}
 	if s.subjectUploads != nil {
-		refs, err := s.subjectUploads(ctx, workspaceID, resolvedIdentity)
+		refs, err := s.subjectUploads(ctx, tenantID, resolvedIdentity)
 		if err != nil {
 			return nil, err
 		}
@@ -138,8 +138,8 @@ func (s *RecordSubjectLifecycleApplicationService) ExportSubject(ctx context.Con
 			seen[evidence.Reference] = true
 		}
 		for _, ref := range refs {
-			if ref.WorkspaceID != workspaceID {
-				return nil, fmt.Errorf("upload subject workspace mismatch")
+			if ref.TenantID != tenantID {
+				return nil, fmt.Errorf("upload subject tenant mismatch")
 			}
 			if seen[ref.Reference] {
 				continue
@@ -161,8 +161,8 @@ func (s *RecordSubjectLifecycleApplicationService) ExportSubject(ctx context.Con
 	return json.Marshal(export)
 }
 
-func (s *RecordSubjectLifecycleApplicationService) ExportSubjectForRequest(ctx context.Context, _ string, workspaceID, resolvedIdentity string) (json.RawMessage, error) {
-	return s.ExportSubject(ctx, workspaceID, resolvedIdentity)
+func (s *RecordSubjectLifecycleApplicationService) ExportSubjectForRequest(ctx context.Context, _ string, tenantID, resolvedIdentity string) (json.RawMessage, error) {
+	return s.ExportSubject(ctx, tenantID, resolvedIdentity)
 }
 
 // Record erasure must run through Lifecycle, which durably saves the plan
@@ -174,7 +174,7 @@ func (s *RecordSubjectLifecycleApplicationService) EraseSubjectForRequest(contex
 	return nil, fmt.Errorf("record subject erasure requires a persisted Lifecycle plan")
 }
 
-func (s *RecordSubjectLifecycleApplicationService) subjectRecords(ctx context.Context, workspaceID, resolvedIdentity string) (map[string][]recordmodel.Record, error) {
+func (s *RecordSubjectLifecycleApplicationService) subjectRecords(ctx context.Context, tenantID, resolvedIdentity string) (map[string][]recordmodel.Record, error) {
 	result := map[string][]recordmodel.Record{}
 	if s == nil || s.repository == nil {
 		return result, fmt.Errorf("record subject repository unavailable")
@@ -193,7 +193,7 @@ func (s *RecordSubjectLifecycleApplicationService) subjectRecords(ctx context.Co
 		visited[key] = true
 		afterID := ""
 		for {
-			page, err := s.repository.ListRecords(ctx, workspaceID, object, recordmodel.RecordListQuery{Page: 1, PageSize: recordSubjectPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, AfterID: afterID, Filters: map[string]any{fieldKey: subjectValue}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
+			page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: recordSubjectPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, AfterID: afterID, Filters: map[string]any{fieldKey: subjectValue}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
 			if err != nil {
 				return err
 			}
@@ -288,7 +288,7 @@ func appendUniqueRecordSubjectField(fields []string, candidate string) []string 
 	return append(fields, candidate)
 }
 
-func (s *RecordSubjectLifecycleApplicationService) exportRecordFiles(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, records []recordmodel.Record) ([]lifecyclecontract.SubjectFileEvidence, error) {
+func (s *RecordSubjectLifecycleApplicationService) exportRecordFiles(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, records []recordmodel.Record) ([]lifecyclecontract.SubjectFileEvidence, error) {
 	result := []lifecyclecontract.SubjectFileEvidence{}
 	for _, field := range object.Fields {
 		if !recordpolicy.RecordSubjectFileField(field) {
@@ -299,7 +299,7 @@ func (s *RecordSubjectLifecycleApplicationService) exportRecordFiles(ctx context
 		}
 		for _, record := range records {
 			for _, value := range recordSubjectFileValues(field, record.Data[field.Key]) {
-				evidence, err := s.files.ExportSubjectFile(ctx, lifecyclecontract.SubjectFileReference{WorkspaceID: workspaceID, ObjectKey: object.Key, RecordID: record.RecordID, FieldKey: field.Key, Reference: value})
+				evidence, err := s.files.ExportSubjectFile(ctx, lifecyclecontract.SubjectFileReference{TenantID: tenantID, ObjectKey: object.Key, RecordID: record.RecordID, FieldKey: field.Key, Reference: value})
 				if err != nil {
 					return nil, err
 				}
@@ -326,8 +326,8 @@ func recordSubjectFileNotFound(err error) bool {
 	return errors.Is(err, lifecyclecontract.ErrArtifactContentNotFound) || errors.Is(err, os.ErrNotExist)
 }
 
-func recordSubjectAnonymousValue(workspaceID, identity, objectKey, recordID string, field definitionmodel.FieldSchema) string {
-	digest := sha256.Sum256([]byte(strings.Join([]string{workspaceID, identity, objectKey, recordID, field.Key}, "\x00")))
+func recordSubjectAnonymousValue(tenantID, identity, objectKey, recordID string, field definitionmodel.FieldSchema) string {
+	digest := sha256.Sum256([]byte(strings.Join([]string{tenantID, identity, objectKey, recordID, field.Key}, "\x00")))
 	token := hex.EncodeToString(digest[:12])
 	if strings.EqualFold(strings.TrimSpace(field.Type), "email") {
 		return "erased+" + token + "@invalid.local"

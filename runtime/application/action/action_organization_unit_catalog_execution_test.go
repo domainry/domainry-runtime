@@ -14,7 +14,7 @@ func TestOrganizationUnitCatalogResolvesAndIssuesExactAuthorizedNode(t *testing.
 		OrganizationUnitID: "store-north", Code: "north", Name: "North", NodeType: organizationunit.NodeType("store"),
 		Status: "active", ParentOrganizationID: "region-east", SortOrder: 1, Version: 4,
 	}}
-	execution := workspaceAggregateTestExecution(workspaceAggregatePrincipal("sale.aggregate"), nil, nil, new([]WorkspaceAggregateAudit))
+	execution := tenantAggregateTestExecution(tenantAggregatePrincipal("sale.aggregate"), nil, nil, new([]TenantAggregateAudit))
 	execution.unitOfWork = newActionTestUnitOfWork()
 	execution.organizationUnitCatalogGrant = &runtimeext.OrganizationUnitCatalogCapability{NodeType: runtimeext.OrganizationUnitNodeType("store"), MaxPageSize: 25}
 	execution.requestIdentity = identitysdk.RequestIdentity{AccessToken: "trusted-access-token"}
@@ -38,7 +38,7 @@ func TestOrganizationUnitCatalogListsOnlyGrantedNodeType(t *testing.T) {
 		OrganizationUnitID: "region-east", Code: "east", Name: "East", NodeType: organizationunit.NodeType("region"),
 		Status: "active", ParentOrganizationID: "company", Version: 1,
 	}}}}
-	execution := workspaceAggregateTestExecution(workspaceAggregatePrincipal("sale.aggregate"), nil, nil, new([]WorkspaceAggregateAudit))
+	execution := tenantAggregateTestExecution(tenantAggregatePrincipal("sale.aggregate"), nil, nil, new([]TenantAggregateAudit))
 	execution.unitOfWork = newActionTestUnitOfWork()
 	execution.organizationUnitCatalogGrant = &runtimeext.OrganizationUnitCatalogCapability{NodeType: runtimeext.OrganizationUnitNodeType("region"), MaxPageSize: 10}
 	execution.requestIdentity = identitysdk.RequestIdentity{AccessToken: "trusted-access-token"}

@@ -34,7 +34,7 @@ func scanAutomationRuleExecution(scanner interface{ Scan(...any) error }) (autom
 	var execution automationmodel.AutomationRuleExecution
 	var candidateJSON, traceJSON string
 	var createdAt, updatedAt int64
-	if err := scanner.Scan(&execution.ID, &execution.RunID, &execution.IdempotencyKey, &execution.WorkspaceID, &execution.RuleKey, &execution.ObjectKey, &execution.RecordID, &execution.Phase, &execution.Operation, &execution.Status, &execution.ActorID, &execution.RoleKey, &execution.RequestID, &execution.EventID, &execution.DurationMS, &execution.ErrorCode, &candidateJSON, &traceJSON, &createdAt, &updatedAt); err != nil {
+	if err := scanner.Scan(&execution.ID, &execution.RunID, &execution.IdempotencyKey, &execution.TenantID, &execution.RuleKey, &execution.ObjectKey, &execution.RecordID, &execution.Phase, &execution.Operation, &execution.Status, &execution.ActorID, &execution.RoleKey, &execution.RequestID, &execution.EventID, &execution.DurationMS, &execution.ErrorCode, &candidateJSON, &traceJSON, &createdAt, &updatedAt); err != nil {
 		if err == sql.ErrNoRows {
 			return automationmodel.AutomationRuleExecution{}, err
 		}
@@ -50,13 +50,13 @@ func scanAutomationRuleExecution(scanner interface{ Scan(...any) error }) (autom
 	return execution, nil
 }
 
-func (r AutomationExecutionStore) InsertExecution(ctx context.Context, workspaceID string, value automationmodel.AutomationRuleExecution) (automationmodel.AutomationRuleExecution, error) {
+func (r AutomationExecutionStore) InsertExecution(ctx context.Context, tenantID string, value automationmodel.AutomationRuleExecution) (automationmodel.AutomationRuleExecution, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
-	workspaceID, err := automationExecutionWorkspaceID(workspaceID, value.WorkspaceID)
+	tenantID, err := automationExecutionTenantID(tenantID, value.TenantID)
 	if err != nil {
 		return automationmodel.AutomationRuleExecution{}, err
 	}
-	value.WorkspaceID = workspaceID
+	value.TenantID = tenantID
 	if strings.TrimSpace(value.RunID) == "" {
 		value.RunID, err = entityid.New("autorun")
 		if err != nil {
@@ -87,7 +87,7 @@ func (r AutomationExecutionStore) InsertExecution(ctx context.Context, workspace
 	// dialect-specific implicit default for the instruction result column.
 	columns := []string{"run_id", "run_kind", "idempotency_key", "rule_key", "object_key", "record_id", "phase", "operation", "status", "actor_id", "role_key", "request_id", "event_id", "duration_ms", "error_code", "candidate_json", "trace_json", "result_json", "created_at", "updated_at"}
 	values := []any{value.RunID, automationRuleRunKind, value.IdempotencyKey, value.RuleKey, value.ObjectKey, value.RecordID, value.Phase, value.Operation, value.Status, value.ActorID, value.RoleKey, value.RequestID, value.EventID, value.DurationMS, value.ErrorCode, string(candidateJSON), string(traceJSON), "{}", timevalue.Millis(value.CreatedAt), timevalue.Millis(value.UpdatedAt)}
-	builder, buildErr := r.store.SubjectEvidenceInsertBuilder(workspaceID, automationRunsTable, columns, values)
+	builder, buildErr := r.store.SubjectEvidenceInsertBuilder(tenantID, automationRunsTable, columns, values)
 	if buildErr != nil {
 		return automationmodel.AutomationRuleExecution{}, buildErr
 	}
@@ -104,7 +104,7 @@ func (r AutomationExecutionStore) InsertExecution(ctx context.Context, workspace
 	} else if affected != 1 {
 		return automationmodel.AutomationRuleExecution{}, fmt.Errorf("runtime.subject_erased")
 	}
-	lookup, lookupArgs, buildErr := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, automationRunsTable, workspaceID).
+	lookup, lookupArgs, buildErr := query.NewTenantSelectBuilder(r.store.SQLRenderer, automationRunsTable, tenantID).
 		Columns("id").Where(query.And(query.Equal("run_kind", automationRuleRunKind), query.Equal("run_id", value.RunID))).Limit(1).Build()
 	if buildErr != nil {
 		return automationmodel.AutomationRuleExecution{}, fmt.Errorf("build automation rule physical identity lookup: %w", buildErr)
@@ -127,8 +127,8 @@ func (r AutomationExecutionStore) executor(ctx context.Context) automationExecut
 	return r.db
 }
 
-func (r AutomationExecutionStore) ListExecutions(ctx context.Context, workspaceID string, filter automationmodel.AutomationExecutionFilter) ([]automationmodel.AutomationRuleExecution, error) {
-	workspaceID, err := automationWorkspaceID(workspaceID)
+func (r AutomationExecutionStore) ListExecutions(ctx context.Context, tenantID string, filter automationmodel.AutomationExecutionFilter) ([]automationmodel.AutomationRuleExecution, error) {
+	tenantID, err := automationTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +157,8 @@ func (r AutomationExecutionStore) ListExecutions(ctx context.Context, workspaceI
 		limit = 100
 	}
 	predicates = append(predicates, query.Equal("run_kind", automationRuleRunKind))
-	builder := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, automationRunsTable, workspaceID).
-		Columns("id", "run_id", "idempotency_key", "workspace_id", "rule_key", "object_key", "record_id", "phase", "operation", "status", "actor_id", "role_key", "request_id", "event_id", "duration_ms", "error_code", "candidate_json", "trace_json", "created_at", "updated_at").
+	builder := query.NewTenantSelectBuilder(r.store.SQLRenderer, automationRunsTable, tenantID).
+		Columns("id", "run_id", "idempotency_key", "tenant_id", "rule_key", "object_key", "record_id", "phase", "operation", "status", "actor_id", "role_key", "request_id", "event_id", "duration_ms", "error_code", "candidate_json", "trace_json", "created_at", "updated_at").
 		OrderBy(query.Descending("created_at"), query.Descending("id")).Limit(limit)
 	if len(predicates) > 0 {
 		builder.Where(query.And(predicates...))

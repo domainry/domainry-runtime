@@ -20,7 +20,7 @@ func TestFileDownloadTicketBindsCallerFileRecordAndExpiry(t *testing.T) {
 		FileVerificationRequest: runtimeext.FileVerificationRequest{FileID: "opaque-file", ContentSHA256: strings.Repeat("a", 64), ScanReceipt: "receipt"},
 		Binding:                 runtimeext.FileRecordBinding{ObjectKey: "document_file_version", RecordID: "version-1", FileIDField: "runtime_file_id"},
 	}
-	ticket, err := service.Issue(t.Context(), "workspace-a", "user-a", "auth-7", request)
+	ticket, err := service.Issue(t.Context(), "tenant-a", "user-a", "auth-7", request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,24 +29,24 @@ func TestFileDownloadTicketBindsCallerFileRecordAndExpiry(t *testing.T) {
 	}
 	token := strings.TrimPrefix(ticket.ProtectedDownload, "/uploads/opaque-file?download_ticket=")
 	signedClaims, err := service.Authenticate(t.Context(), token, "opaque-file")
-	if err != nil || signedClaims.WorkspaceID != "workspace-a" || signedClaims.UserID != "user-a" || signedClaims.AuthorizationRevision != "auth-7" {
+	if err != nil || signedClaims.TenantID != "tenant-a" || signedClaims.UserID != "user-a" || signedClaims.AuthorizationRevision != "auth-7" {
 		t.Fatalf("standalone signed claims=%+v err=%v", signedClaims, err)
 	}
-	claims, err := service.Authorize(t.Context(), token, "workspace-a", "user-a", "auth-7", "opaque-file")
+	claims, err := service.Authorize(t.Context(), token, "tenant-a", "user-a", "auth-7", "opaque-file")
 	if err != nil || claims.ObjectKey != request.Binding.ObjectKey || claims.RecordID != request.Binding.RecordID || claims.FieldKey != request.Binding.FileIDField {
 		t.Fatalf("claims=%+v err=%v", claims, err)
 	}
-	for _, test := range []struct{ workspace, user, revision, file string }{
-		{"workspace-b", "user-a", "auth-7", "opaque-file"},
-		{"workspace-a", "user-b", "auth-7", "opaque-file"},
-		{"workspace-a", "user-a", "auth-8", "opaque-file"},
-		{"workspace-a", "user-a", "auth-7", "other-file"},
+	for _, test := range []struct{ tenant, user, revision, file string }{
+		{"tenant-b", "user-a", "auth-7", "opaque-file"},
+		{"tenant-a", "user-b", "auth-7", "opaque-file"},
+		{"tenant-a", "user-a", "auth-8", "opaque-file"},
+		{"tenant-a", "user-a", "auth-7", "other-file"},
 	} {
-		if _, err := service.Authorize(t.Context(), token, test.workspace, test.user, test.revision, test.file); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
+		if _, err := service.Authorize(t.Context(), token, test.tenant, test.user, test.revision, test.file); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
 			t.Fatalf("unexpected authorization result for %+v: %v", test, err)
 		}
 	}
-	if _, err := service.Authorize(t.Context(), token+"x", "workspace-a", "user-a", "auth-7", "opaque-file"); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
+	if _, err := service.Authorize(t.Context(), token+"x", "tenant-a", "user-a", "auth-7", "opaque-file"); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
 		t.Fatalf("tampered ticket err=%v", err)
 	}
 	if _, err := service.Authenticate(t.Context(), token+"x", "opaque-file"); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
@@ -56,7 +56,7 @@ func TestFileDownloadTicketBindsCallerFileRecordAndExpiry(t *testing.T) {
 		t.Fatalf("standalone cross-file ticket err=%v", err)
 	}
 	now = ticket.ExpiresAt
-	if _, err := service.Authorize(t.Context(), token, "workspace-a", "user-a", "auth-7", "opaque-file"); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
+	if _, err := service.Authorize(t.Context(), token, "tenant-a", "user-a", "auth-7", "opaque-file"); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {
 		t.Fatalf("expired ticket err=%v", err)
 	}
 	if _, err := service.Authenticate(t.Context(), token, "opaque-file"); apperror.CodeOf(err) != "backend.upload.download_ticket_invalid" {

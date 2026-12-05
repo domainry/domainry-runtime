@@ -165,7 +165,7 @@ func Attach(principal principalmodel.Principal, spec Bundle) principalmodel.Prin
 		AuthorizationRevision: "test-authorization",
 		ExpiresAt:             time.Now().Add(time.Hour),
 		Subject: identitysdk.Subject{
-			WorkspaceID:           identitysdk.WorkspaceID(valueOrDefault(principal.WorkspaceID, "test-workspace")),
+			TenantID:              identitysdk.TenantID(valueOrDefault(principal.TenantID, "test-tenant")),
 			SubjectID:             identitysdk.SubjectID(valueOrDefault(principal.UserID, "test-subject")),
 			OrgID:                 principal.OrgID,
 			OrgScopeIDs:           append([]string(nil), principal.OrgScopeIDs...),

@@ -71,50 +71,50 @@ func incomingRequest(content string) runtimeext.UploadedFileRequest {
 
 func TestIncomingUploadRequiresRealScanBeforeRecordBinding(t *testing.T) {
 	service, store, processor, owner, policy := incomingFixture(t)
-	upload, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, incomingRequest("customer log"), policy)
+	upload, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, incomingRequest("customer log"), policy)
 	if err != nil || upload.Status != lifecyclecontract.FileScanPending || upload.ScanReceipt != "" || store.registerCalls != 1 {
 		t.Fatalf("upload fabricated a verdict: %+v %v", upload, err)
 	}
 	if err := entityid.Validate("art", upload.FileID); err != nil {
 		t.Fatalf("upload returned non-canonical Artifact ID %q: %v", upload.FileID, err)
 	}
-	if _, err := service.VerifyClean(t.Context(), owner.WorkspaceID, runtimeext.FileVerificationRequest{FileID: upload.FileID, ContentSHA256: upload.ContentSHA256}); err == nil {
+	if _, err := service.VerifyClean(t.Context(), owner.TenantID, runtimeext.FileVerificationRequest{FileID: upload.FileID, ContentSHA256: upload.ContentSHA256}); err == nil {
 		t.Fatal("pending bytes were accepted as clean")
 	}
 	if count, err := processor.ProcessPending(t.Context(), 10); err != nil || count != 1 {
 		t.Fatalf("scan count=%d err=%v", count, err)
 	}
 	inspection := runtimeext.UploadedFileInspection{FileID: upload.FileID, ObjectKey: "asset", FieldKey: "attachment"}
-	clean, err := service.InspectUploaded(t.Context(), owner.WorkspaceID, owner, inspection)
+	clean, err := service.InspectUploaded(t.Context(), owner.TenantID, owner, inspection)
 	if err != nil || clean.Status != lifecyclecontract.FileScanClean || clean.ScanReceipt == "" || clean.Provider != builtinFileScannerProvider {
 		t.Fatalf("scan evidence missing %+v %v", clean, err)
 	}
 	reference := recordmodel.RecordFileReference{FileID: clean.FileID, Filename: clean.Filename, ContentType: clean.ContentType, Size: clean.Size, ContentSHA256: clean.ContentSHA256, ScanReceipt: clean.ScanReceipt}
-	if err := service.VerifyRecordReference(t.Context(), owner.WorkspaceID, owner, "asset", "attachment", reference, true); err != nil {
+	if err := service.VerifyRecordReference(t.Context(), owner.TenantID, owner, "asset", "attachment", reference, true); err != nil {
 		t.Fatal(err)
 	}
-	replay, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, incomingRequest("customer log"), policy)
+	replay, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, incomingRequest("customer log"), policy)
 	if err != nil || replay.FileID != upload.FileID || replay.Status != lifecyclecontract.FileScanClean || store.registerCalls != 1 {
 		t.Fatalf("retry reset scan verdict %+v %v", replay, err)
 	}
 	changed := incomingRequest("changed log")
-	if _, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, changed, policy); apperror.CodeOf(err) != "backend.upload.ingest_idempotency_conflict" {
+	if _, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, changed, policy); apperror.CodeOf(err) != "backend.upload.ingest_idempotency_conflict" {
 		t.Fatalf("changed upload replaced immutable content %v", err)
 	}
-	for _, change := range []string{"user", "workspace", "field"} {
+	for _, change := range []string{"user", "tenant", "field"} {
 		peer := owner
 		request := inspection
-		workspace := owner.WorkspaceID
+		tenant := owner.TenantID
 		switch change {
 		case "user":
 			peer.UserID = "peer"
-		case "workspace":
-			workspace = "other"
-			peer.WorkspaceID = workspace
+		case "tenant":
+			tenant = "other"
+			peer.TenantID = tenant
 		case "field":
 			request.FieldKey = "other"
 		}
-		if result, err := service.InspectUploaded(t.Context(), workspace, peer, request); err == nil || result.FileID != "" {
+		if result, err := service.InspectUploaded(t.Context(), tenant, peer, request); err == nil || result.FileID != "" {
 			t.Fatalf("foreign scan evidence escaped (%s): %+v %v", change, result, err)
 		}
 	}
@@ -138,7 +138,7 @@ func TestIncomingUploadRegistrationFailureLeavesNoSubjectOrBlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, incomingRequest("customer log"), policy); err == nil || err.Error() != "register failed" {
+	if _, err = service.IngestUploaded(t.Context(), owner.TenantID, owner, incomingRequest("customer log"), policy); err == nil || err.Error() != "register failed" {
 		t.Fatalf("registration failure=%v", err)
 	}
 	if len(subjects) != 0 {
@@ -164,18 +164,18 @@ func TestIncomingUploadRegistrationFailureLeavesNoSubjectOrBlob(t *testing.T) {
 func TestIncomingUploadQuarantineIsNotRewrittenByRetry(t *testing.T) {
 	for _, content := range []string{"EICAR-STANDARD-ANTIVIRUS-TEST-FILE", "MZ executable"} {
 		service, store, processor, owner, policy := incomingFixture(t)
-		upload, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, incomingRequest(content), policy)
+		upload, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, incomingRequest(content), policy)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := processor.ProcessPending(t.Context(), 10); err != nil {
 			t.Fatal(err)
 		}
-		replay, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, incomingRequest(content), policy)
+		replay, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, incomingRequest(content), policy)
 		if err != nil || replay.Status != lifecyclecontract.FileScanQuarantined || replay.ScanReceipt != "" || store.registerCalls != 1 {
 			t.Fatalf("quarantine bypassed: %+v %v", replay, err)
 		}
-		if _, err := service.VerifyClean(t.Context(), owner.WorkspaceID, runtimeext.FileVerificationRequest{FileID: upload.FileID, ContentSHA256: upload.ContentSHA256}); err == nil {
+		if _, err := service.VerifyClean(t.Context(), owner.TenantID, runtimeext.FileVerificationRequest{FileID: upload.FileID, ContentSHA256: upload.ContentSHA256}); err == nil {
 			t.Fatal("unsafe content obtained clean evidence")
 		}
 	}
@@ -203,7 +203,7 @@ func TestIncomingUploadRejectsForgedIdentityAndOutOfPolicyBytes(t *testing.T) {
 		service, store, _, owner, policy := incomingFixture(t)
 		request := incomingRequest("content")
 		mutation(&request, &policy)
-		if _, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, request, policy); err == nil || store.registerCalls != 0 {
+		if _, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, request, policy); err == nil || store.registerCalls != 0 {
 			t.Fatalf("invalid content entered the scan queue: %v", err)
 		}
 	}
@@ -211,7 +211,7 @@ func TestIncomingUploadRejectsForgedIdentityAndOutOfPolicyBytes(t *testing.T) {
 
 func TestIncomingUploadKeepsPendingWhenScannerUnavailable(t *testing.T) {
 	service, store, processor, owner, policy := incomingFixture(t)
-	upload, err := service.IngestUploaded(t.Context(), owner.WorkspaceID, owner, incomingRequest("customer log"), policy)
+	upload, err := service.IngestUploaded(t.Context(), owner.TenantID, owner, incomingRequest("customer log"), policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestIncomingUploadKeepsPendingWhenScannerUnavailable(t *testing.T) {
 	if _, err := failing.ProcessPending(t.Context(), 10); !errors.Is(err, transient) {
 		t.Fatalf("scanner failure hidden: %v", err)
 	}
-	pending, err := service.InspectUploaded(t.Context(), owner.WorkspaceID, owner, runtimeext.UploadedFileInspection{FileID: upload.FileID, ObjectKey: "asset", FieldKey: "attachment"})
+	pending, err := service.InspectUploaded(t.Context(), owner.TenantID, owner, runtimeext.UploadedFileInspection{FileID: upload.FileID, ObjectKey: "asset", FieldKey: "attachment"})
 	if err != nil || pending.Status != lifecyclecontract.FileScanPending || pending.ScanReceipt != "" {
 		t.Fatalf("scanner outage fabricated success: %+v %v", pending, err)
 	}

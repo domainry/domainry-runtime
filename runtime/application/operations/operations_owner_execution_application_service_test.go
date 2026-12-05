@@ -18,7 +18,7 @@ import (
 func TestExecuteOwnerOperationPersistsTerminalReceiptAndNeverRepeatsOwner(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, func() string { return "owner-operation" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
 	readinessCalls := 0
 	request := OperationsOwnerExecutionRequest{Kind: "automation.rule.enable", ResourceType: "automation_rule", ResourceID: "rule-1", Reason: "enable validated rule", Key: "enable-1", Payload: map[string]any{"revision": 2}, ReplayReadiness: func(context.Context, any) error { readinessCalls++; return nil }}
 	calls := 0
@@ -52,7 +52,7 @@ func TestExecuteWorkflowRetryAcceptsRuntimeCapabilityAndReplaysExactlyOnce(t *te
 		Kind: "workflow.execution.retry", ResourceType: "workflow_execution", ResourceID: "execution-1",
 		Reason: "operator requested retry", Key: "retry-1", ReplayReadiness: func(context.Context, any) error { return nil },
 	}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"runtime.workflows.retry_ops_workflow_execution"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"runtime.workflows.retry_ops_workflow_execution"}})
 	calls := 0
 	execute := func(context.Context) (any, error) {
 		calls++
@@ -73,7 +73,7 @@ func TestExecuteWorkflowRetryRejectsPrincipalWithoutOwnerPermission(t *testing.T
 	service := NewOperationsApplicationService(repository, nil, nil, func() string { return "workflow-denied" })
 	request := OperationsOwnerExecutionRequest{Kind: "workflow.execution.retry", ResourceType: "workflow_execution", ResourceID: "execution-1", Reason: "operator requested retry", Key: "retry-1"}
 	calls := 0
-	_, err := service.ExecuteOwnerOperation(t.Context(), request, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "viewer"}}, func(context.Context) (any, error) {
+	_, err := service.ExecuteOwnerOperation(t.Context(), request, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "viewer"}}, func(context.Context) (any, error) {
 		calls++
 		return nil, nil
 	})
@@ -85,7 +85,7 @@ func TestExecuteWorkflowRetryRejectsPrincipalWithoutOwnerPermission(t *testing.T
 func TestExecuteOwnerOperationRecordsFailureWithoutBlindReplay(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, func() string { return "failed-owner-operation" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionRetryRuntimePublication}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionRetryRuntimePublication}})
 	request := OperationsOwnerExecutionRequest{Kind: "runtime.publication.retry", ResourceType: "runtime_publication_outbox", ResourceID: "message-1", Reason: "provider recovered", Key: "retry-1", ReplayReadiness: func(context.Context, any) error { return nil }}
 	calls := 0
 	execute := func(context.Context) (any, error) {
@@ -104,7 +104,7 @@ func TestExecuteOwnerOperationRecordsFailureWithoutBlindReplay(t *testing.T) {
 func TestExecuteOwnerOperationReplayRechecksPermissionAndCurrentOwnerReadiness(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, func() string { return "guarded-replay" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
 	readinessErr := apperror.New(apperror.KindConflict, "backend.automation.rule_state_changed", nil, nil)
 	ready := true
 	readinessCalls := 0
@@ -133,7 +133,7 @@ func TestExecuteOwnerOperationReplayRechecksPermissionAndCurrentOwnerReadiness(t
 		t.Fatalf("readiness replay executions=%d readiness=%d err=%v", executions, readinessCalls, err)
 	}
 	ready = true
-	revoked := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{})
+	revoked := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{})
 	if _, err := service.ExecuteOwnerOperation(t.Context(), request, revoked, func(context.Context) (any, error) {
 		executions++
 		return nil, nil
@@ -145,7 +145,7 @@ func TestExecuteOwnerOperationReplayRechecksPermissionAndCurrentOwnerReadiness(t
 func TestExecuteOwnerOperationRejectsTerminalReplayWithoutReadinessGuard(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, func() string { return "unguarded-replay" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{operationscontract.ActionEnableAutomationRule}})
 	request := OperationsOwnerExecutionRequest{Kind: "automation.rule.enable", ResourceType: "automation_rule", ResourceID: "rule-1", Reason: "enable", Key: "enable-unguarded"}
 	if _, err := service.ExecuteOwnerOperation(t.Context(), request, principal, func(context.Context) (any, error) { return map[string]any{"status": "enabled"}, nil }); err != nil {
 		t.Fatal(err)

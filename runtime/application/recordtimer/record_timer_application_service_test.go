@@ -52,9 +52,9 @@ func TestFailRecordTimerReleasesLeaseRetriesAndFencesStaleWorker(t *testing.T) {
 	schema := recordTimerSchemaStub{snapshot: appschemamodel.ApplicationSchemaSnapshot{Objects: []definitionmodel.ObjectSchema{object, {Key: "record_timer_event"}}}}
 	var saved recordmodel.Record
 	var conditions map[string]any
-	repository := &recordTimerRepositoryFake{commit: func(_ context.Context, workspaceID string, commits []transactionmodel.RecordMutationCommit) error {
-		if workspaceID != "workspace-a" || len(commits) != 2 || commits[0].Object.Key != "record_timer" || commits[1].Object.Key != "record_timer_event" {
-			t.Fatalf("failure persistence workspace=%q commits=%#v", workspaceID, commits)
+	repository := &recordTimerRepositoryFake{commit: func(_ context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) error {
+		if tenantID != "tenant-a" || len(commits) != 2 || commits[0].Object.Key != "record_timer" || commits[1].Object.Key != "record_timer_event" {
+			t.Fatalf("failure persistence tenant=%q commits=%#v", tenantID, commits)
 		}
 		saved, conditions = commits[0].Record, commits[0].Conditions
 		if commits[1].Record.Data["record_timer_id"] != "timer-1" || commits[1].Record.Data["event_type"] == "" {
@@ -67,7 +67,7 @@ func TestFailRecordTimerReleasesLeaseRetriesAndFencesStaleWorker(t *testing.T) {
 		"status": "leased", "lease_owner": "worker-a", "lease_expires_at": now.Add(time.Minute).Format(time.RFC3339Nano), "fencing_token": 7,
 		"attempt": 2, "max_attempts": 3, "retry_delay_seconds": 5, "retry_max_delay_seconds": 30,
 	}}}
-	if err := service.FailRecordTimer(t.Context(), "workspace-a", lease, errors.New("injected"), now, recordTimerRuntimeScope()); err != nil {
+	if err := service.FailRecordTimer(t.Context(), "tenant-a", lease, errors.New("injected"), now, recordTimerRuntimeScope()); err != nil {
 		t.Fatal(err)
 	}
 	if saved.Data["status"] != "scheduled" || saved.Data["due_at"] != now.Add(10*time.Second).Format(time.RFC3339Nano) || saved.Data["last_error"] != "backend.internal" || saved.Data["lease_owner"] != "" {
@@ -77,16 +77,16 @@ func TestFailRecordTimerReleasesLeaseRetriesAndFencesStaleWorker(t *testing.T) {
 		t.Fatalf("failure fencing conditions=%#v", conditions)
 	}
 	lease.Record.Data["attempt"] = 3
-	if err := service.FailRecordTimer(t.Context(), "workspace-a", lease, errors.New("injected"), now, recordTimerRuntimeScope()); err != nil {
+	if err := service.FailRecordTimer(t.Context(), "tenant-a", lease, errors.New("injected"), now, recordTimerRuntimeScope()); err != nil {
 		t.Fatal(err)
 	}
 	if saved.Data["status"] != "failed" || saved.Data["failed_at"] != now.Format(time.RFC3339Nano) {
 		t.Fatalf("terminal failed timer=%#v", saved)
 	}
-	if err := service.FailRecordTimer(t.Context(), "workspace-a", lease, nil, now, recordTimerRuntimeScope()); err == nil {
+	if err := service.FailRecordTimer(t.Context(), "tenant-a", lease, nil, now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("nil execution failure accepted")
 	}
-	if err := service.FailRecordTimer(t.Context(), "workspace-a", lease, errors.New("injected"), now, principalmodel.SystemScope{}); err == nil {
+	if err := service.FailRecordTimer(t.Context(), "tenant-a", lease, errors.New("injected"), now, principalmodel.SystemScope{}); err == nil {
 		t.Fatal("failure transition without system scope accepted")
 	}
 }

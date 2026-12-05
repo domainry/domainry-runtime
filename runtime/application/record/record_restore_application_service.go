@@ -97,7 +97,7 @@ func (s *RecordRestoreApplicationService) PlanRestoreMutation(ctx context.Contex
 	if !recordpolicy.RecordUsesSoftDelete(object) {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, recordRestoreError(apperror.KindBadRequest, "backend.record.restore_unsupported", nil)
 	}
-	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.WorkspaceID, object, recordID, authorizationScope)
+	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.TenantID, object, recordID, authorizationScope)
 	if err != nil {
 		operation := "get record"
 		if s.dependencies.LoadTargetForAction != nil {
@@ -170,12 +170,12 @@ func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objec
 		}
 	}
 	if s.dependencies.ValidateUnique != nil {
-		if err := s.dependencies.ValidateUnique(ctx, principal.WorkspaceID, objectKey, object, record.RecordID, nextData); err != nil {
+		if err := s.dependencies.ValidateUnique(ctx, principal.TenantID, objectKey, object, record.RecordID, nextData); err != nil {
 			return recordRestorePlannedMutation{}, err
 		}
 	}
 	if s.dependencies.ValidateDuplicate != nil {
-		if err := s.dependencies.ValidateDuplicate(ctx, principal.WorkspaceID, object, record.RecordID, nextData); err != nil {
+		if err := s.dependencies.ValidateDuplicate(ctx, principal.TenantID, object, record.RecordID, nextData); err != nil {
 			return recordRestorePlannedMutation{}, err
 		}
 	}

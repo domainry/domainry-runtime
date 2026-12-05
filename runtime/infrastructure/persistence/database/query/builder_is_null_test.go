@@ -8,7 +8,7 @@ import (
 )
 
 func TestTenantWhereCompilesIsNullFilter(t *testing.T) {
-	where, args, err := BuildTenantWhere(fuzzQueryStore{}, "workspace-a", recordmodel.RecordListQuery{
+	where, args, err := BuildTenantWhere(fuzzQueryStore{}, "tenant-a", recordmodel.RecordListQuery{
 		AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 		FilterExpression:  &recordmodel.RecordFilterExpression{Operator: "is_null", Field: "deleted_at"},
 	})

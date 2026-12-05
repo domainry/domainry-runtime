@@ -23,7 +23,7 @@ import (
 	persistencedriver "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/driver"
 )
 
-func (r RecordStore) validateRelatedAggregateInvariantsTx(ctx context.Context, tx TransactionExecutor, workspaceID string, commit transactionmodel.RecordMutationCommit, operation string) error {
+func (r RecordStore) validateRelatedAggregateInvariantsTx(ctx context.Context, tx TransactionExecutor, tenantID string, commit transactionmodel.RecordMutationCommit, operation string) error {
 	policies, err := recordvalidation.RecordRelatedAggregateInvariants(commit.Object)
 	if err != nil {
 		return err
@@ -37,7 +37,7 @@ func (r RecordStore) validateRelatedAggregateInvariantsTx(ctx context.Context, t
 			continue
 		}
 		relationID := strings.TrimSpace(fmt.Sprint(commit.Record.Data[policy.RelationField]))
-		limitBuilder := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, policy.TargetObjectKey, workspaceID).Columns(policy.LimitField).Where(query.Equal(recordBusinessIDColumn(policy.TargetObjectKey), relationID)).Limit(1)
+		limitBuilder := query.NewTenantSelectBuilder(r.store.SQLRenderer, policy.TargetObjectKey, tenantID).Columns(policy.LimitField).Where(query.Equal(recordBusinessIDColumn(policy.TargetObjectKey), relationID)).Limit(1)
 		if r.store.RuntimeEngine.Capabilities().RowLock {
 			limitBuilder.ForUpdate()
 		}
@@ -67,7 +67,7 @@ func (r RecordStore) validateRelatedAggregateInvariantsTx(ctx context.Context, t
 			}
 			predicates = append(predicates, query.In(policy.StatusField, statuses...))
 		}
-		aggregateBuilder := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, commit.Object.Key, workspaceID).Columns(columns...).Where(query.And(predicates...))
+		aggregateBuilder := query.NewTenantSelectBuilder(r.store.SQLRenderer, commit.Object.Key, tenantID).Columns(columns...).Where(query.And(predicates...))
 		if r.store.RuntimeEngine.Capabilities().RowLock {
 			aggregateBuilder.ForUpdate()
 		}
@@ -239,7 +239,7 @@ func recordAggregateCompareFloat(left, right float64, operator string) (bool, er
 	}
 }
 
-func (r RecordStore) validateTemporalExclusionTx(ctx context.Context, tx TransactionExecutor, workspaceID string, commit transactionmodel.RecordMutationCommit, operation string) error {
+func (r RecordStore) validateTemporalExclusionTx(ctx context.Context, tx TransactionExecutor, tenantID string, commit transactionmodel.RecordMutationCommit, operation string) error {
 	policies, err := recordvalidation.RecordTemporalExclusionPolicies(commit.Object)
 	if err != nil {
 		return err
@@ -265,7 +265,7 @@ func (r RecordStore) validateTemporalExclusionTx(ctx context.Context, tx Transac
 			}
 			predicates = append(predicates, query.Or(query.IsNull(policy.StatusField), query.NotIn(policy.StatusField, statuses...)))
 		}
-		conflictBuilder := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, commit.Object.Key, workspaceID).Columns(recordBusinessIDColumn(commit.Object.Key)).Where(query.And(predicates...)).Limit(1)
+		conflictBuilder := query.NewTenantSelectBuilder(r.store.SQLRenderer, commit.Object.Key, tenantID).Columns(recordBusinessIDColumn(commit.Object.Key)).Where(query.And(predicates...)).Limit(1)
 		if r.store.RuntimeEngine.Capabilities().RowLock {
 			conflictBuilder.ForUpdate()
 		}

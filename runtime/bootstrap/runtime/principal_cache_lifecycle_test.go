@@ -21,7 +21,7 @@ func (*closeTrackingPrincipalCache) Set(context.Context, identityprincipal.Cache
 func (*closeTrackingPrincipalCache) Delete(context.Context, identityprincipal.CacheKey) error {
 	return nil
 }
-func (*closeTrackingPrincipalCache) Invalidate(context.Context, identity.SubjectID, identity.WorkspaceID) error {
+func (*closeTrackingPrincipalCache) Invalidate(context.Context, identity.SubjectID, identity.TenantID) error {
 	return nil
 }
 func (cache *closeTrackingPrincipalCache) Close() error { cache.closed = true; return nil }

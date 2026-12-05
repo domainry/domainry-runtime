@@ -3,7 +3,7 @@ package recordmodel
 type RecordBatchJob struct {
 	ID               int64  `json:"id"`
 	JobID            string `json:"job_id"`
-	WorkspaceID      string `json:"workspace_id"`
+	TenantID         string `json:"tenant_id"`
 	Kind             string `json:"kind"`
 	ObjectKey        string `json:"object_key"`
 	Status           string `json:"status"`

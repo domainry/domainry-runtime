@@ -466,7 +466,7 @@ Identity / Notification / Integration / Report / Agent 等专业模块
 <tr>
 <td>按职责查看数据</td>
 <td>普通员工只看自己的数据，主管看团队数据，敏感字段被隐藏或脱敏，高风险操作需要再次验证或审批</td>
-<td>Identity、Principal、Workspace、行级/字段级权限、Assurance</td>
+<td>Identity、Principal、Tenant、行级/字段级权限、Assurance</td>
 </tr>
 <tr>
 <td>消息与提醒</td>
@@ -528,7 +528,7 @@ LIMIT 100
 </tr>
 <tr>
 <td>多租户数据会不会在 JOIN 中串库</td>
-<td>普通查询自动注入 Workspace predicate；特殊跨 Workspace 聚合要求明确执行模式、superadmin audience 和权限，并补充安全 join 条件</td>
+<td>普通查询自动注入 Tenant predicate；特殊跨 Tenant 聚合要求明确执行模式、superadmin audience 和权限，并补充安全 join 条件</td>
 </tr>
 <tr>
 <td>敏感字段会不会通过聚合泄露</td>
@@ -569,7 +569,7 @@ LIMIT 100
 </thead>
 <tbody><tr>
 <td>声明 Object 字段、关系、校验和能力</td>
-<td>Schema 物化、通用 CRUD、输入校验、Workspace 隔离、权限投影和一致的错误合同</td>
+<td>Schema 物化、通用 CRUD、输入校验、Tenant 隔离、权限投影和一致的错误合同</td>
 <td>新业务对象天然具备列表、详情、编辑、过滤等统一行为</td>
 </tr>
 <tr>
@@ -594,7 +594,7 @@ LIMIT 100
 </tr>
 <tr>
 <td>为高风险 Action 声明 assurance policy</td>
-<td>Runtime 验证并消费与用户、Workspace、Action、Record 和 payload 绑定的 recent re-auth/OTP/maker-checker/workflow approval 证据</td>
+<td>Runtime 验证并消费与用户、Tenant、Action、Record 和 payload 绑定的 recent re-auth/OTP/maker-checker/workflow approval 证据</td>
 <td>普通登录态不能直接完成敏感导出、审批或资金类动作</td>
 </tr>
 <tr>
@@ -654,7 +654,7 @@ LIMIT 100
 </tr>
 <tr>
 <td>上传一个声明为文件的业务字段，或在 Action 中请求 clean verification</td>
-<td>Runtime 校验对象/字段/权限、Workspace 路径、大小和内容类型，登记内容 hash；业务使用前验证扫描 Receipt 与文件 identity</td>
+<td>Runtime 校验对象/字段/权限、Tenant 路径、大小和内容类型，登记内容 hash；业务使用前验证扫描 Receipt 与文件 identity</td>
 <td>用户可以上传和下载业务附件，受限文件不会仅凭文件名被信任</td>
 </tr>
 </tbody></table></div>
@@ -713,7 +713,7 @@ LIMIT 100
 <ul>
 <li>Object 可以先使用通用 Record；业务复杂后，把某次更新提升为 Action，不需要替换数据权限和 Mutation 底座；</li>
 <li>同一个 Action 可以由页面、Workflow、Automation、Scheduler 或 Agent 触发，业务不变量只实现一次；</li>
-<li>同一份 Report SQL 会随 Principal 和 Workspace 自动得到不同的安全结果，作者不需要为每个角色复制报表；</li>
+<li>同一份 Report SQL 会随 Principal 和 Tenant 自动得到不同的安全结果，作者不需要为每个角色复制报表；</li>
 <li>Connector Provider 可以替换，Action 仍引用稳定 Connector operation；</li>
 <li>模块可以从进程内切换到远程服务，业务调用方仍依赖相同 SDK Binding；</li>
 <li>前端、语言、数据库和部署单元可以变化，权限、审计、一致性和恢复规则仍由相同合同约束。</li>
@@ -872,7 +872,7 @@ LIMIT 100
 <p><strong>普通开发常见做法</strong></p>
 <p>接口中判断 <code>role == admin</code>，Repository 默认查询全部数据；导出、Agent tool 或后台任务再各自补权限判断。业务联系人和登录用户也容易混成同一个 User 表。</p>
 <p><strong>Domainry 做法</strong></p>
-<p>Identity 管理登录主体、组织、角色、权限和 session；Runtime 解析当前 Principal、Workspace、行级范围、字段可见性、引用可见性和导出策略。Action 可以额外要求风险保障方法，并在 Agent 每次执行具体 tool effect 时重新授权。</p>
+<p>Identity 管理登录主体、组织、角色、权限和 session；Runtime 解析当前 Principal、Tenant、行级范围、字段可见性、引用可见性和导出策略。Action 可以额外要求风险保障方法，并在 Agent 每次执行具体 tool effect 时重新授权。</p>
 <p><strong>正例</strong></p>
 <p>HR 主管只能查看自己组织范围内的员工，薪资字段仅对薪酬角色可见，批量导出还要求 recent re-auth。</p>
 <p><strong>常规开发达到同等保障的代价</strong></p>
@@ -1015,11 +1015,11 @@ LIMIT 100
 </tr>
 <tr>
 <td>Metadata</td>
-<td>看到一致的多语言标签、字典选项和 Workspace 个性化配置</td>
+<td>看到一致的多语言标签、字典选项和 Tenant 个性化配置</td>
 <td>把字典、标签、定义版本复制到各业务表</td>
-<td>独立拥有定义版本、本地化、字典、投影和 Workspace preference</td>
+<td>独立拥有定义版本、本地化、字典、投影和 Tenant preference</td>
 <td>多语言字段标签、状态字典、定义发现</td>
-<td>建设版本化定义仓、发布/恢复、语言覆盖、字典查询、Workspace preference/rule set、缓存失效和多实例 revision 一致性</td>
+<td>建设版本化定义仓、发布/恢复、语言覆盖、字典查询、Tenant preference/rule set、缓存失效和多实例 revision 一致性</td>
 <td>元数据多份真相、定义版本和展示漂移</td>
 </tr>
 <tr>
@@ -1160,7 +1160,7 @@ LIMIT 100
 <h3 id="8-1-强适配">8.1 强适配<a class="heading-anchor" href="#8-1-强适配" aria-label="链接到本节">#</a></h3>
 <ul>
 <li>CRM、ERP、订单、合同、采购、财务、人事、客服等中后台业务系统；</li>
-<li>多角色、多组织、Workspace 隔离和复杂数据权限；</li>
+<li>多角色、多组织、Tenant 隔离和复杂数据权限；</li>
 <li>审批多、过程长、需要撤回、重试和人工处置；</li>
 <li>有审计、数据保留、主体删除和法律冻结要求；</li>
 <li>同时存在第三方集成、通知、调度和大批量数据交换；</li>

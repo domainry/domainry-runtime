@@ -20,13 +20,13 @@ func TestWorkflowIndependentReceiptReadRequiresCurrentParticipantAndOriginalLedg
 	payload := map[string]any{"source": "conversation"}
 	key, _ := agentWorkflowInvocationKey(definition.Key, "original", principal)
 	fingerprint, _ := workflowExecutionFingerprint(definition, payload, "agent", 1)
-	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", ProcessID: "process", WorkspaceID: principal.WorkspaceID, WorkflowKey: definition.Key, ActorID: principal.UserID, Trigger: "agent", IdempotencyKey: key, Status: "waiting", Payload: map[string]any{"private": "original-private-execution"}}
-	receipt := workflowmodel.WorkflowExecutionReceipt{WorkspaceID: principal.WorkspaceID, WorkflowKey: definition.Key, IdempotencyKey: key, RequestFingerprint: fingerprint, ExecutionID: execution.ExecutionID, Status: string(idempotency.StatusSucceeded), ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
+	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", ProcessID: "process", TenantID: principal.TenantID, WorkflowKey: definition.Key, ActorID: principal.UserID, Trigger: "agent", IdempotencyKey: key, Status: "waiting", Payload: map[string]any{"private": "original-private-execution"}}
+	receipt := workflowmodel.WorkflowExecutionReceipt{TenantID: principal.TenantID, WorkflowKey: definition.Key, IdempotencyKey: key, RequestFingerprint: fingerprint, ExecutionID: execution.ExecutionID, Status: string(idempotency.StatusSucceeded), ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339Nano)}
 	probe := &agentWorkflowReceiptProbe{workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{execution.ExecutionID: execution}}, receipt: receipt, found: true}
 	service := newWorkflowExecutionService(&probe.workflowExecutionWorkerStub, definition)
 	service.workerRepo = probe
 	processes := service.processRepo.(*workflowExecutionProcessStub)
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: principal.WorkspaceID, WorkflowKey: definition.Key, WorkflowName: definition.Name, InitiatorID: principal.UserID, Status: "waiting", DefinitionSnapshot: definition, Variables: map[string]any{"private": "private-process-input"}, Result: map[string]any{"private": "private-process-output"}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: principal.TenantID, WorkflowKey: definition.Key, WorkflowName: definition.Name, InitiatorID: principal.UserID, Status: "waiting", DefinitionSnapshot: definition, Variables: map[string]any{"private": "private-process-input"}, Result: map[string]any{"private": "private-process-output"}}
 	processes.processes[process.ProcessID] = process
 	out, found, err := service.ReadAgentWorkflowReceipt(t.Context(), definition.Key, payload, "original", principal)
 	if err != nil || !found || out.ExecutionID != execution.ExecutionID || out.ProcessID != process.ProcessID {
@@ -42,7 +42,7 @@ func TestWorkflowIndependentReceiptReadRequiresCurrentParticipantAndOriginalLedg
 	if _, err := service.RunAgentWorkflowWithKey(t.Context(), definition.Key, payload, "original", principal); err == nil {
 		t.Fatal("receipt reading granted workflow execution")
 	}
-	for _, change := range []string{"receipt-grant", "guardrail", "participant", "process-workspace", "process-workflow", "execution-actor", "fingerprint", "in-progress", "expiry", "missing", "disabled-definition"} {
+	for _, change := range []string{"receipt-grant", "guardrail", "participant", "process-tenant", "process-workflow", "execution-actor", "fingerprint", "in-progress", "expiry", "missing", "disabled-definition"} {
 		t.Run(change, func(t *testing.T) {
 			p := principal
 			probe.receipt, probe.found, probe.executions[execution.ExecutionID] = receipt, true, execution
@@ -57,9 +57,9 @@ func TestWorkflowIndependentReceiptReadRequiresCurrentParticipantAndOriginalLedg
 				v := process
 				v.InitiatorID = "other"
 				processes.processes[process.ProcessID] = v
-			case "process-workspace":
+			case "process-tenant":
 				v := process
-				v.WorkspaceID = "other"
+				v.TenantID = "other"
 				processes.processes[process.ProcessID] = v
 			case "process-workflow":
 				v := process
@@ -116,9 +116,9 @@ func TestWorkflowIndependentReceiptReadRequiresCurrentParticipantAndOriginalLedg
 			t.Fatal("metadata ignored receipt guardrail")
 		}
 		foreign := principal
-		foreign.WorkspaceID = "foreign"
+		foreign.TenantID = "foreign"
 		if _, err := service.AgentSharedWorkflowReceiptDefinition(t.Context(), definition.Key, reader, foreign); err == nil {
-			t.Fatal("metadata producer crossed workspace")
+			t.Fatal("metadata producer crossed tenant")
 		}
 		out, found, err := service.ReadSharedAgentWorkflowReceipt(t.Context(), definition.Key, payload, "original", reader, principal)
 		if err != nil || !found || out.ExecutionID != execution.ExecutionID || out.ProcessID != process.ProcessID {

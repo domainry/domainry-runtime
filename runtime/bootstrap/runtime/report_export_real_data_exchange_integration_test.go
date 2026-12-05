@@ -93,10 +93,10 @@ func TestReportExportDeliveryMaterializesSmallResultWithBusinessTTL(t *testing.T
 		t.Fatalf("audit status=%q", records.status())
 	}
 	var jobCount int
-	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _data_exchange_jobs WHERE workspace_id = ? AND provider = ? AND operation = ?`, principal.WorkspaceID, "reports", "export").Scan(&jobCount); err != nil || jobCount != 1 {
+	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _data_exchange_jobs WHERE tenant_id = ? AND provider = ? AND operation = ?`, principal.TenantID, "reports", "export").Scan(&jobCount); err != nil || jobCount != 1 {
 		t.Fatalf("data exchange jobs=%d err=%v", jobCount, err)
 	}
-	assertDataExchangeSharedArtifact(t, store, principal.WorkspaceID, result.Job.JobID)
+	assertDataExchangeSharedArtifact(t, store, principal.TenantID, result.Job.JobID)
 }
 
 func TestReportExportDurableReceiptWithRealSQLiteDataExchangeBinding(t *testing.T) {
@@ -206,24 +206,24 @@ func TestReportExportDurableReceiptWithRealSQLiteDataExchangeBinding(t *testing.
 		t.Fatalf("audit status=%q", status)
 	}
 	var jobCount int
-	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _data_exchange_jobs WHERE workspace_id = ? AND provider = ? AND operation = ?`, principal.WorkspaceID, "reports", "export").Scan(&jobCount); err != nil || jobCount != 1 {
+	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _data_exchange_jobs WHERE tenant_id = ? AND provider = ? AND operation = ?`, principal.TenantID, "reports", "export").Scan(&jobCount); err != nil || jobCount != 1 {
 		t.Fatalf("data exchange jobs=%d err=%v", jobCount, err)
 	}
-	assertDataExchangeSharedArtifact(t, store, principal.WorkspaceID, completed.JobID)
+	assertDataExchangeSharedArtifact(t, store, principal.TenantID, completed.JobID)
 	var ledgerTables int
 	if err = store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE '%schema_migrations%'`).Scan(&ledgerTables); err != nil || ledgerTables != 1 {
 		t.Fatalf("migration ledger tables=%d err=%v", ledgerTables, err)
 	}
 }
 
-func assertDataExchangeSharedArtifact(t *testing.T, store *persistence.RuntimeStore, workspaceID, jobID string) {
+func assertDataExchangeSharedArtifact(t *testing.T, store *persistence.RuntimeStore, tenantID, jobID string) {
 	t.Helper()
 	var artifacts, retiredTables int
 	err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*)
 FROM _artifacts a
-JOIN _artifact_bindings b ON b.workspace_id=a.workspace_id AND b.artifact_id=a.artifact_id
-WHERE a.workspace_id=? AND a.owner='data_exchange' AND a.kind='output' AND a.status='available'
-AND b.owner='data_exchange' AND b.kind='job' AND b.resource_type='data_exchange_job' AND b.resource_id=?`, workspaceID, jobID).Scan(&artifacts)
+JOIN _artifact_bindings b ON b.tenant_id=a.tenant_id AND b.artifact_id=a.artifact_id
+WHERE a.tenant_id=? AND a.owner='data_exchange' AND a.kind='output' AND a.status='available'
+AND b.owner='data_exchange' AND b.kind='job' AND b.resource_type='data_exchange_job' AND b.resource_id=?`, tenantID, jobID).Scan(&artifacts)
 	if err != nil || artifacts != 1 {
 		t.Fatalf("shared Data Exchange artifacts=%d err=%v", artifacts, err)
 	}
@@ -341,7 +341,7 @@ func waitRealBindingReportJob(t testing.TB, ctx context.Context, binding dataexc
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
 	for {
-		job, err := binding.Job(ctx, dataexchange.JobRequest{Scope: dataexchange.Scope{WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID}, JobID: jobID, Provider: "reports", Operation: "export"})
+		job, err := binding.Job(ctx, dataexchange.JobRequest{Scope: dataexchange.Scope{TenantID: principal.TenantID, ActorID: principal.UserID}, JobID: jobID, Provider: "reports", Operation: "export"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +361,7 @@ func waitRealBindingReportJob(t testing.TB, ctx context.Context, binding dataexc
 
 func realBindingReportPrincipal() principalmodel.Principal {
 	bundle := accessfixture.Bundle{Key: "report-export", Permissions: []string{"customer.read", "customer.export"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"customer.read", "customer.export"}, "all"), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "customer", FieldKey: "id", Read: true, Export: true}}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator-1", WorkspaceID: "workspace-a"}}, bundle)
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "operator-1", TenantID: "tenant-a"}}, bundle)
 	for index, permission := range []string{dataexchange.ActionDataExchangeJobGet, dataexchange.ActionDataExchangeJobDownload} {
 		separator := strings.LastIndexByte(permission, '.')
 		resource, action := permission[:separator], permission[separator+1:]

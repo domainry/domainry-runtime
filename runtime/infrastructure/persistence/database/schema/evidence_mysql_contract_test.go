@@ -27,7 +27,7 @@ func TestAutomationEvidenceUsesBoundedMySQLCompositeIndexColumns(t *testing.T) {
 		t.Fatal("automation schema DDL was not emitted")
 	}
 	for _, fragment := range []string{
-		"`workspace_id` VARCHAR(128) NOT NULL",
+		"`tenant_id` VARCHAR(128) NOT NULL",
 		"`run_kind` VARCHAR(32) NOT NULL",
 		"`rule_key` VARCHAR(128) NOT NULL",
 		"`object_key` VARCHAR(128) NOT NULL",

@@ -269,7 +269,7 @@ func datamigrationEngineForTest(name string) datamigration.Engine {
 
 func openDatabaseRetirementExecutorStore(t *testing.T) *database.RuntimeStore {
 	t.Helper()
-	if err := principalmodel.ConfigureInstallationWorkspaceID("workspace-primary"); err != nil {
+	if err := principalmodel.ConfigureInstallationTenantID("tenant-primary"); err != nil {
 		t.Fatal(err)
 	}
 	store, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "retirement-executor.db"), IntegrationSecretKey: "retirement-test-key"})

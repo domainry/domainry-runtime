@@ -22,8 +22,8 @@ func TestOperationsCoreFinalConditionEdges(t *testing.T) {
 		t.Fatalf("nil repository error = %v", err)
 	}
 	for name, principal := range map[string]principalmodel.Principal{
-		"unknown":    principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: admin.WorkspaceID}},
-		"blank user": principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: admin.WorkspaceID, UserID: "  "}},
+		"unknown":    principalmodel.Principal{Principal: identitysdk.Principal{TenantID: admin.TenantID}},
+		"blank user": principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: admin.TenantID, UserID: "  "}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := operationsAuthorize(principal, "runtime.appschema.validate_application_definition"); apperror.KindOf(err) != apperror.KindForbidden {
@@ -31,10 +31,10 @@ func TestOperationsCoreFinalConditionEdges(t *testing.T) {
 			}
 		})
 	}
-	t.Run("workspace administrator does not expand to runtime operations", func(t *testing.T) {
+	t.Run("tenant administrator does not expand to runtime operations", func(t *testing.T) {
 		principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true,
-			WorkspaceID: admin.WorkspaceID,
-			UserID:      "management"},
+			TenantID: admin.TenantID,
+			UserID:   "management"},
 		}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}},
 		)
 		if err := operationsAuthorize(principal, "runtime.operations.pause_worker_owner"); apperror.KindOf(err) != apperror.KindForbidden {
@@ -152,13 +152,13 @@ func TestOperationsBreakGlassFinalAvailabilityReplayAndListEdges(t *testing.T) {
 		})
 	}
 	denied := admin
-	denied.WorkspaceID = ""
-	if _, err := service.DisableBreakGlass(t.Context(), "grant", validDisable, "denied", denied); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	denied.TenantID = ""
+	if _, err := service.DisableBreakGlass(t.Context(), "grant", validDisable, "denied", denied); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("disable submission error = %v", err)
 	}
 
 	now := time.Date(2026, 7, 20, 4, 5, 6, 0, time.UTC)
-	grant := operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", WorkspaceID: admin.WorkspaceID, State: operationsmodel.OperationsBreakGlassActive, Revision: 1, IncidentRef: "INC-1", AlertTarget: "pager", AuditEventID: "audit"}
+	grant := operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", TenantID: admin.TenantID, State: operationsmodel.OperationsBreakGlassActive, Revision: 1, IncidentRef: "INC-1", AlertTarget: "pager", AuditEventID: "audit"}
 	repository := &breakGlassRepositoryProbe{grants: map[string]operationsmodel.OperationsBreakGlassGrant{grant.BreakGlassGrantID: grant}}
 	ledger := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service = NewOperationsApplicationService(ledger, nil, func() time.Time { return now }, func() string { return "disable-replay" })
@@ -195,8 +195,8 @@ func TestOperationsBreakGlassFinalAvailabilityReplayAndListEdges(t *testing.T) {
 
 	future := now.Add(time.Minute)
 	listRepository := &breakGlassRepositoryProbe{grants: map[string]operationsmodel.OperationsBreakGlassGrant{
-		"revoked": {BreakGlassGrantID: "revoked", WorkspaceID: admin.WorkspaceID, State: operationsmodel.OperationsBreakGlassRevoked},
-		"future":  {BreakGlassGrantID: "future", WorkspaceID: admin.WorkspaceID, State: operationsmodel.OperationsBreakGlassActive, ExpiresAt: future},
+		"revoked": {BreakGlassGrantID: "revoked", TenantID: admin.TenantID, State: operationsmodel.OperationsBreakGlassRevoked},
+		"future":  {BreakGlassGrantID: "future", TenantID: admin.TenantID, State: operationsmodel.OperationsBreakGlassActive, ExpiresAt: future},
 	}}
 	listService := NewOperationsApplicationService(&operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}, nil, func() time.Time { return now }, func() string { return "break-list" })
 	if err := listService.RegisterBreakGlass(listRepository, &breakGlassAlertProbe{}); err != nil {

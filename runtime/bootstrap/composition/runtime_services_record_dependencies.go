@@ -66,7 +66,7 @@ func buildRecordApplicationDependencies(s *runtimeAssembly) recordapplication.Re
 				return map[string]string{"methods": definitionmodel.ActionAssuranceNormalLogin}, nil
 			}
 			action := definitionmodel.ActionSchema{Key: definitionmodel.ObjectExportAssuranceActionKey(strings.TrimSpace(object.Key)), ObjectKey: object.Key, AssurancePolicy: policy}
-			evidence, err := assurance.ValidateAndConsume(ctx, action, principal.WorkspaceID, principal.UserID, object.Key, "", intent, token)
+			evidence, err := assurance.ValidateAndConsume(ctx, action, principal.TenantID, principal.UserID, object.Key, "", intent, token)
 			if err != nil {
 				return nil, apperror.FromError(apperror.KindForbidden, err)
 			}

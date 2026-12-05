@@ -53,8 +53,8 @@ func workflowSchemaByKey(_ context.Context, schema CanonicalSchemaProvider, key 
 
 func newActionPreconditionService(pipeline *pipelineapplication.PipelineApplicationService) *actionapplication.ActionPreconditionApplicationService {
 	return actionapplication.NewActionPreconditionApplicationService(actionapplication.ActionPreconditionDependencies{
-		PipelineStage: func(ctx context.Context, workspaceID, stageID string) (recordmodel.Record, error) {
-			return pipeline.GetStage(ctx, workspaceID, stageID)
+		PipelineStage: func(ctx context.Context, tenantID, stageID string) (recordmodel.Record, error) {
+			return pipeline.GetStage(ctx, tenantID, stageID)
 		},
 	})
 }

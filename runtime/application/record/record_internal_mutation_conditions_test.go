@@ -179,7 +179,7 @@ func TestRecordCanonicalPredicatesCoversUpdatedAtNormalizationAndFailures(t *tes
 func TestPlanConditionalUpdateMutationCoversAuthorizationLookupScopeAndPlanning(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "counter", Fields: []definitionmodel.FieldSchema{{Key: "count", Type: "number"}, {Key: "rate", Type: "percent"}, {Key: "visits", Type: "integer"}}}
 	record := recordmodel.Record{RecordID: "counter-1", UpdatedAt: "revision-1", Data: map[string]any{"count": float64(3), "rate": float64(1), "visits": int64(5)}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	newService := func(repository *updateRepositoryProbe, objectForAction func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error), canAccess func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool) *RecordUpdateApplicationService {
 		return NewRecordUpdateApplicationService(RecordUpdateDependencies{Repository: repository, ObjectForAction: objectForAction, CanAccess: canAccess, CanWrite: func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true }})
 	}
@@ -205,7 +205,7 @@ func TestPlanConditionalUpdateMutationCoversAuthorizationLookupScopeAndPlanning(
 		t.Fatalf("predicate err=%v", err)
 	}
 
-	if _, _, err := service.PlanConditionalUpdateMutation(t.Context(), object.Key, record.RecordID, transactionmodel.ConditionalUpdateInput{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := service.PlanConditionalUpdateMutation(t.Context(), object.Key, record.RecordID, transactionmodel.ConditionalUpdateInput{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	lookupFailure := errors.New("lookup failed")
@@ -280,7 +280,7 @@ func TestPlanConditionalUpdateMutationCoversAuthorizationLookupScopeAndPlanning(
 func TestConditionalUpdateCoversLifecycleErrorsAndWorkflow(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "counter", Fields: []definitionmodel.FieldSchema{{Key: "count", Type: "number"}}}
 	record := recordmodel.Record{RecordID: "counter-1", UpdatedAt: "revision-1", Data: map[string]any{"count": float64(3)}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	input := transactionmodel.ConditionalUpdateInput{Patch: map[string]any{"count": 4}}
 	newService := func(repository *updateRepositoryProbe, executeWorkflow func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)) *RecordUpdateApplicationService {
 		return NewRecordUpdateApplicationService(RecordUpdateDependencies{
@@ -299,7 +299,7 @@ func TestConditionalUpdateCoversLifecycleErrorsAndWorkflow(t *testing.T) {
 	if _, err := newService(&updateRepositoryProbe{}, nil).ConditionalUpdate(cancelled, object.Key, record.RecordID, input, principal); !errors.Is(err, context.Canceled) {
 		t.Fatalf("pre-cancel err=%v", err)
 	}
-	if _, err := newService(&updateRepositoryProbe{}, nil).ConditionalUpdate(t.Context(), object.Key, record.RecordID, input, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := newService(&updateRepositoryProbe{}, nil).ConditionalUpdate(t.Context(), object.Key, record.RecordID, input, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("plan err=%v", err)
 	}
 	commitFailure := errors.New("commit unavailable")
@@ -328,11 +328,11 @@ func TestConditionalUpdateCoversLifecycleErrorsAndWorkflow(t *testing.T) {
 
 func TestRecordApplicationPlanMutationFacadesDelegate(t *testing.T) {
 	deleteFacade := &RecordApplicationService{delete: NewRecordDeleteApplicationService(RecordDeleteDependencies{})}
-	if _, err := deleteFacade.PlanDeleteMutation(t.Context(), "customer", "customer-1", "", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := deleteFacade.PlanDeleteMutation(t.Context(), "customer", "customer-1", "", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("delete facade err=%v", err)
 	}
 	restoreFacade := &RecordApplicationService{restore: NewRecordRestoreApplicationService(RecordRestoreDependencies{})}
-	if _, _, err := restoreFacade.PlanRestoreMutation(t.Context(), "customer", "customer-1", "", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := restoreFacade.PlanRestoreMutation(t.Context(), "customer", "customer-1", "", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("restore facade err=%v", err)
 	}
 }

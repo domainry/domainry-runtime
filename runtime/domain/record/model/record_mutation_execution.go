@@ -9,7 +9,7 @@ import (
 type RecordMutationExecution struct {
 	ID                 int64          `json:"id"`
 	OperationID        string         `json:"operation_id"`
-	WorkspaceID        string         `json:"workspace_id"`
+	TenantID           string         `json:"tenant_id"`
 	Operation          string         `json:"operation"`
 	ObjectKey          string         `json:"object_key"`
 	TargetID           string         `json:"target_id,omitempty"`
@@ -43,7 +43,7 @@ type RecordMutationClaimResult struct {
 }
 
 type RecordMutationCompletion struct {
-	WorkspaceID    string
+	TenantID       string
 	OperationID    string
 	LeaseOwner     string
 	FencingToken   int64

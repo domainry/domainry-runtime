@@ -51,12 +51,12 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 		if buildErr != nil {
 			t.Fatalf("build entry %d: %v", index+1, buildErr)
 		}
-		if insertErr := repository.InsertRecord(t.Context(), "workspace-primary", object, record); insertErr != nil {
+		if insertErr := repository.InsertRecord(t.Context(), "tenant-primary", object, record); insertErr != nil {
 			t.Fatalf("insert entry %d: %v", index+1, insertErr)
 		}
 		previousHash = fmt.Sprint(record.Data["entry_hash"])
 	}
-	page, err := repository.ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 20, Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	page, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 20, Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 		ResultSchema:  []reportmodel.ReportResultColumnSchema{{Key: "bucket", Type: "text", Kind: "dimension"}, {Key: "direction", Type: "text", Kind: "dimension"}, {Key: "entries", Type: "integer", Kind: "measure"}, {Key: "amount", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
 	}}
 	services := runtimetestkit.NewRuntimeServices(t.Context(), runtimetestkit.RuntimeServicesConfig{ProjectKey: "gym-ledger-report-p7", SchemaVersion: "1", Name: "Gym Ledger Report P7", Objects: []definitionmodel.ObjectSchema{object}, Reports: []reportmodel.ReportSchema{report}, Integrations: connectormodel.IntegrationSchema{}, Store: store})
-	summary, err := integrationReportSummary(t.Context(), services, report.Key, "realtime", accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "finance", WorkspaceID: "workspace-primary"}}, role))
+	summary, err := integrationReportSummary(t.Context(), services, report.Key, "realtime", accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "finance", TenantID: "tenant-primary"}}, role))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,10 +100,10 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 	}
 	gymLedgerP6AssertBalances(t, partial, map[string]string{"bonus": "20.00", "principal": "70.00"})
 
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE gym_financial_ledger SET source_reference = ? WHERE workspace_id = ? AND gym_financial_ledger_id = ?`, "tampered-source", "workspace-primary", "ledger-4"); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE gym_financial_ledger SET source_reference = ? WHERE tenant_id = ? AND gym_financial_ledger_id = ?`, "tampered-source", "tenant-primary", "ledger-4"); err != nil {
 		t.Fatal(err)
 	}
-	tampered, err := repository.ListRecords(t.Context(), "workspace-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 20, Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	tampered, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 20, Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil {
 		t.Fatal(err)
 	}

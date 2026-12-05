@@ -72,7 +72,7 @@ func TestOperationsBulkDryRunCandidateReplayAndTransitionEdges(t *testing.T) {
 		failAt int
 		code   string
 	}{
-		{"authorization", 0, "backend.workspace_scope_required"},
+		{"authorization", 0, "backend.tenant_scope_required"},
 		{"start", 1, "backend.operations.transition_failed"},
 		{"finish", 2, "backend.operations.finish_failed"},
 	} {
@@ -87,7 +87,7 @@ func TestOperationsBulkDryRunCandidateReplayAndTransitionEdges(t *testing.T) {
 			_ = service.RegisterDeadLetterOwner("owner", owner)
 			testPrincipal := principal
 			if test.name == "authorization" {
-				testPrincipal.WorkspaceID = ""
+				testPrincipal.TenantID = ""
 			}
 			if _, err := service.DryRunBulkDeadLetters(t.Context(), bulkEdgeRequest(), "key", testPrincipal); apperror.CodeOf(err) != test.code {
 				t.Fatalf("err=%v", err)
@@ -131,7 +131,7 @@ func TestOperationsBulkApplyValidationOwnerFailureAndReplayEdges(t *testing.T) {
 	if _, err := badService.ApplyBulkDeadLetters(t.Context(), request, "apply", principal); apperror.CodeOf(err) != "backend.operations.bulk_dry_run_invalid" {
 		t.Fatalf("read err=%v", err)
 	}
-	if _, err := service.ApplyBulkDeadLetters(t.Context(), request, "apply", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ApplyBulkDeadLetters(t.Context(), request, "apply", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 }
@@ -240,10 +240,10 @@ func TestOperationsBreakGlassDisableReadAlreadyRevokedAndAlertEdges(t *testing.T
 	}{
 		{"missing", nil, nil, nil, false, "backend.operations.break_glass_not_found", false},
 		{"read", nil, errBreakGlassProbe, nil, false, "backend.operations.break_glass_not_found", false},
-		{"workspace", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", WorkspaceID: "other", State: operationsmodel.OperationsBreakGlassActive, Revision: 1}, nil, nil, false, "backend.operations.break_glass_not_found", false},
-		{"revoked", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", WorkspaceID: "workspace-a", State: operationsmodel.OperationsBreakGlassRevoked, Revision: 2}, nil, nil, false, "", true},
-		{"revoke", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", WorkspaceID: "workspace-a", State: operationsmodel.OperationsBreakGlassActive, Revision: 1}, nil, errBreakGlassProbe, false, "backend.operations.break_glass_revision_conflict", false},
-		{"alert", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", WorkspaceID: "workspace-a", State: operationsmodel.OperationsBreakGlassActive, Revision: 1}, nil, nil, true, "backend.operations.break_glass_alert_failed", false},
+		{"tenant", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", TenantID: "other", State: operationsmodel.OperationsBreakGlassActive, Revision: 1}, nil, nil, false, "backend.operations.break_glass_not_found", false},
+		{"revoked", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", TenantID: "tenant-a", State: operationsmodel.OperationsBreakGlassRevoked, Revision: 2}, nil, nil, false, "", true},
+		{"revoke", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", TenantID: "tenant-a", State: operationsmodel.OperationsBreakGlassActive, Revision: 1}, nil, errBreakGlassProbe, false, "backend.operations.break_glass_revision_conflict", false},
+		{"alert", &operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant", TenantID: "tenant-a", State: operationsmodel.OperationsBreakGlassActive, Revision: 1}, nil, nil, true, "backend.operations.break_glass_alert_failed", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			grants := map[string]operationsmodel.OperationsBreakGlassGrant{}
@@ -298,7 +298,7 @@ func TestOperationsBreakGlassReplayStartFinishAndListFailures(t *testing.T) {
 		failAt int
 		code   string
 	}{
-		{"authorization", 0, "backend.workspace_scope_required"},
+		{"authorization", 0, "backend.tenant_scope_required"},
 		{"start", 1, "backend.operations.transition_failed"},
 		{"finish", 2, "backend.operations.finish_failed"},
 	} {
@@ -309,7 +309,7 @@ func TestOperationsBreakGlassReplayStartFinishAndListFailures(t *testing.T) {
 			_ = service.RegisterBreakGlass(&breakGlassRepositoryProbe{grants: map[string]operationsmodel.OperationsBreakGlassGrant{}}, &breakGlassAlertProbe{})
 			testPrincipal := principal
 			if test.name == "authorization" {
-				testPrincipal.WorkspaceID = ""
+				testPrincipal.TenantID = ""
 			}
 			if _, err := service.EnableBreakGlass(t.Context(), command, "key", testPrincipal); apperror.CodeOf(err) != test.code {
 				t.Fatalf("err=%v", err)

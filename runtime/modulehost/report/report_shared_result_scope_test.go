@@ -36,7 +36,7 @@ func TestSharedReportSourceScopeCoversOriginalRowsWithActualReaderFields(t *test
 	r := model.ReportSchema{ObjectSQLV1: &model.ReportObjectSQLSchema{SQL: `SELECT s.record_id AS id FROM sale s LIMIT 10`, ResultSchema: []model.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}}
 	var source, reader model.ReportSubject
 	source.Principal.Known, reader.Principal.Known = true, true
-	source.Principal.WorkspaceID, reader.Principal.WorkspaceID = "workspace", "workspace"
+	source.Principal.TenantID, reader.Principal.TenantID = "tenant", "tenant"
 	source.Principal.UserID, reader.Principal.UserID = "producer", "reader"
 	if err := h.AuthorizeSharedReportResultScope(t.Context(), r, source, reader); err != nil {
 		t.Fatal("broader reader could not read producer's rows", err)
@@ -55,9 +55,9 @@ func TestSharedReportSourceScopeCoversOriginalRowsWithActualReaderFields(t *test
 	if err := h.AuthorizeSharedReportResultScope(t.Context(), r, source, reader); err == nil {
 		t.Fatal("query field excluded from JSON escaped comparison")
 	}
-	reader.Principal.WorkspaceID = "other"
+	reader.Principal.TenantID = "other"
 	if err := h.AuthorizeSharedReportResultScope(t.Context(), r, source, reader); err == nil {
-		t.Fatal("foreign workspace accepted")
+		t.Fatal("foreign tenant accepted")
 	}
 }
 func TestSharedRecordScopeContainmentHandlesSetsAndDependenciesConservatively(t *testing.T) {

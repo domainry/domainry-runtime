@@ -64,7 +64,7 @@ func TestWorkflowRepositoriesUseStructuredBuilders(t *testing.T) {
 	}
 }
 
-func TestReportObjectSQLSourcesUseStructuredWorkspaceBuilders(t *testing.T) {
+func TestReportObjectSQLSourcesUseStructuredTenantBuilders(t *testing.T) {
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("resolve persistence boundary path")

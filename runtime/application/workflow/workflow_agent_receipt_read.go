@@ -30,7 +30,7 @@ func (s *WorkflowApplicationService) AgentWorkflowReceiptDefinition(ctx context.
 // original owner still controls owner/conditional receipt scopes; reading a
 // process or start acknowledgement retains its separate participation checks.
 func (s *WorkflowApplicationService) AgentSharedWorkflowReceiptDefinition(ctx context.Context, key string, reader, producer principalmodel.Principal) (definitionmodel.WorkflowSchema, error) {
-	if !reader.Known || !producer.Known || reader.UserID == "" || producer.UserID == "" || reader.WorkspaceID == "" || producer.WorkspaceID != reader.WorkspaceID {
+	if !reader.Known || !producer.Known || reader.UserID == "" || producer.UserID == "" || reader.TenantID == "" || producer.TenantID != reader.TenantID {
 		return definitionmodel.WorkflowSchema{}, forbidden("backend.workflow.receipt_read_denied")
 	}
 	w, err := s.AgentWorkflowReceiptDefinition(ctx, key, reader)
@@ -38,7 +38,7 @@ func (s *WorkflowApplicationService) AgentSharedWorkflowReceiptDefinition(ctx co
 		return w, err
 	}
 	action := workflowcontract.ReceiptReadActionKey(w.Key)
-	decision, err := evaluator.Evaluate(*reader.AccessBundle, identitysdk.AccessRequest{ObjectKey: strings.TrimSuffix(action, ".read"), Action: "read"}, identitysdk.ResourceFacts{"owner_user_id": producer.UserID, "workspace_id": reader.WorkspaceID, "workflow_key": w.Key}, time.Now().UTC())
+	decision, err := evaluator.Evaluate(*reader.AccessBundle, identitysdk.AccessRequest{ObjectKey: strings.TrimSuffix(action, ".read"), Action: "read"}, identitysdk.ResourceFacts{"owner_user_id": producer.UserID, "tenant_id": reader.TenantID, "workflow_key": w.Key}, time.Now().UTC())
 	if err != nil || !decision.Allowed {
 		return definitionmodel.WorkflowSchema{}, forbidden("backend.workflow.receipt_read_denied")
 	}
@@ -54,7 +54,7 @@ func (s *WorkflowApplicationService) ReadAgentWorkflowReceipt(ctx context.Contex
 // The producer is used only for the actor-bound original start ledger. All
 // current process participation and receipt scope checks use the actual reader.
 func (s *WorkflowApplicationService) ReadSharedAgentWorkflowReceipt(ctx context.Context, workflowKey string, payload map[string]any, callerKey string, p, producer principalmodel.Principal) (AgentWorkflowReceipt, bool, error) {
-	if !p.Known || !producer.Known || p.UserID == "" || producer.UserID == "" || p.WorkspaceID == "" || producer.WorkspaceID != p.WorkspaceID {
+	if !p.Known || !producer.Known || p.UserID == "" || producer.UserID == "" || p.TenantID == "" || producer.TenantID != p.TenantID {
 		return AgentWorkflowReceipt{}, false, forbidden("backend.workflow.receipt_read_denied")
 	}
 	workflow, err := s.AgentWorkflowReceiptDefinition(ctx, workflowKey, p)
@@ -70,12 +70,12 @@ func (s *WorkflowApplicationService) ReadSharedAgentWorkflowReceipt(ctx context.
 		return AgentWorkflowReceipt{}, false, err
 	}
 	process := detail.Process
-	if process.ProcessID != execution.ProcessID || process.WorkflowKey != workflow.Key || process.WorkspaceID != p.WorkspaceID {
+	if process.ProcessID != execution.ProcessID || process.WorkflowKey != workflow.Key || process.TenantID != p.TenantID {
 		return AgentWorkflowReceipt{}, false, forbidden("backend.workflow.receipt_read_denied")
 	}
 	key := workflowcontract.ReceiptReadActionKey(workflow.Key)
 	decision, err := evaluator.Evaluate(*p.AccessBundle, identitysdk.AccessRequest{ObjectKey: strings.TrimSuffix(key, ".read"), Action: "read"}, identitysdk.ResourceFacts{
-		"owner_user_id": execution.ActorID, "workspace_id": execution.WorkspaceID,
+		"owner_user_id": execution.ActorID, "tenant_id": execution.TenantID,
 		"workflow_key": workflow.Key, "process_id": process.ProcessID,
 		"object_key": process.ObjectKey, "record_id": process.RecordID,
 	}, time.Now().UTC())

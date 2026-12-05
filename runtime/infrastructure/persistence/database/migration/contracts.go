@@ -271,7 +271,7 @@ func (e DrillEvidence) Validate() error {
 	if !allowed[e.Scenario] {
 		return fmt.Errorf("drill.scenario_invalid")
 	}
-	for _, required := range []string{"checksum", "schema", "critical_tables", "workspace_counts", "outbox", "leases", "idempotency_receipts", "no_duplicate_terminal_effect"} {
+	for _, required := range []string{"checksum", "schema", "critical_tables", "tenant_counts", "outbox", "leases", "idempotency_receipts", "no_duplicate_terminal_effect"} {
 		if !e.Checks[required] {
 			return fmt.Errorf("drill.check_failed: %s", required)
 		}

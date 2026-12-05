@@ -23,8 +23,8 @@ const (
 
 var runtimeTraceErrorCodePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
-func RuntimePublicationExecutionID(workspaceID, messageID string) (string, error) {
-	return entityid.Derive(runtimePublicationExecutionPrefix, "runtime.publication.trace", strings.TrimSpace(workspaceID), strings.TrimSpace(messageID))
+func RuntimePublicationExecutionID(tenantID, messageID string) (string, error) {
+	return entityid.Derive(runtimePublicationExecutionPrefix, "runtime.publication.trace", strings.TrimSpace(tenantID), strings.TrimSpace(messageID))
 }
 
 func ValidateRuntimePublicationExecutionID(executionID string) error {

@@ -24,7 +24,7 @@ type uploadSubjectBindingMetadata struct {
 }
 
 func (s *RuntimeStore) InsertUploadSubject(ctx context.Context, value uploadapplication.UploadSubjectBinding) error {
-	for _, field := range []string{value.WorkspaceID, value.FileID, value.Filename, value.ObjectKey, value.FieldKey, value.UserID, value.SHA256} {
+	for _, field := range []string{value.TenantID, value.FileID, value.Filename, value.ObjectKey, value.FieldKey, value.UserID, value.SHA256} {
 		if strings.TrimSpace(field) == "" {
 			return fmt.Errorf("upload subject binding is incomplete")
 		}
@@ -35,7 +35,7 @@ func (s *RuntimeStore) InsertUploadSubject(ctx context.Context, value uploadappl
 	}
 	columns := []string{"artifact_id", "owner", "kind", "resource_type", "resource_id", "field_key", "metadata_json", "created_at"}
 	values := []any{value.FileID, foundationartifact.OwnerUploads, foundationartifact.BindingSubject, uploadSubjectResourceType, value.UserID, value.FieldKey, string(metadata), time.Now().UTC().UnixMilli()}
-	builder, err := s.SubjectEvidenceInsertBuilder(value.WorkspaceID, foundationartifact.BindingTableName, columns, values, s.SubjectActorWriteAllowed(value.WorkspaceID, value.UserID))
+	builder, err := s.SubjectEvidenceInsertBuilder(value.TenantID, foundationartifact.BindingTableName, columns, values, s.SubjectActorWriteAllowed(value.TenantID, value.UserID))
 	if err != nil {
 		return err
 	}
@@ -57,9 +57,9 @@ func (s *RuntimeStore) InsertUploadSubject(ctx context.Context, value uploadappl
 	return nil
 }
 
-func (s *RuntimeStore) FindUploadSubject(ctx context.Context, workspace, identifier string) (uploadapplication.UploadSubjectBinding, error) {
+func (s *RuntimeStore) FindUploadSubject(ctx context.Context, tenant, identifier string) (uploadapplication.UploadSubjectBinding, error) {
 	var value uploadapplication.UploadSubjectBinding
-	if strings.TrimSpace(workspace) == "" || strings.TrimSpace(identifier) == "" {
+	if strings.TrimSpace(tenant) == "" || strings.TrimSpace(identifier) == "" {
 		return value, fmt.Errorf("upload subject scope is required")
 	}
 	base := query.And(
@@ -67,20 +67,20 @@ func (s *RuntimeStore) FindUploadSubject(ctx context.Context, workspace, identif
 		query.Equal("kind", foundationartifact.BindingSubject),
 		query.Equal("resource_type", uploadSubjectResourceType),
 	)
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.SQLRenderer, foundationartifact.BindingTableName, workspace).
-		Columns("workspace_id", "artifact_id", "resource_id", "field_key", "metadata_json").
+	statement, args, err := query.NewTenantSelectBuilder(s.SQLRenderer, foundationartifact.BindingTableName, tenant).
+		Columns("tenant_id", "artifact_id", "resource_id", "field_key", "metadata_json").
 		Where(query.And(base, query.Equal("artifact_id", identifier))).Limit(1).Build()
 	if err != nil {
 		return value, err
 	}
 	var metadata string
-	if err = s.db.QueryRowContext(ctx, statement, args...).Scan(&value.WorkspaceID, &value.FileID, &value.UserID, &value.FieldKey, &metadata); err == nil {
+	if err = s.db.QueryRowContext(ctx, statement, args...).Scan(&value.TenantID, &value.FileID, &value.UserID, &value.FieldKey, &metadata); err == nil {
 		return decodeUploadSubject(value, metadata)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return value, err
 	}
-	statement, args, err = query.NewWorkspaceSelectBuilder(s.SQLRenderer, foundationartifact.BindingTableName, workspace).
-		Columns("workspace_id", "artifact_id", "resource_id", "field_key", "metadata_json").
+	statement, args, err = query.NewTenantSelectBuilder(s.SQLRenderer, foundationartifact.BindingTableName, tenant).
+		Columns("tenant_id", "artifact_id", "resource_id", "field_key", "metadata_json").
 		Where(base).OrderBy(query.Ascending("artifact_id")).Limit(10001).Build()
 	if err != nil {
 		return value, err
@@ -97,7 +97,7 @@ func (s *RuntimeStore) FindUploadSubject(ctx context.Context, workspace, identif
 			return value, fmt.Errorf("upload subject lookup limit exceeded")
 		}
 		var candidate uploadapplication.UploadSubjectBinding
-		if err = rows.Scan(&candidate.WorkspaceID, &candidate.FileID, &candidate.UserID, &candidate.FieldKey, &metadata); err != nil {
+		if err = rows.Scan(&candidate.TenantID, &candidate.FileID, &candidate.UserID, &candidate.FieldKey, &metadata); err != nil {
 			return value, err
 		}
 		candidate, err = decodeUploadSubject(candidate, metadata)
@@ -116,11 +116,11 @@ func (s *RuntimeStore) FindUploadSubject(ctx context.Context, workspace, identif
 
 // SubjectUploadReferences includes abandoned, replaced and current uploads.
 // Exceeding the bounded inventory fails rather than silently omitting files.
-func (s *RuntimeStore) SubjectUploadReferences(ctx context.Context, workspace, subject string) ([]lifecyclecontract.SubjectFileReference, error) {
-	if workspace == "" || subject == "" {
+func (s *RuntimeStore) SubjectUploadReferences(ctx context.Context, tenant, subject string) ([]lifecyclecontract.SubjectFileReference, error) {
+	if tenant == "" || subject == "" {
 		return nil, fmt.Errorf("upload subject scope is required")
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.SQLRenderer, foundationartifact.BindingTableName, workspace).
+	statement, args, err := query.NewTenantSelectBuilder(s.SQLRenderer, foundationartifact.BindingTableName, tenant).
 		Columns("artifact_id", "metadata_json").Where(query.And(
 		query.Equal("owner", foundationartifact.OwnerUploads),
 		query.Equal("kind", foundationartifact.BindingSubject),
@@ -148,7 +148,7 @@ func (s *RuntimeStore) SubjectUploadReferences(ctx context.Context, workspace, s
 		if strings.TrimSpace(decoded.Filename) == "" {
 			return nil, fmt.Errorf("decode upload subject binding: filename is required")
 		}
-		refs = append(refs, lifecyclecontract.SubjectFileReference{WorkspaceID: workspace, ObjectKey: foundationartifact.BindingTableName, RecordID: id, FieldKey: "metadata_json", Reference: "/uploads/" + decoded.Filename})
+		refs = append(refs, lifecyclecontract.SubjectFileReference{TenantID: tenant, ObjectKey: foundationartifact.BindingTableName, RecordID: id, FieldKey: "metadata_json", Reference: "/uploads/" + decoded.Filename})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err

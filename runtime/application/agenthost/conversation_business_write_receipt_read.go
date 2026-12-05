@@ -42,7 +42,7 @@ func decodeBusinessReceipt(raw json.RawMessage, out any) bool {
 func (h *ConversationBusinessHost) ownedWriteEvidence(e agent.ConversationBusinessEvidence, a agent.ConversationAuthority) bool {
 	// Runtime write acknowledgements are verified against their durable ledger,
 	// rather than carrying the snapshot signatures used by read operations.
-	return e.Version == 1 && e.HostProof == "" && e.Source == h.source && e.ScopeSHA256 == conversationBusinessDigest([]string{h.source, a.RuntimeID, a.WorkspaceID, a.UserID})
+	return e.Version == 1 && e.HostProof == "" && e.Source == h.source && e.ScopeSHA256 == conversationBusinessDigest([]string{h.source, a.RuntimeID, a.TenantID, a.UserID})
 }
 
 func (h *ConversationBusinessHost) unchangedReceiptReadAuthority(ctx context.Context, a agent.ConversationAuthority, policy string) error {

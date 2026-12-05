@@ -37,16 +37,16 @@ type LifecycleHealthProvider interface {
 	Health(context.Context, lifecycleaccess.SystemScope, time.Time) (map[string]any, error)
 }
 
-func (s *DeploymentRuntimeStatusApplicationService) IdempotencyOperationalStatus(ctx context.Context, workspaceID string) (deploymentmodel.IdempotencyOperationalStatus, error) {
-	workspace, err := principalmodel.NewWorkspaceID(workspaceID)
+func (s *DeploymentRuntimeStatusApplicationService) IdempotencyOperationalStatus(ctx context.Context, tenantID string) (deploymentmodel.IdempotencyOperationalStatus, error) {
+	tenant, err := principalmodel.NewTenantID(tenantID)
 	if err != nil {
-		return deploymentmodel.IdempotencyOperationalStatus{}, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+		return deploymentmodel.IdempotencyOperationalStatus{}, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
 	operations, ok := s.repository.(deploymentrepository.IdempotencyOperationsRepository)
 	if !ok {
 		return deploymentmodel.IdempotencyOperationalStatus{Backlog: map[string]int{}}, apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
-	return operations.IdempotencyOperationalStatus(ctx, workspace.String(), s.worker.Clock.Now())
+	return operations.IdempotencyOperationalStatus(ctx, tenant.String(), s.worker.Clock.Now())
 }
 
 func (s *DeploymentRuntimeStatusApplicationService) IdempotencyOperationalStatusForSystem(ctx context.Context, scope principalmodel.SystemScope) (deploymentmodel.IdempotencyOperationalStatus, error) {
@@ -127,7 +127,7 @@ func (s *DeploymentRuntimeStatusApplicationService) IdempotencyReceipts(ctx cont
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	return operations.ListIdempotencyReceipts(ctx, principal.WorkspaceID, status, limit)
+	return operations.ListIdempotencyReceipts(ctx, principal.TenantID, status, limit)
 }
 
 func (s *DeploymentRuntimeStatusApplicationService) RetryIdempotencyReceipt(ctx context.Context, principal principalmodel.Principal, owner, id string) error {
@@ -149,9 +149,9 @@ func (s *DeploymentRuntimeStatusApplicationService) mutateIdempotencyReceipt(ctx
 	var changed bool
 	var err error
 	if reset {
-		changed, err = operations.ResetIdempotencyReceipt(ctx, principal.WorkspaceID, owner, id)
+		changed, err = operations.ResetIdempotencyReceipt(ctx, principal.TenantID, owner, id)
 	} else {
-		changed, err = operations.RetryIdempotencyReceipt(ctx, principal.WorkspaceID, owner, id)
+		changed, err = operations.RetryIdempotencyReceipt(ctx, principal.TenantID, owner, id)
 	}
 	if err != nil {
 		return apperror.New(apperror.KindInternal, "backend.internal", err, nil)

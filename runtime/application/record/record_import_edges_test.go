@@ -26,7 +26,7 @@ func recordImportEdgeObject() definitionmodel.ObjectSchema {
 }
 
 func recordImportEdgePrincipal() principalmodel.Principal {
-	return recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	return recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 }
 
 func recordImportEdgeService(repository *importRepositoryProbe) *RecordImportApplicationService {
@@ -126,7 +126,7 @@ func TestImportPreviewAppliesDeclaredFieldDefaultsBeforeRequiredValidation(t *te
 
 func TestImportCreateAuthorizationDerivesOnlyTheRequiredCreateEffect(t *testing.T) {
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "service-1", WorkspaceID: "workspace-a"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "service-1", TenantID: "tenant-a"}},
 		accessfixture.Bundle{Permissions: []string{"customer.import"}},
 	)
 	authorized, err := recordImportCreateAuthorizationPrincipal(principal, "customer")

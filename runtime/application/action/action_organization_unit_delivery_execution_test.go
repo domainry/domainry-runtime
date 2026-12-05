@@ -53,7 +53,7 @@ func TestOrganizationUnitDeliveryCreatesDepartmentWithoutStoreQuotaAndFixesDeliv
 	delivery := &organizationUnitDeliveryStub{}
 	unitOfWork := newActionTestUnitOfWork()
 	executionID := "execution-department-sales"
-	wantID, err := stableOrganizationUnitID("workspace-a", executionID)
+	wantID, err := stableOrganizationUnitID("tenant-a", executionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,15 +71,15 @@ func TestOrganizationUnitDeliveryCreatesDepartmentWithoutStoreQuotaAndFixesDeliv
 				return delivery, nil
 			},
 		},
-		identity: runtimeext.ExecutionIdentity{ExecutionID: executionID}, principal: runtimeext.Principal{OrgID: "company-hq"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
-		invocation:  actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator", AccessBundle: bundle}}},
+		identity: runtimeext.ExecutionIdentity{ExecutionID: executionID}, principal: runtimeext.Principal{OrgID: "company-hq"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
+		invocation:  actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator", AccessBundle: bundle}}},
 		action:      definitionmodel.ActionSchema{Key: "department.provision", ObjectKey: "department_profile"},
 		unitOfWork:  unitOfWork,
 		targetGrant: &runtimeext.ActionTargetOrganizationCapability{Source: runtimeext.TargetOrganizationSourceDeliveredOrganizationUnit},
 		organizationUnitGrant: &runtimeext.OrganizationUnitDeliveryCapability{
 			Operations:   []runtimeext.OrganizationUnitDeliveryOperation{runtimeext.OrganizationUnitDeliveryCreate},
 			NodeTypes:    []runtimeext.OrganizationUnitNodeType{runtimeext.OrganizationUnitNodeType("department")},
-			ParentSource: runtimeext.OrganizationUnitParentSourceWorkspaceCompany,
+			ParentSource: runtimeext.OrganizationUnitParentSourceTenantCompany,
 		},
 		requestIdentity: identitysdk.RequestIdentity{AccessToken: "trusted-token"},
 	}
@@ -112,11 +112,11 @@ func TestOrganizationUnitDeliveryCreatesDepartmentWithoutStoreQuotaAndFixesDeliv
 func TestOrganizationUnitNestedCreateKeepsParentTargetAndReturnsOpaqueChild(t *testing.T) {
 	action := definitionmodel.ActionSchema{Key: "department_profile.add_team", ObjectKey: "department_profile"}
 	principal := accessfixture.Attach(
-		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}},
+		principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}},
 		accessfixture.Bundle{Permissions: []string{action.Key}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{action.Key}, identitysdk.DataScopeAll)},
 	)
 	executionID := "execution-team-platform"
-	wantChildID, err := stableOrganizationUnitID("workspace-a", executionID)
+	wantChildID, err := stableOrganizationUnitID("tenant-a", executionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestOrganizationUnitNestedCreateKeepsParentTargetAndReturnsOpaqueChild(t *t
 	}}
 	execution := &businessActionExecution{
 		dependencies: BusinessHandlerExecutionDependencies{BindOrganizationUnitDelivery: func(context.Context) (organizationunit.Delivery, error) { return delivery, nil }},
-		identity:     runtimeext.ExecutionIdentity{ExecutionID: executionID}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+		identity:     runtimeext.ExecutionIdentity{ExecutionID: executionID}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 		invocation: actionmodel.ActionInvocation{Principal: principal, TargetOrganizationID: "department-engineering"}, action: action,
 		unitOfWork: newActionTestUnitOfWork(),
 		targetGrant: &runtimeext.ActionTargetOrganizationCapability{
@@ -163,7 +163,7 @@ func TestOrganizationUnitNestedCreateKeepsParentTargetAndReturnsOpaqueChild(t *t
 	}
 
 	mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{
-		WorkspaceID: "workspace-a", Source: transactionmodel.MutationSourceAction, ActionKey: action.Key,
+		TenantID: "tenant-a", Source: transactionmodel.MutationSourceAction, ActionKey: action.Key,
 		ApplicationSchemaRevision: "schema",
 	})
 	if err != nil {
@@ -190,7 +190,7 @@ func TestOrganizationUnitNestedCreateKeepsParentTargetAndReturnsOpaqueChild(t *t
 
 func TestOrganizationUnitDeliveryRejectsTamperedCreateReceipt(t *testing.T) {
 	executionID := "execution-department-sales"
-	wantID, err := stableOrganizationUnitID("workspace-a", executionID)
+	wantID, err := stableOrganizationUnitID("tenant-a", executionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,13 +213,13 @@ func TestOrganizationUnitDeliveryRejectsTamperedCreateReceipt(t *testing.T) {
 				dependencies: BusinessHandlerExecutionDependencies{
 					BindOrganizationUnitDelivery: func(context.Context) (organizationunit.Delivery, error) { return delivery, nil },
 				},
-				identity: runtimeext.ExecutionIdentity{ExecutionID: executionID}, principal: runtimeext.Principal{OrgID: "company-hq"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+				identity: runtimeext.ExecutionIdentity{ExecutionID: executionID}, principal: runtimeext.Principal{OrgID: "company-hq"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 				unitOfWork:  newActionTestUnitOfWork(),
 				targetGrant: &runtimeext.ActionTargetOrganizationCapability{Source: runtimeext.TargetOrganizationSourceDeliveredOrganizationUnit},
 				organizationUnitGrant: &runtimeext.OrganizationUnitDeliveryCapability{
 					Operations:   []runtimeext.OrganizationUnitDeliveryOperation{runtimeext.OrganizationUnitDeliveryCreate},
 					NodeTypes:    []runtimeext.OrganizationUnitNodeType{runtimeext.OrganizationUnitNodeType("department")},
-					ParentSource: runtimeext.OrganizationUnitParentSourceWorkspaceCompany,
+					ParentSource: runtimeext.OrganizationUnitParentSourceTenantCompany,
 				},
 				requestIdentity: identitysdk.RequestIdentity{AccessToken: "trusted-token"},
 			}
@@ -238,7 +238,7 @@ func TestOrganizationUnitDeliveryRejectsStoreAndCallerAuthorityFields(t *testing
 	capability := runtimeext.OrganizationUnitDeliveryCapability{
 		Operations:   []runtimeext.OrganizationUnitDeliveryOperation{runtimeext.OrganizationUnitDeliveryCreate},
 		NodeTypes:    []runtimeext.OrganizationUnitNodeType{runtimeext.OrganizationUnitNodeType("department")},
-		ParentSource: runtimeext.OrganizationUnitParentSourceWorkspaceCompany,
+		ParentSource: runtimeext.OrganizationUnitParentSourceTenantCompany,
 	}
 	execution := &businessActionExecution{organizationUnitGrant: &capability}
 	if _, err := execution.CreateOrganizationUnit(t.Context(), runtimeext.OrganizationUnitDeliveryRequest{Code: "STORE", Name: "Store", NodeType: runtimeext.OrganizationUnitNodeType("store")}); apperror.CodeOf(err) != "backend.action.organization_unit_delivery_grant_denied" {
@@ -246,7 +246,7 @@ func TestOrganizationUnitDeliveryRejectsStoreAndCallerAuthorityFields(t *testing
 	}
 	for _, value := range []any{runtimeext.OrganizationUnitDeliveryRequest{}, runtimeext.OrganizationUnitResolveRequest{}} {
 		typeOf := reflect.TypeOf(value)
-		for _, forbidden := range []string{"WorkspaceID", "AccessToken", "Bearer", "OrganizationID", "ParentOrganizationID", "OwnerOrgID"} {
+		for _, forbidden := range []string{"TenantID", "AccessToken", "Bearer", "OrganizationID", "ParentOrganizationID", "OwnerOrgID"} {
 			if _, found := typeOf.FieldByName(forbidden); found {
 				t.Fatalf("%s exposes caller authority %s", typeOf.Name(), forbidden)
 			}
@@ -305,7 +305,7 @@ func TestOrganizationUnitDeliveryFailsClosedOnIdentityScopeAndResponseMismatch(t
 		delivery *organizationUnitDeliveryStub
 		wantCode string
 	}{
-		{name: "cross workspace or permission denied", delivery: &organizationUnitDeliveryStub{err: &identitysdk.Error{Code: "identity.organization_unit_delivery_application_scope_mismatch"}}, wantCode: "identity.organization_unit_delivery_application_scope_mismatch"},
+		{name: "cross tenant or permission denied", delivery: &organizationUnitDeliveryStub{err: &identitysdk.Error{Code: "identity.organization_unit_delivery_application_scope_mismatch"}}, wantCode: "identity.organization_unit_delivery_application_scope_mismatch"},
 		{name: "response id mismatch", delivery: &organizationUnitDeliveryStub{resolveResult: organizationunit.DeliveredOrganizationUnit{OrganizationUnitID: "other", NodeType: organizationunit.NodeType("department"), Status: "active", ParentOrganizationID: "company", Version: 1}}, wantCode: "backend.action.organization_unit_delivery_identity_mismatch"},
 		{name: "invalid response version", delivery: &organizationUnitDeliveryStub{resolveResult: organizationunit.DeliveredOrganizationUnit{OrganizationUnitID: "department-sales", NodeType: organizationunit.NodeType("department"), Status: "active", ParentOrganizationID: "company", Version: 0}}, wantCode: "backend.action.organization_unit_delivery_identity_mismatch"},
 	} {
@@ -341,12 +341,12 @@ func TestOrganizationUnitDeliveryPreservesIdentityCreateConflictAndAuthorityErro
 				dependencies: BusinessHandlerExecutionDependencies{
 					BindOrganizationUnitDelivery: func(context.Context) (organizationunit.Delivery, error) { return delivery, nil },
 				},
-				identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-error"}, principal: runtimeext.Principal{OrgID: "company-hq"}, workspace: runtimeext.Workspace{ID: "workspace-a"},
+				identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-error"}, principal: runtimeext.Principal{OrgID: "company-hq"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
 				unitOfWork: newActionTestUnitOfWork(),
 				organizationUnitGrant: &runtimeext.OrganizationUnitDeliveryCapability{
 					Operations:   []runtimeext.OrganizationUnitDeliveryOperation{runtimeext.OrganizationUnitDeliveryCreate},
 					NodeTypes:    []runtimeext.OrganizationUnitNodeType{runtimeext.OrganizationUnitNodeType("department")},
-					ParentSource: runtimeext.OrganizationUnitParentSourceWorkspaceCompany,
+					ParentSource: runtimeext.OrganizationUnitParentSourceTenantCompany,
 				},
 				requestIdentity: identitysdk.RequestIdentity{AccessToken: "trusted-token"},
 			}

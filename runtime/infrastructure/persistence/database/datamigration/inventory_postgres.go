@@ -142,7 +142,7 @@ func inspectPostgresTable(ctx context.Context, db *sql.DB, schema, name string) 
 		}
 		column.Nullable = nullable == "YES"
 		table.Columns = append(table.Columns, column)
-		table.WorkspaceScoped = table.WorkspaceScoped || column.Name == "workspace_id"
+		table.TenantScoped = table.TenantScoped || column.Name == "tenant_id"
 		if column.Type == "bytea" {
 			table.LargeObjectColumns = append(table.LargeObjectColumns, column.Name)
 		}
@@ -192,8 +192,8 @@ func inspectPostgresTable(ctx context.Context, db *sql.DB, schema, name string) 
 		err := db.QueryRowContext(ctx, "SELECT MAX(OCTET_LENGTH("+quote(column)+")) FROM "+relation).Scan(&maximum)
 		updateMaximumLargeObjectSize(&table.MaximumLargeObjectSize, maximum, err)
 	}
-	if table.WorkspaceScoped {
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+relation+" WHERE "+quote("workspace_id")+" IS NULL OR BTRIM("+quote("workspace_id")+"::text) = ''").Scan(&table.InvalidWorkspaceRows); err != nil {
+	if table.TenantScoped {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+relation+" WHERE "+quote("tenant_id")+" IS NULL OR BTRIM("+quote("tenant_id")+"::text) = ''").Scan(&table.InvalidTenantRows); err != nil {
 			return TableInventory{}, err
 		}
 	}

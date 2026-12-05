@@ -13,7 +13,7 @@ func TestOperationsLifecycleSpecsAreClosedByRegisteredKindRetentionAndScope(t *t
 		operationsmodel.OperationsRetentionLegalAudit,
 	} {
 		for _, scope := range []operationsmodel.OperationsExecutionScope{
-			operationsmodel.OperationsExecutionWorkspace,
+			operationsmodel.OperationsExecutionTenant,
 			operationsmodel.OperationsExecutionSystem,
 		} {
 			for _, definition := range operationsLifecycleDefinitions(retentionClass, scope) {

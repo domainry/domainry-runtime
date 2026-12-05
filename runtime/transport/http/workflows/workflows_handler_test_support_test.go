@@ -227,7 +227,7 @@ func newWorkflowHTTPDefinitionFixture() (*WorkflowsHandler, *workflowHTTPDefinit
 }
 
 func workflowHTTPAdminPrincipal() principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "admin-1", WorkspaceID: "workspace-1"}}, accessfixture.Bundle{Permissions: []string{
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "admin-1", TenantID: "tenant-1"}}, accessfixture.Bundle{Permissions: []string{
 		"runtime.workflows.approve_workflow_task",
 		"runtime.workflows.reject_workflow_task",
 		"runtime.workflows.return_workflow_task",

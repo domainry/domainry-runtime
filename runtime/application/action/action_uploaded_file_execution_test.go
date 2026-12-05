@@ -16,23 +16,23 @@ import (
 
 func TestUploadedFileExecutionRequiresExplicitFileAndObjectGrants(t *testing.T) {
 	calls := 0
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "service-1", WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "service-1", TenantID: "tenant-a"}}
 	object := definitionmodel.ObjectSchema{Key: "interaction", Fields: []definitionmodel.FieldSchema{{Key: "attachments", Type: recordmodel.RecordFileListFieldType}}}
 	execution := &businessActionExecution{
-		identity:  runtimeext.ExecutionIdentity{ExecutionID: "execution-a"},
-		workspace: runtimeext.Workspace{ID: "workspace-a"}, invocation: actionmodel.ActionInvocation{Principal: principal}, unitOfWork: newActionTestUnitOfWork(),
+		identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-a"},
+		tenant:   runtimeext.Tenant{ID: "tenant-a"}, invocation: actionmodel.ActionInvocation{Principal: principal}, unitOfWork: newActionTestUnitOfWork(),
 		dependencies: BusinessHandlerExecutionDependencies{
 			ObjectForKey: func(key string) (definitionmodel.ObjectSchema, bool) { return object, key == object.Key },
-			IngestUploadedFile: func(_ context.Context, workspace string, actor principalmodel.Principal, request runtimeext.UploadedFileRequest, policy recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error) {
+			IngestUploadedFile: func(_ context.Context, tenant string, actor principalmodel.Principal, request runtimeext.UploadedFileRequest, policy recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error) {
 				calls++
-				if workspace != "workspace-a" || actor.UserID != "service-1" || request.IdempotencyKey != "execution-a:attachment" || !policy.ScanRequired {
+				if tenant != "tenant-a" || actor.UserID != "service-1" || request.IdempotencyKey != "execution-a:attachment" || !policy.ScanRequired {
 					t.Fatalf("forged owner input: %+v %+v", actor, request)
 				}
 				return runtimeext.FileVerificationEvidence{FileID: "incoming", Status: "pending"}, nil
 			},
-			InspectUploadedFile: func(_ context.Context, workspace string, actor principalmodel.Principal, request runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error) {
+			InspectUploadedFile: func(_ context.Context, tenant string, actor principalmodel.Principal, request runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error) {
 				calls++
-				if workspace != "workspace-a" || actor.UserID != "service-1" || request.FileID != "incoming" {
+				if tenant != "tenant-a" || actor.UserID != "service-1" || request.FileID != "incoming" {
 					t.Fatal("inspection lost runtime identity")
 				}
 				return runtimeext.FileVerificationEvidence{FileID: request.FileID}, nil

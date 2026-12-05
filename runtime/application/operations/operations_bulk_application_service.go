@@ -144,7 +144,7 @@ func (s *OperationsApplicationService) ApplyBulkDeadLetters(ctx context.Context,
 	if !request.Confirm || strings.TrimSpace(request.DryRunOperationID) == "" || strings.TrimSpace(request.ConfirmationToken) == "" {
 		return OperationsBulkApplyResult{}, apperror.New(apperror.KindBadRequest, "backend.operations.bulk_confirmation_required", nil, nil)
 	}
-	dryReceipt, found, err := s.repository.GetOperationsReceipt(ctx, operationsmodel.OperationsScope{WorkspaceID: principal.WorkspaceID}, strings.TrimSpace(request.DryRunOperationID))
+	dryReceipt, found, err := s.repository.GetOperationsReceipt(ctx, operationsmodel.OperationsScope{TenantID: principal.TenantID}, strings.TrimSpace(request.DryRunOperationID))
 	if err != nil || !found || dryReceipt.Command.Kind != "bulk_operation.dry_run" || dryReceipt.Command.Status != operationsmodel.OperationsStatusSucceeded {
 		return OperationsBulkApplyResult{}, apperror.New(apperror.KindConflict, "backend.operations.bulk_dry_run_invalid", err, nil)
 	}

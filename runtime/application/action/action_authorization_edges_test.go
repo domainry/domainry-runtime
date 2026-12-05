@@ -12,14 +12,14 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
-func TestActionAuthorizationWorkspaceAndPermissionBoundaries(t *testing.T) {
+func TestActionAuthorizationTenantAndPermissionBoundaries(t *testing.T) {
 	for _, authorize := range []func(principalmodel.Principal) error{actionAuthorizeQuery, actionAuthorizeCommand} {
-		if err := authorize(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}); err != nil {
-			t.Fatalf("known workspace rejected: %v", err)
+		if err := authorize(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}); err != nil {
+			t.Fatalf("known tenant rejected: %v", err)
 		}
-		for _, principal := range []principalmodel.Principal{principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-a"}}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}} {
-			if err := authorize(principal); apperror.CodeOf(err) != "backend.workspace_scope_required" || apperror.KindOf(err) != apperror.KindForbidden {
-				t.Fatalf("invalid workspace principal=%+v error=%v", principal, err)
+		for _, principal := range []principalmodel.Principal{principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}} {
+			if err := authorize(principal); apperror.CodeOf(err) != "backend.tenant_scope_required" || apperror.KindOf(err) != apperror.KindForbidden {
+				t.Fatalf("invalid tenant principal=%+v error=%v", principal, err)
 			}
 		}
 	}
@@ -56,7 +56,7 @@ func TestActionPersistencePrincipalDoesNotDuplicateOrAliasPermissions(t *testing
 
 func TestActionPermissionHasNoCRUDFallback(t *testing.T) {
 	permissions := []string{"order.read", "order.update"}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Key: "editor", Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Key: "editor", Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
 	action := definitionmodel.ActionSchema{Key: "order.submit", ObjectKey: "order"}
 	if ActionAllowed(principal, action) {
 		t.Fatal("CRUD permission must not authorize a different Action")

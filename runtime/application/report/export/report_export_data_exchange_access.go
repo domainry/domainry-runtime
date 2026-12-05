@@ -35,7 +35,7 @@ func (p *DataExchangeProvider) ProjectDataExchangeJob(ctx context.Context, job d
 }
 
 func (p *DataExchangeProvider) ProjectJob(ctx context.Context, job dataexchange.Job, principal principalmodel.Principal) (ExchangeJob, error) {
-	if job.Provider != DataExchangeProviderKey || job.Operation != "export" || job.WorkspaceID != strings.TrimSpace(principal.WorkspaceID) || job.ActorID != strings.TrimSpace(principal.UserID) {
+	if job.Provider != DataExchangeProviderKey || job.Operation != "export" || job.TenantID != strings.TrimSpace(principal.TenantID) || job.ActorID != strings.TrimSpace(principal.UserID) {
 		return ExchangeJob{}, &apperror.AppError{Kind: apperror.KindNotFound, Code: "backend.report.export_job_not_found"}
 	}
 	payload, err := exchangePayload(job.Options, job.ReferenceID)
@@ -78,7 +78,7 @@ func (p *DataExchangeProvider) openDataExchangeArtifact(ctx context.Context, job
 	if p == nil || p.dependencies.Binding == nil {
 		return dataexchange.Artifact{}, internalError(nil)
 	}
-	if job.Provider != DataExchangeProviderKey || job.Operation != "export" || job.Status != "completed" || job.WorkspaceID != strings.TrimSpace(principal.WorkspaceID) || job.ActorID != strings.TrimSpace(principal.UserID) {
+	if job.Provider != DataExchangeProviderKey || job.Operation != "export" || job.Status != "completed" || job.TenantID != strings.TrimSpace(principal.TenantID) || job.ActorID != strings.TrimSpace(principal.UserID) {
 		return dataexchange.Artifact{}, &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.report.export_result_not_ready"}
 	}
 	payload, err := exchangePayload(job.Options, job.ReferenceID)
@@ -106,7 +106,7 @@ func (p *DataExchangeProvider) openDataExchangeArtifact(ctx context.Context, job
 			status, event = prepared.control.RecordMapping.AuditExpiredStatus, "report_export_download_expired"
 		}
 		if strings.TrimSpace(status) != "" && p.dependencies.Records != nil {
-			_ = p.dependencies.Records.TransitionReportExportAuditStatus(ctx, payload.WorkspaceID, prepared.control.AuditObject, payload.AuditID, prepared.control.RecordMapping.AuditStatusField, prepared.control.RecordMapping.AuditPreparedStatus, status)
+			_ = p.dependencies.Records.TransitionReportExportAuditStatus(ctx, payload.TenantID, prepared.control.AuditObject, payload.AuditID, prepared.control.RecordMapping.AuditStatusField, prepared.control.RecordMapping.AuditPreparedStatus, status)
 		}
 		_ = p.audit(ctx, "", event, payload.ObjectKey, principal, payload.AuditID, map[string]any{"report_key": payload.ReportKey, "artifact_id": artifact.ArtifactID, "reason": reason}, false)
 		return &apperror.AppError{Kind: apperror.KindForbidden, Code: code}
@@ -135,7 +135,7 @@ func (p *DataExchangeProvider) openDataExchangeArtifact(ctx context.Context, job
 		return dataexchange.Artifact{}, deny("backend.report.export_audit_status_invalid", "audit_status_changed")
 	}
 	if status != mapping.AuditDownloadedStatus {
-		won, transitionErr := p.dependencies.Records.TransitionReportExportAudit(ctx, payload.WorkspaceID, prepared.control.AuditObject, auditRecord.RecordID,
+		won, transitionErr := p.dependencies.Records.TransitionReportExportAudit(ctx, payload.TenantID, prepared.control.AuditObject, auditRecord.RecordID,
 			mapping.AuditStatusField, mapping.AuditPreparedStatus, map[string]any{mapping.AuditStatusField: mapping.AuditDownloadedStatus})
 		if transitionErr != nil {
 			return dataexchange.Artifact{}, transitionErr

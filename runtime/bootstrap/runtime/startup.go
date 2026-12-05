@@ -48,8 +48,8 @@ import (
 	operationspersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/operations"
 	publicationhandoffpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicationhandoff"
 	recordpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
+	tenantprovisionpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/tenantprovision"
 	workflowpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workflow"
-	workspaceprovisionpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/workspaceprovision"
 	principalcache "github.com/domainry/domainry-runtime/runtime/infrastructure/principalcache"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 	"github.com/domainry/domainry-runtime/runtime/platform/localization"
@@ -76,10 +76,10 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	cfg = NormalizeConfig(cfg)
 	// Runtime startup does not pass through HTTP middleware. Scope its entire
 	// lifecycle explicitly so global SaaS bindings can resolve the installation
-	// workspace for every bootstrap dependency call, including nested workflow
+	// tenant for every bootstrap dependency call, including nested workflow
 	// activation and role publication.
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(cfg.IdentityWorkspaceID))
-	mustCompleteRuntimeStartup(principalmodel.ConfigureInstallationWorkspaceID(cfg.IdentityWorkspaceID))
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(cfg.IdentityTenantID))
+	mustCompleteRuntimeStartup(principalmodel.ConfigureInstallationTenantID(cfg.IdentityTenantID))
 	mustCompleteRuntimeStartup(cfg.ValidateSecurity())
 	if strings.TrimSpace(startupOptions.ProjectModel.ContentHash) == "" {
 		panic("bootstrap Runtime requires a validated project model")
@@ -188,9 +188,9 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	if embedded, ok := identityBinding.(organizationunit.EmbeddedBinding); ok {
 		organizationUnitDeliveryBinder = embedded.OrganizationUnitDeliveryUnitOfWorkBinder()
 	}
-	var workspaceIdentityUsageBinder identitysdk.WorkspaceIdentityUsageUnitOfWorkBinder
-	if embedded, ok := identityBinding.(identitysdk.EmbeddedWorkspaceIdentityUsageBinding); ok {
-		workspaceIdentityUsageBinder = embedded.WorkspaceIdentityUsageUnitOfWorkBinder()
+	var tenantIdentityUsageBinder identitysdk.TenantIdentityUsageUnitOfWorkBinder
+	if embedded, ok := identityBinding.(identitysdk.EmbeddedTenantIdentityUsageBinding); ok {
+		tenantIdentityUsageBinder = embedded.TenantIdentityUsageUnitOfWorkBinder()
 	}
 	identityDataExchangeKey, identityDataExchangeImport, identityDataExchangeExport := identityDataExchangeProviders(identityBinding)
 	expectedSchemaRevision := ""
@@ -211,13 +211,13 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	if integrationOwner.Requirements != nil {
 		mustCompleteRuntimeStartup(integrationOwner.Requirements.SynchronizeConnections(ctx, composition.IntegrationConnectionRequirements(projectDefinitions.IntegrationConnections)))
 		if len(projectDefinitions.IntegrationMappings) != 0 {
-			workspaces := []string{cfg.IdentityWorkspaceID}
+			tenants := []string{cfg.IdentityTenantID}
 			if integrationDeploymentMode(integrationOwner.Binding) == integrationsdk.DeploymentModeModule {
-				workspaces, err = workspaceprovisionpersistence.DefinitionPublicationWorkspaces(ctx, store)
+				tenants, err = tenantprovisionpersistence.DefinitionPublicationTenants(ctx, store)
 				mustCompleteRuntimeStartup(err)
 			}
-			for _, workspaceID := range workspaces {
-				mustCompleteRuntimeStartup(composition.SynchronizeWorkspaceIntegrationEventMappings(ctx, integrationOwner.Requirements, projectDefinitions.IntegrationMappings, workspaceID))
+			for _, tenantID := range tenants {
+				mustCompleteRuntimeStartup(composition.SynchronizeTenantIntegrationEventMappings(ctx, integrationOwner.Requirements, projectDefinitions.IntegrationMappings, tenantID))
 			}
 		}
 	}
@@ -254,7 +254,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		catalog, catalogErr := notificationSDKCatalog(valueOrDefault(startupOptions.ProjectModel.DefaultLocale, cfg.AppLocale), projectDefinitions.NotificationTemplates, runtimeNotificationEventTypes, projectDefinitions.NotificationRules)
 		mustCompleteRuntimeStartup(catalogErr)
 		sdkDeliveryGateway = &notificationSDKDeliveryGateway{repository: publicationhandoffpersistence.NewPublicationStore(store), productName: cfg.EffectiveProductBrandName()}
-		notificationScope, scopeErr := resolveNotificationWorkspaceScope(cfg)
+		notificationScope, scopeErr := resolveNotificationTenantScope(cfg)
 		mustCompleteRuntimeStartup(scopeErr)
 		application := notificationScope.applicationRef()
 		if moduleFactory, ok := notificationFactory.(modulehost.Factory); ok {
@@ -378,7 +378,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		reportAnalysisTables:           startupOptions.AnalysisTableSource,
 		identityHandlerDeliveryBinder:  identityHandlerDeliveryBinder,
 		organizationUnitDeliveryBinder: organizationUnitDeliveryBinder,
-		workspaceIdentityUsageBinder:   workspaceIdentityUsageBinder,
+		tenantIdentityUsageBinder:      tenantIdentityUsageBinder,
 		blobStore:                      startupOptions.BlobStore,
 		fileScanner:                    startupOptions.FileScanner,
 		knowledgeFiles:                 startupOptions.KnowledgeFiles,
@@ -389,17 +389,17 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		records.Applications().RuntimeStatus.ConfigureIntegrationProviderRuns(monitor)
 	}
 	mustCompleteRuntimeStartup(records.Applications().Workflows.ConfigureWorkflowWorkloadIdentity(identityBinding, identitysdk.ApplicationScope{
-		WorkspaceID: identitysdk.WorkspaceID(strings.TrimSpace(cfg.IdentityWorkspaceID)), ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(cfg.IdentityAudience)),
+		TenantID: identitysdk.TenantID(strings.TrimSpace(cfg.IdentityTenantID)), ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(cfg.IdentityAudience)),
 	}))
 	if identityBinding.Descriptor().Mode == identitysdk.DeploymentModeModule {
-		records.Applications().Workflows.ConfigureWorkflowWorkspaceCatalog(func(ctx context.Context) ([]string, error) {
-			return workspaceprovisionpersistence.ActiveIdentityWorkspaces(ctx, store, "")
+		records.Applications().Workflows.ConfigureWorkflowTenantCatalog(func(ctx context.Context) ([]string, error) {
+			return tenantprovisionpersistence.ActiveIdentityTenants(ctx, store, "")
 		})
 	}
 	knowledgeOwner, err := openRuntimeKnowledge(
 		ctx,
 		cfg.RuntimeInstanceID,
-		identitysdk.ApplicationScope{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityAudience)},
+		identitysdk.ApplicationScope{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityAudience)},
 		store,
 		identityPrincipals,
 		identityProjection,
@@ -444,7 +444,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	// Bind Agent only after its business owner ports, including Report, are ready.
 	mustCompleteRuntimeStartup(transportbootstrap.BindAgentApplicationHost(transportbootstrap.AgentApplicationHostDependencies{
 		RuntimeID:   cfg.RuntimeInstanceID,
-		Application: identitysdk.ApplicationScope{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityAudience)},
+		Application: identitysdk.ApplicationScope{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityAudience)},
 		Binding:     agentBinding, Integration: integrationOwner.Binding, Records: records, Principals: identityPrincipals,
 		RateLimiter: sharedRateLimiter, IntegrationSecretKey: cfg.IntegrationSecretKey,
 		IdentityIssuer:            identityBinding.Descriptor().Issuer,
@@ -534,25 +534,25 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		mustCompleteRuntimeStartup(actionsErr)
 		authorizationModuleActions = append(authorizationModuleActions, identityAuthorizationActions...)
 	}
-	workspaceRolePolicy := workspaceprovisionpersistence.WorkspaceBootstrapRolePolicyEvidence{}
-	initialWorkspaceAdministratorRole := projectModel.InitialWorkspaceAdministratorRole
-	bootstrapRoleCatalog, catalogErr := RuntimeWorkspaceBootstrapRoleCatalog(records.Schema().Objects, projectModel.Roles, initialWorkspaceAdministratorRole, projectModel.ProjectKey, handlerDescriptors...)
+	tenantRolePolicy := tenantprovisionpersistence.TenantBootstrapRolePolicyEvidence{}
+	initialTenantAdministratorRole := projectModel.InitialTenantAdministratorRole
+	bootstrapRoleCatalog, catalogErr := RuntimeTenantBootstrapRoleCatalog(records.Schema().Objects, projectModel.Roles, initialTenantAdministratorRole, projectModel.ProjectKey, handlerDescriptors...)
 	mustCompleteRuntimeStartup(catalogErr)
-	workspaceRolePolicy, catalogErr = workspaceprovisionpersistence.NewWorkspaceBootstrapRolePolicyEvidence(bootstrapRoleCatalog)
+	tenantRolePolicy, catalogErr = tenantprovisionpersistence.NewTenantBootstrapRolePolicyEvidence(bootstrapRoleCatalog)
 	mustCompleteRuntimeStartup(catalogErr)
-	initialWorkspaceAdministratorRole = bootstrapRoleCatalog.InitialWorkspaceAdministratorRoleKey
-	authorizationRegistry, err := reconcileRuntimeIdentityAuthorization(ctx, identityBinding, records.Schema(), authorizationModuleActions, nil, projectModel.Roles, cfg.IdentityWorkspaceID, cfg.IdentityAudience, cfg.IdentityRedirectURLs, schemaCapabilities)
+	initialTenantAdministratorRole = bootstrapRoleCatalog.InitialTenantAdministratorRoleKey
+	authorizationRegistry, err := reconcileRuntimeIdentityAuthorization(ctx, identityBinding, records.Schema(), authorizationModuleActions, nil, projectModel.Roles, cfg.IdentityTenantID, cfg.IdentityAudience, cfg.IdentityRedirectURLs, schemaCapabilities)
 	mustCompleteRuntimeStartup(err)
 	authorizationRegistrySnapshot := &runtimeAuthorizationRegistrySnapshot{}
 	authorizationRegistrySnapshot.Store(authorizationRegistry)
 	if binder, embedded := identityBinding.(identitysdk.PermissionUsageProviderBinder); embedded {
 		mustCompleteRuntimeStartup(binder.BindPermissionUsageProvider(authorizationRegistrySnapshot))
 	}
-	mustCompleteRuntimeStartup(publishRuntimeProjectRoles(ctx, identityBinding, records.Schema().Objects, projectModel.Roles, cfg.IdentityWorkspaceID, projectModel.ProjectKey, cfg.InstallationAdministratorBootstrapEnabled, handlerDescriptors...))
-	mustCompleteRuntimeStartup(publishRuntimeProjectProfileExtensions(ctx, identityBinding, cfg.IdentityWorkspaceID, records.Schema().IdentityProfileExtensions))
+	mustCompleteRuntimeStartup(publishRuntimeProjectRoles(ctx, identityBinding, records.Schema().Objects, projectModel.Roles, cfg.IdentityTenantID, projectModel.ProjectKey, cfg.InstallationAdministratorBootstrapEnabled, handlerDescriptors...))
+	mustCompleteRuntimeStartup(publishRuntimeProjectProfileExtensions(ctx, identityBinding, cfg.IdentityTenantID, records.Schema().IdentityProfileExtensions))
 	startupCallbacks.records = records
 	notificationWakeup := func(message publicationmodel.Message) {
-		records.Applications().PublicationHandoff.Wake(ctx, publicationhandoff.Locator{WorkspaceID: message.WorkspaceID, MessageID: message.MessageID})
+		records.Applications().PublicationHandoff.Wake(ctx, publicationhandoff.Locator{TenantID: message.TenantID, MessageID: message.MessageID})
 	}
 	if sdkDeliveryGateway != nil {
 		sdkDeliveryGateway.BindWakeup(notificationWakeup)
@@ -568,7 +568,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	mustCompleteRuntimeStartup(err)
 	// Workflow run_as references are validated against Identity's live role
 	// catalog. Publish the complete project roles and their permissions above
-	// before activating workflows, including on an existing workspace upgrade.
+	// before activating workflows, including on an existing tenant upgrade.
 	workflowScope := principalmodel.NewSystemScope(principalmodel.SystemScopeInstallation, "initialize published workflow definitions")
 	var workflowInitializationErr error
 	if schemaCapabilities.Workflow {
@@ -609,7 +609,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		publicResources:          serviceAssembly.publicResources,
 		projectModel:             startupOptions.ProjectModel,
 		schemaCapabilities:       schemaCapabilities,
-		workspaceRolePolicy:      workspaceRolePolicy,
+		tenantRolePolicy:         tenantRolePolicy,
 		recordRepository:         recordRepository,
 		rateLimiter:              sharedRateLimiter,
 		notificationHTTP:         notificationHTTP,

@@ -27,17 +27,17 @@ func TestRecordStorePreservesEmptyTextOnRead(t *testing.T) {
 	repository := NewRecordStore(store)
 	want := map[string]any{"bank_name": "", "account_number": "", "code": "  vendor code  ", "note": " \n "}
 	row := recordmodel.Record{RecordID: "row-1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: want}
-	if err := repository.InsertRecord(t.Context(), "workspace", object, row); err != nil {
+	if err := repository.InsertRecord(t.Context(), "tenant", object, row); err != nil {
 		t.Fatal(err)
 	}
-	got, found, err := repository.GetRecord(t.Context(), "workspace", object, row.RecordID)
+	got, found, err := repository.GetRecord(t.Context(), "tenant", object, row.RecordID)
 	if err != nil || !found {
 		t.Fatalf("get found=%v err=%v", found, err)
 	}
 	if !reflect.DeepEqual(got.Data, want) {
 		t.Errorf("GET lost stored text: got %#v want %#v", got.Data, want)
 	}
-	page, err := repository.ListRecords(t.Context(), "workspace", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	page, err := repository.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("list=%#v err=%v", page, err)
 	}

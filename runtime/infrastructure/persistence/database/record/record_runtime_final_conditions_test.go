@@ -51,24 +51,24 @@ func TestRecordCandidateScopeLogicalAndPlannedRelationMatrix(t *testing.T) {
 		{Operator: "or", Children: []recordmodel.RecordScopeExpression{equals("open")}},
 		{Operator: "not"},
 	} {
-		if _, err := store.candidateScopeMatches(t.Context(), "workspace", candidate, expression, nil); err == nil {
+		if _, err := store.candidateScopeMatches(t.Context(), "tenant", candidate, expression, nil); err == nil {
 			t.Fatalf("invalid logical expression accepted: %#v", expression)
 		}
 	}
 	and := recordmodel.RecordScopeExpression{Operator: "and", Children: []recordmodel.RecordScopeExpression{equals("open"), equals("closed")}}
-	if matched, err := store.candidateScopeMatches(t.Context(), "workspace", candidate, and, nil); err != nil || matched {
+	if matched, err := store.candidateScopeMatches(t.Context(), "tenant", candidate, and, nil); err != nil || matched {
 		t.Fatalf("and matched=%v err=%v", matched, err)
 	}
 	or := recordmodel.RecordScopeExpression{Operator: "or", Children: []recordmodel.RecordScopeExpression{equals("closed"), equals("open")}}
-	if matched, err := store.candidateScopeMatches(t.Context(), "workspace", candidate, or, nil); err != nil || !matched {
+	if matched, err := store.candidateScopeMatches(t.Context(), "tenant", candidate, or, nil); err != nil || !matched {
 		t.Fatalf("or matched=%v err=%v", matched, err)
 	}
 	or = recordmodel.RecordScopeExpression{Operator: "or", Children: []recordmodel.RecordScopeExpression{equals("closed"), equals("pending")}}
-	if matched, err := store.candidateScopeMatches(t.Context(), "workspace", candidate, or, nil); err != nil || matched {
+	if matched, err := store.candidateScopeMatches(t.Context(), "tenant", candidate, or, nil); err != nil || matched {
 		t.Fatalf("false or matched=%v err=%v", matched, err)
 	}
 	negated := recordmodel.RecordScopeExpression{Operator: "not", Children: []recordmodel.RecordScopeExpression{equals("closed")}}
-	if matched, err := store.candidateScopeMatches(t.Context(), "workspace", candidate, negated, nil); err != nil || !matched {
+	if matched, err := store.candidateScopeMatches(t.Context(), "tenant", candidate, negated, nil); err != nil || !matched {
 		t.Fatalf("not matched=%v err=%v", matched, err)
 	}
 	errorChild := recordmodel.RecordScopeExpression{Operator: "not"}
@@ -76,7 +76,7 @@ func TestRecordCandidateScopeLogicalAndPlannedRelationMatrix(t *testing.T) {
 		{Operator: "and", Children: []recordmodel.RecordScopeExpression{equals("open"), errorChild}},
 		{Operator: "or", Children: []recordmodel.RecordScopeExpression{equals("closed"), errorChild}},
 	} {
-		if _, err := store.candidateScopeMatches(t.Context(), "workspace", candidate, expression, nil); err == nil {
+		if _, err := store.candidateScopeMatches(t.Context(), "tenant", candidate, expression, nil); err == nil {
 			t.Fatalf("child error ignored: %#v", expression)
 		}
 	}
@@ -99,7 +99,7 @@ func TestRecordCandidateScopeLogicalAndPlannedRelationMatrix(t *testing.T) {
 	withRelation := candidate
 	withRelation.Data["line_id"] = "line-1"
 	badRemaining := recordmodel.RecordScopeExpression{Operator: "unsupported", Path: []recordmodel.RecordScopePathSegment{forward}}
-	if _, err := store.candidateScopeMatches(t.Context(), "workspace", withRelation, badRemaining, planned); err == nil {
+	if _, err := store.candidateScopeMatches(t.Context(), "tenant", withRelation, badRemaining, planned); err == nil {
 		t.Fatal("planned relation child error ignored")
 	}
 }
@@ -113,7 +113,7 @@ func TestRecordListWithActionTransactionCoversLockAndRelationSnapshotBypass(t *t
 	}}
 	store := scriptedRecordStore(t, state)
 	ctx := WithActionExecutionTransaction(t.Context(), store.database())
-	page, err := store.ListRecords(ctx, "workspace", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, LockIntent: recordmodel.RecordQueryLockForUpdate, AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()})
+	page, err := store.ListRecords(ctx, "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, LockIntent: recordmodel.RecordQueryLockForUpdate, AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()})
 	if err != nil || page.Total != 0 {
 		t.Fatalf("transactional relation page=%#v err=%v", page, err)
 	}
@@ -142,7 +142,7 @@ func TestRecordMutationNotificationPersistenceFailureIsReturned(t *testing.T) {
 			EventID: "notification-1", Source: "record", SourceEventID: "order-1-created", EventType: "record.created", Category: "business", Severity: "info", RecipientUserIDs: []string{"user"}, ActionState: "none", OccurredAt: now, Snapshot: notificationmodel.NotificationInboxSnapshot{Title: "Created", Body: "Created"}, Status: "queued", CreatedAt: now, UpdatedAt: now,
 		}},
 	}
-	if err := store.ApplyRecordMutationTx(t.Context(), store.database(), "workspace", commit); err == nil {
+	if err := store.ApplyRecordMutationTx(t.Context(), store.database(), "tenant", commit); err == nil {
 		t.Fatal("notification persistence failure ignored")
 	}
 }

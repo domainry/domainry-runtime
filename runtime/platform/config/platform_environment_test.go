@@ -45,7 +45,7 @@ func TestDeckProductProductionEnvironmentLoadsAsRuntimeContract(t *testing.T) {
 		"INTEGRATION_GOOGLE_QUOTA_CREDENTIALS_FILE": "/run/secrets/google-quota.json",
 		"INTEGRATION_GOOGLE_QUOTA_TIMEOUT":          "15s",
 		"UPLOAD_DIR":                                "/app/uploads",
-		"INITIAL_WORKSPACE_CREDENTIAL_FILE":         "/app/data/initial-workspace-credential.json",
+		"INITIAL_TENANT_CREDENTIAL_FILE":            "/app/data/initial-tenant-credential.json",
 	}
 	for name, value := range values {
 		t.Setenv(name, value)

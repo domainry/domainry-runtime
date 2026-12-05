@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestSQLiteInventoryCapturesWorkspaceSchemaAndCapacityEvidence(t *testing.T) {
+func TestSQLiteInventoryCapturesTenantSchemaAndCapacityEvidence(t *testing.T) {
 	db := openSQLiteInventoryFixture(t)
 	inventory, err := Inspect(t.Context(), db, EngineSQLite, "")
 	if err != nil {
@@ -24,8 +24,8 @@ func TestSQLiteInventoryCapturesWorkspaceSchemaAndCapacityEvidence(t *testing.T)
 	if !ok {
 		t.Fatal("child_records missing")
 	}
-	if child.Rows != 2 || !child.WorkspaceScoped || child.InvalidWorkspaceRows != 1 {
-		t.Fatalf("workspace inventory mismatch: %+v", child)
+	if child.Rows != 2 || !child.TenantScoped || child.InvalidTenantRows != 1 {
+		t.Fatalf("tenant inventory mismatch: %+v", child)
 	}
 	if len(child.PrimaryKey) != 1 || child.PrimaryKey[0] != "id" || len(child.Indexes) == 0 || len(child.ForeignKeys) != 1 || len(child.Constraints) < 3 {
 		t.Fatalf("key/index/foreign inventory mismatch: %+v", child)
@@ -61,7 +61,7 @@ func TestParseEngineSupportsAllRuntimeDialects(t *testing.T) {
 	}
 }
 
-func TestDryRunPlanBlocksWorkspaceFallbackAndMissingTarget(t *testing.T) {
+func TestDryRunPlanBlocksTenantFallbackAndMissingTarget(t *testing.T) {
 	db := openSQLiteInventoryFixture(t)
 	source, err := Inspect(t.Context(), db, EngineSQLite, "")
 	if err != nil {
@@ -70,10 +70,10 @@ func TestDryRunPlanBlocksWorkspaceFallbackAndMissingTarget(t *testing.T) {
 	target := Inventory{Engine: EnginePostgres, Schema: "domainry_runtime", Tables: []TableInventory{{Name: "parent_records", Columns: []ColumnInventory{{Name: "id", Type: "text"}}, PrimaryKey: []string{"id"}}}}
 	plan := BuildPlan(source, target)
 	joined := strings.Join(plan.Blockers, "\n")
-	if !strings.Contains(joined, "missing workspace_id") || !strings.Contains(joined, "target table child_records is missing") {
+	if !strings.Contains(joined, "missing tenant_id") || !strings.Contains(joined, "target table child_records is missing") {
 		t.Fatalf("dry-run blockers missing: %+v", plan)
 	}
-	if !plan.ForbidsWorkspaceFallback || !plan.RequiresStopWriteCutover || !plan.RequiresIsolatedRollback {
+	if !plan.ForbidsTenantFallback || !plan.RequiresStopWriteCutover || !plan.RequiresIsolatedRollback {
 		t.Fatalf("cutover safety contract missing: %+v", plan)
 	}
 	if len(plan.PreviewGroups) != 5 {
@@ -88,7 +88,7 @@ func TestDryRunPlanBlocksWorkspaceFallbackAndMissingTarget(t *testing.T) {
 
 func TestDryRunPlanReportsExplicitSQLiteConversions(t *testing.T) {
 	db := openSQLiteInventoryFixture(t)
-	if _, err := db.ExecContext(t.Context(), `UPDATE child_records SET workspace_id = 'workspace-a' WHERE workspace_id = ''`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `UPDATE child_records SET tenant_id = 'tenant-a' WHERE tenant_id = ''`); err != nil {
 		t.Fatal(err)
 	}
 	source, err := Inspect(t.Context(), db, EngineSQLite, "")
@@ -136,7 +136,7 @@ func TestSequenceInventoryAndPlanRequireExplicitTargetMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.ExecContext(t.Context(), `CREATE TABLE sequenced_records (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL); INSERT INTO sequenced_records (workspace_id) VALUES ('workspace-a')`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE sequenced_records (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL); INSERT INTO sequenced_records (tenant_id) VALUES ('tenant-a')`); err != nil {
 		t.Fatal(err)
 	}
 	source, err := Inspect(t.Context(), db, EngineSQLite, "")
@@ -182,10 +182,10 @@ func openSQLiteInventoryFixture(t *testing.T) *sql.DB {
 	statements := []string{
 		`PRAGMA foreign_keys = ON`,
 		`CREATE TABLE parent_records (id TEXT PRIMARY KEY)`,
-		`CREATE TABLE child_records (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, parent_id TEXT NOT NULL, active INTEGER NOT NULL, payload BLOB, FOREIGN KEY (parent_id) REFERENCES parent_records(id))`,
-		`CREATE UNIQUE INDEX uniq_child_workspace ON child_records(workspace_id, id)`,
+		`CREATE TABLE child_records (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, parent_id TEXT NOT NULL, active INTEGER NOT NULL, payload BLOB, FOREIGN KEY (parent_id) REFERENCES parent_records(id))`,
+		`CREATE UNIQUE INDEX uniq_child_tenant ON child_records(tenant_id, id)`,
 		`INSERT INTO parent_records (id) VALUES ('parent-a')`,
-		`INSERT INTO child_records (id, workspace_id, parent_id, active, payload) VALUES ('child-a', 'workspace-a', 'parent-a', 1, X'01020304'), ('child-invalid', '', 'parent-a', 0, NULL)`,
+		`INSERT INTO child_records (id, tenant_id, parent_id, active, payload) VALUES ('child-a', 'tenant-a', 'parent-a', 1, X'01020304'), ('child-invalid', '', 'parent-a', 0, NULL)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.ExecContext(t.Context(), statement); err != nil {

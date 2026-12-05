@@ -112,7 +112,7 @@ func defaultIdentityFixturePermissions() []string {
 }
 
 func (factory IdentityFactory) Open(_ context.Context, application identitysdk.ApplicationRef) (identitysdk.Binding, error) {
-	if !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
+	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return nil, &identitysdk.Error{Code: "identity.application_scope_invalid"}
 	}
 	return &fixtureIdentityBinding{
@@ -209,7 +209,7 @@ func (binding *fixtureIdentityBinding) CurrentSession(_ context.Context, request
 	}
 	role := binding.roles[session.role]
 	return identitysdk.SessionView{
-		SessionID: "plane-testkit-session", WorkspaceID: binding.application.WorkspaceID, SubjectID: identitysdk.SubjectID(session.subject), AuthorizationRevision: "plane-testkit-authorization",
+		SessionID: "plane-testkit-session", TenantID: binding.application.TenantID, SubjectID: identitysdk.SubjectID(session.subject), AuthorizationRevision: "plane-testkit-authorization",
 		User: binding.users[session.subject], Roles: []identitysdk.Role{{RoleID: role.Key, Key: role.Key, Label: role.Name, Status: "active"}}, DefaultRole: role.Key, Permissions: append([]string(nil), role.Permissions...),
 	}, nil
 }
@@ -221,7 +221,7 @@ func (binding *fixtureIdentityBinding) Verify(_ context.Context, request identit
 	}
 	now := time.Now()
 	return identitysdk.VerifiedToken{
-		Issuer: "plane-testkit-identity", Audience: binding.application.ApplicationKey, SubjectID: identitysdk.SubjectID(session.subject), WorkspaceID: binding.application.WorkspaceID,
+		Issuer: "plane-testkit-identity", Audience: binding.application.ApplicationKey, SubjectID: identitysdk.SubjectID(session.subject), TenantID: binding.application.TenantID,
 		SessionID: "plane-testkit-session", AuthorizationRevision: "plane-testkit-authorization", IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(time.Hour).Unix(), TokenID: request.AccessToken,
 	}, nil
 }
@@ -250,7 +250,7 @@ func (binding *fixtureIdentityBinding) Reauthorize(ctx context.Context, request 
 }
 
 func (binding *fixtureIdentityBinding) Resolve(ctx context.Context, request identitysdk.PrincipalResolutionRequest) (identitysdk.PrincipalResolution, error) {
-	if workspaceID := requestcontext.WorkspaceID(ctx); workspaceID != "" && workspaceID != string(binding.application.WorkspaceID) {
+	if tenantID := requestcontext.TenantID(ctx); tenantID != "" && tenantID != string(binding.application.TenantID) {
 		return identitysdk.PrincipalResolution{}, &identitysdk.Error{Code: "identity.application_scope_mismatch", Class: identitysdk.ErrorClassForbidden}
 	}
 	if request.Workload != nil {
@@ -270,7 +270,7 @@ func (binding *fixtureIdentityBinding) Resolve(ctx context.Context, request iden
 	}
 	bundle := binding.accessBundle(subject, roleKey)
 	principal := identitysdk.Principal{
-		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, WorkspaceID: string(binding.application.WorkspaceID), UserID: subject, RoleKey: roleKey,
+		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, TenantID: string(binding.application.TenantID), UserID: subject, RoleKey: roleKey,
 		AuthorizationRevision: "plane-testkit-authorization", User: binding.users[subject], Roles: []identitysdk.Role{{RoleID: role.Key, Key: role.Key, Label: role.Name, Status: "active"}},
 		Permissions: append([]string(nil), role.Permissions...), AccessBundle: &bundle,
 	}
@@ -374,7 +374,7 @@ func (binding *fixtureIdentityBinding) resolveWorkflowWorkload(request identitys
 	}
 	bundle := binding.accessBundle(string(subjectID), current.RoleKey)
 	principal := identitysdk.Principal{
-		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, WorkspaceID: string(binding.application.WorkspaceID), UserID: string(subjectID), RoleKey: current.RoleKey,
+		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, TenantID: string(binding.application.TenantID), UserID: string(subjectID), RoleKey: current.RoleKey,
 		AuthorizationRevision: "plane-testkit-workload-authorization", User: identitysdk.User{UserID: string(subjectID), Name: workflowKey, Status: "active"},
 		Roles: []identitysdk.Role{{RoleID: current.RoleKey, Key: current.RoleKey, Label: role.Name, Status: "active"}}, Permissions: append([]string(nil), role.Permissions...), AccessBundle: &bundle,
 		Workload: &identitysdk.WorkflowWorkloadPrincipalContext{
@@ -386,7 +386,7 @@ func (binding *fixtureIdentityBinding) resolveWorkflowWorkload(request identitys
 }
 
 func (binding *fixtureIdentityBinding) matchesApplication(application identitysdk.ApplicationScope) bool {
-	if application.WorkspaceID != binding.application.WorkspaceID || application.ApplicationKey != binding.application.ApplicationKey {
+	if application.TenantID != binding.application.TenantID || application.ApplicationKey != binding.application.ApplicationKey {
 		return false
 	}
 	return true
@@ -563,7 +563,7 @@ func (binding *fixtureIdentityBinding) fixtureTokenSession(token string) (fixtur
 func (binding *fixtureIdentityBinding) authSession(token, subject, roleKey string) identitysdk.AuthSession {
 	role := binding.roles[roleKey]
 	return identitysdk.AuthSession{
-		SessionID: "plane-testkit-session", WorkspaceID: string(binding.application.WorkspaceID), AccessToken: token, RefreshToken: token, TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+		SessionID: "plane-testkit-session", TenantID: string(binding.application.TenantID), AccessToken: token, RefreshToken: token, TokenType: "Bearer", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 		User: binding.users[subject], Roles: []identitysdk.Role{{RoleID: role.Key, Key: role.Key, Label: role.Name, Status: "active"}}, DefaultRole: role.Key, Permissions: append([]string(nil), role.Permissions...),
 	}
 }
@@ -661,7 +661,7 @@ func (binding *fixtureIdentityBinding) accessBundle(subject, roleKey string) ide
 	})
 	return identitysdk.AccessBundle{
 		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: "plane-testkit-authorization", ExpiresAt: time.Now().Add(time.Hour),
-		Subject: identitysdk.Subject{WorkspaceID: binding.application.WorkspaceID, SubjectID: identitysdk.SubjectID(subject)}, FunctionGrants: grants, DataPolicies: dataPolicies, FieldPolicies: fields,
+		Subject: identitysdk.Subject{TenantID: binding.application.TenantID, SubjectID: identitysdk.SubjectID(subject)}, FunctionGrants: grants, DataPolicies: dataPolicies, FieldPolicies: fields,
 		ExportPolicies: append([]identitysdk.ExportPolicy(nil), role.ExportPolicies...), Guardrails: append([]identitysdk.Guardrail(nil), role.Guardrails...),
 	}
 }

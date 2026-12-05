@@ -42,7 +42,7 @@ func workflowNotificationCompiler(intent notificationmodel.NotificationIntent) (
 
 func TestInsertApprovalTaskNotificationDependencyAndCompilerBoundaries(t *testing.T) {
 	store := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", WorkflowName: "Flow"}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", WorkflowName: "Flow"}
 	pending := workflowmodel.WorkflowTask{TaskID: "pending", Status: "pending"}
 	if err := NewWorkflowProcessRuntime(WorkflowDependencies{Processes: store}).ProcessEngine().insertApprovalTaskWithNotification(t.Context(), process, pending, ""); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestInsertApprovalTaskNotificationDependencyAndCompilerBoundaries(t *testin
 }
 
 func TestPrepareWorkflowDecisionNotificationsRemainingOutcomes(t *testing.T) {
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", WorkflowName: "Flow"}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", WorkflowName: "Flow"}
 	task := workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "user", UpdatedAt: "now"}
 	completed, err := compileWorkflowTaskLifecycleNotification(workflowNotificationCompiler, process, task, "completed", "completed", "", "now")
 	if err != nil || completed.ActionState != notificationmodel.NotificationActionCompleted {
@@ -122,7 +122,7 @@ func TestPrepareWorkflowDecisionNotificationsRemainingOutcomes(t *testing.T) {
 
 func TestOpenSequentialApprovalTaskNotificationBoundaries(t *testing.T) {
 	store := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace", WorkflowName: "Flow"}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant", WorkflowName: "Flow"}
 	task := workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "user"}
 	if err := NewWorkflowProcessRuntime(WorkflowDependencies{Processes: store}).ProcessEngine().openSequentialApprovalTask(t.Context(), process, task); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestWorkflowDeadlineNotificationTransactionBoundaries(t *testing.T) {
 	store := &workflowProcessStoreEdgeStub{workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}}
 	worker := &workflowDeadlineWorkerEdgeStub{}
 	committer := &workflowTaskNotificationCommitProbe{}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", WorkflowName: "Flow"}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", WorkflowName: "Flow"}
 	node := definitionmodel.WorkflowGraphNode{ID: "node"}
 	task := workflowmodel.WorkflowTask{TaskID: "task", AssigneeUserID: "new", UpdatedAt: "now"}
 	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "actor"}}

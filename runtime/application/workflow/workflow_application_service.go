@@ -40,8 +40,8 @@ type WorkflowApplicationService struct {
 	workloadApplication       identitysdk.ApplicationScope
 	workloadReleases          *WorkflowWorkloadReleaseState
 	workloadPublicationMu     sync.Mutex
-	workloadWorkspaceCatalog  func(context.Context) ([]string, error)
-	workloadWorkspaces        map[string]struct{}
+	workloadTenantCatalog     func(context.Context) ([]string, error)
+	workloadTenants           map[string]struct{}
 	schema                    WorkflowSchemaProvider
 	schemaMap                 func(context.Context) map[string]definitionmodel.ObjectSchema
 	recordReader              WorkflowRecordReader
@@ -63,12 +63,12 @@ func NewWorkflowApplicationService(dependencies WorkflowDependencies) *WorkflowA
 }
 
 type WorkflowContinuationLocator struct {
-	WorkspaceID string
+	TenantID    string
 	ExecutionID string
 }
 
 type WorkflowContinuationRecoveryStore interface {
-	ListWorkflowContinuationWorkspaces(context.Context, principalmodel.SystemScope, int) ([]string, error)
+	ListWorkflowContinuationTenants(context.Context, principalmodel.SystemScope, int) ([]string, error)
 }
 
 func WorkflowContinuationWakeups(service *WorkflowApplicationService) <-chan WorkflowContinuationLocator {
@@ -82,12 +82,12 @@ func WakeWorkflowContinuation(service *WorkflowApplicationService, locator Workf
 	if service == nil || service.continuationWakeups == nil || strings.TrimSpace(locator.ExecutionID) == "" {
 		return
 	}
-	workspace, err := principalmodel.NewWorkspaceID(locator.WorkspaceID)
+	tenant, err := principalmodel.NewTenantID(locator.TenantID)
 	if err != nil {
 		return
 	}
 	select {
-	case service.continuationWakeups <- WorkflowContinuationLocator{WorkspaceID: workspace.String(), ExecutionID: strings.TrimSpace(locator.ExecutionID)}:
+	case service.continuationWakeups <- WorkflowContinuationLocator{TenantID: tenant.String(), ExecutionID: strings.TrimSpace(locator.ExecutionID)}:
 	default:
 		// Wakeups are bounded acceleration hints. Durable recovery owns progress.
 	}
@@ -97,23 +97,23 @@ func (s *WorkflowApplicationService) wakeWorkflowExecution(execution workflowmod
 	if s == nil || !workflowpolicy.WorkflowExecutionDue(execution, s.worker.Clock.Now()) {
 		return
 	}
-	WakeWorkflowContinuation(s, WorkflowContinuationLocator{WorkspaceID: execution.WorkspaceID, ExecutionID: execution.ExecutionID})
+	WakeWorkflowContinuation(s, WorkflowContinuationLocator{TenantID: execution.TenantID, ExecutionID: execution.ExecutionID})
 }
 
 func (s *WorkflowApplicationService) ProcessWorkflowContinuation(ctx context.Context, locator WorkflowContinuationLocator, principal principalmodel.Principal) (workflowmodel.WorkflowProcessResult, error) {
 	if s == nil || s.workerRepo == nil {
 		return workflowmodel.WorkflowProcessResult{}, apperror.New(apperror.KindUnavailable, "backend.workflow.worker_unavailable", nil, nil)
 	}
-	workspace, err := principalmodel.NewWorkspaceID(locator.WorkspaceID)
+	tenant, err := principalmodel.NewTenantID(locator.TenantID)
 	if err != nil || strings.TrimSpace(locator.ExecutionID) == "" {
 		return workflowmodel.WorkflowProcessResult{}, apperror.New(apperror.KindBadRequest, "backend.workflow.continuation_invalid", err, nil)
 	}
-	principal.WorkspaceID = workspace.String()
+	principal.TenantID = tenant.String()
 	return s.processDueWorkflowExecutions(ctx, "", time.Time{}, 1, principal, false, strings.TrimSpace(locator.ExecutionID), "")
 }
 
-func (s *WorkflowApplicationService) ResumeTimerNode(ctx context.Context, workspaceID, processID, nodeID string, principal principalmodel.Principal) (workflowmodel.WorkflowProcessInstance, error) {
-	return s.processEngine.ResumeTimerNode(ctx, workspaceID, processID, nodeID, principal)
+func (s *WorkflowApplicationService) ResumeTimerNode(ctx context.Context, tenantID, processID, nodeID string, principal principalmodel.Principal) (workflowmodel.WorkflowProcessInstance, error) {
+	return s.processEngine.ResumeTimerNode(ctx, tenantID, processID, nodeID, principal)
 }
 
 func newWorkflowApplicationService(dependencies WorkflowDependencies, processEngine *WorkflowProcessEngine) *WorkflowApplicationService {
@@ -170,7 +170,7 @@ func (s *WorkflowApplicationService) WorkflowExecutions(ctx context.Context, pri
 	if objectKey != "" && listLimit < 500 {
 		listLimit = 500
 	}
-	executions, err := s.workerRepo.ListExecutions(ctx, principal.WorkspaceID, listLimit)
+	executions, err := s.workerRepo.ListExecutions(ctx, principal.TenantID, listLimit)
 	if err != nil {
 		return nil, internalError("list workflow executions", err)
 	}

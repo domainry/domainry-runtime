@@ -319,12 +319,12 @@ func appendDatabaseRetirementCompletionAudit(ctx context.Context, store *databas
 	if store == nil || tx == nil {
 		return fmt.Errorf("database retirement audit transaction unavailable")
 	}
-	workspaceID, err := databaseRetirementAuditWorkspaceID()
+	tenantID, err := databaseRetirementAuditTenantID()
 	if err != nil {
 		return err
 	}
 	event := auditmodel.AuditEvent{
-		AuditEventID: result.AuditEventID, WorkspaceID: workspaceID,
+		AuditEventID: result.AuditEventID, TenantID: tenantID,
 		OperationID: requestcontext.OwnerExecutionID(ctx), OwnerRunID: retirement.OperationID,
 		Family: auditmodel.EventFamilyRuntimeOperations,
 		Event:  databaseRetirementCompletedAuditEvent, ObjectKey: "database_object", RecordID: retirement.OperationID,
@@ -353,7 +353,7 @@ func (e DatabaseRetirementSQLExecutor) VerifyDatabaseRetirementCompletionAudit(c
 	if auditEventID == "" {
 		return fmt.Errorf("database retirement completion Audit event ID is required")
 	}
-	workspaceID, err := databaseRetirementAuditWorkspaceID()
+	tenantID, err := databaseRetirementAuditTenantID()
 	if err != nil {
 		return err
 	}
@@ -361,7 +361,7 @@ func (e DatabaseRetirementSQLExecutor) VerifyDatabaseRetirementCompletionAudit(c
 	if binding == nil {
 		return fmt.Errorf("Audit Binding is unavailable for database retirement evidence")
 	}
-	events, err := binding.Reader().List(ctx, workspaceID, auditmodel.Query{
+	events, err := binding.Reader().List(ctx, tenantID, auditmodel.Query{
 		Event:      databaseRetirementCompletedAuditEvent,
 		ObjectKey:  "database_object",
 		RecordID:   retirement.OperationID,
@@ -375,7 +375,7 @@ func (e DatabaseRetirementSQLExecutor) VerifyDatabaseRetirementCompletionAudit(c
 		if strings.TrimSpace(event.AuditEventID) != auditEventID {
 			continue
 		}
-		if event.WorkspaceID != workspaceID || event.Family != auditmodel.EventFamilyRuntimeOperations || event.Event != databaseRetirementCompletedAuditEvent || event.ObjectKey != "database_object" || event.RecordID != retirement.OperationID || event.OwnerRunID != retirement.OperationID || event.ActorID != strings.TrimSpace(retirement.Evidence.Owner) {
+		if event.TenantID != tenantID || event.Family != auditmodel.EventFamilyRuntimeOperations || event.Event != databaseRetirementCompletedAuditEvent || event.ObjectKey != "database_object" || event.RecordID != retirement.OperationID || event.OwnerRunID != retirement.OperationID || event.ActorID != strings.TrimSpace(retirement.Evidence.Owner) {
 			return fmt.Errorf("database retirement completion Audit evidence identity mismatch")
 		}
 		if databaseRetirementAuditValue(event.Before, "state") != string(operationsmodel.DatabaseRetirementQuarantined) || databaseRetirementAuditValue(event.After, "state") != string(operationsmodel.DatabaseRetirementDropped) {
@@ -406,12 +406,12 @@ func databaseRetirementAuditValue(values map[string]any, key string) string {
 	return strings.TrimSpace(fmt.Sprint(values[key]))
 }
 
-func databaseRetirementAuditWorkspaceID() (string, error) {
-	workspaceID, err := principalmodel.NewWorkspaceID(principalmodel.InstallationWorkspaceID)
+func databaseRetirementAuditTenantID() (string, error) {
+	tenantID, err := principalmodel.NewTenantID(principalmodel.InstallationTenantID)
 	if err != nil {
-		return "", fmt.Errorf("database retirement installation Workspace is unavailable: %w", err)
+		return "", fmt.Errorf("database retirement installation Tenant is unavailable: %w", err)
 	}
-	return workspaceID.String(), nil
+	return tenantID.String(), nil
 }
 
 func applyRetirementLockTimeout(ctx context.Context, tx *sql.Tx, engine datamigration.Engine, timeout time.Duration) error {

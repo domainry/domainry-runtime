@@ -18,10 +18,10 @@ import (
 )
 
 func TestActionInvocationNormalizationAndProjection(t *testing.T) {
-	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "actor-space"}, RequestID: "actor-request"}
-	runAs := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "run-as-space"}, RequestID: "run-as-request"}
+	actor := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "actor-space"}, RequestID: "actor-request"}
+	runAs := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "run-as-space"}, RequestID: "run-as-request"}
 	normalized := ActionNormalizeInvocation(actionmodel.ActionInvocation{ActionKey: " approve ", ObjectKey: " order ", RecordID: " one ", Actor: actor, RunAs: runAs})
-	if normalized.ActionKey != "approve" || normalized.ObjectKey != "order" || normalized.RecordID != "one" || normalized.Principal.WorkspaceID != "run-as-space" || normalized.RequestID != "run-as-request" || normalized.Input == nil || normalized.Source != "" {
+	if normalized.ActionKey != "approve" || normalized.ObjectKey != "order" || normalized.RecordID != "one" || normalized.Principal.TenantID != "run-as-space" || normalized.RequestID != "run-as-request" || normalized.Input == nil || normalized.Source != "" {
 		t.Fatalf("normalized=%+v", normalized)
 	}
 	for _, source := range []actionmodel.ActionSource{ActionSourceHTTP, ActionSourceWorkflow, ActionSourceAutomation, actionmodel.ActionSourceRecordTimer, ActionSourceScheduler, ActionSourceIntegration, ActionSourceAgent, ActionSourceNested, ActionSourceBulk} {
@@ -67,7 +67,7 @@ func TestEveryInvocationSourceUsesTheSameExactActionPermissionBoundary(t *testin
 		Catalog: NewActionCatalog([]definitionmodel.ActionSchema{action}, system, handlers), SystemOperations: executor,
 		UnitOfWork: newActionTestUnitOfWork().manager,
 		Audit: ActionAudit{BuildSuccess: func(context.Context, definitionmodel.ActionSchema, actionmodel.ActionInvocation, actionmodel.ActionInvocationResult) auditmodel.AuditEvent {
-			return auditmodel.AuditEvent{AuditEventID: "audit", Event: "action.executed", Family: auditmodel.EventFamilyBusinessEntity, WorkspaceID: "workspace-a", CreatedAt: "2026-09-02T00:00:00Z"}
+			return auditmodel.AuditEvent{AuditEventID: "audit", Event: "action.executed", Family: auditmodel.EventFamilyBusinessEntity, TenantID: "tenant-a", CreatedAt: "2026-09-02T00:00:00Z"}
 		}},
 	})
 	sources := []actionmodel.ActionSource{ActionSourceHTTP, ActionSourceWorkflow, ActionSourceAutomation, actionmodel.ActionSourceRecordTimer, ActionSourceScheduler, ActionSourceIntegration, ActionSourceAgent, ActionSourceNested, ActionSourceBulk}

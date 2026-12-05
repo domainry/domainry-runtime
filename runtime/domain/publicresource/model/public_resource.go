@@ -1,10 +1,10 @@
 package model
 
 // Projection is the private persistence result behind one public resource.
-// WorkspaceID and RecordID are retained only so Runtime can safely resolve
+// TenantID and RecordID are retained only so Runtime can safely resolve
 // relation-bound files; HTTP responses must never serialize either value.
 type Projection struct {
-	WorkspaceID string
+	TenantID    string
 	RecordID    string
 	Data        map[string]any
 	FileRecords map[string]string

@@ -15,7 +15,7 @@ func TestInstallationAdministratorCredentialFileDeliveryIsPrivateAndCreateOnly(t
 		t.Fatal(err)
 	}
 	credential := InstallationAdministratorCredential{
-		CanonicalWorkspaceCode: "primary", LoginID: "installation@example.test",
+		CanonicalTenantCode: "primary", LoginID: "installation@example.test",
 		InitialPassword: "OneTimeSecret!", MustChangePassword: true,
 	}
 	acknowledgment, err := delivery.DeliverInstallationAdministratorCredential(t.Context(), credential)
@@ -31,7 +31,7 @@ func TestInstallationAdministratorCredentialFileDeliveryIsPrivateAndCreateOnly(t
 		t.Fatal(err)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil || payload["workspace_code"] != "primary" || payload["initial_password"] != credential.InitialPassword {
+	if err := json.Unmarshal(raw, &payload); err != nil || payload["tenant_code"] != "primary" || payload["initial_password"] != credential.InitialPassword {
 		t.Fatalf("payload=%#v error=%v", payload, err)
 	}
 	if _, err := NewInstallationAdministratorCredentialFileDelivery(path); err == nil {

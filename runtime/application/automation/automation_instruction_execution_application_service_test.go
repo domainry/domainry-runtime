@@ -24,15 +24,15 @@ func (s instructionRepositoryStub) ClaimInstruction(ctx context.Context, _ strin
 	return s.claim(ctx, execution, now, expires)
 }
 
-func (s instructionRepositoryStub) HeartbeatInstruction(ctx context.Context, workspaceID, key, owner string, fencingToken int64, expires, _ string) (automationmodel.AutomationInstructionExecution, error) {
+func (s instructionRepositoryStub) HeartbeatInstruction(ctx context.Context, tenantID, key, owner string, fencingToken int64, expires, _ string) (automationmodel.AutomationInstructionExecution, error) {
 	if s.heartbeat == nil {
 		return automationmodel.AutomationInstructionExecution{}, nil
 	}
-	return s.heartbeat(ctx, workspaceID, key, owner, fencingToken, expires)
+	return s.heartbeat(ctx, tenantID, key, owner, fencingToken, expires)
 }
 
-func (s instructionRepositoryStub) CompleteInstruction(ctx context.Context, workspaceID, key, owner string, fencingToken int64, status string, result map[string]any, errorCode, _ string) (automationmodel.AutomationInstructionExecution, error) {
-	return s.complete(ctx, workspaceID, key, owner, fencingToken, status, result, errorCode)
+func (s instructionRepositoryStub) CompleteInstruction(ctx context.Context, tenantID, key, owner string, fencingToken int64, status string, result map[string]any, errorCode, _ string) (automationmodel.AutomationInstructionExecution, error) {
+	return s.complete(ctx, tenantID, key, owner, fencingToken, status, result, errorCode)
 }
 
 func TestInstructionServiceReplaysSucceededExecution(t *testing.T) {
@@ -105,7 +105,7 @@ func TestInstructionServiceMapsCompletionLeaseLoss(t *testing.T) {
 
 func afterInstructionRequest(execute func(context.Context) (automationmodel.AutomationInstructionResult, error)) AutomationInstructionExecutionRequest {
 	return AutomationInstructionExecutionRequest{
-		Phase: "after", WorkspaceID: "workspace-1",
+		Phase: "after", TenantID: "tenant-1",
 		Rule:        automationmodel.AutomationRuleSchema{Key: "notify", ObjectKey: "order", Trigger: automationmodel.AutomationTriggerSchema{Operation: "update"}},
 		Instruction: automationmodel.AutomationInstructionSchema{Key: "send", Type: "emit_event"},
 		Record:      &recordmodel.Record{RecordID: "order-1", UpdatedAt: "v1"}, Execute: execute,

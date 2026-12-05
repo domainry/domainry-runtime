@@ -63,9 +63,9 @@ func (w InboxEventWriter) InsertEventTx(ctx context.Context, executor modulehost
 
 func (w InboxEventWriter) registerSaaSAfterCommit(ctx context.Context, intent notificationmodel.NotificationIntent, messageID string) error {
 	return transactioncontract.RegisterAfterCommit(ctx, transactioncontract.AfterCommitHook{Name: "wake Notification SaaS publication " + intent.SourceEventID, Purpose: transactioncontract.AfterCommitDurableWorkWakeup, DurableRecovery: true, Run: func(context.Context) error {
-		workspace, err := principalmodel.NewWorkspaceID(intent.WorkspaceID)
+		tenant, err := principalmodel.NewTenantID(intent.TenantID)
 		if err == nil && w.runtimeStore != nil {
-			w.runtimeStore.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{QueueKind: "notification_publication", WorkspaceID: workspace.String(), TaskID: strings.TrimSpace(messageID)})
+			w.runtimeStore.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{QueueKind: "notification_publication", TenantID: tenant.String(), TaskID: strings.TrimSpace(messageID)})
 		}
 		return nil
 	}})
@@ -76,13 +76,13 @@ func (w InboxEventWriter) registerAfterCommit(ctx context.Context, event notific
 }
 
 func (w InboxEventWriter) PublishCommittedEventWakeup(event notificationmodel.NotificationEvent) {
-	workspace, err := principalmodel.NewWorkspaceID(event.WorkspaceID)
+	tenant, err := principalmodel.NewTenantID(event.TenantID)
 	if w.runtimeStore == nil || err != nil || strings.TrimSpace(event.EventID) == "" {
 		return
 	}
-	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_inbox", WorkspaceID: workspace.String(), TaskID: strings.TrimSpace(event.EventID)}
+	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_inbox", TenantID: tenant.String(), TaskID: strings.TrimSpace(event.EventID)}
 	if scope, saas := w.runtimeStore.NotificationSaaSPublications(); saas {
-		statement, args, buildErr := query.NewWorkspaceSelectBuilder(w.runtimeStore.SQLRenderer, "_publication_outbox", workspace.String()).
+		statement, args, buildErr := query.NewTenantSelectBuilder(w.runtimeStore.SQLRenderer, "_publication_outbox", tenant.String()).
 			Columns("message_id").Where(query.And(
 			query.Equal("publication_type", "notification.saas"),
 			query.Equal("application_key", scope.ApplicationKey),
@@ -107,7 +107,7 @@ func (w InboxEventWriter) CommittedCount(ctx context.Context, event notification
 	}
 	var count int
 	if scope, saas := w.runtimeStore.NotificationSaaSPublications(); saas {
-		queryValue, args, err := query.NewWorkspaceSelectBuilder(w.runtimeStore.SQLRenderer, "_publication_outbox", event.WorkspaceID).
+		queryValue, args, err := query.NewTenantSelectBuilder(w.runtimeStore.SQLRenderer, "_publication_outbox", event.TenantID).
 			Projections(query.Project(query.CountAll())).Where(query.And(
 			query.Equal("publication_type", "notification.saas"),
 			query.Equal("application_key", scope.ApplicationKey), query.Equal("source_event_id", event.SourceEventID),
@@ -122,7 +122,7 @@ func (w InboxEventWriter) CommittedCount(ctx context.Context, event notification
 	if transactions == nil {
 		return 0, fmt.Errorf("Notification transaction topology is not bound")
 	}
-	committed, err := transactions.EventCommitted(ctx, modulehost.EventIdentity{WorkspaceID: event.WorkspaceID, Source: event.Source, SourceEventID: event.SourceEventID})
+	committed, err := transactions.EventCommitted(ctx, modulehost.EventIdentity{TenantID: event.TenantID, Source: event.Source, SourceEventID: event.SourceEventID})
 	if err != nil || !committed {
 		return 0, err
 	}

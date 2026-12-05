@@ -94,7 +94,7 @@ func TestRecordSubjectOwnerAndPreviewCountsDeduplicatedRecordsAndFiles(t *testin
 	if owner := service.Owner(t.Context()); owner != "record" {
 		t.Fatalf("owner=%q", owner)
 	}
-	raw, err := service.PreviewSubject(t.Context(), "workspace-a", "user-1")
+	raw, err := service.PreviewSubject(t.Context(), "tenant-a", "user-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRecordSubjectLifecycleDiscoversProfileExtensionRelation(t *testing.T) {
 		{},
 	})
 
-	exported, err := service.ExportSubject(t.Context(), "workspace-a", "user-1")
+	exported, err := service.ExportSubject(t.Context(), "tenant-a", "user-1")
 	if err != nil || !strings.Contains(string(exported), `"object_key":"member_profile"`) {
 		t.Fatalf("profile export=%s err=%v", exported, err)
 	}
@@ -138,25 +138,25 @@ func TestRecordSubjectLifecycleDiscoversProfileExtensionRelation(t *testing.T) {
 func TestRecordSubjectRepositoryAndFileExportFailures(t *testing.T) {
 	object := subjectLifecycleObject()
 	failure := errors.New("subject dependency failed")
-	if _, err := (*RecordSubjectLifecycleApplicationService)(nil).PreviewSubject(t.Context(), "workspace-a", "user-1"); err == nil || !strings.Contains(err.Error(), "repository unavailable") {
+	if _, err := (*RecordSubjectLifecycleApplicationService)(nil).PreviewSubject(t.Context(), "tenant-a", "user-1"); err == nil || !strings.Contains(err.Error(), "repository unavailable") {
 		t.Fatalf("nil repository err=%v", err)
 	}
-	if _, err := (&RecordSubjectLifecycleApplicationService{}).PreviewSubject(t.Context(), "workspace-a", "user-1"); err == nil || !strings.Contains(err.Error(), "repository unavailable") {
+	if _, err := (&RecordSubjectLifecycleApplicationService{}).PreviewSubject(t.Context(), "tenant-a", "user-1"); err == nil || !strings.Contains(err.Error(), "repository unavailable") {
 		t.Fatalf("missing repository err=%v", err)
 	}
 	service := NewRecordSubjectLifecycleApplicationService(&subjectLifecycleRepository{listErr: failure}, []definitionmodel.ObjectSchema{object}, nil)
-	if _, err := service.ExportSubject(t.Context(), "workspace-a", "user-1"); !errors.Is(err, failure) {
+	if _, err := service.ExportSubject(t.Context(), "tenant-a", "user-1"); !errors.Is(err, failure) {
 		t.Fatalf("list err=%v", err)
 	}
 
 	repository := &subjectLifecycleRepository{records: []recordmodel.Record{{RecordID: "document-1", Data: map[string]any{"employee": "user-1", "attachments": []any{subjectLifecycleFile("file-a", "file-a")}}}}}
 	service = NewRecordSubjectLifecycleApplicationService(repository, []definitionmodel.ObjectSchema{object}, nil)
-	if _, err := service.ExportSubject(t.Context(), "workspace-a", "user-1"); err == nil || !strings.Contains(err.Error(), "file store unavailable") {
+	if _, err := service.ExportSubject(t.Context(), "tenant-a", "user-1"); err == nil || !strings.Contains(err.Error(), "file store unavailable") {
 		t.Fatalf("missing file store err=%v", err)
 	}
 	files := &subjectLifecycleFileStore{exportErr: failure}
 	service = NewRecordSubjectLifecycleApplicationService(repository, []definitionmodel.ObjectSchema{object}, files)
-	if _, err := service.ExportSubject(t.Context(), "workspace-a", "user-1"); !errors.Is(err, failure) || len(files.exported) != 1 {
+	if _, err := service.ExportSubject(t.Context(), "tenant-a", "user-1"); !errors.Is(err, failure) || len(files.exported) != 1 {
 		t.Fatalf("export err=%v exported=%#v", err, files.exported)
 	}
 }
@@ -164,11 +164,11 @@ func TestRecordSubjectRepositoryAndFileExportFailures(t *testing.T) {
 func TestRecordSubjectEmptyObjectsPaginationAndEraseValueEdges(t *testing.T) {
 	noIdentity := definitionmodel.ObjectSchema{Key: "settings", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	service := NewRecordSubjectLifecycleApplicationService(&subjectLifecycleRepository{}, []definitionmodel.ObjectSchema{noIdentity}, nil)
-	preview, err := service.PreviewSubject(t.Context(), "workspace-a", "user-1")
+	preview, err := service.PreviewSubject(t.Context(), "tenant-a", "user-1")
 	if err != nil || !strings.Contains(string(preview), `"objects":{}`) {
 		t.Fatalf("empty preview=%s err=%v", preview, err)
 	}
-	exported, err := service.ExportSubject(t.Context(), "workspace-a", "user-1")
+	exported, err := service.ExportSubject(t.Context(), "tenant-a", "user-1")
 	if err != nil || !strings.Contains(string(exported), `"objects":[]`) {
 		t.Fatalf("empty export=%s err=%v", exported, err)
 	}
@@ -185,7 +185,7 @@ func TestRecordSubjectEmptyObjectsPaginationAndEraseValueEdges(t *testing.T) {
 		"employee": "user-1", "nil_value": nil, "empty_value": " ", "file_token": subjectLifecycleFile("file-a", "file-a"), "delete_value": "secret",
 	}}}, hasNext: true}
 	service = NewRecordSubjectLifecycleApplicationService(repository, []definitionmodel.ObjectSchema{object}, nil)
-	if _, err := service.PreviewSubject(t.Context(), "workspace-a", "user-1"); err != nil || repository.pages != 2 {
+	if _, err := service.PreviewSubject(t.Context(), "tenant-a", "user-1"); err != nil || repository.pages != 2 {
 		t.Fatalf("paginated preview pages=%d err=%v", repository.pages, err)
 	}
 	if len(repository.queries) != 2 || repository.queries[1].AfterID != "41" {
@@ -198,10 +198,10 @@ func TestRecordSubjectUnpreparedErasureNeverMutatesRecordsOrFiles(t *testing.T) 
 	repository := &subjectLifecycleRepository{records: []recordmodel.Record{{RecordID: "one", Data: map[string]any{"employee": "user-one", "attachments": []any{subjectLifecycleFile("file-a", "file-a")}}}}}
 	files := &subjectLifecycleFileStore{}
 	service := NewRecordSubjectLifecycleApplicationService(repository, []definitionmodel.ObjectSchema{subjectLifecycleObject()}, files)
-	if _, err := service.EraseSubject(t.Context(), "workspace-one", "user-one", nil); err == nil {
+	if _, err := service.EraseSubject(t.Context(), "tenant-one", "user-one", nil); err == nil {
 		t.Fatal("unprepared erasure accepted")
 	}
-	if _, err := service.EraseSubjectForRequest(t.Context(), "request-one", "workspace-one", "user-one", nil); err == nil {
+	if _, err := service.EraseSubjectForRequest(t.Context(), "request-one", "tenant-one", "user-one", nil); err == nil {
 		t.Fatal("unprepared request accepted")
 	}
 	if len(repository.updated) != 0 || len(files.deleted) != 0 {
@@ -219,9 +219,9 @@ func TestRecordSubjectFileValuesAndAnonymousValues(t *testing.T) {
 		t.Fatalf("unsupported values=%#v", values)
 	}
 	emailField := definitionmodel.FieldSchema{Key: "email", Type: " EMAIL "}
-	first := recordSubjectAnonymousValue("workspace-a", "user-1", "customer", "customer-1", emailField)
-	second := recordSubjectAnonymousValue("workspace-a", "user-1", "customer", "customer-1", emailField)
-	text := recordSubjectAnonymousValue("workspace-a", "user-1", "customer", "customer-1", definitionmodel.FieldSchema{Key: "name", Type: "text"})
+	first := recordSubjectAnonymousValue("tenant-a", "user-1", "customer", "customer-1", emailField)
+	second := recordSubjectAnonymousValue("tenant-a", "user-1", "customer", "customer-1", emailField)
+	text := recordSubjectAnonymousValue("tenant-a", "user-1", "customer", "customer-1", definitionmodel.FieldSchema{Key: "name", Type: "text"})
 	if first != second || !strings.HasPrefix(first, "erased+") || !strings.HasSuffix(first, "@invalid.local") || !strings.HasPrefix(text, "erased-") {
 		t.Fatalf("email=%q second=%q text=%q", first, second, text)
 	}

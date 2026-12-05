@@ -270,9 +270,9 @@ func TestTargetExecutionGatewayHandlesExecutorErrorsWithoutPanicking(t *testing.
 }
 
 func TestTargetExecutionGatewayDurablyReplaysConflictsAndReclaims(t *testing.T) {
-	previousWorkspaceID := principalmodel.InstallationWorkspaceID
-	t.Cleanup(func() { principalmodel.InstallationWorkspaceID = previousWorkspaceID })
-	if err := principalmodel.ConfigureInstallationWorkspaceID("workspace-primary"); err != nil {
+	previousTenantID := principalmodel.InstallationTenantID
+	t.Cleanup(func() { principalmodel.InstallationTenantID = previousTenantID })
+	if err := principalmodel.ConfigureInstallationTenantID("tenant-primary"); err != nil {
 		t.Fatal(err)
 	}
 	store, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "dispatch.db")})
@@ -325,7 +325,7 @@ func TestTargetExecutionGatewayDurablyReplaysConflictsAndReclaims(t *testing.T) 
 	activeIdentity := callbackIdentity(t, activeBody, "active")
 	if _, err := receipts.TryBeginCallback(t.Context(), dispatchmodel.CallbackClaimRequest{
 		Receipt: dispatchmodel.CallbackReceipt{
-			WorkspaceID: "workspace-primary", RuntimeID: activeIdentity.RuntimeID, Method: activeIdentity.Method, Path: activeIdentity.Path,
+			TenantID: "tenant-primary", RuntimeID: activeIdentity.RuntimeID, Method: activeIdentity.Method, Path: activeIdentity.Path,
 			IdempotencyKey: activeIdentity.IdempotencyKey, BodySHA256: activeIdentity.BodySHA256, ExecutionID: "run-active",
 		},
 		LeaseOwner: "other-worker", LeaseTTL: time.Minute, Now: now,
@@ -341,7 +341,7 @@ func TestTargetExecutionGatewayDurablyReplaysConflictsAndReclaims(t *testing.T) 
 	expiredIdentity := callbackIdentity(t, expiredBody, "expired")
 	if _, err := receipts.TryBeginCallback(t.Context(), dispatchmodel.CallbackClaimRequest{
 		Receipt: dispatchmodel.CallbackReceipt{
-			WorkspaceID: "workspace-primary", RuntimeID: expiredIdentity.RuntimeID, Method: expiredIdentity.Method, Path: expiredIdentity.Path,
+			TenantID: "tenant-primary", RuntimeID: expiredIdentity.RuntimeID, Method: expiredIdentity.Method, Path: expiredIdentity.Path,
 			IdempotencyKey: expiredIdentity.IdempotencyKey, BodySHA256: expiredIdentity.BodySHA256, ExecutionID: "run-expired",
 		},
 		LeaseOwner: "stale-worker", LeaseTTL: time.Minute, Now: now.Add(-2 * time.Minute),

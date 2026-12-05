@@ -31,7 +31,7 @@ func (g *AgentToolGateway) InvokeInteractiveHost(ctx context.Context, request ag
 }
 
 func (g *AgentToolGateway) invokeInteractive(ctx context.Context, request agentmodulehost.InteractiveToolInvocationRequest) (result AgentToolInvocationResult, err error) {
-	ctx, span := telemetry.StartUseCase(ctx, "agent.interactive.tool.invoke", attribute.String("workspace.id", request.Principal.WorkspaceID), attribute.String("agent.session", request.SessionID), attribute.String("agent.interactive_run_id", request.RunID), attribute.String("agent.entrypoint", request.EntrypointKey), attribute.String("route.key", request.RouteKey))
+	ctx, span := telemetry.StartUseCase(ctx, "agent.interactive.tool.invoke", attribute.String("tenant.id", request.Principal.TenantID), attribute.String("agent.session", request.SessionID), attribute.String("agent.interactive_run_id", request.RunID), attribute.String("agent.entrypoint", request.EntrypointKey), attribute.String("route.key", request.RouteKey))
 	defer func() { telemetry.EndUseCase(span, err, result.Status) }()
 	if g == nil || g.dependencies.Authorization == nil {
 		return result, apperror.New(apperror.KindUnavailable, "agent.tool.gateway_unavailable", nil, nil)
@@ -61,7 +61,7 @@ func (g *AgentToolGateway) invokeInteractive(ctx context.Context, request agentm
 		return result, apperror.New(apperror.KindBadRequest, "agent.tool.input_invalid", marshalErr, nil)
 	}
 	if g.dependencies.RateLimiter != nil {
-		decision, rateErr := g.dependencies.RateLimiter.Allow(ctx, "agent_interactive_tool:"+request.Principal.WorkspaceID+":"+request.RunID, maxCalls, time.Minute)
+		decision, rateErr := g.dependencies.RateLimiter.Allow(ctx, "agent_interactive_tool:"+request.Principal.TenantID+":"+request.RunID, maxCalls, time.Minute)
 		if rateErr != nil {
 			return result, rateErr
 		}
@@ -134,7 +134,7 @@ func (g *AgentToolGateway) invokeInteractive(ctx context.Context, request agentm
 
 func runtimeHostPrincipal(principal agentmodulehost.Principal) principalmodel.Principal {
 	return principalmodel.Principal{Principal: identitysdk.Principal{
-		Known: principal.Known, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID,
+		Known: principal.Known, TenantID: principal.TenantID, UserID: principal.UserID,
 		RoleKey: principal.RoleKey, AuthorizationRevision: principal.AuthorizationRevision,
 	}, RequestID: principal.RequestID, CausationID: principal.CausationID}
 }

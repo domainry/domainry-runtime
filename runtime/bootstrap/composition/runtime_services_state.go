@@ -51,8 +51,8 @@ import (
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
+	tenantaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/tenantaggregate/contract"
 	workflowcontract "github.com/domainry/domainry-runtime/runtime/domain/workflow/contract"
-	workspaceaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/workspaceaggregate/contract"
 	reportadapter "github.com/domainry/domainry-runtime/runtime/modulehost/report"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 )
@@ -142,8 +142,8 @@ type runtimeAssembly struct {
 	identityHandlerDeliveryBinder       identitysdk.HandlerDeliveryUnitOfWorkBinder
 	accountErasures                     lifecyclecontract.AccountErasures
 	organizationUnitDeliveryBinder      organizationunit.UnitOfWorkBinder
-	workspaceIdentityUsageBinder        identitysdk.WorkspaceIdentityUsageUnitOfWorkBinder
-	workspaceIdentityUsageCursor        actionapplication.WorkspaceIdentityUsageCursorCodec
+	tenantIdentityUsageBinder           identitysdk.TenantIdentityUsageUnitOfWorkBinder
+	tenantIdentityUsageCursor           actionapplication.TenantIdentityUsageCursorCodec
 	actionAssuranceStore                actioncontract.ActionAssuranceStore
 	workflowProcesses                   *workflowapplication.WorkflowProcessEngine
 	connectorRegistry                   *runtimeConnectorCatalog
@@ -156,10 +156,10 @@ type runtimeAssembly struct {
 	readKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
 	bindKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileBindingRequest) error
 	validateFileReferences              func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
-	workspaceAggregateCatalog           workspaceaggregatecontract.Catalog
-	workspaceActiveResolver             workspaceaggregatecontract.ActiveResolver
-	workspaceUsageResolver              workspaceaggregatecontract.UsageResolver
-	workspaceAggregateRepository        workspaceaggregatecontract.Repository
+	tenantAggregateCatalog              tenantaggregatecontract.Catalog
+	tenantActiveResolver                tenantaggregatecontract.ActiveResolver
+	tenantUsageResolver                 tenantaggregatecontract.UsageResolver
+	tenantAggregateRepository           tenantaggregatecontract.Repository
 	prepareOutboxPayload                publicationhandoff.PayloadPreparer
 	reportExportsService                *reportexportapplication.ReportExportApplicationService
 	reportApplication                   reportsdk.ApplicationBinding

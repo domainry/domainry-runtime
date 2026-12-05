@@ -31,7 +31,7 @@ func (p *operationsRepositoryProbe) RegisterOperationsCommand(_ context.Context,
 	if p.registerErr != nil {
 		return operationsmodel.OperationsReceipt{}, "", p.registerErr
 	}
-	key := receipt.Command.Scope.WorkspaceID + ":" + receipt.Command.Scope.SystemPurpose + ":" + receipt.Command.Owner + ":" + receipt.Command.Kind + ":" + receipt.Command.IdempotencyKey
+	key := receipt.Command.Scope.TenantID + ":" + receipt.Command.Scope.SystemPurpose + ":" + receipt.Command.Owner + ":" + receipt.Command.Kind + ":" + receipt.Command.IdempotencyKey
 	if existing, found := p.receipts[key]; found {
 		return existing, operationspolicy.OperationsClassifySubmission(&existing, receipt.Command), nil
 	}
@@ -44,7 +44,7 @@ func (p *operationsRepositoryProbe) GetOperationsReceipt(_ context.Context, scop
 		return operationsmodel.OperationsReceipt{}, false, p.getErr
 	}
 	for _, receipt := range p.receipts {
-		if receipt.Command.OperationID == id && receipt.Command.Scope.WorkspaceID == scope.WorkspaceID && receipt.Command.Scope.SystemPurpose == scope.SystemPurpose {
+		if receipt.Command.OperationID == id && receipt.Command.Scope.TenantID == scope.TenantID && receipt.Command.Scope.SystemPurpose == scope.SystemPurpose {
 			return receipt, true, nil
 		}
 	}
@@ -58,7 +58,7 @@ func (p *operationsRepositoryProbe) ListOperationsReceipts(_ context.Context, sc
 	}
 	result := []operationsmodel.OperationsReceipt{}
 	for _, receipt := range p.receipts {
-		if receipt.Command.Scope.WorkspaceID == scope.WorkspaceID {
+		if receipt.Command.Scope.TenantID == scope.TenantID {
 			result = append(result, receipt)
 		}
 	}
@@ -87,11 +87,11 @@ func (p *operationsRepositoryProbe) UpdateOperationsReceipt(_ context.Context, r
 	return false, nil
 }
 
-func TestOperationsSubmitPersistsReplayableWorkspaceReceipt(t *testing.T) {
+func TestOperationsSubmitPersistsReplayableTenantReceipt(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	now := time.Date(2026, 7, 19, 10, 0, 0, 0, time.UTC)
 	service := NewOperationsApplicationService(repository, nil, func() time.Time { return now }, func() string { return "fixed" })
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.run_lifecycle_cleanup_job"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.run_lifecycle_cleanup_job"}})
 	request := OperationsSubmitRequest{Kind: "retention.cleanup", ResourceType: "retention_policy", Reason: "release cleanup", Payload: map[string]any{"mode": "preview"}}
 
 	first, decision, err := service.Submit(t.Context(), request, "backup-1", principal)
@@ -109,23 +109,23 @@ func TestOperationsSubmitPersistsReplayableWorkspaceReceipt(t *testing.T) {
 	}
 }
 
-func TestOperationsSubmitRequiresWorkspaceAndExactActionPermission(t *testing.T) {
+func TestOperationsSubmitRequiresTenantAndExactActionPermission(t *testing.T) {
 	service := NewOperationsApplicationService(&operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}, nil, nil, nil)
 	request := OperationsSubmitRequest{Kind: "retention.cleanup", ResourceType: "retention_policy", Reason: "test"}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"backup.read"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"backup.read"}})
 	if _, _, err := service.Submit(t.Context(), request, "key", principal); apperror.KindOf(err) != apperror.KindForbidden {
 		t.Fatalf("permission error=%v", err)
 	}
 	accessfixture.Set(&principal, accessfixture.Bundle{Permissions: []string{"runtime.operations.run_lifecycle_cleanup_job"}})
-	principal.WorkspaceID = ""
-	if _, _, err := service.Submit(t.Context(), request, "key", principal); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	principal.TenantID = ""
+	if _, _, err := service.Submit(t.Context(), request, "key", principal); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("scope error=%v", err)
 	}
 }
 
 func TestOperationsSubmitRejectsUnregisteredOrMismatchedDefinitions(t *testing.T) {
 	service := NewOperationsApplicationService(&operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}, nil, nil, nil)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.restore_backup"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.restore_backup"}})
 	if _, _, err := service.Submit(t.Context(), OperationsSubmitRequest{Kind: "arbitrary.sql", ResourceType: "database", Reason: "unsafe"}, "key", principal); apperror.CodeOf(err) != "backend.operations.kind_not_registered" {
 		t.Fatalf("unregistered error=%v", err)
 	}
@@ -137,7 +137,7 @@ func TestOperationsSubmitRejectsUnregisteredOrMismatchedDefinitions(t *testing.T
 func TestOperationsSearchReceiptsRequiresExactReadPermissionAndNormalizesFilter(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, nil)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
 
 	if _, err := service.SearchReceipts(t.Context(), operationsmodel.OperationsReceiptFilter{}, principal); apperror.KindOf(err) != apperror.KindForbidden {
 		t.Fatalf("unrelated permission expanded to runtime.operations.list_operations: %v", err)
@@ -166,7 +166,7 @@ func TestOperationsSearchReceiptsRequiresExactReadPermissionAndNormalizesFilter(
 func TestOperationsSearchReceiptsRejectsInvalidFiltersAndMapsRepositoryFailure(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}}
 	service := NewOperationsApplicationService(repository, nil, nil, nil)
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.list_operations"}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, accessfixture.Bundle{Permissions: []string{"runtime.operations.list_operations"}})
 
 	cases := []struct {
 		filter operationsmodel.OperationsReceiptFilter
@@ -193,7 +193,7 @@ func TestOperationsSearchReceiptsRejectsInvalidFiltersAndMapsRepositoryFailure(t
 func TestOperationsSearchReceiptFilterCoversAuthorizationValidEnumsAndOpenRanges(t *testing.T) {
 	repository := &operationsRepositoryProbe{receipts: map[string]operationsmodel.OperationsReceipt{}, searchNil: true}
 	service := NewOperationsApplicationService(repository, nil, nil, nil)
-	denied := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	denied := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	if _, err := service.SearchReceipts(t.Context(), operationsmodel.OperationsReceiptFilter{}, denied); err == nil {
 		t.Fatal("unauthorized search accepted")
 	}

@@ -1,7 +1,7 @@
 # Metadata 模块
 
 状态：独立源码 Module 已接入；尚未形成 Runtime 可选 SaaS 拓扑  
-Owner：定义版本、workspace preference、workspace rule set 与 Metadata 自有持久化  
+Owner：定义版本、tenant preference、tenant rule set 与 Metadata 自有持久化
 实现/SDK：`domainry-metadata` / `domainry-metadata-sdk`
 
 ## 当前边界

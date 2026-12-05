@@ -15,11 +15,11 @@ type IdentityHandlerLoginMode string
 
 const (
 	IdentityHandlerCreate IdentityHandlerOperation = "create"
-	// IdentityHandlerCreateWorkspace creates a Workspace-owned account without an organization.
-	IdentityHandlerCreateWorkspace IdentityHandlerOperation = "create_workspace"
-	IdentityHandlerUpdate          IdentityHandlerOperation = "update"
-	IdentityHandlerDisable         IdentityHandlerOperation = "disable"
-	IdentityHandlerResolve         IdentityHandlerOperation = "resolve"
+	// IdentityHandlerCreateTenant creates a Tenant-owned account without an organization.
+	IdentityHandlerCreateTenant IdentityHandlerOperation = "create_tenant"
+	IdentityHandlerUpdate       IdentityHandlerOperation = "update"
+	IdentityHandlerDisable      IdentityHandlerOperation = "disable"
+	IdentityHandlerResolve      IdentityHandlerOperation = "resolve"
 
 	IdentityHandlerLoginNone     IdentityHandlerLoginMode = "none"
 	IdentityHandlerLoginPassword IdentityHandlerLoginMode = "password"
@@ -27,7 +27,7 @@ const (
 
 func (value IdentityHandlerOperation) Valid() bool {
 	switch value {
-	case IdentityHandlerCreate, IdentityHandlerCreateWorkspace, IdentityHandlerUpdate, IdentityHandlerDisable, IdentityHandlerResolve:
+	case IdentityHandlerCreate, IdentityHandlerCreateTenant, IdentityHandlerUpdate, IdentityHandlerDisable, IdentityHandlerResolve:
 		return true
 	default:
 		return false
@@ -75,10 +75,10 @@ func (value IdentityHandlerDeliveryCapability) Valid() bool {
 		return false
 	}
 	credentialField := strings.TrimSpace(value.InitialCredentialOutputField)
-	if operations[IdentityHandlerCreateWorkspace] && (len(bindings) != 0 || operations[IdentityHandlerCreate] || operations[IdentityHandlerUpdate] || operations[IdentityHandlerDisable]) {
+	if operations[IdentityHandlerCreateTenant] && (len(bindings) != 0 || operations[IdentityHandlerCreate] || operations[IdentityHandlerUpdate] || operations[IdentityHandlerDisable]) {
 		return false
 	}
-	return credentialField == "" || (operations[IdentityHandlerCreate] || operations[IdentityHandlerCreateWorkspace]) && handlerFieldIdentityPattern.MatchString(credentialField)
+	return credentialField == "" || (operations[IdentityHandlerCreate] || operations[IdentityHandlerCreateTenant]) && handlerFieldIdentityPattern.MatchString(credentialField)
 }
 
 type IdentityUser struct {

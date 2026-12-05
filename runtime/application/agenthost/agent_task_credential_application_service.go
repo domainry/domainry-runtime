@@ -17,7 +17,7 @@ import (
 
 type AgentTaskCredentialClaims struct {
 	Version      string                      `json:"version"`
-	WorkspaceID  string                      `json:"workspace_id"`
+	TenantID     string                      `json:"tenant_id"`
 	ProcessID    string                      `json:"process_id,omitempty"`
 	TaskRunID    string                      `json:"task_run_id"`
 	Principal    agentsdk.PrincipalReference `json:"principal"`
@@ -28,10 +28,10 @@ type AgentTaskCredentialClaims struct {
 }
 
 type AgentTaskCredentialScope struct {
-	WorkspaceID string
-	ProcessID   string
-	TaskRunID   string
-	Tool        string
+	TenantID  string
+	ProcessID string
+	TaskRunID string
+	Tool      string
 }
 
 type AgentTaskCredentialApplicationService struct {
@@ -58,10 +58,10 @@ func (s *AgentTaskCredentialApplicationService) Issue(ctx context.Context, claim
 		return "", apperror.New(apperror.KindUnavailable, "agent.credential.signer_unavailable", nil, nil)
 	}
 	claims.Version = "agent-task-credential-v1"
-	claims.WorkspaceID, claims.ProcessID, claims.TaskRunID = strings.TrimSpace(claims.WorkspaceID), strings.TrimSpace(claims.ProcessID), strings.TrimSpace(claims.TaskRunID)
+	claims.TenantID, claims.ProcessID, claims.TaskRunID = strings.TrimSpace(claims.TenantID), strings.TrimSpace(claims.ProcessID), strings.TrimSpace(claims.TaskRunID)
 	claims.AllowedTools = agentUniqueStrings(claims.AllowedTools)
-	_, workspaceErr := principalmodel.NewWorkspaceID(claims.WorkspaceID)
-	if workspaceErr != nil {
+	_, tenantErr := principalmodel.NewTenantID(claims.TenantID)
+	if tenantErr != nil {
 		return "", apperror.New(apperror.KindBadRequest, "agent.credential.claims_invalid", nil, nil)
 	}
 	if claims.TaskRunID == "" || claims.Principal.UserID == "" || claims.Principal.RoleKey == "" || ttl <= 0 || ttl > 15*time.Minute {
@@ -104,7 +104,7 @@ func (s *AgentTaskCredentialApplicationService) Verify(ctx context.Context, toke
 	if !claims.ExpiresAt.After(now) || claims.IssuedAt.After(now.Add(time.Minute)) {
 		return AgentTaskCredentialClaims{}, agentCredentialDenied("agent.credential.expired")
 	}
-	if claims.WorkspaceID != strings.TrimSpace(scope.WorkspaceID) || claims.ProcessID != strings.TrimSpace(scope.ProcessID) || claims.TaskRunID != strings.TrimSpace(scope.TaskRunID) {
+	if claims.TenantID != strings.TrimSpace(scope.TenantID) || claims.ProcessID != strings.TrimSpace(scope.ProcessID) || claims.TaskRunID != strings.TrimSpace(scope.TaskRunID) {
 		return AgentTaskCredentialClaims{}, agentCredentialDenied("agent.credential.scope_denied")
 	}
 	if tool := strings.TrimSpace(scope.Tool); tool != "" && !agentContains(claims.AllowedTools, tool) {

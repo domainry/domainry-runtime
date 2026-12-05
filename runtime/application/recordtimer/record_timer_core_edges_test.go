@@ -44,28 +44,28 @@ func TestBuildAndScheduleRecordTimerEdges(t *testing.T) {
 	service := recordTimerTestService(repository, now, true)
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := service.BuildRecordTimerMutation(cancelled, "workspace", request, now); err == nil {
+	if _, err := service.BuildRecordTimerMutation(cancelled, "tenant", request, now); err == nil {
 		t.Fatal("cancelled build accepted")
 	}
 	invalid := request
 	invalid.TimerKey = ""
-	if _, err := service.BuildRecordTimerMutation(t.Context(), "workspace", invalid, now); err == nil {
+	if _, err := service.BuildRecordTimerMutation(t.Context(), "tenant", invalid, now); err == nil {
 		t.Fatal("invalid build accepted")
 	}
-	if _, err := recordTimerTestService(repository, now, false).BuildRecordTimerMutation(t.Context(), "workspace", request, now); err == nil {
+	if _, err := recordTimerTestService(repository, now, false).BuildRecordTimerMutation(t.Context(), "tenant", request, now); err == nil {
 		t.Fatal("missing object accepted")
 	}
-	commit, err := service.BuildRecordTimerMutation(t.Context(), "workspace", request, time.Time{})
+	commit, err := service.BuildRecordTimerMutation(t.Context(), "tenant", request, time.Time{})
 	if err != nil || commit.Operation != "create" || commit.Record.CreatedAt != now.Format(time.RFC3339Nano) {
 		t.Fatalf("commit=%#v err=%v", commit, err)
 	}
 	if commit.Record.Data["workload_key"] != "directory-sync" || commit.Record.Data["workload_definition_version_id"] != "definition-2" || commit.Record.Data["workload_definition_version"] != 2 || commit.Record.Data["workload_role_key"] != "directory_sync_service" || commit.Record.Data["workload_initiator_subject_id"] != "operator-1" {
 		t.Fatalf("workload authority was not persisted: %#v", commit.Record.Data)
 	}
-	if _, err := service.BuildRecordTimerMutationFromSource(t.Context(), "workspace", RecordTimerSchedule{ScheduleMode: "relative_field", SourceField: "missing"}, recordmodel.Record{}, nil, now); err == nil {
+	if _, err := service.BuildRecordTimerMutationFromSource(t.Context(), "tenant", RecordTimerSchedule{ScheduleMode: "relative_field", SourceField: "missing"}, recordmodel.Record{}, nil, now); err == nil {
 		t.Fatal("source resolution error accepted")
 	}
-	if built, err := service.BuildRecordTimerMutationFromSource(t.Context(), "workspace", request, recordmodel.Record{}, nil, now); err != nil || built.Record.RecordID == "" {
+	if built, err := service.BuildRecordTimerMutationFromSource(t.Context(), "tenant", request, recordmodel.Record{}, nil, now); err != nil || built.Record.RecordID == "" {
 		t.Fatalf("built=%#v err=%v", built, err)
 	}
 	calendar, err := NewRecordTimerBusinessCalendarCatalog([]businesscalendarmodel.BusinessCalendarSchema{{
@@ -78,14 +78,14 @@ func TestBuildAndScheduleRecordTimerEdges(t *testing.T) {
 	businessRequest := request
 	businessRequest.ScheduleMode, businessRequest.BusinessCalendarKey, businessRequest.Timezone, businessRequest.OffsetSeconds = "business_calendar", "operations", "", 3600
 	businessRequest.DueAt = now
-	built, err := service.BuildRecordTimerMutationFromSource(t.Context(), "workspace", businessRequest, recordmodel.Record{}, calendar, now)
+	built, err := service.BuildRecordTimerMutationFromSource(t.Context(), "tenant", businessRequest, recordmodel.Record{}, calendar, now)
 	if err != nil || built.Record.Data["business_calendar_revision"] != "2026.1" || built.Record.Data["timezone"] != "UTC" {
 		t.Fatalf("business calendar timer=%#v err=%v", built.Record.Data, err)
 	}
-	if _, err := service.Schedule(t.Context(), "workspace", request, recordmodel.Record{}, nil, now, principalmodel.SystemScope{}); err == nil {
+	if _, err := service.Schedule(t.Context(), "tenant", request, recordmodel.Record{}, nil, now, principalmodel.SystemScope{}); err == nil {
 		t.Fatal("schedule without system scope accepted")
 	}
-	if _, err := service.Schedule(t.Context(), "workspace", invalid, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err == nil {
+	if _, err := service.Schedule(t.Context(), "tenant", invalid, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("invalid schedule accepted")
 	}
 	repository.commit = func(context.Context, string, []transactionmodel.RecordMutationCommit) error {
@@ -94,23 +94,23 @@ func TestBuildAndScheduleRecordTimerEdges(t *testing.T) {
 	repository.get = func(_ context.Context, _ string, _ definitionmodel.ObjectSchema, id string) (recordmodel.Record, bool, error) {
 		return recordmodel.Record{RecordID: id}, true, nil
 	}
-	if existing, err := service.Schedule(t.Context(), "workspace", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err != nil || existing.RecordID == "" {
+	if existing, err := service.Schedule(t.Context(), "tenant", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err != nil || existing.RecordID == "" {
 		t.Fatalf("idempotent existing=%#v err=%v", existing, err)
 	}
 	repository.get = func(context.Context, string, definitionmodel.ObjectSchema, string) (recordmodel.Record, bool, error) {
 		return recordmodel.Record{}, false, nil
 	}
-	if _, err := service.Schedule(t.Context(), "workspace", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err == nil {
+	if _, err := service.Schedule(t.Context(), "tenant", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("commit error with absent record lost")
 	}
 	repository.get = func(context.Context, string, definitionmodel.ObjectSchema, string) (recordmodel.Record, bool, error) {
 		return recordmodel.Record{}, false, errors.New("get")
 	}
-	if _, err := service.Schedule(t.Context(), "workspace", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err == nil {
+	if _, err := service.Schedule(t.Context(), "tenant", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("commit/get error lost")
 	}
 	repository.commit = nil
-	if scheduled, err := service.Schedule(t.Context(), "workspace", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err != nil || scheduled.RecordID == "" {
+	if scheduled, err := service.Schedule(t.Context(), "tenant", request, recordmodel.Record{}, nil, now, recordTimerRuntimeScope()); err != nil || scheduled.RecordID == "" {
 		t.Fatalf("scheduled=%#v err=%v", scheduled, err)
 	}
 }
@@ -134,15 +134,15 @@ func TestRecordTimerTerminalAndSupersedeEdges(t *testing.T) {
 	if err != nil || terminal.Record.Data["status"] != "cancelled" || timer.Data["status"] != "scheduled" {
 		t.Fatalf("terminal=%#v source=%#v err=%v", terminal, timer, err)
 	}
-	if _, err := service.BuildRecordTimerSupersedeMutations(t.Context(), "workspace", invalidTimer, recordTimerValidSchedule(now), now); err == nil {
+	if _, err := service.BuildRecordTimerSupersedeMutations(t.Context(), "tenant", invalidTimer, recordTimerValidSchedule(now), now); err == nil {
 		t.Fatal("invalid current timer superseded")
 	}
 	badReplacement := recordTimerValidSchedule(now)
 	badReplacement.TimerKey = ""
-	if _, err := service.BuildRecordTimerSupersedeMutations(t.Context(), "workspace", timer, badReplacement, now); err == nil {
+	if _, err := service.BuildRecordTimerSupersedeMutations(t.Context(), "tenant", timer, badReplacement, now); err == nil {
 		t.Fatal("invalid replacement accepted")
 	}
-	mutations, err := service.BuildRecordTimerSupersedeMutations(t.Context(), "workspace", timer, recordTimerValidSchedule(now), now)
+	mutations, err := service.BuildRecordTimerSupersedeMutations(t.Context(), "tenant", timer, recordTimerValidSchedule(now), now)
 	if err != nil || len(mutations) != 2 || mutations[0].Record.Data["status"] != "superseded" || mutations[1].Record.Data["supersedes_timer_id"] != timer.RecordID {
 		t.Fatalf("mutations=%#v err=%v", mutations, err)
 	}
@@ -151,22 +151,22 @@ func TestRecordTimerTerminalAndSupersedeEdges(t *testing.T) {
 func TestCancelRecordTimersEdges(t *testing.T) {
 	now := time.Date(2026, 7, 22, 10, 0, 0, 0, time.UTC)
 	timer := recordmodel.Record{RecordID: "timer", Data: map[string]any{"status": "scheduled", "fencing_token": 1}}
-	if _, err := recordTimerTestService(&recordTimerRepositoryFake{}, now, true).CancelRecordTimers(t.Context(), "workspace", "object", "record", "", now, principalmodel.SystemScope{}); err == nil {
+	if _, err := recordTimerTestService(&recordTimerRepositoryFake{}, now, true).CancelRecordTimers(t.Context(), "tenant", "object", "record", "", now, principalmodel.SystemScope{}); err == nil {
 		t.Fatal("cancel without system scope accepted")
 	}
-	if _, err := recordTimerTestService(&recordTimerRepositoryFake{}, now, false).CancelRecordTimers(t.Context(), "workspace", "object", "record", "", now, recordTimerRuntimeScope()); err == nil {
+	if _, err := recordTimerTestService(&recordTimerRepositoryFake{}, now, false).CancelRecordTimers(t.Context(), "tenant", "object", "record", "", now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("cancel without object accepted")
 	}
 	repository := &recordTimerRepositoryFake{list: func(context.Context, string, definitionmodel.ObjectSchema, recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
 		return recordmodel.RecordPageResult{}, errors.New("list")
 	}}
-	if _, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "workspace", "object", "record", " purpose ", now, recordTimerRuntimeScope()); err == nil {
+	if _, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "tenant", "object", "record", " purpose ", now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("list error lost")
 	}
 	repository.list = func(context.Context, string, definitionmodel.ObjectSchema, recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
 		return recordmodel.RecordPageResult{}, nil
 	}
-	if count, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "workspace", "object", "record", "", now, recordTimerRuntimeScope()); err != nil || count != 0 {
+	if count, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "tenant", "object", "record", "", now, recordTimerRuntimeScope()); err != nil || count != 0 {
 		t.Fatalf("empty count=%d err=%v", count, err)
 	}
 	repository.list = func(context.Context, string, definitionmodel.ObjectSchema, recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
@@ -174,7 +174,7 @@ func TestCancelRecordTimersEdges(t *testing.T) {
 		invalid.Data["status"] = "leased"
 		return recordmodel.RecordPageResult{Items: []recordmodel.Record{invalid}}, nil
 	}
-	if _, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "workspace", "object", "record", "", now, recordTimerRuntimeScope()); err == nil {
+	if _, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "tenant", "object", "record", "", now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("terminal build error lost")
 	}
 	repository.list = func(context.Context, string, definitionmodel.ObjectSchema, recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
@@ -183,7 +183,7 @@ func TestCancelRecordTimersEdges(t *testing.T) {
 	repository.commit = func(context.Context, string, []transactionmodel.RecordMutationCommit) error {
 		return errors.New("commit")
 	}
-	if _, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "workspace", "object", "record", "", now, recordTimerRuntimeScope()); err == nil {
+	if _, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "tenant", "object", "record", "", now, recordTimerRuntimeScope()); err == nil {
 		t.Fatal("cancel commit error lost")
 	}
 	calls := 0
@@ -195,7 +195,7 @@ func TestCancelRecordTimersEdges(t *testing.T) {
 		}
 		return recordmodel.RecordPageResult{}, nil
 	}
-	if count, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "workspace", "object", "record", "", now, recordTimerRuntimeScope()); err != nil || count != 1 {
+	if count, err := recordTimerTestService(repository, now, true).CancelRecordTimers(t.Context(), "tenant", "object", "record", "", now, recordTimerRuntimeScope()); err != nil || count != 1 {
 		t.Fatalf("cancelled count=%d err=%v", count, err)
 	}
 }
@@ -273,11 +273,11 @@ func TestRecordTimerNormalizationValidationAndHelpersEdges(t *testing.T) {
 	if original.Data["status"] != "scheduled" {
 		t.Fatal("clone mutated original")
 	}
-	firstID, err := recordTimerID(" workspace ", valid)
+	firstID, err := recordTimerID(" tenant ", valid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondID, err := recordTimerID("workspace", valid)
+	secondID, err := recordTimerID("tenant", valid)
 	if err != nil {
 		t.Fatal(err)
 	}

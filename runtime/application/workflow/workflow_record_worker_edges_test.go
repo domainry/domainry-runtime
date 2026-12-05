@@ -31,11 +31,11 @@ type workflowRuntimeWorkerEdgeStub struct {
 	continuation      workflowmodel.WorkflowProcessInstance
 	continuationFound bool
 	continuationErr   error
-	contextWorkspace  string
+	contextTenant     string
 }
 
 func (s *workflowRuntimeWorkerEdgeStub) ListExecutions(ctx context.Context, _ string, _ int) ([]workflowmodel.WorkflowExecution, error) {
-	s.contextWorkspace = requestcontext.WorkspaceID(ctx)
+	s.contextTenant = requestcontext.TenantID(ctx)
 	return s.list, s.listErr
 }
 
@@ -84,7 +84,7 @@ func workflowRecordWorkerService(now time.Time, worker *workflowRuntimeWorkerEdg
 }
 
 func workflowDueExecution(now time.Time, workflowKey string) workflowmodel.WorkflowExecution {
-	return workflowmodel.WorkflowExecution{ExecutionID: "execution", WorkspaceID: "workspace", WorkflowKey: workflowKey, Status: "failed", Attempt: 1, MaxAttempts: 10, NextRunAt: now.Add(-time.Minute).Format(time.RFC3339Nano), UpdatedAt: "updated", Result: map[string]any{}}
+	return workflowmodel.WorkflowExecution{ExecutionID: "execution", TenantID: "tenant", WorkflowKey: workflowKey, Status: "failed", Attempt: 1, MaxAttempts: 10, NextRunAt: now.Add(-time.Minute).Format(time.RFC3339Nano), UpdatedAt: "updated", Result: map[string]any{}}
 }
 
 func workflowWorkerSchema(key string) definitionmodel.WorkflowSchema {
@@ -96,11 +96,11 @@ func TestProcessWorkflowContinuationTargetsExactCommittedExecution(t *testing.T)
 	execution := workflowDueExecution(now, "missing-definition")
 	worker := &workflowRuntimeWorkerEdgeStub{
 		workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{execution.ExecutionID: execution}},
-		listErr:                     errors.New("exact continuation must not scan the workspace"),
+		listErr:                     errors.New("exact continuation must not scan the tenant"),
 		whereResults:                []bool{true, true},
 	}
 	service := workflowRecordWorkerService(now, worker)
-	locator := WorkflowContinuationLocator{WorkspaceID: execution.WorkspaceID, ExecutionID: execution.ExecutionID}
+	locator := WorkflowContinuationLocator{TenantID: execution.TenantID, ExecutionID: execution.ExecutionID}
 	WakeWorkflowContinuation(service, locator)
 	if got := <-WorkflowContinuationWakeups(service); got != locator {
 		t.Fatalf("wakeup=%#v", got)
@@ -116,7 +116,7 @@ func TestProcessDueWorkflowExecutionsAuthorizationLimitsNilRepositoryListSkipAnd
 	principal := workflowExecutionPrincipal()
 	service := workflowRecordWorkerService(now, nil)
 	service.workerRepo = nil
-	if _, err := service.ProcessDueWorkflowExecutions(t.Context(), 1, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ProcessDueWorkflowExecutions(t.Context(), 1, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	result, err := service.ProcessDueWorkflowExecutions(t.Context(), 1, principal)
@@ -283,8 +283,8 @@ func TestProcessDueWorkflowExecutionsScheduledEarlyReturnPendingAttemptAndLoopLi
 	if result, err := continuationService.ProcessDueWorkflowContinuations(t.Context(), 1, principal); err != nil || result.Processed != 1 {
 		t.Fatalf("continuation-only result=%+v err=%v", result, err)
 	}
-	if continuationWorker.contextWorkspace != principal.WorkspaceID {
-		t.Fatalf("continuation context workspace=%q want %q", continuationWorker.contextWorkspace, principal.WorkspaceID)
+	if continuationWorker.contextTenant != principal.TenantID {
+		t.Fatalf("continuation context tenant=%q want %q", continuationWorker.contextTenant, principal.TenantID)
 	}
 	second := pending
 	second.ExecutionID = "second"
@@ -303,7 +303,7 @@ func TestProcessDueWorkflowExecutionsScheduledEarlyReturnPendingAttemptAndLoopLi
 
 func TestWorkflowExecutionHeartbeatRefreshSuccessRepositoryFailureAndLeaseLoss(t *testing.T) {
 	now := time.Now().UTC()
-	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", WorkspaceID: "workspace", Status: "running", LeaseOwner: "owner", FencingToken: 2}
+	execution := workflowmodel.WorkflowExecution{ExecutionID: "execution", TenantID: "tenant", Status: "running", LeaseOwner: "owner", FencingToken: 2}
 	for name, testCase := range map[string]struct {
 		result  bool
 		err     error
@@ -351,7 +351,7 @@ func TestProcessDueWorkflowExecutionsContinuationWaitingNodeCommitFailureAndHear
 	resume.Result = map[string]any{"resume_process_id": "process", "resume_node_ids": []string{"approval"}}
 	approvalContract := definitionmodel.WorkflowApprovalNodeContract{Mode: "any", Resolvers: []definitionmodel.WorkflowAssigneeResolver{{Type: "users", UserIDs: []string{"approver"}}}}
 	continuation := workflowmodel.WorkflowProcessInstance{
-		ProcessID: "process", WorkspaceID: "workspace", Status: "running",
+		ProcessID: "process", TenantID: "tenant", Status: "running",
 		DefinitionSnapshot: definitionmodel.WorkflowSchema{
 			Key: "flow",
 			Graph: &definitionmodel.WorkflowGraphSchema{

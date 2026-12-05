@@ -48,7 +48,7 @@ func TestRecordIdempotencyMultipleRuntimeStoresSharingDatabaseHaveOneOwner(t *te
 			defer wait.Done()
 			<-start
 			claim, err := repositories[worker%len(repositories)].TryBeginRecordMutation(t.Context(), recordmodel.RecordMutationClaimRequest{
-				Execution:          recordmodel.RecordMutationExecution{WorkspaceID: "workspace-a", Operation: "create", ObjectKey: "customer", IdempotencyKey: "multi-runtime"},
+				Execution:          recordmodel.RecordMutationExecution{TenantID: "tenant-a", Operation: "create", ObjectKey: "customer", IdempotencyKey: "multi-runtime"},
 				RequestFingerprint: "same-request", LeaseOwner: fmt.Sprintf("runtime-%d", worker), LeaseTTL: time.Minute, Now: now,
 			})
 			if err != nil {
@@ -85,7 +85,7 @@ func TestRecordIdempotencyCrashWindowBeforeAndAfterClaim(t *testing.T) {
 	repository := NewRecordStore(store)
 	now := time.Date(2026, 7, 19, 20, 0, 0, 0, time.UTC)
 	request := recordmodel.RecordMutationClaimRequest{
-		Execution:          recordmodel.RecordMutationExecution{WorkspaceID: "workspace-a", Operation: "create", ObjectKey: "customer", IdempotencyKey: "claim-crash-window"},
+		Execution:          recordmodel.RecordMutationExecution{TenantID: "tenant-a", Operation: "create", ObjectKey: "customer", IdempotencyKey: "claim-crash-window"},
 		RequestFingerprint: "same-request", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	}
 
@@ -131,7 +131,7 @@ func TestRecordIdempotencyProcessRestartReplaysSuccessAndReclaimsExpiredProcessi
 	repository := NewRecordStore(store)
 	now := time.Date(2026, 7, 19, 22, 0, 0, 0, time.UTC)
 	successRequest := recordmodel.RecordMutationClaimRequest{
-		Execution:          recordmodel.RecordMutationExecution{WorkspaceID: "workspace-a", Operation: "create", ObjectKey: "restart_record", IdempotencyKey: "restart-success"},
+		Execution:          recordmodel.RecordMutationExecution{TenantID: "tenant-a", Operation: "create", ObjectKey: "restart_record", IdempotencyKey: "restart-success"},
 		RequestFingerprint: "success-request", LeaseOwner: "runtime-before-restart", LeaseTTL: time.Minute, Now: now,
 	}
 	successClaim, err := repository.TryBeginRecordMutation(t.Context(), successRequest)
@@ -141,13 +141,13 @@ func TestRecordIdempotencyProcessRestartReplaysSuccessAndReclaimsExpiredProcessi
 	object := definitionmodel.ObjectSchema{Key: "restart_record", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	record := recordmodel.Record{RecordID: "record-success", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"name": "durable"}}
 	if _, err := repository.CommitRecordMutationExecution(t.Context(), transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: record}, recordmodel.RecordMutationCompletion{
-		WorkspaceID: successClaim.Execution.WorkspaceID,
+		TenantID:    successClaim.Execution.TenantID,
 		OperationID: successClaim.Execution.OperationID, LeaseOwner: successClaim.Execution.LeaseOwner, FencingToken: successClaim.Execution.FencingToken, Result: record, ExpiresAt: now.Add(time.Hour), Now: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	expiredRequest := recordmodel.RecordMutationClaimRequest{
-		Execution:          recordmodel.RecordMutationExecution{WorkspaceID: "workspace-a", Operation: "update", ObjectKey: "restart_record", TargetID: record.RecordID, IdempotencyKey: "restart-expired"},
+		Execution:          recordmodel.RecordMutationExecution{TenantID: "tenant-a", Operation: "update", ObjectKey: "restart_record", TargetID: record.RecordID, IdempotencyKey: "restart-expired"},
 		RequestFingerprint: "expired-request", LeaseOwner: "runtime-before-restart", LeaseTTL: time.Minute, Now: now,
 	}
 	expiredClaim, err := repository.TryBeginRecordMutation(t.Context(), expiredRequest)
@@ -190,7 +190,7 @@ func TestRecordIdempotencyCrashWindowRollsBackBusinessWriteBeforeReceiptCompleti
 	repository := NewRecordStore(store)
 	now := time.Date(2026, 7, 19, 21, 0, 0, 0, time.UTC)
 	claim, err := repository.TryBeginRecordMutation(t.Context(), recordmodel.RecordMutationClaimRequest{
-		Execution:          recordmodel.RecordMutationExecution{WorkspaceID: "workspace-a", Operation: "create", ObjectKey: "crash_window_record", IdempotencyKey: "commit-crash-window"},
+		Execution:          recordmodel.RecordMutationExecution{TenantID: "tenant-a", Operation: "create", ObjectKey: "crash_window_record", IdempotencyKey: "commit-crash-window"},
 		RequestFingerprint: "same-request", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now,
 	})
 	if err != nil || claim.Decision != idempotency.DecisionAcquired {
@@ -204,11 +204,11 @@ func TestRecordIdempotencyCrashWindowRollsBackBusinessWriteBeforeReceiptCompleti
 	commit := transactionmodel.RecordMutationCommit{
 		Operation: "create", Object: object, Record: record,
 		Audit:           &auditmodel.AuditEvent{AuditEventID: recordAuditTestID("crash-audit-1"), Family: auditmodel.EventFamilyBusinessRecord, Event: "record_created", ObjectKey: object.Key, RecordID: record.RecordID, CreatedAt: now.Format(time.RFC3339Nano)},
-		Outbox:          []publicationmodel.Message{{MessageID: "crash-outbox-1", WorkspaceID: "workspace-a", ConnectorKey: "webhook", Operation: "record.created", DedupKey: "crash-record-created"}},
+		Outbox:          []publicationmodel.Message{{MessageID: "crash-outbox-1", TenantID: "tenant-a", ConnectorKey: "webhook", Operation: "record.created", DedupKey: "crash-record-created"}},
 		WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "crash-workflow-1", WorkflowKey: "crash-created", Trigger: "record_created", Status: "pending", ObjectKey: object.Key, RecordID: record.RecordID, ActorID: "admin", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano)}},
 	}
 	if _, err := repository.CommitRecordMutationExecution(t.Context(), commit, recordmodel.RecordMutationCompletion{
-		WorkspaceID: claim.Execution.WorkspaceID,
+		TenantID:    claim.Execution.TenantID,
 		OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken, Result: record, ExpiresAt: now.Add(time.Hour), Now: now,
 	}); err == nil {
 		t.Fatal("expected injected receipt completion failure")

@@ -4,7 +4,7 @@ type AutomationRuleExecution struct {
 	ID             int64          `json:"id"`
 	RunID          string         `json:"run_id"`
 	IdempotencyKey string         `json:"idempotency_key"`
-	WorkspaceID    string         `json:"workspace_id"`
+	TenantID       string         `json:"tenant_id"`
 	RuleKey        string         `json:"rule_key"`
 	ObjectKey      string         `json:"object_key"`
 	RecordID       string         `json:"record_id,omitempty"`
@@ -26,7 +26,7 @@ type AutomationRuleExecution struct {
 type AutomationInstructionExecution struct {
 	ID             int64          `json:"id"`
 	RunID          string         `json:"run_id"`
-	WorkspaceID    string         `json:"workspace_id"`
+	TenantID       string         `json:"tenant_id"`
 	IdempotencyKey string         `json:"idempotency_key"`
 	RuleKey        string         `json:"rule_key"`
 	ObjectKey      string         `json:"object_key"`

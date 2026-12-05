@@ -22,18 +22,18 @@ func workflowDecisionEdgeTask(task workflowmodel.WorkflowTask) workflowmodel.Wor
 
 func workflowDecisionEdgeCommit(task workflowmodel.WorkflowTask) transactionmodel.WorkflowDecisionCommit {
 	return transactionmodel.WorkflowDecisionCommit{
-		WorkspaceID: "workspace-primary", DecidedTask: workflowDecisionEdgeTask(task), ExpectedTaskStatus: "open", ExpectedAssigneeID: "manager",
+		TenantID: "tenant-primary", DecidedTask: workflowDecisionEdgeTask(task), ExpectedTaskStatus: "open", ExpectedAssigneeID: "manager",
 	}
 }
 
-func TestWorkflowDecisionRejectsWorkspaceBeginAndDecisionFailures(t *testing.T) {
+func TestWorkflowDecisionRejectsTenantBeginAndDecisionFailures(t *testing.T) {
 	store, _, _, _, task := workflowDecisionStoreFixture(t)
 	decisionStore := newAgentWorkflowDecisionStore(store)
-	if committed, err := decisionStore.CommitWorkflowDecision(t.Context(), transactionmodel.WorkflowDecisionCommit{WorkspaceID: " "}); err == nil || committed {
+	if committed, err := decisionStore.CommitWorkflowDecision(t.Context(), transactionmodel.WorkflowDecisionCommit{TenantID: " "}); err == nil || committed {
 		t.Fatalf("blank decision committed=%v error=%v", committed, err)
 	}
-	if err := decisionStore.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: " "}); err == nil {
-		t.Fatal("blank state workspace accepted")
+	if err := decisionStore.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: " "}); err == nil {
+		t.Fatal("blank state tenant accepted")
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `DROP TABLE _workflow_tasks`); err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestWorkflowDecisionRejectsWorkspaceBeginAndDecisionFailures(t *testing.T) 
 	if committed, err := decisionStore.CommitWorkflowDecision(t.Context(), workflowDecisionEdgeCommit(task)); err == nil || committed {
 		t.Fatalf("closed decision committed=%v error=%v", committed, err)
 	}
-	if err := decisionStore.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace-primary"}); err == nil {
+	if err := decisionStore.CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant-primary"}); err == nil {
 		t.Fatal("closed state transaction began")
 	}
 }
@@ -81,7 +81,7 @@ func TestWorkflowDecisionRollsBackEachTransactionalWriteFailure(t *testing.T) {
 		}},
 		{name: "insert event", configure: func(t *testing.T, fixture *workflowDecisionEdgeFixture, commit *transactionmodel.WorkflowDecisionCommit) {
 			event := workflowmodel.WorkflowProcessEvent{EventID: "duplicate-event", ProcessID: fixture.process.ProcessID, Event: "decided", CreatedAt: workflowTestTimeV2}
-			if err := NewWorkflowProcessStore(fixture.store).InsertEvent(t.Context(), "workspace-primary", event); err != nil {
+			if err := NewWorkflowProcessStore(fixture.store).InsertEvent(t.Context(), "tenant-primary", event); err != nil {
 				t.Fatal(err)
 			}
 			commit.Events = []workflowmodel.WorkflowProcessEvent{event}
@@ -91,7 +91,7 @@ func TestWorkflowDecisionRollsBackEachTransactionalWriteFailure(t *testing.T) {
 		}},
 		{name: "insert execution duplicate", configure: func(t *testing.T, fixture *workflowDecisionEdgeFixture, commit *transactionmodel.WorkflowDecisionCommit) {
 			execution := workflowWorkerEdgeExecution("execution-duplicate")
-			if err := NewWorkflowWorkerStore(fixture.store).InsertExecution(t.Context(), "workspace-primary", execution); err != nil {
+			if err := NewWorkflowWorkerStore(fixture.store).InsertExecution(t.Context(), "tenant-primary", execution); err != nil {
 				t.Fatal(err)
 			}
 			commit.InsertExecutions = []workflowmodel.WorkflowExecution{execution}
@@ -116,7 +116,7 @@ func TestWorkflowDecisionRollsBackEachTransactionalWriteFailure(t *testing.T) {
 				t.Fatalf("committed=%v error=%v", committed, err)
 			}
 			var status string
-			if err := fixture.store.DB().QueryRowContext(t.Context(), `SELECT status FROM _workflow_tasks WHERE workspace_id = ? AND task_id = ?`, "workspace-primary", fixture.task.TaskID).Scan(&status); err != nil || status != "open" {
+			if err := fixture.store.DB().QueryRowContext(t.Context(), `SELECT status FROM _workflow_tasks WHERE tenant_id = ? AND task_id = ?`, "tenant-primary", fixture.task.TaskID).Scan(&status); err != nil || status != "open" {
 				t.Fatalf("rolled back task status=%q error=%v", status, err)
 			}
 		})
@@ -160,7 +160,7 @@ func TestWorkflowStateRollsBackEachTransactionalWriteFailure(t *testing.T) {
 		}},
 		{name: "insert event", configure: func(t *testing.T, fixture *workflowDecisionEdgeFixture, commit *transactionmodel.WorkflowStateCommit) {
 			event := workflowmodel.WorkflowProcessEvent{EventID: "duplicate-state-event", ProcessID: fixture.process.ProcessID, Event: "state", CreatedAt: workflowTestTimeV2}
-			if err := NewWorkflowProcessStore(fixture.store).InsertEvent(t.Context(), "workspace-primary", event); err != nil {
+			if err := NewWorkflowProcessStore(fixture.store).InsertEvent(t.Context(), "tenant-primary", event); err != nil {
 				t.Fatal(err)
 			}
 			commit.Events = []workflowmodel.WorkflowProcessEvent{event}
@@ -178,7 +178,7 @@ func TestWorkflowStateRollsBackEachTransactionalWriteFailure(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newWorkflowDecisionEdgeFixture(t)
-			commit := transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace-primary"}
+			commit := transactionmodel.WorkflowStateCommit{TenantID: "tenant-primary"}
 			test.configure(t, fixture, &commit)
 			if err := newAgentWorkflowDecisionStore(fixture.store).CommitWorkflowState(t.Context(), commit); err == nil {
 				t.Fatal("state failure committed")
@@ -210,11 +210,11 @@ func TestWorkflowDecisionCommitsAllOptionalWorkflowWrites(t *testing.T) {
 	secondTask := fixture.task
 	secondTask.TaskID = "task-second"
 	secondTask.Sequence = 2
-	if err := processStore.InsertTask(t.Context(), "workspace-primary", secondTask); err != nil {
+	if err := processStore.InsertTask(t.Context(), "tenant-primary", secondTask); err != nil {
 		t.Fatal(err)
 	}
 	existingExecution := workflowWorkerEdgeExecution("execution-existing")
-	if err := NewWorkflowWorkerStore(fixture.store).InsertExecution(t.Context(), "workspace-primary", existingExecution); err != nil {
+	if err := NewWorkflowWorkerStore(fixture.store).InsertExecution(t.Context(), "tenant-primary", existingExecution); err != nil {
 		t.Fatal(err)
 	}
 
@@ -252,7 +252,7 @@ func TestWorkflowDecisionCommitsAllOptionalWorkflowWrites(t *testing.T) {
 		t.Fatalf("committed=%v error=%v", committed, err)
 	}
 
-	if err := newAgentWorkflowDecisionStore(fixture.store).CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{WorkspaceID: "workspace-primary"}); err != nil {
+	if err := newAgentWorkflowDecisionStore(fixture.store).CommitWorkflowState(t.Context(), transactionmodel.WorkflowStateCommit{TenantID: "tenant-primary"}); err != nil {
 		t.Fatalf("empty state commit=%v", err)
 	}
 }

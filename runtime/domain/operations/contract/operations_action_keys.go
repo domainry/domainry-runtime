@@ -19,7 +19,7 @@ const (
 	ActionResetIdempotencyReceipt        = "runtime.operations.reset"
 	ActionCreateBackup                   = "runtime.operations.create_backup"
 	ActionRestoreBackup                  = "runtime.operations.restore_backup"
-	ActionDeleteWorkspace                = "runtime.operations.delete_workspace"
+	ActionDeleteTenant                   = "runtime.operations.delete_tenant"
 	ActionEnableMaintenance              = "runtime.operations.enable_maintenance"
 	ActionDisableMaintenance             = "runtime.operations.disable_maintenance"
 	ActionPauseWorkerOwner               = "runtime.operations.pause_worker_owner"

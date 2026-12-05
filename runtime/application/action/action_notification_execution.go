@@ -61,7 +61,7 @@ func (e *businessActionExecution) prepareNotificationBatch(ctx context.Context, 
 			return nil, nil, err
 		}
 		receipt := runtimeext.NotificationReceipt{ID: event.EventID}
-		event.WorkspaceID = e.workspace.ID
+		event.TenantID = e.tenant.ID
 		event.SourceEventID = strings.TrimSpace(intent.SourceEventID)
 		event.EventType = strings.TrimSpace(intent.EventType)
 		event.RecipientUserIDs = append([]string(nil), intent.RecipientUserIDs...)

@@ -33,15 +33,15 @@ func (s *HTTPRouter) withListenerRouteGroupPolicy(group ListenerRouteGroup, next
 		}
 		if controller != nil && !capacityProbePath(r.URL.Path) {
 			principal := s.principalFromRequest(r)
-			workspaceID := strings.TrimSpace(principal.WorkspaceID)
-			if workspaceID == "" {
-				workspaceID = workspaceIDFromRequest(r)
+			tenantID := strings.TrimSpace(principal.TenantID)
+			if tenantID == "" {
+				tenantID = tenantIDFromRequest(r)
 			}
 			lease, decision := controller.Acquire(r.Context(), capacityplatform.Request{
-				WorkspaceID: workspaceID,
-				UseCase:     string(group) + ":" + capacityUseCase(r, r.URL.Path),
-				Essential:   capacityEssentialRequest(r.Method, r.URL.Path),
-				Retry:       capacityRetryRequest(r.URL.Path),
+				TenantID:  tenantID,
+				UseCase:   string(group) + ":" + capacityUseCase(r, r.URL.Path),
+				Essential: capacityEssentialRequest(r.Method, r.URL.Path),
+				Retry:     capacityRetryRequest(r.URL.Path),
 			})
 			if !decision.Allowed {
 				retrySeconds := int64((decision.RetryAfter + time.Second - 1) / time.Second)

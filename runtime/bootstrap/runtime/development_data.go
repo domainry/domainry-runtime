@@ -24,7 +24,7 @@ func generateDevelopmentData(ctx context.Context, cfg config.Config, store *pers
 	default:
 		return fmt.Errorf("development data is forbidden in environment %q", cfg.Environment)
 	}
-	_, err := devdata.GenerateIfEmpty(ctx, developmentDataStore{runtime: store, records: recordpersistence.NewRecordStore(store)}, cfg.IdentityWorkspaceID, model, devdata.Options{
+	_, err := devdata.GenerateIfEmpty(ctx, developmentDataStore{runtime: store, records: recordpersistence.NewRecordStore(store)}, cfg.IdentityTenantID, model, devdata.Options{
 		Seed: options.Seed, RecordsPerObject: options.RecordsPerObject,
 	})
 	return err
@@ -35,16 +35,16 @@ type developmentDataStore struct {
 	records recordpersistence.RecordStore
 }
 
-func (s developmentDataStore) ListRecords(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+func (s developmentDataStore) ListRecords(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
 	// This adapter exists only inside the environment-gated startup path. Make
 	// its trusted bootstrap read explicit instead of relying on an empty
 	// authorization mode that ordinary record queries correctly reject.
 	query.AuthorizationMode = recordmodel.RecordQueryAuthorizationUnrestricted
-	return s.records.ListRecords(ctx, workspaceID, object, query)
+	return s.records.ListRecords(ctx, tenantID, object, query)
 }
 
-func (s developmentDataStore) InsertRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
-	return s.records.InsertRecord(ctx, workspaceID, object, record)
+func (s developmentDataStore) InsertRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
+	return s.records.InsertRecord(ctx, tenantID, object, record)
 }
 
 func (s developmentDataStore) InTransaction(ctx context.Context, run func(context.Context) error) error {

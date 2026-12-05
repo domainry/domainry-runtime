@@ -55,17 +55,17 @@ func (p *idempotencyOperationsProbe) RunIdempotencyCleanup(_ context.Context, re
 	return deploymentmodel.IdempotencyCleanupResult{Acquired: true, LeaseOwner: request.LeaseOwner, Deleted: request.BatchSize}, nil
 }
 
-func TestDeploymentApplicationAuthorizesWorkspaceBeforeRepositoryAccess(t *testing.T) {
+func TestDeploymentApplicationAuthorizesTenantBeforeRepositoryAccess(t *testing.T) {
 	probe := &idempotencyOperationsProbe{}
 	service := NewDeploymentRuntimeStatusApplicationService(nil, nil, probe, nil, nil, nil, nil)
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
-	if _, err := service.IdempotencyReceipts(t.Context(), principal, "", 10); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.IdempotencyReceipts(t.Context(), principal, "", 10); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("receipts error=%v", err)
 	}
-	if err := service.RetryIdempotencyReceipt(t.Context(), principal, "record", "receipt-1"); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err := service.RetryIdempotencyReceipt(t.Context(), principal, "record", "receipt-1"); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("retry error=%v", err)
 	}
-	if _, err := service.IdempotencyOperationalStatus(t.Context(), ""); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.IdempotencyOperationalStatus(t.Context(), ""); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("operational status error=%v", err)
 	}
 	if _, err := service.IdempotencyOperationalStatusForSystem(t.Context(), principalmodel.SystemScope{}); apperror.CodeOf(err) != "backend.system_scope_required" {
@@ -79,13 +79,13 @@ func TestDeploymentApplicationAuthorizesWorkspaceBeforeRepositoryAccess(t *testi
 	}
 }
 
-func TestIdempotencyOperationsRequireWorkspaceAdminAndMutableReceipt(t *testing.T) {
+func TestIdempotencyOperationsRequireTenantAdminAndMutableReceipt(t *testing.T) {
 	probe := &idempotencyOperationsProbe{}
 	service := NewDeploymentRuntimeStatusApplicationService(nil, nil, probe, nil, nil, nil, nil)
 	if _, err := service.IdempotencyReceipts(t.Context(), principalmodel.Principal{}, "", 10); apperror.KindOf(err) != apperror.KindForbidden {
 		t.Fatalf("anonymous list error=%v", err)
 	}
-	admin := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
+	admin := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Permissions: []string{"runtime.appschema.validate_application_definition"}})
 	if receipts, err := service.IdempotencyReceipts(t.Context(), admin, "", 10); err != nil || len(receipts) != 1 {
 		t.Fatalf("admin receipts=%#v err=%v", receipts, err)
 	}

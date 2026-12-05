@@ -50,7 +50,7 @@ func (s *RecordUpdateApplicationService) PlanUpdateMutation(ctx context.Context,
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
-	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.WorkspaceID, object, recordID, authorizationScope)
+	record, found, err := loadRecordMutationTarget(ctx, s.dependencies.LoadTargetForAction, s.dependencies.Repository, principal.TenantID, object, recordID, authorizationScope)
 	if err != nil {
 		operation := "get record"
 		if s.dependencies.LoadTargetForAction != nil {

@@ -43,8 +43,8 @@ func (s *ActionAssuranceDomainService) IssueVerifiedGrant(ctx context.Context, r
 	if s == nil || s.store == nil {
 		return "", actionmodel.ActionAssuranceGrant{}, actionAssuranceError("backend.action.assurance_store_unavailable")
 	}
-	request.WorkspaceID, request.UserID, request.ActionKey, request.ObjectKey, request.RecordID = strings.TrimSpace(request.WorkspaceID), strings.TrimSpace(request.UserID), strings.TrimSpace(request.ActionKey), strings.TrimSpace(request.ObjectKey), strings.TrimSpace(request.RecordID)
-	if request.WorkspaceID == "" || request.UserID == "" || request.ActionKey == "" || request.ObjectKey == "" {
+	request.TenantID, request.UserID, request.ActionKey, request.ObjectKey, request.RecordID = strings.TrimSpace(request.TenantID), strings.TrimSpace(request.UserID), strings.TrimSpace(request.ActionKey), strings.TrimSpace(request.ObjectKey), strings.TrimSpace(request.RecordID)
+	if request.TenantID == "" || request.UserID == "" || request.ActionKey == "" || request.ObjectKey == "" {
 		return "", actionmodel.ActionAssuranceGrant{}, actionAssuranceError("backend.action.assurance_binding_invalid")
 	}
 	methods, err := actionAssuranceMethods(request.VerifiedMethods)
@@ -69,7 +69,7 @@ func (s *ActionAssuranceDomainService) IssueVerifiedGrant(ctx context.Context, r
 		return "", actionmodel.ActionAssuranceGrant{}, actionAssuranceError("backend.action.assurance_token_unavailable")
 	}
 	grant := actionmodel.ActionAssuranceGrant{
-		ID: grantID, TokenHash: actionAssuranceTokenHash(secretText), WorkspaceID: request.WorkspaceID, UserID: request.UserID,
+		ID: grantID, TokenHash: actionAssuranceTokenHash(secretText), TenantID: request.TenantID, UserID: request.UserID,
 		ActionKey: request.ActionKey, ObjectKey: request.ObjectKey, RecordID: request.RecordID, PayloadDigest: digest, Methods: methods,
 		ApprovalVersion: strings.TrimSpace(request.ApprovalVersion), ApprovalHash: strings.TrimSpace(request.ApprovalHash), IssuedAt: now.Format(time.RFC3339Nano), ExpiresAt: now.Add(ttl).Format(time.RFC3339Nano),
 	}
@@ -79,7 +79,7 @@ func (s *ActionAssuranceDomainService) IssueVerifiedGrant(ctx context.Context, r
 	return grant.ID + "." + secretText, grant, nil
 }
 
-func (s *ActionAssuranceDomainService) ValidateAndConsume(ctx context.Context, action definitionmodel.ActionSchema, workspaceID, userID, objectKey, recordID string, payload map[string]any, token string) (actionmodel.ActionAssuranceEvidence, error) {
+func (s *ActionAssuranceDomainService) ValidateAndConsume(ctx context.Context, action definitionmodel.ActionSchema, tenantID, userID, objectKey, recordID string, payload map[string]any, token string) (actionmodel.ActionAssuranceEvidence, error) {
 	if action.AssurancePolicy == nil || len(action.AssurancePolicy.RequiredMethods) == 0 {
 		return actionmodel.ActionAssuranceEvidence{}, nil
 	}
@@ -105,7 +105,7 @@ func (s *ActionAssuranceDomainService) ValidateAndConsume(ctx context.Context, a
 	if parseErr != nil || !now.Before(expiresAt) {
 		return actionmodel.ActionAssuranceEvidence{}, actionAssuranceError("backend.action.assurance_token_expired")
 	}
-	if grant.WorkspaceID != strings.TrimSpace(workspaceID) || grant.UserID != strings.TrimSpace(userID) || grant.ActionKey != strings.TrimSpace(action.Key) || grant.ObjectKey != strings.TrimSpace(objectKey) || grant.RecordID != strings.TrimSpace(recordID) {
+	if grant.TenantID != strings.TrimSpace(tenantID) || grant.UserID != strings.TrimSpace(userID) || grant.ActionKey != strings.TrimSpace(action.Key) || grant.ObjectKey != strings.TrimSpace(objectKey) || grant.RecordID != strings.TrimSpace(recordID) {
 		return actionmodel.ActionAssuranceEvidence{}, actionAssuranceError("backend.action.assurance_binding_mismatch")
 	}
 	digest, err := ActionAssurancePayloadDigest(action.Key, objectKey, recordID, payload)
@@ -131,7 +131,7 @@ func (s *ActionAssuranceDomainService) ValidateAndConsume(ctx context.Context, a
 			return actionmodel.ActionAssuranceEvidence{}, actionAssuranceError("backend.action.assurance_reauth_expired")
 		}
 	}
-	consumed, err := s.store.ConsumeActionAssuranceGrant(ctx, grant.WorkspaceID, grant.ID, now)
+	consumed, err := s.store.ConsumeActionAssuranceGrant(ctx, grant.TenantID, grant.ID, now)
 	if err != nil {
 		return actionmodel.ActionAssuranceEvidence{}, err
 	}

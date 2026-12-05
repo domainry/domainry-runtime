@@ -21,15 +21,15 @@ func TestRecordTimerFailureRecoveryOwnsStateAndEvidence(t *testing.T) {
 	}}
 	var committed []transactionmodel.RecordMutationCommit
 	repository := &recordTimerRepositoryFake{
-		get: func(_ context.Context, workspaceID string, object definitionmodel.ObjectSchema, id string) (recordmodel.Record, bool, error) {
-			if workspaceID != "workspace-a" || object.Key != "record_timer" || id != failed.RecordID {
-				t.Fatalf("get %q %q %q", workspaceID, object.Key, id)
+		get: func(_ context.Context, tenantID string, object definitionmodel.ObjectSchema, id string) (recordmodel.Record, bool, error) {
+			if tenantID != "tenant-a" || object.Key != "record_timer" || id != failed.RecordID {
+				t.Fatalf("get %q %q %q", tenantID, object.Key, id)
 			}
 			return failed, true, nil
 		},
-		commit: func(_ context.Context, workspaceID string, commits []transactionmodel.RecordMutationCommit) error {
-			if workspaceID != "workspace-a" {
-				t.Fatalf("workspace=%q", workspaceID)
+		commit: func(_ context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) error {
+			if tenantID != "tenant-a" {
+				t.Fatalf("tenant=%q", tenantID)
 			}
 			committed = append([]transactionmodel.RecordMutationCommit(nil), commits...)
 			return nil

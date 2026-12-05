@@ -80,8 +80,8 @@ func recordsFromRows(profile persistencedriver.EngineProfile, object definitionm
 				record.CreatedAt = recordTimestampValue(value)
 			case "updated_at":
 				record.UpdatedAt = recordTimestampValue(value)
-			case "workspace_id":
-				record.WorkspaceID = recordStringValue(value)
+			case "tenant_id":
+				record.TenantID = recordStringValue(value)
 			case "deleted":
 				record.Deleted = recordDeletedValue(value)
 			case "ext_info":

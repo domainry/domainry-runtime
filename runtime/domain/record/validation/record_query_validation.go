@@ -100,7 +100,7 @@ func normalizeListFilters(object definitionmodel.ObjectSchema, raw map[string]an
 // filter had matched: a client reading "the record I asked for" from it reads
 // somebody else's. The refusal names the key so the caller fixes the query.
 func RecordValidateListFilters(object definitionmodel.ObjectSchema, raw map[string]any) error {
-	fields := map[string]definitionmodel.FieldSchema{"id": {Key: "id", Type: "integer"}, "record_id": {Key: "record_id", Type: "text"}, "workspace_id": {Key: "workspace_id"}}
+	fields := map[string]definitionmodel.FieldSchema{"id": {Key: "id", Type: "integer"}, "record_id": {Key: "record_id", Type: "text"}, "tenant_id": {Key: "tenant_id"}}
 	for _, field := range object.Fields {
 		fields[field.Key] = field
 	}

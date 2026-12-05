@@ -9,9 +9,9 @@ import (
 )
 
 type ReportSnapshotSourceVersionRequest struct {
-	WorkspaceID string
-	Objects     map[string]definitionmodel.ObjectSchema
-	Queries     map[string]recordmodel.RecordListQuery
+	TenantID string
+	Objects  map[string]definitionmodel.ObjectSchema
+	Queries  map[string]recordmodel.RecordListQuery
 }
 
 type ReportSnapshotSourceVersionReader interface {

@@ -226,14 +226,14 @@ func validateProjectDefinitions(input ProjectDefinitions) (frozenProjectDefiniti
 	}
 	for _, value := range input.IntegrationConnections {
 		key := strings.TrimSpace(value.Key)
-		value.Key, value.WorkspaceID = key, strings.TrimSpace(value.WorkspaceID)
+		value.Key, value.TenantID = key, strings.TrimSpace(value.TenantID)
 		value.ConnectorKey, value.ProviderKey = strings.TrimSpace(value.ConnectorKey), strings.TrimSpace(value.ProviderKey)
 		value.Name, value.Status = strings.TrimSpace(value.Name), strings.TrimSpace(value.Status)
-		if value.WorkspaceID != "" {
-			return result, fmt.Errorf("%w: integration connection %s: workspace_id must be empty in project definitions", ErrProjectDefinitionInvalid, key)
+		if value.TenantID != "" {
+			return result, fmt.Errorf("%w: integration connection %s: tenant_id must be empty in project definitions", ErrProjectDefinitionInvalid, key)
 		}
 		validation := value
-		validation.WorkspaceID = "project-installation"
+		validation.TenantID = "project-installation"
 		if err := validation.Validate(); err != nil {
 			return result, fmt.Errorf("%w: integration connection %s: %v", ErrProjectDefinitionInvalid, key, err)
 		}
@@ -245,13 +245,13 @@ func validateProjectDefinitions(input ProjectDefinitions) (frozenProjectDefiniti
 	for _, value := range input.IntegrationMappings {
 		key := strings.TrimSpace(value.Key)
 		value.Key = key
-		// Runtime publishes deployment-neutral mappings in each workspace scope.
-		// A workspace ID in the source would freeze a deployment identity.
-		if strings.TrimSpace(value.WorkspaceID) != "" {
-			return result, fmt.Errorf("%w: integration mapping %s: workspace_id must be empty in project definitions", ErrProjectDefinitionInvalid, key)
+		// Runtime publishes deployment-neutral mappings in each tenant scope.
+		// A tenant ID in the source would freeze a deployment identity.
+		if strings.TrimSpace(value.TenantID) != "" {
+			return result, fmt.Errorf("%w: integration mapping %s: tenant_id must be empty in project definitions", ErrProjectDefinitionInvalid, key)
 		}
 		validation := value
-		validation.WorkspaceID = "project-installation"
+		validation.TenantID = "project-installation"
 		if err := validation.Validate(); err != nil {
 			return result, fmt.Errorf("%w: integration mapping %s: %v", ErrProjectDefinitionInvalid, key, err)
 		}

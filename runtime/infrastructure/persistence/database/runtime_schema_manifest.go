@@ -32,7 +32,7 @@ func runtimeSchemaDDL(ctx context.Context, runtime *RuntimeStore, capabilities R
 		}
 	}
 	steps := []func() error{
-		func() error { return runtimeschema.EnsureWorkspaceProvisioningSchema(ctx, store) },
+		func() error { return runtimeschema.EnsureTenantProvisioningSchema(ctx, store) },
 		func() error { return runtimeschema.EnsureApplicationSchemaFor(ctx, store, capabilities.Lifecycle) },
 		func() error {
 			return runtimeschema.EnsureEvidenceSchemaFor(ctx, store, runtimeschema.EvidenceSchemaCapabilities{

@@ -108,11 +108,11 @@ func (e *businessActionExecution) StageAccountErasure(ctx context.Context, reque
 	if bound.OrganizationID != e.targetOrganization.ID || bound.Version != request.ExpectedIdentityVersion || bound.ProfileBinding.Version != request.ExpectedBindingVersion || !bound.Active {
 		return runtimeext.AccountErasureReceipt{}, apperror.New(apperror.KindConflict, "backend.account_erasure.identity_version_conflict", nil, nil)
 	}
-	requestID, err := entityid.Derive("subreq", "runtime.action.account-erasure", e.workspace.ID, e.identity.ExecutionID)
+	requestID, err := entityid.Derive("subreq", "runtime.action.account-erasure", e.tenant.ID, e.identity.ExecutionID)
 	if err != nil {
 		return runtimeext.AccountErasureReceipt{}, apperror.New(apperror.KindInternal, "backend.account_erasure.request_identity_invalid", err, nil)
 	}
-	trusted := lifecyclecontract.AccountErasureApproval{WorkspaceID: e.workspace.ID, RequestID: requestID, SubjectID: subjectID,
+	trusted := lifecyclecontract.AccountErasureApproval{TenantID: e.tenant.ID, RequestID: requestID, SubjectID: subjectID,
 		RequestedBy: subjectID, ApprovedBy: e.invocation.Principal.UserID, OwnerOrgID: e.targetOrganization.ID,
 		ActionKey: e.action.Key, ApprovalID: request.ApprovalID, BindingKey: grant.ProfileBinding.BindingKey, ObjectKey: grant.ProfileBinding.ObjectKey, ProfileID: request.ProfileID}
 	// Queue and disable join the same outer Action transaction. Neither can be
@@ -130,7 +130,7 @@ func (e *businessActionExecution) StageAccountErasure(ctx context.Context, reque
 	if err != nil {
 		return runtimeext.AccountErasureReceipt{}, normalizeIdentityCapabilityError(err, "backend.account_erasure.disable_failed")
 	}
-	if result.User.UserID != subjectID || result.User.OrgID != e.targetOrganization.ID || result.User.Status != "disabled" || queued.RequestID != requestID || queued.WorkspaceID != e.workspace.ID {
+	if result.User.UserID != subjectID || result.User.OrgID != e.targetOrganization.ID || result.User.Status != "disabled" || queued.RequestID != requestID || queued.TenantID != e.tenant.ID {
 		return runtimeext.AccountErasureReceipt{}, apperror.New(apperror.KindInternal, "backend.account_erasure.source_receipt_mismatch", nil, nil)
 	}
 	e.accountErasureOK = true
@@ -158,12 +158,12 @@ func (e *businessActionExecution) GetAccountErasure(ctx context.Context, request
 	if _, err := e.lockAccountErasureRecord(txCtx, grant.ProfileBinding.ObjectKey, request.ProfileID); err != nil {
 		return runtimeext.AccountErasureReceipt{}, err
 	}
-	queued, err := e.dependencies.GetAccountErasure(txCtx, lifecyclecontract.AccountErasureReference{WorkspaceID: e.workspace.ID, RequestID: request.RequestID,
+	queued, err := e.dependencies.GetAccountErasure(txCtx, lifecyclecontract.AccountErasureReference{TenantID: e.tenant.ID, RequestID: request.RequestID,
 		OwnerOrgID: e.targetOrganization.ID, BindingKey: grant.ProfileBinding.BindingKey, ObjectKey: grant.ProfileBinding.ObjectKey, ProfileID: request.ProfileID})
 	if err != nil {
 		return runtimeext.AccountErasureReceipt{}, normalizeIdentityCapabilityError(err, "backend.account_erasure.receipt_denied")
 	}
-	if queued.RequestID != request.RequestID || queued.WorkspaceID != e.workspace.ID {
+	if queued.RequestID != request.RequestID || queued.TenantID != e.tenant.ID {
 		return runtimeext.AccountErasureReceipt{}, apperror.New(apperror.KindInternal, "backend.account_erasure.source_receipt_mismatch", nil, nil)
 	}
 	return accountErasureReceipt(queued), nil

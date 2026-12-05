@@ -10,20 +10,20 @@
       "object_names": [
         "_tenant_installation",
         "_tenant_registry",
-        "_workspace_configuration",
-        "_workspace_provisioning_receipts",
-        "_workspaces"
+        "_tenant_configuration",
+        "_tenant_provisioning_receipts",
+        "_tenants"
       ],
-      "owner": "workspaceprovision",
+      "owner": "tenantprovision",
       "replacement": "",
       "read_paths": [
-        "runtime/infrastructure/persistence/database/workspaceprovision"
+        "runtime/infrastructure/persistence/database/tenantprovision"
       ],
       "write_paths": [
-        "runtime/infrastructure/persistence/database/workspaceprovision"
+        "runtime/infrastructure/persistence/database/tenantprovision"
       ],
       "migration": "current Runtime schema",
-      "retention": "installation marker plus workspace and tenant lifecycle and provisioning idempotency evidence",
+      "retention": "installation marker plus tenant and tenant lifecycle and provisioning idempotency evidence",
       "backup_id": "required before destructive migration",
       "observation_window": "not applicable while active",
       "status": "active"
@@ -47,16 +47,16 @@
       "object_kind": "table",
       "database": "runtime",
       "schema": "configured_runtime_schema",
-      "object_names": ["_idempotency_migration_reports", "_workspace_scope_migration_reports"],
+      "object_names": ["_idempotency_migration_reports", "_tenant_scope_migration_reports"],
       "owner": "retired-legacy-upgrade-reports",
       "replacement": "deterministic migration errors containing affected table, classification or scope, row count and receipt IDs",
       "read_paths": ["runtime/infrastructure/persistence/database/operations"],
       "write_paths": ["runtime/infrastructure/persistence/database/operations"],
-      "migration": "all creation/read/write code removed; supported upgrades fail before unsafe indexes or workspace guesses and require source-data repair before retry",
+      "migration": "all creation/read/write code removed; supported upgrades fail before unsafe indexes or tenant guesses and require source-data repair before retry",
       "retention": "no active business retention; owner approval required for historical report rows",
       "backup_id": "required before destructive migration",
       "observation_window": "one complete release and rollback window with zero access",
-      "forbidden_patterns": ["_idempotency_migration_reports", "_workspace_scope_migration_reports"],
+      "forbidden_patterns": ["_idempotency_migration_reports", "_tenant_scope_migration_reports"],
       "status": "retirement_candidate"
     },
     {
@@ -138,7 +138,7 @@
       "object_kind": "table",
       "database": "runtime",
       "schema": "configured_runtime_schema",
-      "object_names": ["_identity_access_review_items", "_identity_access_review_receipts", "_identity_access_reviews", "_identity_applications", "_identity_authoring_receipts", "_identity_auth_assertion_replays", "_identity_auth_authorization_codes", "_identity_auth_login_transactions", "_identity_auth_mutation_receipts", "_identity_auth_otp_delivery_limits", "_identity_auth_provider_credentials", "_identity_auth_refresh_tokens", "_identity_credentials", "_identity_entitlement_batch_receipts", "_identity_external_accounts", "_identity_localized_texts", "_identity_managed_database", "_identity_manifest_catalog", "_identity_menus", "_identity_metadata_refresh_intents", "_identity_mfa_factors", "_identity_organization_units", "_identity_permissions", "_identity_profile_binding_definition_versions", "_identity_profile_binding_definitions", "_identity_profile_binding_events", "_identity_profile_binding_receipts", "_identity_profile_bindings", "_identity_role_definition_versions", "_identity_role_definitions", "_identity_role_menu_assignments", "_identity_role_requests", "_identity_roles", "_identity_user_role_assignments", "_identity_users", "_identity_workspace_write_fences"],
+      "object_names": ["_identity_access_review_items", "_identity_access_review_receipts", "_identity_access_reviews", "_identity_applications", "_identity_authoring_receipts", "_identity_auth_assertion_replays", "_identity_auth_authorization_codes", "_identity_auth_login_transactions", "_identity_auth_mutation_receipts", "_identity_auth_otp_delivery_limits", "_identity_auth_provider_credentials", "_identity_auth_refresh_tokens", "_identity_credentials", "_identity_entitlement_batch_receipts", "_identity_external_accounts", "_identity_localized_texts", "_identity_managed_database", "_identity_manifest_catalog", "_identity_menus", "_identity_metadata_refresh_intents", "_identity_mfa_factors", "_identity_organization_units", "_identity_permissions", "_identity_profile_binding_definition_versions", "_identity_profile_binding_definitions", "_identity_profile_binding_events", "_identity_profile_binding_receipts", "_identity_profile_bindings", "_identity_role_definition_versions", "_identity_role_definitions", "_identity_role_menu_assignments", "_identity_role_requests", "_identity_roles", "_identity_user_role_assignments", "_identity_users", "_identity_tenant_write_fences"],
       "owner": "domainry-identity",
       "replacement": "Identity Module/SaaS Binding",
       "read_paths": ["github.com/domainry/domainry-identity/module"],
@@ -159,7 +159,7 @@
       "read_paths": ["runtime/application/report", "runtime/infrastructure/persistence/database/report"],
       "write_paths": ["runtime/application/report", "runtime/infrastructure/persistence/database/report"],
       "migration": "source-owned Report Module migration through the Runtime host registrar",
-      "retention": "workspace report snapshot lifecycle policy; export artifacts are Data Exchange-owned",
+      "retention": "tenant report snapshot lifecycle policy; export artifacts are Data Exchange-owned",
       "backup_id": "required before destructive migration",
       "observation_window": "not applicable while active",
       "status": "active"

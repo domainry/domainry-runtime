@@ -24,7 +24,7 @@ func pipelineTransitionStageRepository(t *testing.T, service *PipelineTransition
 }
 
 func TestPipelineTransitionOptionalPortsAndAdvanceFailures(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "user-1"}}
 	action := definitionmodel.ActionSchema{Key: "pipeline_item.advance", ObjectKey: "pipeline_item"}
 
 	service, object, record := pipelineExecuteFixture(t)
@@ -80,7 +80,7 @@ func TestPipelineTransitionOptionalPortsAndAdvanceFailures(t *testing.T) {
 }
 
 func TestPipelineTransitionDestinationAndReopenFailureConditions(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}}
 	action := definitionmodel.ActionSchema{Key: "pipeline_item.reopen"}
 
 	service, object, record := pipelineExecuteFixture(t)
@@ -110,12 +110,12 @@ func TestPipelineTransitionDestinationAndReopenFailureConditions(t *testing.T) {
 	}
 
 	service, _, _ = pipelineExecuteFixture(t)
-	if _, err := service.destinationStage(t.Context(), principal.WorkspaceID, "", "", map[string]any{"to_stage": "stage-new"}); err != nil {
+	if _, err := service.destinationStage(t.Context(), principal.TenantID, "", "", map[string]any{"to_stage": "stage-new"}); err != nil {
 		t.Fatal(err)
 	}
 	service, _, _ = pipelineExecuteFixture(t)
 	delete(pipelineTransitionStageRepository(t, service).records["pipeline_stage"], "stage-old")
-	if _, err := service.destinationStage(t.Context(), principal.WorkspaceID, "", "stage-old", map[string]any{"to_stage": "stage-new"}); err == nil {
+	if _, err := service.destinationStage(t.Context(), principal.TenantID, "", "stage-old", map[string]any{"to_stage": "stage-new"}); err == nil {
 		t.Fatal("missing current stage ignored")
 	}
 	service, _, _ = pipelineExecuteFixture(t)
@@ -123,17 +123,17 @@ func TestPipelineTransitionDestinationAndReopenFailureConditions(t *testing.T) {
 	stage = repository.records["pipeline_stage"]["stage-new"]
 	stage.Data["pipeline"] = "other"
 	repository.records["pipeline_stage"]["stage-new"] = stage
-	if _, err := service.destinationStage(t.Context(), principal.WorkspaceID, "pipeline-1", "stage-old", map[string]any{"to_stage": "stage-new"}); err == nil {
+	if _, err := service.destinationStage(t.Context(), principal.TenantID, "pipeline-1", "stage-old", map[string]any{"to_stage": "stage-new"}); err == nil {
 		t.Fatal("destination pipeline mismatch accepted")
 	}
 	service, _, _ = pipelineExecuteFixture(t)
-	if stage, err := service.destinationStage(t.Context(), principal.WorkspaceID, "pipeline-1", "stage-old", nil); err != nil || stage.RecordID != "stage-new" {
+	if stage, err := service.destinationStage(t.Context(), principal.TenantID, "pipeline-1", "stage-old", nil); err != nil || stage.RecordID != "stage-new" {
 		t.Fatalf("explicit pipeline next stage=%#v err=%v", stage, err)
 	}
 }
 
 func TestPipelineTransitionPersistFailureAndWorkflowConditions(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1", UserID: "user-1"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1", UserID: "user-1"}}
 	action := definitionmodel.ActionSchema{Key: "pipeline_item.advance"}
 	wantErr := errors.New("transition failure")
 

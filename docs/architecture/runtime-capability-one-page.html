@@ -55,7 +55,7 @@
         claim:"强的不是少写一个 Controller，而是新增页面、导入、流程或 Agent 后，仍然只有一套数据规则。",
         scenario:"客户最初只有列表和编辑，后来增加批量导入、审批、夜间同步和 AI 助手。每增加一个入口，都可能多出一套校验与写库逻辑。",
         normal:["每个实体重复表、ORM、Repository、Controller、分页、关联和软删除。","页面、脚本、Cron 和 Workflow 分别实现校验、授权与状态判断。","字段可写性、数据范围、导出控制和审计依靠开发者逐处记住。","为了赶进度保留“内部直接写库”，最终绕过业务不变量。"],
-        domainry:["项目声明 Object 字段、关系、校验、能力和生命周期。","Record 统一查询、过滤、排序、分页、关联与通用变更。","Runtime 自动应用 Workspace、行级、字段、关联与导出策略。","append-only、soft-delete、状态后不可变等约束覆盖所有入口。"],
+        domainry:["项目声明 Object 字段、关系、校验、能力和生命周期。","Record 统一查询、过滤、排序、分页、关联与通用变更。","Runtime 自动应用 Tenant、行级、字段、关联与导出策略。","append-only、soft-delete、状态后不可变等约束覆盖所有入口。"],
         flow:["Object 定义","发布校验","获权 Record","统一 Mutation","Audit/Event"],
         strengths:[["单一业务真相","字段、能力、权限和 API 投影来自同一份已发布定义。"],["入口越多价值越大","HTTP、批量、流程和 Agent 不再复制对象规则。"],["生命周期不可旁路","账本或已完成记录不会被另一个入口悄悄改写。"]],
         user:"列表、详情、关联、导入和导出行为一致；重复提交与并发冲突有明确结果。", fit:"CRM、订单、合同、主数据，以及对象多、入口持续增加的企业应用。", flex:"简单对象直接用通用 Record；复杂操作随时提升为 Action，不替换底座。"
@@ -84,12 +84,12 @@
       },
       {
         group:"Identity Module + Runtime", name:"Identity + Authorization", title:"用户、组织和角色为什么必须分开",
-        subtitle:"用户回答“谁负责”，组织回答“管到哪里”，角色回答“能做什么”；Workspace 构成不可跨越的租户边界。",
+        subtitle:"用户回答“谁负责”，组织回答“管到哪里”，角色回答“能做什么”；Tenant 构成不可跨越的租户边界。",
         claim:"强在把稳定职责与变化范围分开：调岗只改变组织事实，不改角色、SQL 和业务代码。",
         scenario:"张三是销售经理，在华东管理华东门店，调到华南后职责没变、范围变了；兼任财务审批时又增加一项职能。",
         normal:["users(role_id, department_id)，接口里判断 role 并手写部门过滤。","岗位和区域组合成“华东经理、华南经理”，组织越多角色越多。","调岗、兼岗与临时授权逐人修补，旧权限难以及时回收。","列表、报表、导出、后台任务和 AI 各自解释权限。"],
-        domainry:["Workspace 是租户硬边界，User 是稳定责任主体。","Org 解析当前组织、组织子树、上下级和汇报范围。","Role 表达可复用职能，多角色组合后生成版本化 AccessBundle。","Runtime 统一执行功能、数据、字段、关联、导出和 Guardrail 策略。"],
-        flow:["Workspace","User","Org Scope","Role","AccessBundle"],
+        domainry:["Tenant 是租户硬边界，User 是稳定责任主体。","Org 解析当前组织、组织子树、上下级和汇报范围。","Role 表达可复用职能，多角色组合后生成版本化 AccessBundle。","Runtime 统一执行功能、数据、字段、关联、导出和 Guardrail 策略。"],
+        flow:["Tenant","User","Org Scope","Role","AccessBundle"],
         strengths:[["角色不再随区域爆炸","同一个销售经理角色可复用于不同组织范围。"],["组织变化自动传导","新增门店或调岗后重新解析范围，无需修改查询代码。"],["全入口一个答案","同一身份在列表、报表、流程和 Agent 中得到相同权限。"]],
         user:"员工看本人、主管看团队；敏感字段自动隐藏或脱敏；调岗后旧区域不再可见。", fit:"多租户、多分公司、层级组织、区域经营、兼岗和服务身份。", flex:"身份目录与组织结构可以变化，业务对象不绑定某个部门或固定组合角色。"
       },
@@ -98,8 +98,8 @@
         subtitle:"登录证明了身份，却不代表此刻可以批量导出、批准大额付款或执行不可逆删除。",
         claim:"强在把二次验证、双人复核和流程批准做成 Action 的可验证前置证据，而不是页面约定。",
         scenario:"财务用户已登录半天，现在批准一笔大额付款。系统需要 recent re-auth 或 OTP；超过阈值还需要 maker-checker，并防止同一证据被换参数重放。",
-        normal:["前端弹一次验证码，后端仅检查一个临时布尔值。","不同敏感接口各接一套 OTP、二次登录或人工复核逻辑。","验证证据没有绑定 Workspace、Action、Record 和 payload，可被挪用。","后台入口或 Agent 工具忘记做二次确认，形成旁路。"],
-        domainry:["Action 显式声明 recent re-auth、OTP、maker-checker 或 workflow approval。","证据绑定用户、Workspace、Action、记录和请求 payload。","Runtime 在执行前验证时效、适用范围并按策略消费证据。","任何入口调用高风险 Action 都必须满足同一 Assurance。"],
+        normal:["前端弹一次验证码，后端仅检查一个临时布尔值。","不同敏感接口各接一套 OTP、二次登录或人工复核逻辑。","验证证据没有绑定 Tenant、Action、Record 和 payload，可被挪用。","后台入口或 Agent 工具忘记做二次确认，形成旁路。"],
+        domainry:["Action 显式声明 recent re-auth、OTP、maker-checker 或 workflow approval。","证据绑定用户、Tenant、Action、记录和请求 payload。","Runtime 在执行前验证时效、适用范围并按策略消费证据。","任何入口调用高风险 Action 都必须满足同一 Assurance。"],
         flow:["识别风险","生成挑战","绑定操作证据","执行时验证","消费/审计"],
         strengths:[["风险策略不散落","安全要求随 Action 合同走，而不是随某个页面走。"],["防重放与换参","证据只对指定主体、记录和请求内容有效。"],["自动化不能跳过","Workflow、批处理和 Agent 也必须提供合格证据。"]],
         user:"敏感导出、付款和删除会得到清晰的再验证或复核步骤，普通操作不被无谓打扰。", fit:"资金、隐私数据、大批量导出、不可逆操作和高权限管理。", flex:"项目按风险选择保障方式与阈值，Runtime 统一验证，不绑定单一认证产品。"
@@ -132,7 +132,7 @@
         claim:"强在让 Timer 与记录 identity、字段版本和业务 Action 绑定，而不是让 Cron 每分钟扫全表。",
         scenario:"合同 expires_at 从 6 月 1 日改到 7 月 1 日。旧定时器必须失效，新定时器重新安排；服务停机跨过到期点后仍应补触发一次。",
         normal:["Cron 周期扫描 WHERE expires_at <= now，数据量越大扫描越重。","字段变更后旧任务未取消，导致在新日期前被错误触发。","多实例同时扫描会重复执行，崩溃后又难判断是否已经处理。","扫描脚本常直接更新状态，绕过 Action 权限和业务规则。"],
-        domainry:["Timer 绑定 Workspace、Object、Record、字段和值的版本。","字段变化时自动重排或取消原 Timer。","持久化扫描与 Claim 使用 Lease/Fencing，支持停机后恢复。","到期只负责触发获权 Action，业务效果仍走 Mutation Kernel。"],
+        domainry:["Timer 绑定 Tenant、Object、Record、字段和值的版本。","字段变化时自动重排或取消原 Timer。","持久化扫描与 Claim 使用 Lease/Fencing，支持停机后恢复。","到期只负责触发获权 Action，业务效果仍走 Mutation Kernel。"],
         flow:["观察时间字段","创建/重排 Timer","到期 Claim","调用 Action","完成/重试"],
         strengths:[["时间跟着记录变化","修改到期日会改变计划，不留下幽灵任务。"],["无需高频全表扫描","Timer 是明确事实，规模增长后仍可分片与恢复。"],["重复触发不扩大效果","Claim、Fencing 与下游幂等共同防止双执行。"]],
         user:"到期提醒和自动处理准确跟随业务日期；修改日期后不会收到旧提醒。", fit:"合同到期、订单保留、试用结束、证照失效和单条记录的 SLA。", flex:"同一个 Action 可由人工、Record Timer 或 Scheduler 触发，业务规则只写一次。"
@@ -153,7 +153,7 @@
         subtitle:"作者需要 SQL 的表达力，但不应同时承担租户隔离、组织权限、字段脱敏、分页、精度和方言安全。",
         claim:"强在权限成为查询计划的一部分：先收窄获权记录，再 JOIN、过滤和聚合，而不是最后补 WHERE。",
         scenario:"“各门店销售额”使用 GROUP BY。华东经理、华南经理和总部共用一份定义，但必须自动得到不同范围，且敏感字段不能借聚合泄露。",
-        normal:["每张报表手写 Workspace、组织子树、本人/团队过滤。","作者自行判断字段可读性、脱敏字段能否参与聚合与 JOIN。","重复处理参数注入、JOIN 基数、金额精度、稳定分页和数据库方言。","列表与报表维护两套权限，评审漏一个条件即可泄露。"],
+        normal:["每张报表手写 Tenant、组织子树、本人/团队过滤。","作者自行判断字段可读性、脱敏字段能否参与聚合与 JOIN。","重复处理参数注入、JOIN 基数、金额精度、稳定分页和数据库方言。","列表与报表维护两套权限，评审漏一个条件即可泄露。"],
         domainry:["作者声明 source objects、typed parameters、结果列并写受限 Object SQL。","编译器只绑定已发布、允许的 Object/Field 和查询结构。","Runtime 为每个数据源编译当前 Permission 的 data scope；all 不追加范围条件，其余 scope 在聚合前下推。","执行器统一参数绑定、精度、只读超时、keyset 分页和导出复核。"],
         flow:["编译受限 SQL","校验对象字段","注入授权 Scope","方言安全执行","分页/导出复核"],
         strengths:[["一份 SQL 多种安全结果","定义无需按角色复制，当前 Principal 决定可见范围。"],["有表达力但无裸库权限","可以聚合和 JOIN，却不能读取任意内部表或未知字段。"],["聚合前完成授权","不可见记录与字段不会先进入中间结果再被动过滤。"]],
@@ -227,14 +227,14 @@
       },
       {
         group:"Metadata Module", name:"Metadata", title:"定义、字典、多语言和个性化不能有多份真相",
-        subtitle:"字段标签、状态字典和 Workspace 偏好如果复制到前端、业务表和各模块，很快会产生版本与展示漂移。",
-        claim:"强在所有消费者读取同一发布版本，同时允许不同语言和 Workspace 在明确扩展点上覆盖。",
-        scenario:"订单状态新增 pending_review，并调整中英文标签。列表、详情、报表、导出和 Agent 都应使用同一版本；某个 Workspace 还要显示自己的术语。",
+        subtitle:"字段标签、状态字典和 Tenant 偏好如果复制到前端、业务表和各模块，很快会产生版本与展示漂移。",
+        claim:"强在所有消费者读取同一发布版本，同时允许不同语言和 Tenant 在明确扩展点上覆盖。",
+        scenario:"订单状态新增 pending_review，并调整中英文标签。列表、详情、报表、导出和 Agent 都应使用同一版本；某个 Tenant 还要显示自己的术语。",
         normal:["字典写在前端常量、数据库表和后端枚举中，多处同步。","修改定义直接覆盖当前值，旧版本和恢复路径缺失。","多语言覆盖与租户个性化各业务自行设计。","多实例缓存无法确认 revision，短时间内展示不同定义。"],
-        domainry:["Metadata 独立拥有版本化定义、发布/恢复、本地化、字典与投影。","Workspace preference/rule set 在受控层叠规则中覆盖。","消费者按明确 revision 读取，缓存失效与多实例一致性可验证。","定义发现服务于页面、报表、导出和其他模块。"],
-        flow:["编写定义","校验/发布","生成 Revision","语言/Workspace 覆盖","统一投影"],
-        strengths:[["一份发布真相","所有入口使用相同字段、字典和定义版本。"],["变化可追踪可恢复","发布不是覆盖文件，版本与恢复边界明确。"],["个性化不复制核心定义","语言和 Workspace 差异在明确层级叠加。"]],
-        user:"不同页面和导出中的标签、选项保持一致；可显示本地语言和组织术语。", fit:"多语言产品、状态字典、动态表单、Workspace 个性化和定义发现。", flex:"项目扩展语言与偏好，无需 Fork Runtime 或复制整份对象定义。"
+        domainry:["Metadata 独立拥有版本化定义、发布/恢复、本地化、字典与投影。","Tenant preference/rule set 在受控层叠规则中覆盖。","消费者按明确 revision 读取，缓存失效与多实例一致性可验证。","定义发现服务于页面、报表、导出和其他模块。"],
+        flow:["编写定义","校验/发布","生成 Revision","语言/Tenant 覆盖","统一投影"],
+        strengths:[["一份发布真相","所有入口使用相同字段、字典和定义版本。"],["变化可追踪可恢复","发布不是覆盖文件，版本与恢复边界明确。"],["个性化不复制核心定义","语言和 Tenant 差异在明确层级叠加。"]],
+        user:"不同页面和导出中的标签、选项保持一致；可显示本地语言和组织术语。", fit:"多语言产品、状态字典、动态表单、Tenant 个性化和定义发现。", flex:"项目扩展语言与偏好，无需 Fork Runtime 或复制整份对象定义。"
       },
       {
         group:"Audit Module", name:"Audit", title:"操作历史必须是业务证据，不是一行日志",
@@ -282,11 +282,11 @@
       },
       {
         group:"Runtime Core", name:"Secure Files", title:"业务附件不能只相信文件名和 Content-Type",
-        subtitle:"上传、下载、扫描、内容 identity、Workspace 路径和权限必须共同决定一个文件是否可被业务使用。",
+        subtitle:"上传、下载、扫描、内容 identity、Tenant 路径和权限必须共同决定一个文件是否可被业务使用。",
         claim:"强在文件先成为受控业务资源，通过 clean verification 后才能进入敏感 Action，而不是上传成功就默认可信。",
-        scenario:"用户上传合同 PDF。系统要限制大小和类型、隔离 Workspace、记录内容 hash、等待扫描结果，并确保下载者仍有当前业务记录权限。",
-        normal:["相信扩展名与浏览器 Content-Type，上传后立即被业务使用。","文件路径和对象记录缺少稳定 identity，替换文件后扫描结果仍被复用。","下载 URL 长期有效，不重新检查 Workspace、对象和字段权限。","各业务独立接存储与杀毒服务，错误和状态无法统一。"],
-        domainry:["文件字段声明大小、内容类型和业务用途。","Runtime 校验 Workspace 路径、对象、字段与当前权限并登记内容 hash。","扫描 Receipt 绑定文件 identity，敏感 Action 可要求 clean verification。","下载重新检查当前对象与字段可见性，Artifact 生命周期明确。"],
+        scenario:"用户上传合同 PDF。系统要限制大小和类型、隔离 Tenant、记录内容 hash、等待扫描结果，并确保下载者仍有当前业务记录权限。",
+        normal:["相信扩展名与浏览器 Content-Type，上传后立即被业务使用。","文件路径和对象记录缺少稳定 identity，替换文件后扫描结果仍被复用。","下载 URL 长期有效，不重新检查 Tenant、对象和字段权限。","各业务独立接存储与杀毒服务，错误和状态无法统一。"],
+        domainry:["文件字段声明大小、内容类型和业务用途。","Runtime 校验 Tenant 路径、对象、字段与当前权限并登记内容 hash。","扫描 Receipt 绑定文件 identity，敏感 Action 可要求 clean verification。","下载重新检查当前对象与字段可见性，Artifact 生命周期明确。"],
         flow:["获权上传","内容约束/hash","扫描 Receipt","业务使用验证","获权下载/清理"],
         strengths:[["扫描结果不能张冠李戴","文件内容变化后 identity 变化，旧 Receipt 不能继续使用。"],["文件权限跟随业务对象","不是拿到 URL 就永久可下载。"],["存储与业务解耦","项目可替换存储和扫描 Provider，安全合同不变。"]],
         user:"附件上传、扫描和下载状态清晰；受限或感染文件不会被业务流程直接采用。", fit:"合同、发票、证明材料、批量文件和包含敏感信息的业务附件。", flex:"存储与扫描 Provider 可替换，项目仍按对象字段声明文件业务语义。"

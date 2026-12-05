@@ -36,7 +36,7 @@ func (*projectKnowledgeProbe) ReadKnowledge(context.Context, string, knowledgesd
 }
 
 func projectKnowledgePrincipal(context.Context) (principalmodel.Principal, bool) {
-	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a", RoleKey: "sales_rep"}}, true
+	return principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a", RoleKey: "sales_rep"}}, true
 }
 
 func TestProjectEngineKnowledgeSearchUsesCurrentPrincipalAndNormalizedCitations(t *testing.T) {
@@ -52,7 +52,7 @@ func TestProjectEngineKnowledgeSearchUsesCurrentPrincipalAndNormalizedCitations(
 	if result.LibraryID != "library-a" || result.Query != "部署风险" || len(result.Citations) != 1 || result.Citations[0].DocumentID != "document-a" {
 		t.Fatalf("result=%#v", result)
 	}
-	if probe.library != "library-a" || probe.query != "部署风险" || probe.searchAuthority.RuntimeID != "aurora-runtime" || probe.searchAuthority.WorkspaceID != "workspace-a" || probe.searchAuthority.UserID != "user-a" || probe.searchAuthority.RoleKey != "sales_rep" || !reflect.DeepEqual(probe.revalidateAuthority, probe.searchAuthority) {
+	if probe.library != "library-a" || probe.query != "部署风险" || probe.searchAuthority.RuntimeID != "aurora-runtime" || probe.searchAuthority.TenantID != "tenant-a" || probe.searchAuthority.UserID != "user-a" || probe.searchAuthority.RoleKey != "sales_rep" || !reflect.DeepEqual(probe.revalidateAuthority, probe.searchAuthority) {
 		t.Fatalf("probe=%#v", probe)
 	}
 }

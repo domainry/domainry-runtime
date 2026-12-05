@@ -43,7 +43,7 @@ func (p *taskKnowledgeProbe) RevalidateKnowledge(_ context.Context, _ knowledges
 }
 func taskKnowledgeFixture() (*taskKnowledgeProbe, principalmodel.Principal) {
 	p := &taskKnowledgeProbe{result: knowledgesdk.Result{LibraryID: "library-a", Operation: "search", Query: "Eco", ScopeSHA256: strings.Repeat("a", 64), Data: json.RawMessage(`{"provider_secret":"never-release-raw"}`), Citations: []knowledgesdk.Citation{{ID: "citation-a", Provider: "knowledge", LibraryID: "library-a", Operation: "search", DocumentID: "doc-a", DocumentVersion: 3, ChunkID: "chunk-a", Title: "Eco models", Excerpt: "Authorized passage", URL: "https://docs.example.test/eco"}}}}
-	return p, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "service-a", RoleKey: "agent_service"}}
+	return p, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "service-a", RoleKey: "agent_service"}}
 }
 func TestTaskKnowledgeUsesCurrentIdentityLibraryAndNormalizedCitationsOnly(t *testing.T) {
 	p, principal := taskKnowledgeFixture()
@@ -57,7 +57,7 @@ func TestTaskKnowledgeUsesCurrentIdentityLibraryAndNormalizedCitationsOnly(t *te
 		t.Fatal("raw payload released or citation evidence lost", string(encoded))
 	}
 	for _, a := range p.authorities {
-		if !a.Known || a.RuntimeID != "runtime-a" || a.WorkspaceID != principal.WorkspaceID || a.UserID != principal.UserID || a.RoleKey != principal.RoleKey {
+		if !a.Known || a.RuntimeID != "runtime-a" || a.TenantID != principal.TenantID || a.UserID != principal.UserID || a.RoleKey != principal.RoleKey {
 			t.Fatal("model replaced live identity", a)
 		}
 	}

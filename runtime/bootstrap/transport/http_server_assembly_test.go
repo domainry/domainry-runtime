@@ -18,9 +18,9 @@ import (
 	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
 )
 
-type workspaceAdmissionStub struct{}
+type tenantAdmissionStub struct{}
 
-func (workspaceAdmissionStub) WorkspaceActive(context.Context, string) (bool, error) {
+func (tenantAdmissionStub) TenantActive(context.Context, string) (bool, error) {
 	return true, nil
 }
 
@@ -33,17 +33,17 @@ func (binding globalTransportIdentityBindingStub) IsGlobalApplication() bool { r
 
 var _ identitysdk.GlobalApplicationBinding = globalTransportIdentityBindingStub{}
 
-func TestWorkspaceAdmissionUsesAuthoritativeIdentityBoundary(t *testing.T) {
-	local := workspaceAdmissionStub{}
+func TestTenantAdmissionUsesAuthoritativeIdentityBoundary(t *testing.T) {
+	local := tenantAdmissionStub{}
 
-	if got := workspaceAdmissionForIdentityBinding(transportIdentityBindingStub{}, local); got == nil {
-		t.Fatal("workspace-pinned Identity binding lost local workspace admission")
+	if got := tenantAdmissionForIdentityBinding(transportIdentityBindingStub{}, local); got == nil {
+		t.Fatal("tenant-pinned Identity binding lost local tenant admission")
 	}
-	if got := workspaceAdmissionForIdentityBinding(globalTransportIdentityBindingStub{global: false}, local); got == nil {
-		t.Fatal("non-global Identity binding lost local workspace admission")
+	if got := tenantAdmissionForIdentityBinding(globalTransportIdentityBindingStub{global: false}, local); got == nil {
+		t.Fatal("non-global Identity binding lost local tenant admission")
 	}
-	if got := workspaceAdmissionForIdentityBinding(globalTransportIdentityBindingStub{global: true}, local); got != nil {
-		t.Fatalf("global Identity binding retained product-local workspace admission: %T", got)
+	if got := tenantAdmissionForIdentityBinding(globalTransportIdentityBindingStub{global: true}, local); got != nil {
+		t.Fatalf("global Identity binding retained product-local tenant admission: %T", got)
 	}
 }
 
@@ -66,7 +66,7 @@ func TestAssembleRuntimeHTTPServerMinimalGraphWiresRoutesAndFallbackDependencies
 		Config: config.Config{
 			RuntimeAllowDevIdentityHeaders: true,
 			UploadDir:                      " ",
-			IdentityWorkspaceID:            "workspace-primary",
+			IdentityTenantID:               "tenant-primary",
 			IdentityAudience:               "domainry-runtime",
 		},
 	})
@@ -101,7 +101,7 @@ func TestListenerRouteGroupsRegisterOnlyTheirCompiledEndpointInventory(t *testin
 		IdentityBinding: transportIdentityBindingStub{},
 		Config: config.Config{
 			RuntimeAllowDevIdentityHeaders: true,
-			IdentityWorkspaceID:            "workspace-primary",
+			IdentityTenantID:               "tenant-primary",
 			IdentityAudience:               "domainry-runtime",
 			HTTPPublicOrigins:              []string{"https://app.example.com"},
 			HTTPOpsOrigins:                 []string{"https://ops.example.com"},
@@ -190,7 +190,7 @@ func TestAssembleRuntimeHTTPServerPersistentGraphWiresOptionalOwners(t *testing.
 		Config: config.Config{
 			UploadDir:                      "uploads",
 			RuntimeAllowDevIdentityHeaders: true,
-			IdentityWorkspaceID:            "workspace-primary",
+			IdentityTenantID:               "tenant-primary",
 			IdentityAudience:               "domainry-runtime",
 		},
 		WorkerControl: workerplatform.NewController(workerplatform.DefaultConcurrencyLimit),

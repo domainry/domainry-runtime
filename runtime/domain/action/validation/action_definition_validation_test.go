@@ -28,7 +28,7 @@ func TestActionOrganizationUnitValidationClosesOperationTypeAndParent(t *testing
 		Key: "department_profile.provision", ObjectKey: "department_profile", Kind: definitionmodel.ActionKindObjectOperation,
 		TargetOrganization: &definitionmodel.ActionTargetOrganizationPolicy{Source: definitionmodel.ActionTargetOrganizationSourceDeliveredOrganizationUnit},
 		OrganizationUnit: &definitionmodel.ActionOrganizationUnitPolicy{
-			Operations: []string{"create"}, NodeTypes: []string{"department"}, ParentSource: "workspace_company",
+			Operations: []string{"create"}, NodeTypes: []string{"department"}, ParentSource: "tenant_company",
 		},
 	}
 	if issues := actionValidateOrganizationUnitPolicy(valid); len(issues) != 0 {

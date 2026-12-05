@@ -26,7 +26,7 @@ func TestDependentReadUsesParentCapabilityForSystemPrincipal(t *testing.T) {
 		principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "execute verified integration event"),
 		parent.Key+".read",
 	)
-	principal.WorkspaceID = "workspace"
+	principal.TenantID = "tenant"
 	policy := NewRecordQueryPolicyDomainService(RecordQueryPolicyDependencies{Objects: func() []definitionmodel.ObjectSchema {
 		return []definitionmodel.ObjectSchema{parent, child}
 	}})
@@ -57,7 +57,7 @@ func TestDependentReadUsesParentCapabilityForSystemPrincipal(t *testing.T) {
 func TestDependentReadScopeUsesParentNotChildOwner(t *testing.T) {
 	parent := definitionmodel.ObjectSchema{Key: "deal", Fields: []definitionmodel.FieldSchema{{Key: "owner", Type: "user"}}}
 	child := definitionmodel.ObjectSchema{Key: "event", Fields: []definitionmodel.FieldSchema{{Key: "deal", Type: "relation", Required: true, Validation: definitionmodel.FieldValidation{Target: "deal"}}}, AuthorizationParent: &definitionmodel.ObjectAuthorizationParent{ObjectKey: "deal", RelationField: "deal"}}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "seller"}}, accessfixture.Bundle{Permissions: []string{"deal.read", "event.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"deal.read", "event.read"}, identitysdk.DataScopeOwner)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "seller"}}, accessfixture.Bundle{Permissions: []string{"deal.read", "event.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"deal.read", "event.read"}, identitysdk.DataScopeOwner)})
 	// An impossible child scope must not hide a parent's own history written
 	// by another actor. Parent read authorization is the only row ACL.
 	principal.AccessBundle.DataPolicies[1].Predicate = identitysdk.Predicate{Fact: "not_a_child_field", Operator: identitysdk.OperatorEqual, Value: "other"}

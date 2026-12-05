@@ -20,19 +20,19 @@ func (s *ActionExecutionRuntime) ReadReceipt(ctx context.Context, objectKey, rec
 	if !ok {
 		return actionmodel.ActionBusinessExecution{}, false, apperror.New(apperror.KindUnavailable, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
-	if !p.Known || strings.TrimSpace(p.UserID) == "" || strings.TrimSpace(p.WorkspaceID) == "" || strings.TrimSpace(key) == "" {
+	if !p.Known || strings.TrimSpace(p.UserID) == "" || strings.TrimSpace(p.TenantID) == "" || strings.TrimSpace(key) == "" {
 		return actionmodel.ActionBusinessExecution{}, false, apperror.New(apperror.KindForbidden, "backend.action.receipt_owner_mismatch", nil, nil)
 	}
 	fingerprint, err := idempotency.Fingerprint(input)
 	if err != nil {
 		return actionmodel.ActionBusinessExecution{}, false, err
 	}
-	scope := actionmodel.ActionBusinessExecution{WorkspaceID: p.WorkspaceID, ObjectKey: objectKey, RecordID: recordID, ActionKey: actionKey, IdempotencyKey: key}
+	scope := actionmodel.ActionBusinessExecution{TenantID: p.TenantID, ObjectKey: objectKey, RecordID: recordID, ActionKey: actionKey, IdempotencyKey: key}
 	value, found, err := reader.FindExecution(ctx, scope)
 	if err != nil || !found {
 		return value, found, err
 	}
-	if value.WorkspaceID != scope.WorkspaceID || value.ObjectKey != objectKey || value.RecordID != recordID || value.ActionKey != actionKey || value.IdempotencyKey != key || value.ActorID != p.UserID {
+	if value.TenantID != scope.TenantID || value.ObjectKey != objectKey || value.RecordID != recordID || value.ActionKey != actionKey || value.IdempotencyKey != key || value.ActorID != p.UserID {
 		return actionmodel.ActionBusinessExecution{}, false, apperror.New(apperror.KindForbidden, "backend.action.receipt_owner_mismatch", nil, nil)
 	}
 	if value.RequestFingerprint != fingerprint {

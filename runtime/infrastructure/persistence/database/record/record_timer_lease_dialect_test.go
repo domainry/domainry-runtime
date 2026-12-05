@@ -65,7 +65,7 @@ func assertRecordTimerLeaseContract(t *testing.T, store *database.RuntimeStore, 
 	repository := NewRecordStore(store)
 	now := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC)
 	original := recordmodel.Record{RecordID: "timer-1", CreatedAt: now.Format(time.RFC3339Nano), UpdatedAt: now.Format(time.RFC3339Nano), Data: map[string]any{"status": "scheduled", "lease_owner": "", "lease_expires_at": "", "fencing_token": 0}}
-	if err := repository.InsertRecord(t.Context(), "workspace-a", object, original); err != nil {
+	if err := repository.InsertRecord(t.Context(), "tenant-a", object, original); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +79,7 @@ func assertRecordTimerLeaseContract(t *testing.T, store *database.RuntimeStore, 
 			defer group.Done()
 			<-start
 			candidate := recordmodel.Record{RecordID: original.RecordID, CreatedAt: original.CreatedAt, UpdatedAt: now.Add(time.Second).Format(time.RFC3339Nano), Data: map[string]any{"status": "leased", "lease_owner": fmt.Sprintf("instance-%d", index), "lease_expires_at": now.Add(time.Minute).Format(time.RFC3339Nano), "fencing_token": 1}}
-			won, err := repository.UpdateRecordWhere(t.Context(), "workspace-a", object, candidate, map[string]any{"status": "scheduled", "fencing_token": 0})
+			won, err := repository.UpdateRecordWhere(t.Context(), "tenant-a", object, candidate, map[string]any{"status": "scheduled", "fencing_token": 0})
 			if err != nil {
 				errorsFound <- err
 			} else if won {
@@ -104,12 +104,12 @@ func assertRecordTimerLeaseContract(t *testing.T, store *database.RuntimeStore, 
 	}
 	reclaimed := recordmodel.Record{RecordID: original.RecordID, CreatedAt: original.CreatedAt, UpdatedAt: now.Add(2 * time.Minute).Format(time.RFC3339Nano), Data: map[string]any{"status": "leased", "lease_owner": "instance-restarted", "lease_expires_at": now.Add(3 * time.Minute).Format(time.RFC3339Nano), "fencing_token": 2}}
 	conditions := map[string]any{"status": "leased", "lease_owner": first.Data["lease_owner"], "fencing_token": 1}
-	if won, err := repository.UpdateRecordWhere(t.Context(), "workspace-a", object, reclaimed, conditions); err != nil || !won {
+	if won, err := repository.UpdateRecordWhere(t.Context(), "tenant-a", object, reclaimed, conditions); err != nil || !won {
 		t.Fatalf("record timer reclaim won=%v err=%v", won, err)
 	}
 	stale := first
 	stale.Data["status"] = "succeeded"
-	if won, err := repository.UpdateRecordWhere(t.Context(), "workspace-a", object, stale, conditions); err != nil || won {
+	if won, err := repository.UpdateRecordWhere(t.Context(), "tenant-a", object, stale, conditions); err != nil || won {
 		t.Fatalf("stale record timer terminal write won=%v err=%v", won, err)
 	}
 }

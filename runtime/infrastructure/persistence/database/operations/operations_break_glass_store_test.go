@@ -21,7 +21,7 @@ func TestOperationsBreakGlassStoreEnforcesSingleActiveAndRevisionCAS(t *testing.
 	}
 	store := NewOperationsStore(runtimeStore)
 	now := time.Date(2026, 7, 19, 12, 0, 0, 0, time.UTC)
-	grant := operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant-1", WorkspaceID: "workspace-a", State: operationsmodel.OperationsBreakGlassActive, ActorID: "actor", ApproverIDs: []string{"a", "b"}, Reason: "incident", IncidentRef: "INC-1", AlertTarget: "pager", AuditEventID: "audit-1", ExpiresAt: now.Add(time.Hour), Revision: 1, CreatedAt: now, UpdatedAt: now}
+	grant := operationsmodel.OperationsBreakGlassGrant{BreakGlassGrantID: "grant-1", TenantID: "tenant-a", State: operationsmodel.OperationsBreakGlassActive, ActorID: "actor", ApproverIDs: []string{"a", "b"}, Reason: "incident", IncidentRef: "INC-1", AlertTarget: "pager", AuditEventID: "audit-1", ExpiresAt: now.Add(time.Hour), Revision: 1, CreatedAt: now, UpdatedAt: now}
 	if created, err := store.CreateOperationsBreakGlass(t.Context(), grant); err != nil || !created {
 		t.Fatalf("created=%v err=%v", created, err)
 	}
@@ -42,7 +42,7 @@ func TestOperationsBreakGlassStoreEnforcesSingleActiveAndRevisionCAS(t *testing.
 	if changed, err := store.RevokeOperationsBreakGlass(t.Context(), read, 1); err != nil || !changed {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
-	listed, err := store.ListOperationsBreakGlass(t.Context(), "workspace-a", 10)
+	listed, err := store.ListOperationsBreakGlass(t.Context(), "tenant-a", 10)
 	if err != nil || len(listed) != 1 || listed[0].State != operationsmodel.OperationsBreakGlassRevoked {
 		t.Fatalf("listed=%#v err=%v", listed, err)
 	}

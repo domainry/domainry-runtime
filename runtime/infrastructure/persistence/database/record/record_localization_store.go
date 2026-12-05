@@ -15,8 +15,8 @@ import (
 
 const recordLocalizedValueTable = "_record_localized_values"
 
-func (r RecordStore) ListRecordLocalizedValues(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, recordIDs, fieldKeys, locales []string) ([]recordmodel.RecordLocalizedValue, error) {
-	workspaceID, err := requireRecordWorkspaceID(workspaceID)
+func (r RecordStore) ListRecordLocalizedValues(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordIDs, fieldKeys, locales []string) ([]recordmodel.RecordLocalizedValue, error) {
+	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +26,7 @@ func (r RecordStore) ListRecordLocalizedValues(ctx context.Context, workspaceID 
 	if len(recordIDs) == 0 || len(fieldKeys) == 0 || len(locales) == 0 {
 		return nil, nil
 	}
-	queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(r.store.SQLRenderer, recordLocalizedValueTable, workspaceID).Columns("record_id", "field_key", "locale", "text_value").Where(query.And(
+	queryValue, args, buildErr := query.NewTenantSelectBuilder(r.store.SQLRenderer, recordLocalizedValueTable, tenantID).Columns("record_id", "field_key", "locale", "text_value").Where(query.And(
 		query.Equal("object_key", strings.TrimSpace(object.Key)),
 		query.In("record_id", recordLocalizationAny(recordIDs)...),
 		query.In("field_key", recordLocalizationAny(fieldKeys)...),
@@ -51,19 +51,19 @@ func (r RecordStore) ListRecordLocalizedValues(ctx context.Context, workspaceID 
 	return values, rows.Err()
 }
 
-func (r RecordStore) GetRecordLocalized(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, recordID, locale, secondaryLocale string) (recordmodel.Record, bool, error) {
-	record, found, err := r.GetRecord(ctx, workspaceID, object, recordID)
+func (r RecordStore) GetRecordLocalized(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordID, locale, secondaryLocale string) (recordmodel.Record, bool, error) {
+	record, found, err := r.GetRecord(ctx, tenantID, object, recordID)
 	if err != nil || !found {
 		return record, found, err
 	}
-	records, err := r.applyRecordLocalization(ctx, workspaceID, object, []recordmodel.Record{record}, nil, locale, secondaryLocale)
+	records, err := r.applyRecordLocalization(ctx, tenantID, object, []recordmodel.Record{record}, nil, locale, secondaryLocale)
 	if err != nil {
 		return recordmodel.Record{}, false, err
 	}
 	return records[0], true, nil
 }
 
-func (r RecordStore) applyRecordLocalization(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, records []recordmodel.Record, selectFields []string, locale, secondaryLocale string) ([]recordmodel.Record, error) {
+func (r RecordStore) applyRecordLocalization(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, records []recordmodel.Record, selectFields []string, locale, secondaryLocale string) ([]recordmodel.Record, error) {
 	locale = strings.TrimSpace(locale)
 	secondaryLocale = strings.TrimSpace(secondaryLocale)
 	if locale == "" || len(records) == 0 {
@@ -78,7 +78,7 @@ func (r RecordStore) applyRecordLocalization(ctx context.Context, workspaceID st
 		recordIDs = append(recordIDs, record.RecordID)
 	}
 	locales := recordmodel.RecordLocalizationLocales(locale, secondaryLocale)
-	values, err := r.ListRecordLocalizedValues(ctx, workspaceID, object, recordIDs, fields, locales)
+	values, err := r.ListRecordLocalizedValues(ctx, tenantID, object, recordIDs, fields, locales)
 	if err != nil {
 		return nil, err
 	}
@@ -110,13 +110,13 @@ func (r RecordStore) applyRecordLocalization(ctx context.Context, workspaceID st
 	return records, nil
 }
 
-func (r RecordStore) applyRecordLocalizedMutationsTx(ctx context.Context, tx TransactionExecutor, workspaceID string, commitObject definitionmodel.ObjectSchema, recordID, changedAt string, mutations []recordmodel.RecordLocalizedValueMutation) error {
+func (r RecordStore) applyRecordLocalizedMutationsTx(ctx context.Context, tx TransactionExecutor, tenantID string, commitObject definitionmodel.ObjectSchema, recordID, changedAt string, mutations []recordmodel.RecordLocalizedValueMutation) error {
 	if len(mutations) == 0 {
 		return nil
 	}
 	for _, value := range mutations {
-		predicate := query.And(query.Equal("object_key", commitObject.Key), query.Equal("record_id", recordID), query.Equal("field_key", value.FieldKey), query.Equal("locale", value.Locale), r.store.SubjectResourceWriteAllowed(workspaceID, commitObject.Key, recordID))
-		deleteSQL, deleteArgs, buildErr := query.NewWorkspaceDeleteBuilder(r.store.SQLRenderer, recordLocalizedValueTable, workspaceID).Where(predicate).Build()
+		predicate := query.And(query.Equal("object_key", commitObject.Key), query.Equal("record_id", recordID), query.Equal("field_key", value.FieldKey), query.Equal("locale", value.Locale), r.store.SubjectResourceWriteAllowed(tenantID, commitObject.Key, recordID))
+		deleteSQL, deleteArgs, buildErr := query.NewTenantDeleteBuilder(r.store.SQLRenderer, recordLocalizedValueTable, tenantID).Where(predicate).Build()
 		if buildErr != nil {
 			return buildErr
 		}
@@ -126,7 +126,7 @@ func (r RecordStore) applyRecordLocalizedMutationsTx(ctx context.Context, tx Tra
 		if strings.TrimSpace(value.TextValue) == "" {
 			continue
 		}
-		builder, buildErr := r.store.SubjectEvidenceInsertBuilder(workspaceID, recordLocalizedValueTable,
+		builder, buildErr := r.store.SubjectEvidenceInsertBuilder(tenantID, recordLocalizedValueTable,
 			[]string{"object_key", "record_id", "field_key", "locale", "text_value", "created_at", "updated_at"},
 			[]any{commitObject.Key, recordID, value.FieldKey, value.Locale, value.TextValue, timevalue.Millis(changedAt), timevalue.Millis(changedAt)})
 		if buildErr != nil {
@@ -149,8 +149,8 @@ func (r RecordStore) applyRecordLocalizedMutationsTx(ctx context.Context, tx Tra
 	return nil
 }
 
-func (r RecordStore) deleteRecordLocalizedValuesTx(ctx context.Context, tx TransactionExecutor, workspaceID, objectKey, recordID string) error {
-	queryValue, args, buildErr := query.NewWorkspaceDeleteBuilder(r.store.SQLRenderer, recordLocalizedValueTable, workspaceID).Where(query.And(query.Equal("object_key", objectKey), query.Equal("record_id", recordID))).Build()
+func (r RecordStore) deleteRecordLocalizedValuesTx(ctx context.Context, tx TransactionExecutor, tenantID, objectKey, recordID string) error {
+	queryValue, args, buildErr := query.NewTenantDeleteBuilder(r.store.SQLRenderer, recordLocalizedValueTable, tenantID).Where(query.And(query.Equal("object_key", objectKey), query.Equal("record_id", recordID))).Build()
 	if buildErr != nil {
 		return buildErr
 	}
@@ -169,15 +169,15 @@ func recordLocalizationAny(values []string) []any {
 	return result
 }
 
-func recordLocalizedSearchPredicate(s *database.RuntimeStore, workspaceID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
+func recordLocalizedSearchPredicate(s *database.RuntimeStore, tenantID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) (query.Predicate, error) {
 	localized := localizedSearchFields(object, queryValue.SearchFields)
 	if strings.TrimSpace(queryValue.Locale) == "" || strings.TrimSpace(queryValue.Search) == "" || len(localized) == 0 {
-		return s.TenantListPredicate(workspaceID, queryValue)
+		return s.TenantListPredicate(tenantID, queryValue)
 	}
 	baseQuery := queryValue
 	baseQuery.Search = ""
 	baseQuery.SearchFields = nil
-	basePredicate, err := s.TenantListPredicate(workspaceID, baseQuery)
+	basePredicate, err := s.TenantListPredicate(tenantID, baseQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func recordLocalizedSearchPredicate(s *database.RuntimeStore, workspaceID string
 	localizedValues := recordLocalizationAny(localized)
 	locales := recordLocalizationAny(recordmodel.RecordLocalizationLocales(queryValue.Locale, queryValue.FallbackLocale))
 	conditions := []query.Predicate{
-		query.EqualValue(query.QualifiedColumn(alias, "workspace_id"), workspaceID),
+		query.EqualValue(query.QualifiedColumn(alias, "tenant_id"), tenantID),
 		query.EqualValue(query.QualifiedColumn(alias, "object_key"), object.Key),
 		query.EqualExpressions(query.QualifiedColumn(alias, "record_id"), query.TableColumn(object.Key, recordBusinessIDColumn(object.Key))),
 		query.InExpression(query.QualifiedColumn(alias, "field_key"), localizedValues...),
@@ -208,7 +208,7 @@ func recordEscapeLikePattern(value string) string {
 	return strings.ReplaceAll(value, "_", "~_")
 }
 
-func recordLocalizedOrders(workspaceID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) []query.Order {
+func recordLocalizedOrders(tenantID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) []query.Order {
 	localizedSet := map[string]bool{}
 	for _, field := range recordmodel.RecordLocalizedFieldKeys(object) {
 		localizedSet[field] = true
@@ -233,7 +233,7 @@ func recordLocalizedOrders(workspaceID string, object definitionmodel.ObjectSche
 		values := []query.Expression{}
 		for _, locale := range recordmodel.RecordLocalizationLocales(queryValue.Locale, queryValue.FallbackLocale) {
 			values = append(values, query.ScalarSubquery(recordLocalizedValueTable, query.Column("text_value"), query.And(
-				query.Equal("workspace_id", workspaceID), query.Equal("object_key", object.Key),
+				query.Equal("tenant_id", tenantID), query.Equal("object_key", object.Key),
 				query.EqualExpressions(query.Column("record_id"), query.TableColumn(object.Key, recordBusinessIDColumn(object.Key))),
 				query.Equal("field_key", rule.Field), query.Equal("locale", locale),
 			)))

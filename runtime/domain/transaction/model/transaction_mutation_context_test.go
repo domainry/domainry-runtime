@@ -11,7 +11,7 @@ func TestMutationContextCapturesImmutableIdentitySourceAuthorityAndAssurance(t *
 	authority := map[string][]string{"order": {"status", " total ", "status"}}
 	assurance := map[string]string{"method": " otp ", "nonce": "nonce-1"}
 	context, err := NewMutationContext(MutationContextInput{
-		WorkspaceID: " workspace-a ", ActorID: "user-a", RoleKey: "operator", Permissions: permissions,
+		TenantID: " tenant-a ", ActorID: "user-a", RoleKey: "operator", Permissions: permissions,
 		IdentityVersion: "identity-v7", Source: MutationSourceAction, ActionKey: " order.submit ",
 		RequestID: "request-1", IdempotencyKey: "idem-1", CausationID: "cause-1",
 		ApplicationSchemaRevision: "revision-9", EffectAuthority: authority, AssuranceEvidence: assurance,
@@ -20,7 +20,7 @@ func TestMutationContextCapturesImmutableIdentitySourceAuthorityAndAssurance(t *
 		t.Fatal(err)
 	}
 	permissions[0], authority["order"][0], assurance["method"] = "escalated", "secret", "bypassed"
-	if context.WorkspaceID() != "workspace-a" || context.ActorID() != "user-a" || context.RoleKey() != "operator" || context.Source() != MutationSourceAction || context.ActionKey() != "order.submit" || context.ApplicationSchemaRevision() != "revision-9" {
+	if context.TenantID() != "tenant-a" || context.ActorID() != "user-a" || context.RoleKey() != "operator" || context.Source() != MutationSourceAction || context.ActionKey() != "order.submit" || context.ApplicationSchemaRevision() != "revision-9" {
 		t.Fatalf("context identity/source=%+v", context)
 	}
 	if !reflect.DeepEqual(context.Permissions(), []string{"order.read", "order.update"}) || !context.AllowsEffect("order", "status") || !context.AllowsEffect("order", "total") || context.AllowsEffect("order", "secret") || context.AssuranceEvidence()["method"] != "otp" {
@@ -34,18 +34,18 @@ func TestMutationContextCapturesImmutableIdentitySourceAuthorityAndAssurance(t *
 }
 
 func TestMutationContextValidatesSourceIdentityAndRequiredSnapshotCoordinates(t *testing.T) {
-	base := MutationContextInput{WorkspaceID: "workspace", ApplicationSchemaRevision: "revision", Source: MutationSourceHTTP}
+	base := MutationContextInput{TenantID: "tenant", ApplicationSchemaRevision: "revision", Source: MutationSourceHTTP}
 	for _, test := range []struct {
 		name  string
 		input MutationContextInput
 		field string
 	}{
-		{name: "workspace", input: MutationContextInput{Source: MutationSourceHTTP, ApplicationSchemaRevision: "revision"}, field: "workspace_id"},
-		{name: "source", input: MutationContextInput{WorkspaceID: "workspace", ApplicationSchemaRevision: "revision", Source: "unknown"}, field: "source"},
-		{name: "revision", input: MutationContextInput{WorkspaceID: "workspace", Source: MutationSourceHTTP}, field: "metadata_revision"},
-		{name: "action key", input: MutationContextInput{WorkspaceID: "workspace", ApplicationSchemaRevision: "revision", Source: MutationSourceAction}, field: "action_key"},
-		{name: "workflow key", input: MutationContextInput{WorkspaceID: "workspace", ApplicationSchemaRevision: "revision", Source: MutationSourceWorkflow}, field: "workflow_key"},
-		{name: "automation key", input: MutationContextInput{WorkspaceID: "workspace", ApplicationSchemaRevision: "revision", Source: MutationSourceAutomation}, field: "automation_key"},
+		{name: "tenant", input: MutationContextInput{Source: MutationSourceHTTP, ApplicationSchemaRevision: "revision"}, field: "tenant_id"},
+		{name: "source", input: MutationContextInput{TenantID: "tenant", ApplicationSchemaRevision: "revision", Source: "unknown"}, field: "source"},
+		{name: "revision", input: MutationContextInput{TenantID: "tenant", Source: MutationSourceHTTP}, field: "metadata_revision"},
+		{name: "action key", input: MutationContextInput{TenantID: "tenant", ApplicationSchemaRevision: "revision", Source: MutationSourceAction}, field: "action_key"},
+		{name: "workflow key", input: MutationContextInput{TenantID: "tenant", ApplicationSchemaRevision: "revision", Source: MutationSourceWorkflow}, field: "workflow_key"},
+		{name: "automation key", input: MutationContextInput{TenantID: "tenant", ApplicationSchemaRevision: "revision", Source: MutationSourceAutomation}, field: "automation_key"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := NewMutationContext(test.input)
@@ -65,7 +65,7 @@ func TestMutationContextValidatesSourceIdentityAndRequiredSnapshotCoordinates(t 
 }
 
 func TestMutationContextWildcardEffectAuthority(t *testing.T) {
-	context, err := NewMutationContext(MutationContextInput{WorkspaceID: "workspace", ApplicationSchemaRevision: "revision", Source: MutationSourceInternal, EffectAuthority: map[string][]string{"projection": {"*"}}})
+	context, err := NewMutationContext(MutationContextInput{TenantID: "tenant", ApplicationSchemaRevision: "revision", Source: MutationSourceInternal, EffectAuthority: map[string][]string{"projection": {"*"}}})
 	if err != nil || !context.AllowsEffect("projection", "any_field") || context.AllowsEffect("other", "any_field") {
 		t.Fatalf("context=%+v err=%v", context, err)
 	}
@@ -77,7 +77,7 @@ func TestTransactionModelRemainingValueAndCloneEdges(t *testing.T) {
 		t.Fatal("optimistic timestamp fallback mismatch")
 	}
 	context, err := NewMutationContext(MutationContextInput{
-		WorkspaceID: "workspace", ActorID: "actor", RoleKey: "role", Permissions: []string{"", "read", "read"},
+		TenantID: "tenant", ActorID: "actor", RoleKey: "role", Permissions: []string{"", "read", "read"},
 		IdentityVersion: "v1", Source: MutationSourceWorkflow, WorkflowKey: "workflow",
 		RequestID: "request", IdempotencyKey: "idem", CausationID: "cause", ApplicationSchemaRevision: "revision",
 		EffectAuthority:   map[string][]string{"": {"ignored"}, "order": {"status"}},

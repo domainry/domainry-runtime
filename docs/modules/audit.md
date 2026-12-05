@@ -27,7 +27,7 @@ Audit 还提供 `AppendPreparedWithin`，使业务 mutation 与审计事件在�
 
 - 在 `runtimehost.Options` 或等价生成组合中建立显式 Factory 注入，不能继续固定构造 Module。
 - 用 transactional outbox + immutable event id + receipt/reconciliation 替代跨进程“同事务 append”，并证明业务提交成功后审计最终不会丢失。
-- 定义远端认证、workspace/installation scope、顺序、去重、retention/legal hold 和不可用时的 fail policy。
+- 定义远端认证、tenant/installation scope、顺序、去重、retention/legal hold 和不可用时的 fail policy。
 - 增加 Module-only/SaaS-only 外部编译与同一 contract test 后，才可把状态改为“双模式已实现”。
 
 ## 变更约束

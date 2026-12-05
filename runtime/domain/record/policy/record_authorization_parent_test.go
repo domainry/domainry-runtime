@@ -10,7 +10,7 @@ import (
 )
 
 func TestParentReadProjectsDependentFieldsWithoutGrantingIndependentObjects(t *testing.T) {
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reader", WorkspaceID: "workspace"}}, accessfixture.Bundle{Permissions: []string{"deal.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"deal.read"}, identitysdk.DataScopeAll)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reader", TenantID: "tenant"}}, accessfixture.Bundle{Permissions: []string{"deal.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"deal.read"}, identitysdk.DataScopeAll)})
 	child := definitionmodel.ObjectSchema{Key: "event", AuthorizationParent: &definitionmodel.ObjectAuthorizationParent{ObjectKey: "deal", RelationField: "deal"}, Fields: []definitionmodel.FieldSchema{{Key: "title", Type: "text"}, {Key: "secret", Type: "text", Sensitive: true}}}
 	data := map[string]any{"title": "stage changed", "secret": "private"}
 	filtered := RecordFilterReadableData(principal, child, data)

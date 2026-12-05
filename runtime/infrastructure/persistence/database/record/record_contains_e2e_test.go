@@ -30,30 +30,30 @@ func TestRecordContainsFiltersBeforeLimitAndPagesTiedTimesWithinStore(t *testing
 	repository := recordStore(store)
 	base := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
 	expected := []recordmodel.Record{}
-	insert := func(workspace, owner, id string, customer any, cast string, occurred time.Time) {
+	insert := func(tenant, owner, id string, customer any, cast string, occurred time.Time) {
 		t.Helper()
 		record := recordmodel.Record{RecordID: id, OwnerOrgID: owner, CreatedAt: base.Format(time.RFC3339Nano), UpdatedAt: base.Format(time.RFC3339Nano),
 			Data: map[string]any{"customer": customer, "cast_name": cast, "occurred_at": occurred.Format(time.RFC3339Nano)}}
-		if err := repository.InsertRecord(t.Context(), workspace, object, record); err != nil {
+		if err := repository.InsertRecord(t.Context(), tenant, object, record); err != nil {
 			t.Fatal(err)
 		}
-		if workspace == "workspace-a" && owner == "store-a" && customer == "guest 50%_off~猫 end" && cast == "東京 花子" {
+		if tenant == "tenant-a" && owner == "store-a" && customer == "guest 50%_off~猫 end" && cast == "東京 花子" {
 			expected = append(expected, record)
 		}
 	}
 	// More than a page of newer nonmatches must not hide the matching interval.
 	for index := range 160 {
-		insert("workspace-a", "store-a", fmt.Sprintf("noise-%03d", index), "guest 50XXoff~猫 end", "東京 花子", base.Add(100*time.Hour))
+		insert("tenant-a", "store-a", fmt.Sprintf("noise-%03d", index), "guest 50XXoff~猫 end", "東京 花子", base.Add(100*time.Hour))
 	}
 	for index := range 105 {
-		insert("workspace-a", "store-a", fmt.Sprintf("match-%03d", index), "guest 50%_off~猫 end", "東京 花子", base.Add(time.Duration(index/3)*time.Hour))
+		insert("tenant-a", "store-a", fmt.Sprintf("match-%03d", index), "guest 50%_off~猫 end", "東京 花子", base.Add(time.Duration(index/3)*time.Hour))
 	}
-	insert("workspace-b", "store-a", "foreign-workspace", "guest 50%_off~猫 end", "東京 花子", base)
-	insert("workspace-a", "store-b", "foreign-store", "guest 50%_off~猫 end", "東京 花子", base)
-	insert("workspace-a", "store-a", "wrong-cast", "guest 50%_off~猫 end", "大阪", base)
-	insert("workspace-a", "store-a", "null-customer", nil, "東京 花子", base)
-	insert("workspace-a", "store-a", "injection-literal", "' OR 1=1 --", "東京 花子", base)
-	insert("workspace-a", "store-a", "bracket-literal", "[a-z]", "東京 花子", base)
+	insert("tenant-b", "store-a", "foreign-tenant", "guest 50%_off~猫 end", "東京 花子", base)
+	insert("tenant-a", "store-b", "foreign-store", "guest 50%_off~猫 end", "東京 花子", base)
+	insert("tenant-a", "store-a", "wrong-cast", "guest 50%_off~猫 end", "大阪", base)
+	insert("tenant-a", "store-a", "null-customer", nil, "東京 花子", base)
+	insert("tenant-a", "store-a", "injection-literal", "' OR 1=1 --", "東京 花子", base)
+	insert("tenant-a", "store-a", "bracket-literal", "[a-z]", "東京 花子", base)
 	sort.Slice(expected, func(i, j int) bool {
 		if expected[i].Data["occurred_at"] == expected[j].Data["occurred_at"] {
 			return expected[i].RecordID < expected[j].RecordID
@@ -80,7 +80,7 @@ func TestRecordContainsFiltersBeforeLimitAndPagesTiedTimesWithinStore(t *testing
 			}})
 		}
 		query.FilterExpression = &recordmodel.RecordFilterExpression{Operator: "and", Children: filters}
-		page, err := repository.ListRecords(t.Context(), "workspace-a", object, query)
+		page, err := repository.ListRecords(t.Context(), "tenant-a", object, query)
 		if err != nil || len(page.Items) == 0 || page.Total != 105-pageNumber*40 {
 			t.Fatalf("page=%+v error=%v", page, err)
 		}
@@ -95,13 +95,13 @@ func TestRecordContainsFiltersBeforeLimitAndPagesTiedTimesWithinStore(t *testing
 	}
 	for _, sample := range []struct{ literal, id string }{{"' OR 1=1 --", "injection-literal"}, {"[a-z]", "bracket-literal"}} {
 		query.FilterExpression = &recordmodel.RecordFilterExpression{Field: "customer", Operator: "contains", Value: sample.literal}
-		page, err := repository.ListRecords(t.Context(), "workspace-a", object, query)
+		page, err := repository.ListRecords(t.Context(), "tenant-a", object, query)
 		if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != sample.id {
 			t.Fatalf("literal=%q page=%+v error=%v", sample.literal, page, err)
 		}
 	}
 	query.AuthorizationMode = recordmodel.RecordQueryAuthorizationDeny
-	page, err := repository.ListRecords(t.Context(), "workspace-a", object, query)
+	page, err := repository.ListRecords(t.Context(), "tenant-a", object, query)
 	if err != nil || len(page.Items) != 0 || page.Total != 0 {
 		t.Fatalf("denied page=%+v error=%v", page, err)
 	}

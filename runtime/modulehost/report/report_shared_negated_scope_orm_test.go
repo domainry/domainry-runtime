@@ -66,11 +66,11 @@ func TestSharedReportSDKNegationAndNullScopesUseActualORMProjection(t *testing.T
 				id   string
 				name any
 			}{{"a", "Alpha"}, {"b", "Beta"}, {"g", "Gamma"}, {"h", "Hidden"}, {"n", nil}} {
-				if err := repository.InsertRecord(t.Context(), "workspace", object, record.Record{RecordID: row.id, OwnerUserID: "producer", Data: map[string]any{"name": row.name}}); err != nil {
+				if err := repository.InsertRecord(t.Context(), "tenant", object, record.Record{RecordID: row.id, OwnerUserID: "producer", Data: map[string]any{"name": row.name}}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := repository.InsertRecord(t.Context(), "foreign-workspace", object, record.Record{RecordID: "foreign", OwnerUserID: "producer", Data: map[string]any{"name": "Alpha"}}); err != nil {
+			if err := repository.InsertRecord(t.Context(), "foreign-tenant", object, record.Record{RecordID: "foreign", OwnerUserID: "producer", Data: map[string]any{"name": "Alpha"}}); err != nil {
 				t.Fatal(err)
 			}
 			policy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{Objects: func() []definition.ObjectSchema { return []definition.ObjectSchema{object} }})
@@ -79,7 +79,7 @@ func TestSharedReportSDKNegationAndNullScopesUseActualORMProjection(t *testing.T
 			adapter := NewReportRecordAdapter(application, repository, objects)
 			h := NewReportModuleQueryHost(ReportModuleQueryHostDependencies{Access: adapter})
 			makePrincipal := func(user string, predicate identity.Predicate) principal.Principal {
-				p := accessfixture.Attach(principal.Principal{Principal: identity.Principal{Known: true, WorkspaceID: "workspace", UserID: user}}, accessfixture.Bundle{Key: "report-reader", Permissions: []string{"sale.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"sale.read"}, identity.DataScopeOwner), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "sale", FieldKey: "name", Read: true}}})
+				p := accessfixture.Attach(principal.Principal{Principal: identity.Principal{Known: true, TenantID: "tenant", UserID: user}}, accessfixture.Bundle{Key: "report-reader", Permissions: []string{"sale.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"sale.read"}, identity.DataScopeOwner), FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "sale", FieldKey: "name", Read: true}}})
 				if tc.guardrail {
 					p.AccessBundle.Guardrails = []identity.Guardrail{{Key: "exclude", Resource: "sale", Action: "read", Effect: identity.EffectDeny, Predicate: &predicate}}
 					if user == "reader" {
@@ -104,7 +104,7 @@ func TestSharedReportSDKNegationAndNullScopesUseActualORMProjection(t *testing.T
 				ids = append(ids, row.RecordID)
 			}
 			if !slices.Equal(ids, tc.ids) || original.Total != len(tc.ids) {
-				t.Fatal("real SQL scope/NULL/workspace semantics", ids, original.Total, tc.ids)
+				t.Fatal("real SQL scope/NULL/tenant semantics", ids, original.Total, tc.ids)
 			}
 			r := report.ReportSchema{ObjectSQLV1: &report.ReportObjectSQLSchema{SQL: `SELECT s.name AS name FROM sale s LIMIT 10`, ResultSchema: []report.ReportResultColumnSchema{{Key: "name", Type: "text", Kind: "dimension"}}}}
 			sourceSubject, readerSubject := reportSubjectFromPrincipal(source, "source"), reportSubjectFromPrincipal(reader, "reader")

@@ -18,7 +18,7 @@ type OperationsRepository interface {
 
 type OperationsResultArtifact struct {
 	OperationID string
-	WorkspaceID string
+	TenantID    string
 	CreatedBy   string
 	Content     []byte
 	CreatedAt   time.Time

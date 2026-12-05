@@ -34,11 +34,11 @@ func NewFileScanReceiptVerifier(store lifecyclecontract.FileScanStore, key []byt
 	return &FileScanReceiptVerifier{store: store, key: append([]byte(nil), key...)}
 }
 
-func (s *FileScanReceiptVerifier) Status(ctx context.Context, workspaceID, fileID string) (lifecyclecontract.FileScanEvidence, error) {
+func (s *FileScanReceiptVerifier) Status(ctx context.Context, tenantID, fileID string) (lifecyclecontract.FileScanEvidence, error) {
 	if s == nil || s.store == nil || len(s.key) < 32 {
 		return lifecyclecontract.FileScanEvidence{}, errors.New("backend.upload.scan_service_unavailable")
 	}
-	evidence, err := s.store.FindFileScan(ctx, workspaceID, fileID)
+	evidence, err := s.store.FindFileScan(ctx, tenantID, fileID)
 	if err != nil {
 		return lifecyclecontract.FileScanEvidence{}, err
 	}
@@ -48,8 +48,8 @@ func (s *FileScanReceiptVerifier) Status(ctx context.Context, workspaceID, fileI
 	return evidence, nil
 }
 
-func (s *FileScanReceiptVerifier) VerifyClean(ctx context.Context, workspaceID, fileID, contentSHA256, receipt string) (lifecyclecontract.FileScanEvidence, error) {
-	evidence, err := s.Status(ctx, workspaceID, fileID)
+func (s *FileScanReceiptVerifier) VerifyClean(ctx context.Context, tenantID, fileID, contentSHA256, receipt string) (lifecyclecontract.FileScanEvidence, error) {
+	evidence, err := s.Status(ctx, tenantID, fileID)
 	if err != nil {
 		return lifecyclecontract.FileScanEvidence{}, err
 	}
@@ -64,7 +64,7 @@ func (s *FileScanReceiptVerifier) VerifyClean(ctx context.Context, workspaceID, 
 
 func (s *FileScanReceiptVerifier) sign(e lifecyclecontract.FileScanEvidence) string {
 	mac := hmac.New(sha256.New, s.key)
-	_, _ = mac.Write([]byte(strings.Join([]string{fileScanReceiptVersion, e.WorkspaceID, e.ArtifactID, strings.ToLower(e.SHA256), strconv.FormatInt(e.Size, 10), strings.ToLower(strings.TrimSpace(e.ContentType)), e.Status, e.Provider, e.EvidenceRef, e.ScannedAt.UTC().Format(time.RFC3339Nano)}, "\x00")))
+	_, _ = mac.Write([]byte(strings.Join([]string{fileScanReceiptVersion, e.TenantID, e.ArtifactID, strings.ToLower(e.SHA256), strconv.FormatInt(e.Size, 10), strings.ToLower(strings.TrimSpace(e.ContentType)), e.Status, e.Provider, e.EvidenceRef, e.ScannedAt.UTC().Format(time.RFC3339Nano)}, "\x00")))
 	return fileScanReceiptVersion + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
@@ -199,7 +199,7 @@ func uploadAuthorizePrincipal(principal principalmodel.Principal) error {
 		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.role.unknown"}
 	}
 	if _, err := principalmodel.QueryScopeForPrincipal(principal); err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }

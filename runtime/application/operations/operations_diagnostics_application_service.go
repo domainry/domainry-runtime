@@ -92,7 +92,7 @@ func (s *OperationsApplicationService) CaptureDiagnostics(ctx context.Context, c
 	if err != nil {
 		return OperationsDiagnosticsResult{}, err
 	}
-	snapshot, snapshotErr := s.diagnostics.OperationsDiagnosticsSnapshot(ctx, operationsmodel.OperationsDiagnosticsRequest{WorkspaceID: principal.WorkspaceID, InstanceID: s.instanceID, Sections: sections, Page: command.Page, PageSize: command.PageSize, Now: s.now().UTC()})
+	snapshot, snapshotErr := s.diagnostics.OperationsDiagnosticsSnapshot(ctx, operationsmodel.OperationsDiagnosticsRequest{TenantID: principal.TenantID, InstanceID: s.instanceID, Sections: sections, Page: command.Page, PageSize: command.PageSize, Now: s.now().UTC()})
 	if snapshotErr != nil {
 		receipt.Command.Status, receipt.FailureClass, receipt.ErrorCode, receipt.NextAction = operationsmodel.OperationsStatusFailed, operationsmodel.OperationsFailureRetryable, "backend.operations.diagnostics_capture_failed", "check database readiness and retry the bounded snapshot"
 		_, _ = s.Finish(ctx, receipt, scope)
@@ -100,7 +100,7 @@ func (s *OperationsApplicationService) CaptureDiagnostics(ctx context.Context, c
 	}
 	encoded, _ := json.Marshal(snapshot)
 	receipt.Command.Status, receipt.Result = operationsmodel.OperationsStatusSucceeded, encoded
-	receipt.RelatedIDs = []string{s.instanceID, principal.WorkspaceID}
+	receipt.RelatedIDs = []string{s.instanceID, principal.TenantID}
 	receipt.Evidence, receipt.NextAction = []string{"/operations/runbooks/diagnostics"}, "follow each degraded section runbook, then capture a new snapshot to verify recovery"
 	receipt, err = s.Finish(ctx, receipt, scope)
 	if err != nil {

@@ -28,7 +28,7 @@ func (p *retryExchange) SubmitExport(_ context.Context, request dataexchange.Exp
 		return p.jobs[id], true, nil
 	}
 	id := fmt.Sprintf("job-%d", len(p.jobs)+1)
-	job := dataexchange.Job{JobID: id, Provider: request.Provider, Operation: "export", Status: "queued", WorkspaceID: request.Scope.WorkspaceID, ActorID: request.Scope.ActorID, RoleKey: request.Scope.RoleKey, ObjectKey: request.ObjectKey, ReferenceID: request.ReferenceID, Options: append([]byte(nil), request.Options...)}
+	job := dataexchange.Job{JobID: id, Provider: request.Provider, Operation: "export", Status: "queued", TenantID: request.Scope.TenantID, ActorID: request.Scope.ActorID, RoleKey: request.Scope.RoleKey, ObjectKey: request.ObjectKey, ReferenceID: request.ReferenceID, Options: append([]byte(nil), request.Options...)}
 	p.jobs[id], p.keys[request.IdempotencyKey] = job, id
 	return job, false, nil
 }
@@ -37,7 +37,7 @@ func (p *retryExchange) Job(_ context.Context, request dataexchange.JobRequest) 
 	p.jobsMu.Lock()
 	defer p.jobsMu.Unlock()
 	job, found := p.jobs[request.JobID]
-	if !found || job.WorkspaceID != request.Scope.WorkspaceID || job.ActorID != request.Scope.ActorID {
+	if !found || job.TenantID != request.Scope.TenantID || job.ActorID != request.Scope.ActorID {
 		return dataexchange.Job{}, dataexchange.ErrJobNotFound
 	}
 	return job, nil
@@ -71,14 +71,14 @@ func TestReportExportRetryCreatesOneFreshAttemptAndPreservesFailedJob(t *testing
 	failed := exchange.jobs[first.JobID]
 	failed.Status, failed.ErrorCode = "failed", "backend.report.export_scope_changed"
 	exchange.jobs[first.JobID] = failed
-	for _, kind := range []string{"actor", "workspace", "audit", "report", "object"} {
+	for _, kind := range []string{"actor", "tenant", "audit", "report", "object"} {
 		t.Run(kind, func(t *testing.T) {
 			other, attempted := principal, retry
 			switch kind {
 			case "actor":
 				other.UserID = "other"
-			case "workspace":
-				other.WorkspaceID = "other"
+			case "tenant":
+				other.TenantID = "other"
 			case "audit":
 				attempted.AuditID = "other"
 			case "report":

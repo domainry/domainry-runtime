@@ -72,7 +72,7 @@ func TestScheduledWorkflowWindowPageTraversesThousandsWithBoundedCheckpoint(t *t
 		worker.claims = append(worker.claims, workflowmodel.WorkflowExecutionClaimResult{
 			Decision: idempotency.DecisionAcquired,
 			Receipt: workflowmodel.WorkflowExecutionReceipt{
-				OperationID: fmt.Sprintf("receipt-%04d", index), WorkspaceID: principal.WorkspaceID,
+				OperationID: fmt.Sprintf("receipt-%04d", index), TenantID: principal.TenantID,
 				WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
 			},
 		})
@@ -128,7 +128,7 @@ func TestScheduledWorkflowWindowPageCrashReplayIsDeduplicatedBeforeCheckpointRes
 	worker := &workflowCommittedIntentWorkerEdgeStub{
 		workflowExecutionWorkerStub: workflowExecutionWorkerStub{executions: map[string]workflowmodel.WorkflowExecution{}}, updateWhereResult: true,
 		claim: workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionAcquired, Receipt: workflowmodel.WorkflowExecutionReceipt{
-			OperationID: "receipt-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
+			OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, LeaseOwner: "worker", FencingToken: 1,
 		}},
 	}
 	service := workflowRecordExecutionService(worker, workflow)
@@ -142,7 +142,7 @@ func TestScheduledWorkflowWindowPageCrashReplayIsDeduplicatedBeforeCheckpointRes
 	}
 	executionID := worker.inserted[0].ExecutionID
 	worker.claim = workflowmodel.WorkflowExecutionClaimResult{Decision: idempotency.DecisionReplay, Receipt: workflowmodel.WorkflowExecutionReceipt{
-		OperationID: "receipt-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: workflow.Key, ExecutionID: executionID,
+		OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, ExecutionID: executionID,
 	}}
 	replayed, err := service.ProcessScheduledWorkflowWindowPage(t.Context(), "scheduled:activate", now, 1, "", principal)
 	if err != nil || replayed.Processed != 0 || replayed.Checkpoint != first.Checkpoint || len(worker.inserted) != 1 {

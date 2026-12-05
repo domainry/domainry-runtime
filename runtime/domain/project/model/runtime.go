@@ -14,19 +14,19 @@ import (
 const ProjectIdentityMismatchCode = "backend.metadata.project_identity_mismatch"
 
 // RuntimeModel is the validated, in-memory form of model.json used by storage,
-// authorization and Workspace initialization. It is not a serializable project
+// authorization and Tenant initialization. It is not a serializable project
 // artifact and deliberately contains no executable behavior definitions.
 type RuntimeModel struct {
-	SchemaVersion                     string
-	ProjectKey                        string
-	ProjectName                       string
-	DefaultLocale                     string
-	TimeZone                          string
-	ContentHash                       string
-	InitialWorkspaceAdministratorRole string
-	Objects                           []definitionmodel.ObjectSchema
-	Roles                             []Role
-	IdentityProfiles                  []profilebindingmodel.Binding
+	SchemaVersion                  string
+	ProjectKey                     string
+	ProjectName                    string
+	DefaultLocale                  string
+	TimeZone                       string
+	ContentHash                    string
+	InitialTenantAdministratorRole string
+	Objects                        []definitionmodel.ObjectSchema
+	Roles                          []Role
+	IdentityProfiles               []profilebindingmodel.Binding
 }
 
 // Compile converts one already decoded project model into Runtime-owned storage
@@ -47,8 +47,8 @@ func Compile(model Model) (RuntimeModel, error) {
 		SchemaVersion: model.SchemaVersion, ProjectKey: model.Project.Key,
 		ProjectName: model.Project.Name, DefaultLocale: model.Project.DefaultLocale,
 		TimeZone: model.Project.TimeZone, ContentHash: hash,
-		InitialWorkspaceAdministratorRole: model.Project.InitialWorkspaceAdministratorRole,
-		Objects:                           objects,
+		InitialTenantAdministratorRole: model.Project.InitialTenantAdministratorRole,
+		Objects:                        objects,
 	}
 	roleKeys := make([]string, 0, len(model.Roles))
 	for key := range model.Roles {

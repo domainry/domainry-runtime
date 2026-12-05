@@ -21,14 +21,14 @@ func (s *AutomationManagementApplicationService) ManagedRules(ctx context.Contex
 	if err := automationAuthorizeEndpoint(principal, "GET /automation/rules"); err != nil {
 		return nil, err
 	}
-	return s.managedRules(ctx, automationWorkspaceID(principal))
+	return s.managedRules(ctx, automationTenantID(principal))
 }
 
-func (s *AutomationManagementApplicationService) managedRules(ctx context.Context, workspaceID string) ([]automationmodel.AutomationManagedRule, error) {
+func (s *AutomationManagementApplicationService) managedRules(ctx context.Context, tenantID string) ([]automationmodel.AutomationManagedRule, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	definitions, err := s.workspaceDefinitions(ctx, workspaceID)
+	definitions, err := s.tenantDefinitions(ctx, tenantID)
 	if err != nil {
 		return nil, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
@@ -42,7 +42,7 @@ func (s *AutomationManagementApplicationService) managedRules(ctx context.Contex
 		item, exists := items[definition.RuleKey]
 		if definition.Published != nil {
 			item.AutomationRuleSchema = cloneAutomationRule(definition.Published.Rule)
-			item.Source = "workspace"
+			item.Source = "tenant"
 		} else if !exists && definition.Draft != nil {
 			item.AutomationRuleSchema = cloneAutomationRule(definition.Draft.Rule)
 			item.Source = "draft"
@@ -70,7 +70,7 @@ func (s *AutomationManagementApplicationService) ManagedRule(ctx context.Context
 	if err := automationAuthorizeEndpoint(principal, "GET /automation/rules/{ruleKey}"); err != nil {
 		return automationmodel.AutomationManagedRule{}, false, err
 	}
-	items, err := s.managedRules(ctx, automationWorkspaceID(principal))
+	items, err := s.managedRules(ctx, automationTenantID(principal))
 	if err != nil {
 		return automationmodel.AutomationManagedRule{}, false, err
 	}
@@ -83,14 +83,14 @@ func (s *AutomationManagementApplicationService) ManagedRule(ctx context.Context
 	return automationmodel.AutomationManagedRule{}, false, nil
 }
 
-func (s *AutomationManagementApplicationService) EffectiveRules(ctx context.Context, workspaceID string) ([]automationmodel.AutomationRuleSchema, error) {
+func (s *AutomationManagementApplicationService) EffectiveRules(ctx context.Context, tenantID string) ([]automationmodel.AutomationRuleSchema, error) {
 	rules := map[string]automationmodel.AutomationRuleSchema{}
 	if s.dependencies.Rules != nil {
 		for _, rule := range s.dependencies.Rules.List() {
 			rules[rule.Key] = cloneAutomationRule(rule)
 		}
 	}
-	definitions, err := s.workspaceDefinitions(ctx, workspaceID)
+	definitions, err := s.tenantDefinitions(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -115,8 +115,8 @@ func (s *AutomationManagementApplicationService) EffectiveRules(ctx context.Cont
 	return result, nil
 }
 
-func (s *AutomationManagementApplicationService) EffectiveRule(ctx context.Context, workspaceID, ruleKey string) (automationmodel.AutomationRuleSchema, bool, error) {
-	rules, err := s.EffectiveRules(ctx, workspaceID)
+func (s *AutomationManagementApplicationService) EffectiveRule(ctx context.Context, tenantID, ruleKey string) (automationmodel.AutomationRuleSchema, bool, error) {
+	rules, err := s.EffectiveRules(ctx, tenantID)
 	if err != nil {
 		return automationmodel.AutomationRuleSchema{}, false, err
 	}
@@ -142,12 +142,12 @@ func (s *AutomationManagementApplicationService) SaveDraft(ctx context.Context, 
 		return automationmodel.AutomationRuleDefinition{}, managementError(apperror.KindInternal, "backend.automation.definition_store_unavailable", nil)
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	definition, found, err := s.dependencies.Definitions.Get(ctx, automationWorkspaceID(principal), ruleKey)
+	definition, found, err := s.dependencies.Definitions.Get(ctx, automationTenantID(principal), ruleKey)
 	if err != nil {
 		return automationmodel.AutomationRuleDefinition{}, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
 	if !found {
-		definition = automationmodel.AutomationRuleDefinition{WorkspaceID: automationWorkspaceID(principal), RuleKey: ruleKey, CreatedBy: principal.UserID, CreatedAt: now}
+		definition = automationmodel.AutomationRuleDefinition{TenantID: automationTenantID(principal), RuleKey: ruleKey, CreatedBy: principal.UserID, CreatedAt: now}
 	}
 	draftRevision := 1
 	if definition.Draft != nil {
@@ -228,7 +228,7 @@ func (s *AutomationManagementApplicationService) SetEnabled(ctx context.Context,
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if !found {
-		definition = automationmodel.AutomationRuleDefinition{WorkspaceID: automationWorkspaceID(principal), RuleKey: strings.TrimSpace(ruleKey), CreatedBy: principal.UserID, CreatedAt: now}
+		definition = automationmodel.AutomationRuleDefinition{TenantID: automationTenantID(principal), RuleKey: strings.TrimSpace(ruleKey), CreatedBy: principal.UserID, CreatedAt: now}
 	}
 	definition.Enabled = boolPointer(request.Enabled)
 	definition.UpdatedBy, definition.UpdatedAt = principal.UserID, now
@@ -275,18 +275,18 @@ func (s *AutomationManagementApplicationService) loadDefinition(ctx context.Cont
 	if s.dependencies.Definitions == nil {
 		return automationmodel.AutomationRuleDefinition{}, false, managementError(apperror.KindInternal, "backend.automation.definition_store_unavailable", nil)
 	}
-	definition, found, err := s.dependencies.Definitions.Get(ctx, automationWorkspaceID(principal), strings.TrimSpace(ruleKey))
+	definition, found, err := s.dependencies.Definitions.Get(ctx, automationTenantID(principal), strings.TrimSpace(ruleKey))
 	if err != nil {
 		return automationmodel.AutomationRuleDefinition{}, false, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
 	return definition, found, nil
 }
 
-func (s *AutomationManagementApplicationService) workspaceDefinitions(ctx context.Context, workspaceID string) ([]automationmodel.AutomationRuleDefinition, error) {
+func (s *AutomationManagementApplicationService) tenantDefinitions(ctx context.Context, tenantID string) ([]automationmodel.AutomationRuleDefinition, error) {
 	if s.dependencies.Definitions == nil {
 		return []automationmodel.AutomationRuleDefinition{}, nil
 	}
-	return s.dependencies.Definitions.List(ctx, strings.TrimSpace(workspaceID))
+	return s.dependencies.Definitions.List(ctx, strings.TrimSpace(tenantID))
 }
 
 func (s *AutomationManagementApplicationService) sourceRule(ruleKey string) (automationmodel.AutomationRuleSchema, bool) {

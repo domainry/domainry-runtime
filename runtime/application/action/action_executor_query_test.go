@@ -28,7 +28,7 @@ func TestRuntimeextRecordSeparatesBusinessIdentityFromPhysicalCursor(t *testing.
 func TestBusinessActionQueryPreservesTypedFilterSortAndProjection(t *testing.T) {
 	var captured recordmodel.RecordListQuery
 	var capturedPrincipal principalmodel.Principal
-	original := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	original := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Key: "member", Permissions: []string{"class_booking.book"},
 		DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "class_booking", Scope: "owner", Write: true}},
 	},
@@ -102,7 +102,7 @@ func TestBusinessActionQueryReadsCanonicalRecordCreatedEarlierInSameUnitOfWork(t
 			t.Fatal("staged create fell through to the physical repository")
 			return recordmodel.Record{}, nil
 		}},
-		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}},
+		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}},
 		action: definitionmodel.ActionSchema{
 			Key: "employee.create", ObjectKey: "employee_profile",
 			EffectSet: &definitionmodel.ActionEffectSet{Read: []definitionmodel.ActionObjectEffect{{ObjectKey: "employee_profile"}}},

@@ -86,7 +86,7 @@ var automationFacadePermissions = []string{
 }
 
 func automationFacadePrincipal() principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "operator"}}, accessfixture.Bundle{Key: "automation-manager", Permissions: append([]string(nil), automationFacadePermissions...)})
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "operator"}}, accessfixture.Bundle{Key: "automation-manager", Permissions: append([]string(nil), automationFacadePermissions...)})
 }
 
 func newAutomationFacade(registry *automationFacadeRegistry, metadata *automationFacadeMetadataProbe) *AutomationApplicationService {
@@ -143,10 +143,10 @@ func TestAutomationFacadeBeforeOutboxSimulationAndWorkflowProjection(t *testing.
 	if trace, err := service.ExecuteBeforeRule(t.Context(), beforeRule, nil, nil, map[string]any{"name": "A"}, principal); err != nil || trace.Status != "succeeded" {
 		t.Fatalf("trace=%#v err=%v", trace, err)
 	}
-	if _, err := service.ExecuteBeforeRule(t.Context(), beforeRule, nil, nil, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ExecuteBeforeRule(t.Context(), beforeRule, nil, nil, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("before auth err=%v", err)
 	}
-	if _, _, err := service.FindBeforeCreateReplay(t.Context(), definitionmodel.ObjectSchema{Key: "order"}, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := service.FindBeforeCreateReplay(t.Context(), definitionmodel.ObjectSchema{Key: "order"}, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("replay auth err=%v", err)
 	}
 	if _, found, err := service.FindBeforeCreateReplay(t.Context(), definitionmodel.ObjectSchema{Key: "other"}, nil, principal); err != nil || found {
@@ -261,18 +261,18 @@ func TestAutomationFacadeExecuteOutboxValidatesScopeRuleAndExecutes(t *testing.T
 		return notificationmodel.NotificationEvent{EventType: intent.EventType}, nil
 	}
 	service.commitNotification = automationNotificationCommitterStub{}
-	message := publicationmodel.Message{WorkspaceID: "workspace-1", Payload: automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{RuleKey: "after", Rule: afterRule, RecordVersion: "v2", Record: recordmodel.Record{RecordID: "record-1", Data: map[string]any{"status": "ready"}}, ActorUserID: "user", ActorRoleKey: "role"})}
+	message := publicationmodel.Message{TenantID: "tenant-1", Payload: automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{RuleKey: "after", Rule: afterRule, RecordVersion: "v2", Record: recordmodel.Record{RecordID: "record-1", Data: map[string]any{"status": "ready"}}, ActorUserID: "user", ActorRoleKey: "role"})}
 	if err := service.ExecuteOutboxMessage(t.Context(), message); err != nil {
 		t.Fatal(err)
 	}
 	if notification.EventType != "automation.execution.completed" || notification.RecipientUserIDs[0] != "user" || notification.SubjectID != "after" {
 		t.Fatalf("terminal notification=%+v", notification)
 	}
-	message.WorkspaceID = ""
-	if err := service.ExecuteOutboxMessage(t.Context(), message); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	message.TenantID = ""
+	if err := service.ExecuteOutboxMessage(t.Context(), message); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("scope err=%v", err)
 	}
-	message.WorkspaceID = "workspace-1"
+	message.TenantID = "tenant-1"
 	for _, invalidRule := range []automationmodel.AutomationRuleSchema{{Key: "missing"}, registry.rules["disabled"], registry.rules["before"]} {
 		message.Payload = automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{RuleKey: invalidRule.Key, Rule: invalidRule})
 		if err := service.ExecuteOutboxMessage(t.Context(), message); apperror.CodeOf(err) != "backend.automation.after_rule_not_found" {
@@ -317,7 +317,7 @@ func TestAutomationAfterInstructionCanRenderStableEventID(t *testing.T) {
 	})
 	eventID := "automation:after:order:order-1:update:v1"
 	revision := "2026-09-29T08:00:00Z"
-	message := publicationmodel.Message{WorkspaceID: "workspace-1", Payload: automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{
+	message := publicationmodel.Message{TenantID: "tenant-1", Payload: automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{
 		ID: eventID, RuleKey: rule.Key, Rule: rule, RecordVersion: "v1", Record: recordmodel.Record{RecordID: "order-1", Data: map[string]any{"status": "ready"}, UpdatedAt: revision},
 		ActorUserID: "user", ActorRoleKey: "role", IdentityPolicy: "revalidate_initiator",
 	})}
@@ -347,7 +347,7 @@ func TestAutomationAfterOutboxRevalidatesIdentityAndRejectsLoopsAndDepth(t *test
 		if event.IdentityPolicy == "" {
 			event.IdentityPolicy = "revalidate_initiator"
 		}
-		return publicationmodel.Message{WorkspaceID: "workspace", Payload: automationbusiness.LifecycleEventPayload(event)}
+		return publicationmodel.Message{TenantID: "tenant", Payload: automationbusiness.LifecycleEventPayload(event)}
 	}
 	known = false
 	if err := service.ExecuteOutboxMessage(t.Context(), message(automationmodel.AutomationLifecycleEvent{})); apperror.CodeOf(err) != "backend.automation.identity_revoked" {
@@ -365,26 +365,26 @@ func TestAutomationAfterOutboxRevalidatesIdentityAndRejectsLoopsAndDepth(t *test
 	}
 }
 
-func TestAutomationAfterOutboxScopesIdentityResolutionToMessageWorkspace(t *testing.T) {
+func TestAutomationAfterOutboxScopesIdentityResolutionToMessageTenant(t *testing.T) {
 	rule := automationmodel.AutomationRuleSchema{Key: "after", ObjectKey: "order", Enabled: true, Trigger: automationmodel.AutomationTriggerSchema{Phase: "after", Operation: "update"}}
 	registry := &automationFacadeRegistry{rules: map[string]automationmodel.AutomationRuleSchema{rule.Key: rule}}
-	resolvedWorkspace := ""
+	resolvedTenant := ""
 	service := NewAutomationApplicationService(AutomationApplicationDependencies{
 		Rules: registry,
 		Principal: func(ctx context.Context, userID, roleKey, _ string) principalmodel.Principal {
-			resolvedWorkspace = requestcontext.WorkspaceID(ctx)
-			return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: resolvedWorkspace == "workspace-a", UserID: userID}}, accessfixture.Bundle{Key: roleKey})
+			resolvedTenant = requestcontext.TenantID(ctx)
+			return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: resolvedTenant == "tenant-a", UserID: userID}}, accessfixture.Bundle{Key: roleKey})
 		},
 	})
 	event := automationmodel.AutomationLifecycleEvent{
 		RuleKey: rule.Key, Rule: rule, RecordVersion: "v1", Record: recordmodel.Record{RecordID: "order-1", Data: map[string]any{}},
 		ActorUserID: "operator-a", ActorRoleKey: "operator", IdentityPolicy: "revalidate_initiator",
 	}
-	if err := service.ExecuteOutboxMessage(t.Context(), publicationmodel.Message{WorkspaceID: "workspace-a", Payload: automationbusiness.LifecycleEventPayload(event)}); err != nil {
+	if err := service.ExecuteOutboxMessage(t.Context(), publicationmodel.Message{TenantID: "tenant-a", Payload: automationbusiness.LifecycleEventPayload(event)}); err != nil {
 		t.Fatal(err)
 	}
-	if resolvedWorkspace != "workspace-a" {
-		t.Fatalf("resolved workspace=%q, want workspace-a", resolvedWorkspace)
+	if resolvedTenant != "tenant-a" {
+		t.Fatalf("resolved tenant=%q, want tenant-a", resolvedTenant)
 	}
 }
 
@@ -426,7 +426,7 @@ func TestQueuedAutomationRevalidatesCurrentActionPermissionInsteadOfFreezingRole
 		RuleKey: rule.Key, Rule: rule, RecordVersion: "v1", Record: recordmodel.Record{RecordID: "order-1", Data: map[string]any{"status": "ready"}},
 		ActorUserID: "operator-a", ActorRoleKey: "operator", IdentityPolicy: "revalidate_initiator",
 	}
-	message := publicationmodel.Message{WorkspaceID: "workspace-a", Payload: automationbusiness.LifecycleEventPayload(event)}
+	message := publicationmodel.Message{TenantID: "tenant-a", Payload: automationbusiness.LifecycleEventPayload(event)}
 	if err := service.ExecuteOutboxMessage(t.Context(), message); apperror.CodeOf(err) != "backend.action.permission_denied" || invocations != 1 {
 		t.Fatalf("revoked queued Action err=%v invocations=%d", err, invocations)
 	}
@@ -469,7 +469,7 @@ func TestAutomationFacadeExecutesPureBeforeConditionAndDerivationWithoutIO(t *te
 	if err != nil || !simulation.WouldSave || simulation.Status != "succeeded" || simulation.Candidate["normalized"] != true {
 		t.Fatalf("before simulation=%#v err=%v", simulation, err)
 	}
-	if _, err := service.RunBefore(t.Context(), "order", "create", "record-1", nil, nil, map[string]any{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.RunBefore(t.Context(), "order", "create", "record-1", nil, nil, map[string]any{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	service.workflows = automationFacadeWorkflowProbe{run: workflowmodel.WorkflowRunResult{Execution: workflowmodel.WorkflowExecution{ExecutionID: "workflow-execution", Status: "waiting"}, Status: "waiting"}}

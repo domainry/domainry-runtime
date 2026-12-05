@@ -33,12 +33,12 @@ import (
 // NewRuntimeServices expands one SQL test store into focused owner stores and
 // always enters production composition through the typed dependency contract.
 func NewRuntimeServices(ctx context.Context, config RuntimeServicesConfig) *composition.RuntimeServices {
-	installationWorkspaceID := config.InstallationWorkspaceID
-	if installationWorkspaceID == "" {
-		installationWorkspaceID = "workspace-primary"
+	installationTenantID := config.InstallationTenantID
+	if installationTenantID == "" {
+		installationTenantID = "tenant-primary"
 	}
-	if err := principalmodel.ConfigureInstallationWorkspaceID(installationWorkspaceID); err != nil {
-		panic("configure Runtime testkit installation workspace: " + err.Error())
+	if err := principalmodel.ConfigureInstallationTenantID(installationTenantID); err != nil {
+		panic("configure Runtime testkit installation tenant: " + err.Error())
 	}
 	modelHash := sha256.Sum256(mustJSON(config.Objects))
 	model := projectmodel.RuntimeModel{
@@ -158,12 +158,12 @@ func compileTestkitReportNotification(intent notificationmodel.NotificationInten
 	if severity == "" {
 		severity = "info"
 	}
-	eventID, err := entityid.Derive("notevt", "runtime.testkit-report-notification", intent.WorkspaceID, intent.SourceEventID)
+	eventID, err := entityid.Derive("notevt", "runtime.testkit-report-notification", intent.TenantID, intent.SourceEventID)
 	if err != nil {
 		return notificationmodel.NotificationEvent{}, err
 	}
 	return notificationmodel.NotificationEvent{
-		EventID: eventID, WorkspaceID: intent.WorkspaceID, Source: "report", SourceEventID: intent.SourceEventID,
+		EventID: eventID, TenantID: intent.TenantID, Source: "report", SourceEventID: intent.SourceEventID,
 		EventType: intent.EventType, Category: "long_task", Severity: severity,
 		RecipientUserIDs: append([]string(nil), intent.RecipientUserIDs...), SubjectType: intent.SubjectType,
 		SubjectID: intent.SubjectID, SubjectVersion: intent.SubjectVersion, DedupeKey: intent.DedupeKey,

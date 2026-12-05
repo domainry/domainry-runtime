@@ -16,14 +16,14 @@ type notificationSystemRetention struct {
 
 func (notificationSystemRetention) Owner(context.Context) string { return "notification" }
 
-func (r notificationSystemRetention) Preview(ctx context.Context, workspaceID string, policy lifecyclemodel.PolicyVersion, now time.Time) (lifecyclecontract.CleanupPreview, error) {
-	result, err := r.retention.Preview(ctx, contract.NotificationRetentionPreviewRequest{WorkspaceID: workspaceID, Policy: notificationRetentionPolicy(policy.Policy), Now: now})
+func (r notificationSystemRetention) Preview(ctx context.Context, tenantID string, policy lifecyclemodel.PolicyVersion, now time.Time) (lifecyclecontract.CleanupPreview, error) {
+	result, err := r.retention.Preview(ctx, contract.NotificationRetentionPreviewRequest{TenantID: tenantID, Policy: notificationRetentionPolicy(policy.Policy), Now: now})
 	return lifecyclecontract.CleanupPreview{Rows: result.Rows, Bytes: result.Bytes, OldestEligible: result.OldestEligible}, err
 }
 
 func (r notificationSystemRetention) ProcessBatch(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, holds []lifecyclemodel.LegalHold, limit int) (lifecyclemodel.CleanupBatchResult, error) {
 	request := contract.NotificationRetentionBatchRequest{
-		JobID: job.JobID, WorkspaceID: job.WorkspaceID, Operation: string(job.Operation), DryRun: job.DryRun, Checkpoint: job.Checkpoint,
+		JobID: job.JobID, TenantID: job.TenantID, Operation: string(job.Operation), DryRun: job.DryRun, Checkpoint: job.Checkpoint,
 		Now: job.UpdatedAt, Policy: notificationRetentionPolicy(policy.Policy), Holds: make([]contract.NotificationRetentionHold, len(holds)), Limit: limit,
 	}
 	for index, hold := range holds {

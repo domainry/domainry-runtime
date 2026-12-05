@@ -8,7 +8,7 @@ type Record struct {
 	// display Data may omit empty values. It is never serialized to clients.
 	QuerySortValues map[string]any                `json:"-"`
 	ID              int64                         `json:"id"`
-	WorkspaceID     string                        `json:"workspace_id"`
+	TenantID        string                        `json:"tenant_id"`
 	RecordID        string                        `json:"record_id"`
 	Data            map[string]any                `json:"data"`
 	CreatedAt       string                        `json:"created_at"`

@@ -45,7 +45,7 @@ func (a scheduledAgentTargetRuntimeAdapter) ExecuteAgentTarget(ctx context.Conte
 	if err != nil {
 		return dispatchapplication.AgentTargetReceipt{}, err
 	}
-	authority := agentsdk.ConversationAuthority{Known: true, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID}
+	authority := agentsdk.ConversationAuthority{Known: true, TenantID: principal.TenantID, UserID: principal.UserID}
 	serviceContext := agentsdk.WithAuthorizedServiceAction(ctx, agentsdk.ActionAgentScheduledConversationTaskStart, agentsdk.AgentRuntimeServiceAudience)
 	receipt, err := a.tasks.StartScheduledConversationTask(serviceContext, agentsdk.ScheduledConversationTaskRequest{
 		ContractVersion: agentsdk.ScheduledConversationTaskContractVersion,

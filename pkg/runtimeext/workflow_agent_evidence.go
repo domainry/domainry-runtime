@@ -12,7 +12,7 @@ const WorkflowAgentTaskEvidenceDeniedErrorCode = "backend.action.agent_task_evid
 type WorkflowAgentKnowledgeEvidence = agentmodel.AgentTaskKnowledgeEvidence
 type WorkflowAgentKnowledgeCitationEvidence = agentmodel.AgentTaskKnowledgeCitationEvidence
 
-// No caller-selected Workspace, Process or Task run ID is accepted. Runtime
+// No caller-selected Tenant, Process or Task run ID is accepted. Runtime
 // binds the read to the current Workflow Action and its exact target record.
 type WorkflowAgentTaskEvidenceRequest struct {
 	WorkflowKey string

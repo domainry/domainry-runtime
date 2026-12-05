@@ -30,7 +30,7 @@ func TestCheckProjectAcceptsIdentityOnlyModelWithoutStartingRuntime(t *testing.T
 	modelFile := filepath.Join(t.TempDir(), "model.json")
 	if err := os.WriteFile(modelFile, []byte(`{
   "schema_version":"1",
-  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}
@@ -82,7 +82,7 @@ func TestCheckProjectCrossChecksCodeOwnedDefinitions(t *testing.T) {
 	modelFile := filepath.Join(t.TempDir(), "model.json")
 	if err := os.WriteFile(modelFile, []byte(`{
   "schema_version":"1",
-  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"identity_shell","name":"Identity Shell","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{},
   "roles":{"administrator":{"name":"Administrator","permissions":[]}},
   "identity_profiles":{}
@@ -113,7 +113,7 @@ func TestCheckModelDefersCodeOwnedPermissionClosure(t *testing.T) {
 	modelFile := filepath.Join(t.TempDir(), "model.json")
 	if err := os.WriteFile(modelFile, []byte(`{
   "schema_version":"1",
-  "project":{"key":"crm","name":"CRM","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"crm","name":"CRM","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{"customer":{"name":"Customer","description":"","fields":{"name":"text!"}}},
   "roles":{"administrator":{"name":"Administrator","permissions":["customer.approve;all"]}},
   "identity_profiles":{}
@@ -138,7 +138,7 @@ func TestCheckProjectRequiresGatewayForExternalAuthorizationActions(t *testing.T
 	modelFile := filepath.Join(t.TempDir(), "model.json")
 	if err := os.WriteFile(modelFile, []byte(`{
   "schema_version":"1",
-  "project":{"key":"facility","name":"Facility","time_zone":"UTC","initial_workspace_administrator_role":"administrator"},
+  "project":{"key":"facility","name":"Facility","time_zone":"UTC","initial_tenant_administrator_role":"administrator"},
   "objects":{},
   "roles":{"administrator":{"name":"Administrator","permissions":["im.messages.send;all"]}},
   "identity_profiles":{}

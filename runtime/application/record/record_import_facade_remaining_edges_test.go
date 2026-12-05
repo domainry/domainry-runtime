@@ -29,7 +29,7 @@ func governedProfileFacade() *RecordApplicationService {
 
 func TestRecordMutationFacadesRejectGovernedProfileBindingChanges(t *testing.T) {
 	service := governedProfileFacade()
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}
 	assertDenied := func(err error) {
 		t.Helper()
 		if apperror.CodeOf(err) != "backend.identity.profile_binding_command_required" {
@@ -66,10 +66,10 @@ func TestRecordMutationFacadesRejectGovernedProfileBindingChanges(t *testing.T) 
 
 func TestRecordMutationFacadeConditionalAuthorizationEdge(t *testing.T) {
 	service := recordFacadeAuthorizationService()
-	if _, err := service.ConditionalUpdateRecord(t.Context(), "customer", "customer-1", transactionmodel.ConditionalUpdateInput{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.ConditionalUpdateRecord(t.Context(), "customer", "customer-1", transactionmodel.ConditionalUpdateInput{}, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("conditional authorization err=%v", err)
 	}
-	if _, err := service.UpdateRecordIdempotent(t.Context(), "customer", "customer-1", nil, "key", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.UpdateRecordIdempotent(t.Context(), "customer", "customer-1", nil, "key", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("idempotent update authorization err=%v", err)
 	}
 	if err := service.validateProfileBindingMutation(t.Context(), "customer", "customer-1", nil, false); err != nil {
@@ -79,10 +79,10 @@ func TestRecordMutationFacadeConditionalAuthorizationEdge(t *testing.T) {
 		create: NewRecordCreateApplicationService(RecordCreateDependencies{}),
 		update: NewRecordUpdateApplicationService(RecordUpdateDependencies{}),
 	}
-	if _, _, err := plannerFacade.PlanCreateMutation(t.Context(), "customer", nil, "", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := plannerFacade.PlanCreateMutation(t.Context(), "customer", nil, "", principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("create plan authorization err=%v", err)
 	}
-	if _, _, err := plannerFacade.PlanUpdateMutation(t.Context(), "customer", "customer-1", nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := plannerFacade.PlanUpdateMutation(t.Context(), "customer", "customer-1", nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("update plan authorization err=%v", err)
 	}
 }
@@ -90,7 +90,7 @@ func TestRecordMutationFacadeConditionalAuthorizationEdge(t *testing.T) {
 func TestPlanUpdateMutationCoversDependencyAndScopeEdges(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	record := recordmodel.Record{RecordID: "customer-1", UpdatedAt: "revision-1", Data: map[string]any{"name": "Before"}}
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	newService := func(repository *updateRepositoryProbe, objectForAction func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error), canAccess func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool, canWrite bool) *RecordUpdateApplicationService {
 		return NewRecordUpdateApplicationService(RecordUpdateDependencies{
 			Repository: repository, ObjectForAction: objectForAction, CanAccess: canAccess,
@@ -101,7 +101,7 @@ func TestPlanUpdateMutationCoversDependencyAndScopeEdges(t *testing.T) {
 		return object, nil
 	}
 
-	if _, _, err := newService(&updateRepositoryProbe{}, objectForAction, nil, true).PlanUpdateMutation(t.Context(), object.Key, record.RecordID, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, _, err := newService(&updateRepositoryProbe{}, objectForAction, nil, true).PlanUpdateMutation(t.Context(), object.Key, record.RecordID, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization err=%v", err)
 	}
 	failure := errors.New("dependency failure")

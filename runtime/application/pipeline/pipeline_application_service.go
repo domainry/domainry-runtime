@@ -55,8 +55,8 @@ func (s *PipelineApplicationService) domainDependencies() pipelinedomain.Pipelin
 	}
 }
 
-func (s *PipelineApplicationService) GetStage(ctx context.Context, workspaceID, stageID string) (recordmodel.Record, error) {
-	return s.rules.GetStage(ctx, workspaceID, stageID)
+func (s *PipelineApplicationService) GetStage(ctx context.Context, tenantID, stageID string) (recordmodel.Record, error) {
+	return s.rules.GetStage(ctx, tenantID, stageID)
 }
 
 func (s *PipelineApplicationService) ValidateDefaults(ctx context.Context, object definitionmodel.ObjectSchema, recordID string, data map[string]any, principal principalmodel.Principal) error {
@@ -71,12 +71,12 @@ func (s *PipelineApplicationService) ApplyStageSLA(data map[string]any, stage re
 	return s.rules.ApplyStageSLA(data, stage, transitionAt, overwrite)
 }
 
-func (s *PipelineApplicationService) NextStage(ctx context.Context, workspaceID, pipelineID string, current recordmodel.Record) (recordmodel.Record, error) {
-	return s.rules.NextStage(ctx, workspaceID, pipelineID, current)
+func (s *PipelineApplicationService) NextStage(ctx context.Context, tenantID, pipelineID string, current recordmodel.Record) (recordmodel.Record, error) {
+	return s.rules.NextStage(ctx, tenantID, pipelineID, current)
 }
 
-func (s *PipelineApplicationService) FirstStage(ctx context.Context, workspaceID, pipelineID string) (recordmodel.Record, error) {
-	return s.rules.FirstStage(ctx, workspaceID, pipelineID)
+func (s *PipelineApplicationService) FirstStage(ctx context.Context, tenantID, pipelineID string) (recordmodel.Record, error) {
+	return s.rules.FirstStage(ctx, tenantID, pipelineID)
 }
 
 func (s *PipelineApplicationService) ValidateStagePermission(stage recordmodel.Record, principal principalmodel.Principal) error {

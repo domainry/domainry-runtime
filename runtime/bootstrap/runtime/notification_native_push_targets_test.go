@@ -13,15 +13,15 @@ import (
 )
 
 type notificationNativePushRecordReaderProbe struct {
-	workspaceID string
-	object      definitionmodel.ObjectSchema
-	query       recordmodel.RecordListQuery
-	result      recordmodel.RecordPageResult
-	err         error
+	tenantID string
+	object   definitionmodel.ObjectSchema
+	query    recordmodel.RecordListQuery
+	result   recordmodel.RecordPageResult
+	err      error
 }
 
-func (p *notificationNativePushRecordReaderProbe) ListRecords(_ context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	p.workspaceID, p.object, p.query = workspaceID, object, query
+func (p *notificationNativePushRecordReaderProbe) ListRecords(_ context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+	p.tenantID, p.object, p.query = tenantID, object, query
 	return p.result, p.err
 }
 
@@ -31,12 +31,12 @@ func TestNotificationNativePushTargetResolverReadsLatestActiveProviderToken(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, found, err := resolver.FindNativePushToken(t.Context(), "workspace-a", "user-a", "fcm")
+	token, found, err := resolver.FindNativePushToken(t.Context(), "tenant-a", "user-a", "fcm")
 	if err != nil || !found || token != "fcm-token" {
 		t.Fatalf("token=%q found=%v err=%v", token, found, err)
 	}
-	if probe.workspaceID != "workspace-a" || probe.object.Key != "device_registration" {
-		t.Fatalf("workspace=%q object=%q", probe.workspaceID, probe.object.Key)
+	if probe.tenantID != "tenant-a" || probe.object.Key != "device_registration" {
+		t.Fatalf("tenant=%q object=%q", probe.tenantID, probe.object.Key)
 	}
 	wantFilters := map[string]any{"recipient_user": "user-a", "platform": "android", "status": "active"}
 	if !reflect.DeepEqual(probe.query.Filters, wantFilters) || probe.query.AuthorizationMode != recordmodel.RecordQueryAuthorizationUnrestricted || !probe.query.SkipTotal {

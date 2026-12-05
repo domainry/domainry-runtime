@@ -28,10 +28,10 @@ func TestRecordStoreRoundTripsCanonicalFileAndFileListValues(t *testing.T) {
 	}
 	want := map[string]any{"attachment": reference("file-1"), "attachments": []any{reference("file-2"), reference("file-3")}}
 	repository := NewRecordStore(store)
-	if err := repository.InsertRecord(t.Context(), "workspace-a", object, recordmodel.Record{RecordID: "record-1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: want}); err != nil {
+	if err := repository.InsertRecord(t.Context(), "tenant-a", object, recordmodel.Record{RecordID: "record-1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z", Data: want}); err != nil {
 		t.Fatal(err)
 	}
-	got, found, err := repository.GetRecord(t.Context(), "workspace-a", object, "record-1")
+	got, found, err := repository.GetRecord(t.Context(), "tenant-a", object, "record-1")
 	if err != nil || !found || !reflect.DeepEqual(got.Data, want) {
 		t.Fatalf("file round trip found=%v data=%#v want=%#v err=%v", found, got.Data, want, err)
 	}

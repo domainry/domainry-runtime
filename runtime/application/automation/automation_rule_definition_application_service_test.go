@@ -16,19 +16,19 @@ type automationDefinitionMemoryStore struct {
 	items map[string]automationmodel.AutomationRuleDefinition
 }
 
-func (s *automationDefinitionMemoryStore) key(workspaceID, ruleKey string) string {
-	return workspaceID + "\x00" + ruleKey
+func (s *automationDefinitionMemoryStore) key(tenantID, ruleKey string) string {
+	return tenantID + "\x00" + ruleKey
 }
 
-func (s *automationDefinitionMemoryStore) Get(_ context.Context, workspaceID, ruleKey string) (automationmodel.AutomationRuleDefinition, bool, error) {
-	item, found := s.items[s.key(workspaceID, ruleKey)]
+func (s *automationDefinitionMemoryStore) Get(_ context.Context, tenantID, ruleKey string) (automationmodel.AutomationRuleDefinition, bool, error) {
+	item, found := s.items[s.key(tenantID, ruleKey)]
 	return item, found, nil
 }
 
-func (s *automationDefinitionMemoryStore) List(_ context.Context, workspaceID string) ([]automationmodel.AutomationRuleDefinition, error) {
+func (s *automationDefinitionMemoryStore) List(_ context.Context, tenantID string) ([]automationmodel.AutomationRuleDefinition, error) {
 	result := []automationmodel.AutomationRuleDefinition{}
 	for _, item := range s.items {
-		if item.WorkspaceID == workspaceID {
+		if item.TenantID == tenantID {
 			result = append(result, item)
 		}
 	}
@@ -36,7 +36,7 @@ func (s *automationDefinitionMemoryStore) List(_ context.Context, workspaceID st
 }
 
 func (s *automationDefinitionMemoryStore) Put(_ context.Context, next automationmodel.AutomationRuleDefinition, expectedRevision int) (automationmodel.AutomationRuleDefinition, bool, error) {
-	key := s.key(next.WorkspaceID, next.RuleKey)
+	key := s.key(next.TenantID, next.RuleKey)
 	current, found := s.items[key]
 	if found && current.Revision != expectedRevision || !found && expectedRevision != 0 {
 		return current, false, nil
@@ -46,28 +46,28 @@ func (s *automationDefinitionMemoryStore) Put(_ context.Context, next automation
 	return next, true, nil
 }
 
-func automationDefinitionPrincipal(workspaceID string) principalmodel.Principal {
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: workspaceID, UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
+func automationDefinitionPrincipal(tenantID string) principalmodel.Principal {
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: tenantID, UserID: "admin"}}, accessfixture.Bundle{Permissions: []string{
 		"runtime.automation.list_automation_rules", "runtime.automation.get_automation_rule", "runtime.automation.save_rule_draft",
 		"runtime.automation.discard_rule_draft", "runtime.automation.publish_rule", "runtime.automation.enable_rule",
 	}})
 }
 
-func TestAutomationRuleDraftPublishPauseAndWorkspaceIsolation(t *testing.T) {
+func TestAutomationRuleDraftPublishPauseAndTenantIsolation(t *testing.T) {
 	store := &automationDefinitionMemoryStore{items: map[string]automationmodel.AutomationRuleDefinition{}}
 	source := automationmodel.AutomationRuleSchema{Key: "account.created", Name: "Source", ObjectKey: "account", Enabled: true, Trigger: automationmodel.AutomationTriggerSchema{Phase: "after", Operation: "create"}, Instructions: []automationmodel.AutomationInstructionSchema{{Key: "event", Type: "emit_event"}}}
 	service := NewAutomationManagementApplicationService(AutomationManagementDependencies{
 		Rules: managementRuleRegistry{rules: []automationmodel.AutomationRuleSchema{source}}, Definitions: store,
 		ValidateDefinition: func(context.Context, automationmodel.AutomationRuleSchema) error { return nil },
 	})
-	principal := automationDefinitionPrincipal("workspace-a")
+	principal := automationDefinitionPrincipal("tenant-a")
 	draftRule := source
-	draftRule.Name = "Workspace version"
+	draftRule.Name = "Tenant version"
 	draft, err := service.SaveDraft(t.Context(), source.Key, automationmodel.AutomationSaveDraftRequest{Rule: draftRule, ExpectedRevision: 0}, principal)
 	if err != nil || draft.Revision != 1 || draft.Draft == nil {
 		t.Fatalf("draft=%#v err=%v", draft, err)
 	}
-	effective, found, err := service.EffectiveRule(t.Context(), principal.WorkspaceID, source.Key)
+	effective, found, err := service.EffectiveRule(t.Context(), principal.TenantID, source.Key)
 	if err != nil || !found || effective.Name != "Source" {
 		t.Fatalf("unpublished draft changed execution rule=%#v found=%v err=%v", effective, found, err)
 	}
@@ -75,8 +75,8 @@ func TestAutomationRuleDraftPublishPauseAndWorkspaceIsolation(t *testing.T) {
 	if err != nil || published.Revision != 2 || published.Draft != nil || published.Published == nil || published.Published.Version != 1 {
 		t.Fatalf("published=%#v err=%v", published, err)
 	}
-	effective, found, err = service.EffectiveRule(t.Context(), principal.WorkspaceID, source.Key)
-	if err != nil || !found || effective.Name != "Workspace version" || !effective.Enabled {
+	effective, found, err = service.EffectiveRule(t.Context(), principal.TenantID, source.Key)
+	if err != nil || !found || effective.Name != "Tenant version" || !effective.Enabled {
 		t.Fatalf("published execution rule=%#v found=%v err=%v", effective, found, err)
 	}
 	paused, err := service.SetEnabled(t.Context(), source.Key, automationmodel.AutomationSetEnabledRequest{Enabled: false, ExpectedRevision: 2}, principal)
@@ -86,13 +86,13 @@ func TestAutomationRuleDraftPublishPauseAndWorkspaceIsolation(t *testing.T) {
 	if paused.Published == nil || !paused.Published.Rule.Enabled || paused.Published.Version != 1 {
 		t.Fatalf("state toggle mutated immutable published version=%#v", paused.Published)
 	}
-	effective, _, err = service.EffectiveRule(t.Context(), principal.WorkspaceID, source.Key)
+	effective, _, err = service.EffectiveRule(t.Context(), principal.TenantID, source.Key)
 	if err != nil || effective.Enabled {
 		t.Fatalf("paused rule remained executable=%#v err=%v", effective, err)
 	}
-	foreign, _, err := service.EffectiveRule(t.Context(), "workspace-b", source.Key)
+	foreign, _, err := service.EffectiveRule(t.Context(), "tenant-b", source.Key)
 	if err != nil || !foreign.Enabled || foreign.Name != "Source" {
-		t.Fatalf("workspace override leaked=%#v err=%v", foreign, err)
+		t.Fatalf("tenant override leaked=%#v err=%v", foreign, err)
 	}
 	if _, err := service.SetEnabled(t.Context(), source.Key, automationmodel.AutomationSetEnabledRequest{Enabled: true, ExpectedRevision: 2}, principal); apperror.CodeOf(err) != "backend.automation.definition_revision_conflict" {
 		t.Fatalf("stale state mutation err=%v", err)
@@ -105,7 +105,7 @@ func TestAutomationNewRulePublishesPausedAndDraftCanBeDiscarded(t *testing.T) {
 		Rules: managementRuleRegistry{}, Definitions: store,
 		ValidateDefinition: func(context.Context, automationmodel.AutomationRuleSchema) error { return nil },
 	})
-	principal := automationDefinitionPrincipal("workspace-a")
+	principal := automationDefinitionPrincipal("tenant-a")
 	rule := automationmodel.AutomationRuleSchema{Key: "account.notify", Name: "Notify", ObjectKey: "account", Enabled: true, Trigger: automationmodel.AutomationTriggerSchema{Phase: "after", Operation: "create"}, Instructions: []automationmodel.AutomationInstructionSchema{{Key: "event", Type: "emit_event"}}}
 	draft, err := service.SaveDraft(t.Context(), rule.Key, automationmodel.AutomationSaveDraftRequest{Rule: rule}, principal)
 	if err != nil {
@@ -123,7 +123,7 @@ func TestAutomationNewRulePublishesPausedAndDraftCanBeDiscarded(t *testing.T) {
 	if err != nil || published.Enabled == nil || *published.Enabled {
 		t.Fatalf("new rule must publish paused: %#v err=%v", published, err)
 	}
-	effective, found, err := service.EffectiveRule(t.Context(), principal.WorkspaceID, rule.Key)
+	effective, found, err := service.EffectiveRule(t.Context(), principal.TenantID, rule.Key)
 	if err != nil || !found || effective.Enabled {
 		t.Fatalf("new published rule=%#v found=%v err=%v", effective, found, err)
 	}
@@ -139,7 +139,7 @@ func TestAutomationPauseStopsNewTriggersWithoutInvalidatingQueuedRuleSnapshot(t 
 			return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: userID, RoleKey: roleKey}}, accessfixture.Bundle{Key: roleKey})
 		},
 	})
-	principal := automationDefinitionPrincipal("workspace-a")
+	principal := automationDefinitionPrincipal("tenant-a")
 	principal.RoleKey = "automation-manager"
 	messages, err := service.AfterOutbox(t.Context(), "account", "update", map[string]any{"name": "Old"}, recordmodel.Record{RecordID: "account-1", Data: map[string]any{"name": "New"}, UpdatedAt: "v2"}, principal)
 	if err != nil || len(messages) != 1 {

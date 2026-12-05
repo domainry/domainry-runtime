@@ -64,7 +64,7 @@ func TestActionBulkReplayRechecksPermissionBeforeReadingReceipt(t *testing.T) {
 		},
 		Execution: actionruntime.NewActionExecutionRuntime(executions),
 	})
-	_, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{RecordIDs: []string{"record-1"}, IdempotencyKey: "existing-key"}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	_, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{RecordIDs: []string{"record-1"}, IdempotencyKey: "existing-key"}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if apperror.CodeOf(err) != "backend.action.permission_denied" || executions.beginCalls != 0 {
 		t.Fatalf("permission replay error=%v receipt reads=%d", err, executions.beginCalls)
 	}
@@ -99,7 +99,7 @@ func TestActionBulkApplicationServiceResumesRowsAfterOperationReclaim(t *testing
 	})
 
 	request := actionmodel.ActionBulkRequest{RecordIDs: []string{"record-1", "record-2", "record-3"}, IdempotencyKey: "bulk-resume"}
-	if _, err := service.ExecuteBulkAction(ctx, "order", "order.approve", request, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}); !errors.Is(err, context.Canceled) {
+	if _, err := service.ExecuteBulkAction(ctx, "order", "order.approve", request, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("first execution error=%v", err)
 	}
 	if effects["bulk-resume:record-1"] != 1 || effects["bulk-resume:record-2"] != 0 || effects["bulk-resume:record-3"] != 0 {
@@ -107,7 +107,7 @@ func TestActionBulkApplicationServiceResumesRowsAfterOperationReclaim(t *testing
 	}
 
 	executions.allowReclaim = true
-	result, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", request, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	result, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", request, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if err != nil {
 		t.Fatalf("resume bulk action: %v", err)
 	}
@@ -137,7 +137,7 @@ func (p *bulkExecutionProbe) CommitExecution(ctx context.Context, _ []transactio
 
 func TestActionBulkApplicationServiceFiltersAndSortsAvailableActions(t *testing.T) {
 	permissions := []string{"order.approve", "order.cancel"}
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeAll)})
 	service := NewActionBulkApplicationService(ActionBulkDependencies{
 		Allowed: func(principal principalmodel.Principal, action definitionmodel.ActionSchema) bool {
 			for _, permission := range principal.PermissionKeys() {
@@ -185,7 +185,7 @@ func TestActionBulkApplicationServiceOwnsBulkAggregationAndExpectedVersions(t *t
 	})
 	result, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{
 		RecordIDs: []string{"record-2", "record-1", "record-2"}, Data: map[string]any{"approved": true}, ExpectedVersions: map[string]int{"record-1": 7}, IdempotencyKey: "bulk-key",
-	}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if err != nil {
 		t.Fatalf("bulk action: %v", err)
 	}
@@ -197,11 +197,11 @@ func TestActionBulkApplicationServiceOwnsBulkAggregationAndExpectedVersions(t *t
 	}
 	replayed, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{
 		RecordIDs: []string{"record-2", "record-1", "record-2"}, Data: map[string]any{"approved": true}, ExpectedVersions: map[string]int{"record-1": 7}, IdempotencyKey: "bulk-key",
-	}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if err != nil || replayed.Message != "backend.action.idempotent_replay" || len(invocations) != 2 {
 		t.Fatalf("replay=%#v invocations=%d err=%v", replayed, len(invocations), err)
 	}
-	_, err = service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{RecordIDs: []string{"record-3"}, Data: map[string]any{"approved": true}, IdempotencyKey: "bulk-key"}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}})
+	_, err = service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{RecordIDs: []string{"record-3"}, Data: map[string]any{"approved": true}, IdempotencyKey: "bulk-key"}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if apperror.CodeOf(err) != idempotency.ErrorCodeKeyReused {
 		t.Fatalf("bulk fingerprint conflict=%v", err)
 	}

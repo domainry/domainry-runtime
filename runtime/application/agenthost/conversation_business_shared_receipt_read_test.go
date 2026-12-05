@@ -140,7 +140,7 @@ func TestSharedBusinessSignedReadsKeepOriginalValuesCursorAndCurrentReader(t *te
 		t.Fatal("shared receipt granted actual use of producer cursor")
 	}
 	originalReader := principals.actual
-	for _, denied := range []string{"read-grant", "record-scope", "field", "masked", "producer-role", "reader-role", "workspace"} {
+	for _, denied := range []string{"read-grant", "record-scope", "field", "masked", "producer-role", "reader-role", "tenant"} {
 		t.Run(denied, func(t *testing.T) {
 			principals.actual, principals.original = originalReader, resolver.principal
 			a, p := reader, producer
@@ -161,8 +161,8 @@ func TestSharedBusinessSignedReadsKeepOriginalValuesCursorAndCurrentReader(t *te
 				p.RoleKey = "unbound"
 			case "reader-role":
 				a.RoleKey = "unbound"
-			case "workspace":
-				a.WorkspaceID = "other"
+			case "tenant":
+				a.TenantID = "other"
 			}
 			principals.actual.AccessBundle = &b
 			if err := agent.AuthorizeSharedBusinessResultRead(t.Context(), h, eGet, a, p); err == nil {

@@ -49,7 +49,7 @@ func (p *DataExchangeProvider) CompleteExport(ctx context.Context, completion da
 	}
 	now := p.dependencies.Clock().UTC()
 	binding, err := p.dependencies.Receipts.BindReportExportCompletion(ctx, runtimereportmodel.ReportExportCompletionBinding{
-		OperationID: payload.PrepareOperationID, WorkspaceID: payload.WorkspaceID, RequesterUserID: payload.RequesterUserID,
+		OperationID: payload.PrepareOperationID, TenantID: payload.TenantID, RequesterUserID: payload.RequesterUserID,
 		ReportKey: payload.ReportKey, ObjectKey: payload.ObjectKey, AuditID: payload.AuditID,
 		JobID: completion.JobID, ArtifactID: completion.Artifact.ArtifactID, PayloadJSON: string(payloadJSON), CompletionFingerprint: completionFingerprint,
 		Now: now, ExpiresAt: now.Add(90 * 24 * time.Hour),
@@ -95,7 +95,7 @@ func (p *DataExchangeProvider) CompleteExport(ctx context.Context, completion da
 		}
 	}
 	if transitionAudit {
-		won, transitionErr := p.dependencies.Records.TransitionReportExportAudit(ctx, payload.WorkspaceID, prepared.control.AuditObject, auditRecord.RecordID,
+		won, transitionErr := p.dependencies.Records.TransitionReportExportAudit(ctx, payload.TenantID, prepared.control.AuditObject, auditRecord.RecordID,
 			mapping.AuditStatusField, status, map[string]any{
 				mapping.AuditStatusField: mapping.AuditPreparedStatus, mapping.AuditRowCountField: completion.Rows, mapping.AuditScopeHashField: expectedScopeHash,
 			})

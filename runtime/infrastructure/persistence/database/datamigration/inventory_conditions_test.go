@@ -45,8 +45,8 @@ func TestInventoryCompoundConditionOutcomes(t *testing.T) {
 	}
 }
 
-func TestPostgresInventoryWithoutWorkspaceAndCompositeForeign(t *testing.T) {
-	db := openInventoryScriptDatabase(t, "postgres-no-workspace",
+func TestPostgresInventoryWithoutTenantAndCompositeForeign(t *testing.T) {
+	db := openInventoryScriptDatabase(t, "postgres-no-tenant",
 		inventoryRows([]string{"table_name"}, []driver.Value{"records"}),
 		inventoryRows([]string{"count"}, []driver.Value{int64(1)}),
 		inventoryRows([]string{"size"}, []driver.Value{int64(100)}),
@@ -63,13 +63,13 @@ func TestPostgresInventoryWithoutWorkspaceAndCompositeForeign(t *testing.T) {
 		inventoryRows([]string{"trigger_name", "table_name", "timing", "event", "definition"}),
 	)
 	inventory, err := Inspect(t.Context(), db, EnginePostgres, "runtime")
-	if err != nil || len(inventory.Tables) != 1 || inventory.Tables[0].WorkspaceScoped || len(inventory.Tables[0].ForeignKeys) != 1 || len(inventory.Tables[0].ForeignKeys[0].Columns) != 2 {
+	if err != nil || len(inventory.Tables) != 1 || inventory.Tables[0].TenantScoped || len(inventory.Tables[0].ForeignKeys) != 1 || len(inventory.Tables[0].ForeignKeys[0].Columns) != 2 {
 		t.Fatalf("Postgres inventory=%#v err=%v", inventory, err)
 	}
 }
 
-func TestMySQLInventoryBinaryWithoutWorkspaceAndCompositeForeign(t *testing.T) {
-	db := openInventoryScriptDatabase(t, "mysql-binary-no-workspace",
+func TestMySQLInventoryBinaryWithoutTenantAndCompositeForeign(t *testing.T) {
+	db := openInventoryScriptDatabase(t, "mysql-binary-no-tenant",
 		inventoryRows([]string{"table_name", "estimated_bytes"}, []driver.Value{"records", int64(100)}),
 		inventoryRows([]string{"count"}, []driver.Value{int64(1)}),
 		inventoryRows([]string{"column_name", "column_type", "is_nullable", "column_default", "column_key"},
@@ -87,7 +87,7 @@ func TestMySQLInventoryBinaryWithoutWorkspaceAndCompositeForeign(t *testing.T) {
 		inventoryRows([]string{"trigger_name", "table_name", "timing", "event", "definition"}),
 	)
 	inventory, err := Inspect(t.Context(), db, EngineMySQL, "runtime")
-	if err != nil || len(inventory.Tables) != 1 || inventory.Tables[0].WorkspaceScoped || inventory.Tables[0].MaximumLargeObjectSize != 64 || len(inventory.Tables[0].ForeignKeys) != 1 || len(inventory.Tables[0].ForeignKeys[0].Columns) != 2 {
+	if err != nil || len(inventory.Tables) != 1 || inventory.Tables[0].TenantScoped || inventory.Tables[0].MaximumLargeObjectSize != 64 || len(inventory.Tables[0].ForeignKeys) != 1 || len(inventory.Tables[0].ForeignKeys[0].Columns) != 2 {
 		t.Fatalf("MySQL inventory=%#v err=%v", inventory, err)
 	}
 }

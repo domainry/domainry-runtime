@@ -33,8 +33,8 @@ func (h dataExchangeModuleHost) ImportProvider(key string) (dataexchangemoduleho
 func (h dataExchangeModuleHost) ExportProvider(key string) (dataexchangemodulehost.ExportProvider, bool) {
 	return h.providers.ExportProvider(key)
 }
-func (h dataExchangeModuleHost) WorkspaceContext(ctx context.Context, workspaceID, actorID string) context.Context {
-	ctx = requestcontext.WithWorkspaceID(ctx, strings.TrimSpace(workspaceID))
+func (h dataExchangeModuleHost) TenantContext(ctx context.Context, tenantID, actorID string) context.Context {
+	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(tenantID))
 	if strings.TrimSpace(actorID) != "" {
 		ctx = requestcontext.WithActorID(ctx, strings.TrimSpace(actorID))
 	}

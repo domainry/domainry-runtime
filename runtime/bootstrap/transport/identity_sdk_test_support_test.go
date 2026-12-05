@@ -94,18 +94,18 @@ func (transportIdentityPrincipalResolverStub) Resolve(ctx context.Context, reque
 	permissions := map[string][]string{
 		"admin": {"runtime.appschema.validate_application_definition", "identity.users.read"}, "operator": {"runtime.operations.list_operations", "runtime.operations.get_operation"}, "business": {"customer.read"},
 	}[roleKey]
-	workspaceID := requestcontext.WorkspaceID(ctx)
-	if workspaceID == "" {
-		workspaceID = "workspace-primary"
+	tenantID := requestcontext.TenantID(ctx)
+	if tenantID == "" {
+		tenantID = "tenant-primary"
 	}
 	bundle := identitysdk.AccessBundle{ContractVersion: identitysdk.CurrentPolicyBundleVersion, Subject: identitysdk.Subject{
-		SubjectID: request.SubjectID, WorkspaceID: identitysdk.WorkspaceID(workspaceID),
+		SubjectID: request.SubjectID, TenantID: identitysdk.TenantID(tenantID),
 	}}
 	for _, permission := range permissions {
 		resource, action, _ := strings.Cut(permission, ".")
 		bundle.FunctionGrants = append(bundle.FunctionGrants, identitysdk.FunctionGrant{Resource: identitysdk.ResourceType(resource), Action: identitysdk.Action(action), Effect: identitysdk.EffectAllow})
 	}
-	principal := identitysdk.Principal{Known: len(permissions) > 0, UserID: string(request.SubjectID), WorkspaceID: workspaceID, RoleKey: roleKey, AccessBundle: &bundle}
+	principal := identitysdk.Principal{Known: len(permissions) > 0, UserID: string(request.SubjectID), TenantID: tenantID, RoleKey: roleKey, AccessBundle: &bundle}
 	return identitysdk.PrincipalResolution{Principal: principal, AccessBundle: bundle}, nil
 }
 

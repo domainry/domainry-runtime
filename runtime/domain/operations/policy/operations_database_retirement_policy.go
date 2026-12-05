@@ -165,7 +165,7 @@ func databaseRetirementStateIndex(state operationsmodel.DatabaseRetirementState)
 }
 
 func databaseComparisonMatches(comparison operationsmodel.DatabaseDataComparison) bool {
-	return !comparison.ComparedAt.IsZero() && comparison.SourceRows == comparison.ReplacementRows && comparison.SourceKeys == comparison.ReplacementKeys && strings.TrimSpace(comparison.SourceHash) != "" && comparison.SourceHash == comparison.ReplacementHash && len(comparison.BusinessChecks) > 0 && comparison.OrphanRows == 0 && comparison.DuplicateRows == 0 && comparison.InvalidWorkspaces == 0 && comparison.InvalidReferences == 0
+	return !comparison.ComparedAt.IsZero() && comparison.SourceRows == comparison.ReplacementRows && comparison.SourceKeys == comparison.ReplacementKeys && strings.TrimSpace(comparison.SourceHash) != "" && comparison.SourceHash == comparison.ReplacementHash && len(comparison.BusinessChecks) > 0 && comparison.OrphanRows == 0 && comparison.DuplicateRows == 0 && comparison.InvalidTenants == 0 && comparison.InvalidReferences == 0
 }
 
 func databaseDispositionValid(disposition string) bool {

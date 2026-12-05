@@ -11,7 +11,7 @@ import (
 func (e OwnerExecutor) archiveChildCollections(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, parentID string, children []relationalChildCollection, purge bool) (int64, int64, error) {
 	var archived, purged int64
 	for _, child := range children {
-		queryValue, args, buildErr := query.NewWorkspaceSelectBuilder(e.renderer, child.table, job.WorkspaceID).Columns(child.idColumn).Where(query.Equal(child.parentColumn, parentID)).OrderBy(query.Ascending(child.idColumn)).Build()
+		queryValue, args, buildErr := query.NewTenantSelectBuilder(e.renderer, child.table, job.TenantID).Columns(child.idColumn).Where(query.Equal(child.parentColumn, parentID)).OrderBy(query.Ascending(child.idColumn)).Build()
 		if buildErr != nil {
 			return archived, purged, buildErr
 		}
@@ -45,7 +45,7 @@ func (e OwnerExecutor) archiveChildCollections(ctx context.Context, job lifecycl
 		if !purge || len(ids) == 0 {
 			continue
 		}
-		queryValue, args, buildErr = query.NewWorkspaceDeleteBuilder(e.renderer, child.table, job.WorkspaceID).Where(query.Equal(child.parentColumn, parentID)).Build()
+		queryValue, args, buildErr = query.NewTenantDeleteBuilder(e.renderer, child.table, job.TenantID).Where(query.Equal(child.parentColumn, parentID)).Build()
 		if buildErr != nil {
 			return archived, purged, buildErr
 		}

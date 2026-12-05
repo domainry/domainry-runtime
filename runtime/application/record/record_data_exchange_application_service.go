@@ -120,7 +120,7 @@ func (s *RecordDataExchangeApplicationService) DownloadExport(ctx context.Contex
 		}
 		return dataexchange.Artifact{}, err
 	}
-	if job.Provider != "records" || job.Operation != "export" || job.WorkspaceID != principal.WorkspaceID || job.ActorID != principal.UserID {
+	if job.Provider != "records" || job.Operation != "export" || job.TenantID != principal.TenantID || job.ActorID != principal.UserID {
 		return dataexchange.Artifact{}, apperror.New(apperror.KindNotFound, "backend.export.job_not_found", nil, nil)
 	}
 	if job.Status != "completed" || strings.TrimSpace(job.ArtifactID) == "" {
@@ -159,9 +159,9 @@ func (s *RecordDataExchangeApplicationService) StartWorker(ctx context.Context, 
 }
 
 func recordDataExchangeScope(principal principalmodel.Principal) dataexchange.Scope {
-	return dataexchange.Scope{WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, RoleKey: principal.RoleKey, RequestID: principal.RequestID}
+	return dataexchange.Scope{TenantID: principal.TenantID, ActorID: principal.UserID, RoleKey: principal.RoleKey, RequestID: principal.RequestID}
 }
 
 func recordBatchJobFromDataExchange(job dataexchange.Job) recordmodel.RecordBatchJob {
-	return recordmodel.RecordBatchJob{ID: job.ID, JobID: job.JobID, WorkspaceID: job.WorkspaceID, Kind: job.Operation, ObjectKey: job.ObjectKey, ActorID: job.ActorID, RoleKey: job.RoleKey, Status: job.Status, Checkpoint: job.Checkpoint, Total: job.Total, ResultArtifactID: job.ArtifactID, ErrorCode: job.ErrorCode, CreatedAt: job.CreatedAt.Format(time.RFC3339Nano), UpdatedAt: job.UpdatedAt.Format(time.RFC3339Nano)}
+	return recordmodel.RecordBatchJob{ID: job.ID, JobID: job.JobID, TenantID: job.TenantID, Kind: job.Operation, ObjectKey: job.ObjectKey, ActorID: job.ActorID, RoleKey: job.RoleKey, Status: job.Status, Checkpoint: job.Checkpoint, Total: job.Total, ResultArtifactID: job.ArtifactID, ErrorCode: job.ErrorCode, CreatedAt: job.CreatedAt.Format(time.RFC3339Nano), UpdatedAt: job.UpdatedAt.Format(time.RFC3339Nano)}
 }

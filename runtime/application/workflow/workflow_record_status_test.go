@@ -18,22 +18,22 @@ import (
 
 type recordStatusStore struct {
 	workflowcontract.WorkflowProcessStore
-	items     []workflowmodel.WorkflowProcessInstance
-	err       error
-	called    int
-	workspace string
-	filter    workflowmodel.WorkflowProcessFilter
+	items  []workflowmodel.WorkflowProcessInstance
+	err    error
+	called int
+	tenant string
+	filter workflowmodel.WorkflowProcessFilter
 }
 
-func (r *recordStatusStore) ListProcesses(_ context.Context, workspace string, filter workflowmodel.WorkflowProcessFilter) ([]workflowmodel.WorkflowProcessInstance, error) {
+func (r *recordStatusStore) ListProcesses(_ context.Context, tenant string, filter workflowmodel.WorkflowProcessFilter) ([]workflowmodel.WorkflowProcessInstance, error) {
 	r.called++
-	r.workspace, r.filter = workspace, filter
+	r.tenant, r.filter = tenant, filter
 	return r.items, r.err
 }
 
 func recordStatusFixture(t *testing.T) (*WorkflowApplicationService, *recordStatusStore, principalmodel.Principal) {
 	t.Helper()
-	store := &recordStatusStore{items: []workflowmodel.WorkflowProcessInstance{{WorkspaceID: "workspace", ProcessID: "process", WorkflowKey: "flow", ObjectKey: "case", RecordID: "case-1", Status: "configuration_error", ErrorCode: "case.investigation_invalid", CreatedAt: "2026-11-17T00:00:00Z", UpdatedAt: "2026-11-17T00:01:00Z", Variables: map[string]any{"secret": "PRIVATE_VARIABLE"}, Result: map[string]any{"output": "PRIVATE_OUTPUT"}}}}
+	store := &recordStatusStore{items: []workflowmodel.WorkflowProcessInstance{{TenantID: "tenant", ProcessID: "process", WorkflowKey: "flow", ObjectKey: "case", RecordID: "case-1", Status: "configuration_error", ErrorCode: "case.investigation_invalid", CreatedAt: "2026-11-17T00:00:00Z", UpdatedAt: "2026-11-17T00:01:00Z", Variables: map[string]any{"secret": "PRIVATE_VARIABLE"}, Result: map[string]any{"output": "PRIVATE_OUTPUT"}}}}
 	service := &WorkflowApplicationService{processRepo: store,
 		objectForAction: func(_ context.Context, p principalmodel.Principal, key, action string) (definitionmodel.ObjectSchema, error) {
 			if p.UserID != "support" || p.RoleKey != "support_agent" || key != "case" || action != "read" {
@@ -46,7 +46,7 @@ func recordStatusFixture(t *testing.T) (*WorkflowApplicationService, *recordStat
 			return true
 		},
 	}
-	return service, store, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace", UserID: "support", RoleKey: "support_agent"}}
+	return service, store, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant", UserID: "support", RoleKey: "support_agent"}}
 }
 
 func TestRecordWorkflowStatusUsesReadableRecordWithoutWorkflowOperations(t *testing.T) {
@@ -55,7 +55,7 @@ func TestRecordWorkflowStatusUsesReadableRecordWithoutWorkflowOperations(t *test
 	if err != nil || !got.Found || got.Status != "configuration_error" || got.ErrorCode != "case.investigation_invalid" || got.UpdatedAt-got.StartedAt != 60000 || got.CompletedAt != 0 {
 		t.Fatal(got, err)
 	}
-	if store.called != 1 || store.workspace != p.WorkspaceID || store.filter.WorkflowKey != "flow" || store.filter.ObjectKey != "case" || store.filter.RecordID != "case-1" || store.filter.Limit != 2 || store.filter.VisibleToUserID != "" {
+	if store.called != 1 || store.tenant != p.TenantID || store.filter.WorkflowKey != "flow" || store.filter.ObjectKey != "case" || store.filter.RecordID != "case-1" || store.filter.Limit != 2 || store.filter.VisibleToUserID != "" {
 		t.Fatal("unbounded or participant-scoped lookup", store)
 	}
 	raw, _ := json.Marshal(got)
@@ -65,15 +65,15 @@ func TestRecordWorkflowStatusUsesReadableRecordWithoutWorkflowOperations(t *test
 }
 
 func TestRecordWorkflowStatusDeniesBeforeOwnerLookupAndRechecksRevocation(t *testing.T) {
-	for _, variant := range []string{"anonymous", "no_workspace", "record_permission", "missing", "row_scope", "revoked_during_read"} {
+	for _, variant := range []string{"anonymous", "no_tenant", "record_permission", "missing", "row_scope", "revoked_during_read"} {
 		t.Run(variant, func(t *testing.T) {
 			s, store, p := recordStatusFixture(t)
 			expectCalls := 0
 			switch variant {
 			case "anonymous":
 				p.Known = false
-			case "no_workspace":
-				p.WorkspaceID = ""
+			case "no_tenant":
+				p.TenantID = ""
 			case "record_permission":
 				s.objectForAction = func(context.Context, principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error) {
 					return definitionmodel.ObjectSchema{}, forbidden("record.read_denied")
@@ -99,12 +99,12 @@ func TestRecordWorkflowStatusDeniesBeforeOwnerLookupAndRechecksRevocation(t *tes
 }
 
 func TestRecordWorkflowStatusRejectsForeignAmbiguousAndUnavailableState(t *testing.T) {
-	for _, variant := range []string{"workspace", "record", "object", "workflow", "ambiguous", "storage", "raw_error", "invalid_time", "unknown_status"} {
+	for _, variant := range []string{"tenant", "record", "object", "workflow", "ambiguous", "storage", "raw_error", "invalid_time", "unknown_status"} {
 		t.Run(variant, func(t *testing.T) {
 			s, store, p := recordStatusFixture(t)
 			switch variant {
-			case "workspace":
-				store.items[0].WorkspaceID = "other"
+			case "tenant":
+				store.items[0].TenantID = "other"
 			case "record":
 				store.items[0].RecordID = "other"
 			case "object":
@@ -140,7 +140,7 @@ func TestRecordWorkflowAbsenceAndRecoveryDoNotInventFailure(t *testing.T) {
 	if err != nil || got.Found {
 		t.Fatal(got, err)
 	}
-	store.items = []workflowmodel.WorkflowProcessInstance{{WorkspaceID: p.WorkspaceID, ProcessID: "process", WorkflowKey: "flow", ObjectKey: "case", RecordID: "case-1", Status: "completed", ErrorCode: "old.failure", CompletedAt: "2026-11-17T00:02:00Z"}}
+	store.items = []workflowmodel.WorkflowProcessInstance{{TenantID: p.TenantID, ProcessID: "process", WorkflowKey: "flow", ObjectKey: "case", RecordID: "case-1", Status: "completed", ErrorCode: "old.failure", CompletedAt: "2026-11-17T00:02:00Z"}}
 	got, err = s.ReadRecordWorkflow(t.Context(), p, "case", "case-1", "flow")
 	if err != nil || got.Status != "completed" || got.ErrorCode != "" || got.CompletedAt < 1_000_000_000_000 {
 		t.Fatal(got, err)

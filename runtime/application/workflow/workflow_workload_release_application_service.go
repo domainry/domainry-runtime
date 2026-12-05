@@ -22,12 +22,12 @@ import (
 // this state, so a replaced or disabled workflow cannot keep using an old
 // workload binding after a metadata reload.
 type WorkflowWorkloadReleaseState struct {
-	mu              sync.RWMutex
-	configured      bool
-	application     identitysdk.ApplicationScope
-	bindings        map[string]identitysdk.WorkflowWorkloadBinding
-	supplemental    map[string]identitysdk.WorkflowWorkloadBindingSpec
-	ensureWorkspace func(context.Context, string) error
+	mu           sync.RWMutex
+	configured   bool
+	application  identitysdk.ApplicationScope
+	bindings     map[string]identitysdk.WorkflowWorkloadBinding
+	supplemental map[string]identitysdk.WorkflowWorkloadBindingSpec
+	ensureTenant func(context.Context, string) error
 }
 
 func (s *WorkflowWorkloadReleaseState) Configured() bool {
@@ -166,7 +166,7 @@ func (s *WorkflowWorkloadReleaseState) requestForRestore() identitysdk.ApplyWork
 // It does not create a workload; only publication synchronization below may
 // replace the complete active set.
 func (s *WorkflowApplicationService) ConfigureWorkflowWorkloadIdentity(binding identitysdk.Binding, application identitysdk.ApplicationScope) error {
-	if s == nil || !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
+	if s == nil || !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return apperror.New(apperror.KindBadRequest, "backend.workflow.workload_application_invalid", nil, nil)
 	}
 	capability, ok := binding.(identitysdk.WorkflowWorkloadIdentityBinding)
@@ -182,11 +182,11 @@ func (s *WorkflowApplicationService) ConfigureWorkflowWorkloadIdentity(binding i
 	return nil
 }
 
-// ConfigureWorkflowWorkspaceCatalog supplies Runtime's active workspace
+// ConfigureWorkflowTenantCatalog supplies Runtime's active tenant
 // inventory for workload publication and scheduled execution.
-func (s *WorkflowApplicationService) ConfigureWorkflowWorkspaceCatalog(catalog func(context.Context) ([]string, error)) {
-	s.workloadWorkspaceCatalog = catalog
-	s.workloadReleases.ensureWorkspace = s.ensureWorkspaceWorkloadRelease
+func (s *WorkflowApplicationService) ConfigureWorkflowTenantCatalog(catalog func(context.Context) ([]string, error)) {
+	s.workloadTenantCatalog = catalog
+	s.workloadReleases.ensureTenant = s.ensureTenantWorkloadRelease
 }
 
 func workflowWorkloadActionKeys(workflow definitionmodel.WorkflowSchema) []string {
@@ -263,63 +263,63 @@ func (s *WorkflowApplicationService) synchronizeWorkflowWorkloadBindings(ctx con
 		s.workloadReleases.store(s.workloadApplication, nil)
 		return nil
 	}
-	installationID := string(s.workloadApplication.WorkspaceID)
-	workspaceIDs := []string{installationID}
-	if s.workloadWorkspaceCatalog != nil {
-		workspaceIDs, err = s.workloadWorkspaceCatalog(ctx)
+	installationID := string(s.workloadApplication.TenantID)
+	tenantIDs := []string{installationID}
+	if s.workloadTenantCatalog != nil {
+		tenantIDs, err = s.workloadTenantCatalog(ctx)
 		if err != nil {
-			return fmt.Errorf("list workspaces for workload publication: %w", err)
+			return fmt.Errorf("list tenants for workload publication: %w", err)
 		}
 	}
-	if !slices.Contains(workspaceIDs, installationID) {
-		return fmt.Errorf("installation workspace missing from the workload publication catalog")
+	if !slices.Contains(tenantIDs, installationID) {
+		return fmt.Errorf("installation tenant missing from the workload publication catalog")
 	}
 	previous := s.workloadReleases.requestForRestore()
-	published := make(map[string]struct{}, len(workspaceIDs))
-	var appliedWorkspaces []string
+	published := make(map[string]struct{}, len(tenantIDs))
+	var appliedTenants []string
 	var installationBindings []identitysdk.WorkflowWorkloadBinding
-	for _, workspaceID := range workspaceIDs {
-		if _, found := published[workspaceID]; found {
+	for _, tenantID := range tenantIDs {
+		if _, found := published[tenantID]; found {
 			continue
 		}
-		request.Application.WorkspaceID = identitysdk.WorkspaceID(workspaceID)
+		request.Application.TenantID = identitysdk.TenantID(tenantID)
 		result, applied, err := s.applyWorkflowWorkloadBindings(ctx, request)
 		if applied {
-			appliedWorkspaces = append(appliedWorkspaces, workspaceID)
+			appliedTenants = append(appliedTenants, tenantID)
 		}
 		if err != nil {
-			restoreErr := s.restoreWorkspaceWorkloads(context.WithoutCancel(ctx), previous, appliedWorkspaces)
-			return errors.Join(fmt.Errorf("publish workload release in workspace %q: %w", workspaceID, err), restoreErr)
+			restoreErr := s.restoreTenantWorkloads(context.WithoutCancel(ctx), previous, appliedTenants)
+			return errors.Join(fmt.Errorf("publish workload release in tenant %q: %w", tenantID, err), restoreErr)
 		}
-		if workspaceID == installationID {
+		if tenantID == installationID {
 			installationBindings = result
 		}
-		published[workspaceID] = struct{}{}
+		published[tenantID] = struct{}{}
 	}
-	s.workloadWorkspaces = published
+	s.workloadTenants = published
 	s.workloadReleases.store(s.workloadApplication, installationBindings)
 	return nil
 }
 
-func (s *WorkflowApplicationService) ensureWorkspaceWorkloadRelease(ctx context.Context, workspaceID string) error {
+func (s *WorkflowApplicationService) ensureTenantWorkloadRelease(ctx context.Context, tenantID string) error {
 	s.workloadPublicationMu.Lock()
 	defer s.workloadPublicationMu.Unlock()
-	if _, published := s.workloadWorkspaces[workspaceID]; published {
+	if _, published := s.workloadTenants[tenantID]; published {
 		return nil
 	}
-	workspaces, err := s.workloadWorkspaceCatalog(ctx)
+	tenants, err := s.workloadTenantCatalog(ctx)
 	if err != nil {
-		return fmt.Errorf("verify active workspace for workload publication: %w", err)
+		return fmt.Errorf("verify active tenant for workload publication: %w", err)
 	}
-	if !slices.Contains(workspaces, workspaceID) {
-		return apperror.New(apperror.KindForbidden, "backend.workflow.workload_workspace_inactive", nil, nil)
+	if !slices.Contains(tenants, tenantID) {
+		return apperror.New(apperror.KindForbidden, "backend.workflow.workload_tenant_inactive", nil, nil)
 	}
 	request := s.workloadReleases.requestForRestore()
-	request.Application.WorkspaceID = identitysdk.WorkspaceID(workspaceID)
+	request.Application.TenantID = identitysdk.TenantID(tenantID)
 	if _, _, err := s.applyWorkflowWorkloadBindings(ctx, request); err != nil {
 		return err
 	}
-	s.workloadWorkspaces[workspaceID] = struct{}{}
+	s.workloadTenants[tenantID] = struct{}{}
 	return nil
 }
 
@@ -333,7 +333,7 @@ func (s *WorkflowApplicationService) applyWorkflowWorkloadBindings(ctx context.C
 	if s.principals == nil {
 		return nil, false, apperror.New(apperror.KindUnavailable, "backend.workflow.execution_principal_unavailable", nil, nil)
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, string(request.Application.WorkspaceID))
+	ctx = requestcontext.WithTenantID(ctx, string(request.Application.TenantID))
 	result, err := s.workloads.ApplyWorkflowWorkloadBindings(ctx, request)
 	if err != nil {
 		return nil, false, fmt.Errorf("apply workflow workload release: %w", err)
@@ -365,7 +365,7 @@ func (s *WorkflowApplicationService) applyWorkflowWorkloadBindings(ctx context.C
 		}
 		resolved.Principal.AccessBundle = &resolved.AccessBundle
 		principal := principalmodel.NewPrincipalFromIdentity(resolved.Principal, "")
-		if !principal.Known || principal.WorkspaceID != string(request.Application.WorkspaceID) || principal.UserID != string(binding.SubjectID) || principal.RoleKey != binding.RoleKey || principal.Workload == nil || principal.Workload.WorkflowKey != binding.WorkflowKey || principal.Workload.DefinitionVersionID != binding.DefinitionVersionID || principal.Workload.DefinitionVersion != binding.DefinitionVersion || principal.Workload.ReleaseID != binding.ReleaseID || principal.Workload.ReleaseDigest != binding.ReleaseDigest || !principal.HasAllPermissions(binding.ActionKeys) {
+		if !principal.Known || principal.TenantID != string(request.Application.TenantID) || principal.UserID != string(binding.SubjectID) || principal.RoleKey != binding.RoleKey || principal.Workload == nil || principal.Workload.WorkflowKey != binding.WorkflowKey || principal.Workload.DefinitionVersionID != binding.DefinitionVersionID || principal.Workload.DefinitionVersion != binding.DefinitionVersion || principal.Workload.ReleaseID != binding.ReleaseID || principal.Workload.ReleaseDigest != binding.ReleaseDigest || !principal.HasAllPermissions(binding.ActionKeys) {
 			return nil, true, apperror.New(apperror.KindForbidden, "backend.workflow.workload_preflight_denied", nil, map[string]string{"workflow": binding.WorkflowKey, "role": binding.RoleKey})
 		}
 	}
@@ -424,12 +424,12 @@ func (s *WorkflowApplicationService) ReplaceManagedWorkloadBindings(bindings []M
 	return func() { s.workloadReleases.replaceSupplementalBindings(previous) }, nil
 }
 
-func (s *WorkflowApplicationService) restoreWorkspaceWorkloads(ctx context.Context, request identitysdk.ApplyWorkflowWorkloadBindingsRequest, workspaces []string) error {
+func (s *WorkflowApplicationService) restoreTenantWorkloads(ctx context.Context, request identitysdk.ApplyWorkflowWorkloadBindingsRequest, tenants []string) error {
 	var failures []error
-	for _, workspaceID := range workspaces {
-		request.Application.WorkspaceID = identitysdk.WorkspaceID(workspaceID)
-		if _, err := s.workloads.ApplyWorkflowWorkloadBindings(requestcontext.WithWorkspaceID(ctx, workspaceID), request); err != nil {
-			failures = append(failures, fmt.Errorf("restore previous workload release in workspace %q: %w", workspaceID, err))
+	for _, tenantID := range tenants {
+		request.Application.TenantID = identitysdk.TenantID(tenantID)
+		if _, err := s.workloads.ApplyWorkflowWorkloadBindings(requestcontext.WithTenantID(ctx, tenantID), request); err != nil {
+			failures = append(failures, fmt.Errorf("restore previous workload release in tenant %q: %w", tenantID, err))
 		}
 	}
 	return errors.Join(failures...)
@@ -444,16 +444,16 @@ func (s *WorkflowApplicationService) RestoreWorkflowWorkloadBindings(ctx context
 	s.workloadPublicationMu.Lock()
 	defer s.workloadPublicationMu.Unlock()
 	request := s.workloadReleases.requestForRestore()
-	if !request.Application.WorkspaceID.Valid() || !request.Application.ApplicationKey.Valid() {
+	if !request.Application.TenantID.Valid() || !request.Application.ApplicationKey.Valid() {
 		request.Application = s.workloadApplication
 	}
-	workspaces := make([]string, 0, len(s.workloadWorkspaces))
-	for id := range s.workloadWorkspaces {
-		workspaces = append(workspaces, id)
+	tenants := make([]string, 0, len(s.workloadTenants))
+	for id := range s.workloadTenants {
+		tenants = append(tenants, id)
 	}
-	if len(workspaces) == 0 {
-		workspaces = append(workspaces, string(request.Application.WorkspaceID))
+	if len(tenants) == 0 {
+		tenants = append(tenants, string(request.Application.TenantID))
 	}
-	slices.Sort(workspaces)
-	return s.restoreWorkspaceWorkloads(ctx, request, workspaces)
+	slices.Sort(tenants)
+	return s.restoreTenantWorkloads(ctx, request, tenants)
 }

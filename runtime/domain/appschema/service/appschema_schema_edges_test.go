@@ -136,9 +136,9 @@ func TestSnapshotVisibilityFiltersObjectsActionsReportsAndAgentRegistry(t *testi
 		t.Fatal("unknown principal snapshot should preserve public metadata without service principal bindings")
 	}
 	governancePermissions := []string{"runtime.appschema.validate_application_definition"}
-	workspaceGovernor := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}, accessfixture.Bundle{Permissions: governancePermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(governancePermissions, identitysdk.DataScopeAll)})
-	if got := SnapshotForPrincipal(snapshot, workspaceGovernor); len(got.Objects) != 0 || got.SchemaHash != SchemaSnapshotHash(got) {
-		t.Fatal("workspace governance permission must not bypass object visibility")
+	tenantGovernor := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}, accessfixture.Bundle{Permissions: governancePermissions, DataPolicies: accessfixture.DataPoliciesForPermissions(governancePermissions, identitysdk.DataScopeAll)})
+	if got := SnapshotForPrincipal(snapshot, tenantGovernor); len(got.Objects) != 0 || got.SchemaHash != SchemaSnapshotHash(got) {
+		t.Fatal("tenant governance permission must not bypass object visibility")
 	}
 }
 

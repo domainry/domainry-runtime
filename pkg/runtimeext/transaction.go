@@ -88,7 +88,7 @@ func (q RecordQuery) Valid() bool {
 func recordQueryContainsRuntimeOwnedFilter(filters []Filter) bool {
 	for _, filter := range filters {
 		switch strings.ToLower(strings.TrimSpace(filter.Field)) {
-		case "workspace_id", "owner_org_id", "owner_user_id":
+		case "tenant_id", "owner_org_id", "owner_user_id":
 			return true
 		}
 		if recordQueryContainsRuntimeOwnedFilter(filter.Children) {
@@ -156,7 +156,7 @@ func (m RecordMutation) Valid() bool {
 	}
 	for key := range m.Fields {
 		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "workspace_id", "owner_org_id", "owner_user_id", "created_at", "updated_at":
+		case "tenant_id", "owner_org_id", "owner_user_id", "created_at", "updated_at":
 			return false
 		}
 	}
@@ -221,7 +221,7 @@ func (request ConditionalUpdateManyRequest) Valid() bool {
 	}
 	for key := range request.Fields {
 		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "", "workspace_id", "owner_org_id", "owner_user_id", "created_at", "updated_at", "create_by", "update_by", "deleted", "ext_info":
+		case "", "tenant_id", "owner_org_id", "owner_user_id", "created_at", "updated_at", "create_by", "update_by", "deleted", "ext_info":
 			return false
 		}
 	}

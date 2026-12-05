@@ -27,7 +27,7 @@ func TestOperationsLeaseSnapshotReportsOnlyTargetInstance(t *testing.T) {
 		{"idempotency_cleanup", "live", "instance-a", now.Add(time.Minute).UnixMilli(), 1, int64(0), int64(0), 0, "", now.UnixMilli()},
 		{"idempotency_cleanup", "expired", "instance-a:cleanup", now.Add(-time.Minute).UnixMilli(), 2, int64(0), int64(0), 0, "", now.UnixMilli()},
 		{"idempotency_cleanup", "other", "instance-b", now.Add(time.Minute).UnixMilli(), 1, int64(0), int64(0), 0, "", now.UnixMilli()},
-		{"notification_inbox", "workspace-a", "instance-a", now.Add(time.Minute).UnixMilli(), 1, int64(0), int64(0), 0, "", now.UnixMilli()},
+		{"notification_inbox", "tenant-a", "instance-a", now.Add(time.Minute).UnixMilli(), 1, int64(0), int64(0), 0, "", now.UnixMilli()},
 	} {
 		if _, err := store.DB().ExecContext(t.Context(), insert, row...); err != nil {
 			t.Fatal(err)

@@ -28,8 +28,8 @@ func TestRegisteredAbandonedUploadIsExportedAndDeletedFromFrozenPlan(t *testing.
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	workspaceHash := sha256.Sum256([]byte("workspace-a"))
-	directory := filepath.Join(root, "workspace-"+hex.EncodeToString(workspaceHash[:16]))
+	tenantHash := sha256.Sum256([]byte("tenant-a"))
+	directory := filepath.Join(root, "tenant-"+hex.EncodeToString(tenantHash[:16]))
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestRegisteredAbandonedUploadIsExportedAndDeletedFromFrozenPlan(t *testing.
 	if err := os.WriteFile(path, []byte("unattached avatar"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.InsertUploadSubject(t.Context(), uploadapplication.UploadSubjectBinding{WorkspaceID: "workspace-a", FileID: "file-a", Filename: "abandoned.png", ObjectKey: "member_avatar_upload", FieldKey: "file_url", UserID: "alice", SHA256: strings.Repeat("a", 64)}); err != nil {
+	if err := store.InsertUploadSubject(t.Context(), uploadapplication.UploadSubjectBinding{TenantID: "tenant-a", FileID: "file-a", Filename: "abandoned.png", ObjectKey: "member_avatar_upload", FieldKey: "file_url", UserID: "alice", SHA256: strings.Repeat("a", 64)}); err != nil {
 		t.Fatal(err)
 	}
 	binding, err := lifecyclesdkfixture.Open(t.Context(), store, "upload-erasure")
@@ -54,15 +54,15 @@ func TestRegisteredAbandonedUploadIsExportedAndDeletedFromFrozenPlan(t *testing.
 	}
 	service := recordapplication.NewRecordSubjectLifecycleApplicationService(recordpersistence.NewRecordStore(store), nil, files)
 	service.BindSubjectUploads(store.SubjectUploadReferences)
-	preview, err := service.PreviewSubject(t.Context(), "workspace-a", "alice")
+	preview, err := service.PreviewSubject(t.Context(), "tenant-a", "alice")
 	if err != nil || !strings.Contains(string(preview), `"files":1`) {
 		t.Fatalf("preview=%s %v", preview, err)
 	}
-	export, err := service.ExportSubject(t.Context(), "workspace-a", "alice")
+	export, err := service.ExportSubject(t.Context(), "tenant-a", "alice")
 	if err != nil || !strings.Contains(string(export), "abandoned.png") {
 		t.Fatalf("export=%s %v", export, err)
 	}
-	plan, err := service.PrepareSubjectErasure(t.Context(), "erase-upload", "workspace-a", "alice")
+	plan, err := service.PrepareSubjectErasure(t.Context(), "erase-upload", "tenant-a", "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestRegisteredAbandonedUploadIsExportedAndDeletedFromFrozenPlan(t *testing.
 		t.Fatalf("invalid frozen plan=%s", plan)
 	}
 	for i := 0; i < 2; i++ {
-		if _, err := service.ErasePreparedSubject(t.Context(), "erase-upload", "workspace-a", "alice", plan, nil); err != nil {
+		if _, err := service.ErasePreparedSubject(t.Context(), "erase-upload", "tenant-a", "alice", plan, nil); err != nil {
 			t.Fatalf("erase attempt %d: %v", i, err)
 		}
 	}

@@ -42,7 +42,7 @@ func (s PublicationStore) RuntimeTraceDetail(ctx context.Context, request monito
 	if request.ContentReference != monitoringmodel.RuntimePublicationContentReference(request.OwnerExecutionID) {
 		return monitoringcontract.TraceDetail{}, runtimeTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
-	record, err := s.runtimePublicationTraceRecord(ctx, principal.WorkspaceID, request.OwnerExecutionID)
+	record, err := s.runtimePublicationTraceRecord(ctx, principal.TenantID, request.OwnerExecutionID)
 	if err == sql.ErrNoRows {
 		return monitoringcontract.TraceDetail{}, runtimeTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
@@ -91,8 +91,8 @@ func (s PublicationStore) RuntimeTraceDetail(ctx context.Context, request monito
 	}, nil
 }
 
-func (s PublicationStore) runtimePublicationTraceRecord(ctx context.Context, workspaceID, executionID string) (runtimePublicationTraceRecord, error) {
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer, "_publication_outbox", workspaceID).
+func (s PublicationStore) runtimePublicationTraceRecord(ctx context.Context, tenantID, executionID string) (runtimePublicationTraceRecord, error) {
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).
 		Columns("connector_key", "status", "response_ref", "attempt_count", "next_attempt_at", "last_attempt_at", "fencing_token", "created_at", "updated_at").
 		Where(query.And(query.Equal("publication_type", "integration.connector"), query.Equal("trace_execution_id", executionID))).
 		Limit(1).
@@ -126,7 +126,7 @@ func runtimeTraceDetailSection(key, label string, value any) (monitoringcontract
 	return monitoringcontract.TraceDetailSection{
 		Key: key, Label: label, MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload,
 		PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: originalBytes, Truncated: truncated,
-		RedactionLabels: []string{"workspace_identity", "subject_identity", "message_identity", "destination_identity", "request_payload", "downstream_receipt", "error_detail", "idempotency_identity", "audit_actor", "lease"},
+		RedactionLabels: []string{"tenant_identity", "subject_identity", "message_identity", "destination_identity", "request_payload", "downstream_receipt", "error_detail", "idempotency_identity", "audit_actor", "lease"},
 	}, nil
 }
 

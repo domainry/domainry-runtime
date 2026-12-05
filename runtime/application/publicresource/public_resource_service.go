@@ -117,7 +117,7 @@ func (service *Service) OpenFile(ctx context.Context, resourceKey, accessKey, fi
 	}
 	relation := objectField(definition.object, fileField)
 	target := service.objects[strings.TrimSpace(relation.Validation.Target)]
-	fileRecord, found, err := service.records.GetRecord(ctx, projection.WorkspaceID, target, fileRecordID)
+	fileRecord, found, err := service.records.GetRecord(ctx, projection.TenantID, target, fileRecordID)
 	if err != nil {
 		return publicresourcemodel.File{}, fmt.Errorf("read public resource file metadata: %w", err)
 	}
@@ -132,11 +132,11 @@ func (service *Service) OpenFile(ctx context.Context, resourceKey, accessKey, fi
 	if fileID == "" || filename == "" || mediaType == "" || contentSHA256 == "" || byteSize < 1 || byteSize > maxPublicResourceFileBytes || service.files == nil || service.scans == nil {
 		return publicresourcemodel.File{}, ErrNotFound
 	}
-	evidence, err := service.scans.Status(ctx, projection.WorkspaceID, fileID)
+	evidence, err := service.scans.Status(ctx, projection.TenantID, fileID)
 	if err != nil || evidence.Status != lifecyclecontract.FileScanClean || evidence.Size != byteSize || !strings.EqualFold(evidence.SHA256, contentSHA256) || !strings.EqualFold(evidence.ContentType, mediaType) {
 		return publicresourcemodel.File{}, ErrNotFound
 	}
-	verified, err := service.files.OpenVerified(ctx, projection.WorkspaceID, runtimeext.VerifiedFileRequest{
+	verified, err := service.files.OpenVerified(ctx, projection.TenantID, runtimeext.VerifiedFileRequest{
 		FileVerificationRequest: runtimeext.FileVerificationRequest{FileID: fileID, ContentSHA256: contentSHA256, ScanReceipt: evidence.Receipt},
 		Binding:                 runtimeext.FileRecordBinding{ObjectKey: target.Key, RecordID: fileRecordID, FileIDField: binding.FileIDField},
 	})

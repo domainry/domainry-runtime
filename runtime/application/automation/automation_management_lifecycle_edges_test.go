@@ -63,18 +63,18 @@ func TestAutomationManagementAuthorizationContextAndDependencyFailures(t *testin
 		t.Fatalf("simulate denied err=%v", err)
 	}
 	unknown := principalmodel.Principal{}
-	if _, err := service.Rules(t.Context(), unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.Rules(t.Context(), unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("rules unknown err=%v", err)
 	}
-	if _, err := service.Rule(t.Context(), "rule", unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.Rule(t.Context(), "rule", unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("rule unknown err=%v", err)
 	}
-	if _, err := service.SimulateRule(t.Context(), automationmodel.AutomationRuleSchema{}, automationcontract.AutomationSimulationRequest{}, unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.SimulateRule(t.Context(), automationmodel.AutomationRuleSchema{}, automationcontract.AutomationSimulationRequest{}, unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("simulate unknown err=%v", err)
 	}
-	knownWithoutWorkspace := principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}
-	if err := automationAuthorizeCommand(knownWithoutWorkspace); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("known missing workspace err=%v", err)
+	knownWithoutTenant := principalmodel.Principal{Principal: identitysdk.Principal{Known: true}}
+	if err := automationAuthorizeCommand(knownWithoutTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("known missing tenant err=%v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -137,11 +137,11 @@ func TestAutomationManagementValidationAndSimulationFailureOutcomes(t *testing.T
 	if !errors.Is(err, errAutomationFacadeProbe) || result.TestedNodeID != "custom" || result.NodePassed || result.WouldSave {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
-	if automationWorkspaceID(principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: " workspace "}}) != "workspace" {
-		t.Fatal("workspace not trimmed")
+	if automationTenantID(principalmodel.Principal{Principal: identitysdk.Principal{TenantID: " tenant "}}) != "tenant" {
+		t.Fatal("tenant not trimmed")
 	}
-	validUnknown := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace-1"}}
-	if apperror.CodeOf(automationAuthorizeQuery(validUnknown)) != "backend.workspace_scope_required" || apperror.CodeOf(automationAuthorizeCommand(validUnknown)) != "backend.workspace_scope_required" {
+	validUnknown := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-1"}}
+	if apperror.CodeOf(automationAuthorizeQuery(validUnknown)) != "backend.tenant_scope_required" || apperror.CodeOf(automationAuthorizeCommand(validUnknown)) != "backend.tenant_scope_required" {
 		t.Fatal("unknown principal accepted")
 	}
 }

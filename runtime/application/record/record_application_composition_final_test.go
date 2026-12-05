@@ -80,7 +80,7 @@ func TestRecordApplicationCompositionForwardsEveryOwnedClosure(t *testing.T) {
 			Predicate: &accessfixture.PredicateFixture{Operator: "eq", FieldKey: "owner_id", ValueSource: "actor_claim", ClaimKey: "user_id"},
 		}},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "admin"}}, principalBundle)
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, principalBundle)
 	record := recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"name": "Acme", "owner_id": "admin"}}
 
 	_ = service.create.dependencies.ValidatePipeline(ctx, object, record.RecordID, record.Data, principal)

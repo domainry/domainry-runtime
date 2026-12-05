@@ -34,7 +34,7 @@ func AssembleHTTPServer(ctx context.Context, records *composition.RuntimeService
 		Config: config.Config{
 			UploadDir: uploadDir, CORSAllowedOrigins: append([]string(nil), corsAllowedOrigins...),
 			RuntimeAllowDevIdentityHeaders: allowDevAuthHeaders,
-			IdentityWorkspaceID:            principalmodel.InstallationWorkspaceID, IdentityAudience: "domainry-runtime",
+			IdentityTenantID:               principalmodel.InstallationTenantID, IdentityAudience: "domainry-runtime",
 		},
 	})
 }

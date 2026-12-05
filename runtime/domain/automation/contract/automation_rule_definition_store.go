@@ -6,7 +6,7 @@ import (
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
 )
 
-// AutomationRuleDefinitionStore owns workspace rule drafts, publications and
+// AutomationRuleDefinitionStore owns tenant rule drafts, publications and
 // enabled overrides. Implementations must compare ExpectedRevision atomically.
 type AutomationRuleDefinitionStore interface {
 	Get(context.Context, string, string) (automationmodel.AutomationRuleDefinition, bool, error)

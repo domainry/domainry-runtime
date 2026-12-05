@@ -28,22 +28,22 @@ func (s OperationsStore) CreateOperationsBreakGlass(ctx context.Context, grant o
 		return false, err
 	}
 	txContext := sharedoperation.WithExecutor(ctx, tx)
-	active, err := ledger.CountActiveBreakGlass(txContext, grant.WorkspaceID, string(operationsmodel.OperationsBreakGlassActive), grant.CreatedAt.UTC().Format(time.RFC3339Nano))
+	active, err := ledger.CountActiveBreakGlass(txContext, grant.TenantID, string(operationsmodel.OperationsBreakGlassActive), grant.CreatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil || active > 0 {
 		return false, err
 	}
 	approvers, _ := json.Marshal(grant.ApproverIDs)
-	if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, grant.WorkspaceID, sharedoperation.BreakGlassTableName,
+	if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, grant.TenantID, sharedoperation.BreakGlassTableName,
 		[]string{"break_glass_grant_id", "actor_id"}, []any{grant.BreakGlassGrantID, grant.ActorID}); err != nil {
 		return false, err
 	}
 	for _, actor := range grant.ApproverIDs {
-		if err := s.store.GuardSubjectRecordsWrite(ctx, tx, grant.WorkspaceID, "", nil, actor); err != nil {
+		if err := s.store.GuardSubjectRecordsWrite(ctx, tx, grant.TenantID, "", nil, actor); err != nil {
 			return false, err
 		}
 	}
 	inserted, err := ledger.InsertBreakGlass(txContext, sharedoperation.BreakGlassGrant{
-		ID: grant.ID, BreakGlassGrantID: grant.BreakGlassGrantID, WorkspaceID: grant.WorkspaceID, State: string(grant.State), ActorID: grant.ActorID, ApproverIDsJSON: approvers,
+		ID: grant.ID, BreakGlassGrantID: grant.BreakGlassGrantID, TenantID: grant.TenantID, State: string(grant.State), ActorID: grant.ActorID, ApproverIDsJSON: approvers,
 		Reason: grant.Reason, IncidentRef: grant.IncidentRef, AlertTarget: grant.AlertTarget, AuditEventID: grant.AuditEventID,
 		ExpiresAt: grant.ExpiresAt.UTC().Format(time.RFC3339Nano), Revision: grant.Revision,
 		CreatedAt: grant.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: grant.UpdatedAt.UTC().Format(time.RFC3339Nano),
@@ -73,7 +73,7 @@ func (s OperationsStore) GetOperationsBreakGlass(ctx context.Context, id string)
 	return grant, err == nil, err
 }
 
-func (s OperationsStore) ListOperationsBreakGlass(ctx context.Context, workspaceID string, limit int) ([]operationsmodel.OperationsBreakGlassGrant, error) {
+func (s OperationsStore) ListOperationsBreakGlass(ctx context.Context, tenantID string, limit int) ([]operationsmodel.OperationsBreakGlassGrant, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -81,7 +81,7 @@ func (s OperationsStore) ListOperationsBreakGlass(ctx context.Context, workspace
 	if err != nil {
 		return nil, err
 	}
-	records, err := ledger.ListBreakGlass(ctx, workspaceID, limit)
+	records, err := ledger.ListBreakGlass(ctx, tenantID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func (s OperationsStore) RevokeOperationsBreakGlass(ctx context.Context, grant o
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, grant.WorkspaceID, sharedoperation.BreakGlassTableName,
+	if err := s.store.GuardSubjectEvidenceWrite(ctx, tx, grant.TenantID, sharedoperation.BreakGlassTableName,
 		[]string{"break_glass_grant_id", "revoked_by"}, []any{grant.BreakGlassGrantID, grant.RevokedBy}); err != nil {
 		return false, err
 	}
@@ -115,7 +115,7 @@ func (s OperationsStore) RevokeOperationsBreakGlass(ctx context.Context, grant o
 		return false, err
 	}
 	record := sharedoperation.BreakGlassGrant{
-		ID: grant.ID, BreakGlassGrantID: grant.BreakGlassGrantID, WorkspaceID: grant.WorkspaceID, State: string(grant.State), ActorID: grant.ActorID,
+		ID: grant.ID, BreakGlassGrantID: grant.BreakGlassGrantID, TenantID: grant.TenantID, State: string(grant.State), ActorID: grant.ActorID,
 		ApproverIDsJSON: json.RawMessage(`[]`), Reason: grant.Reason, IncidentRef: grant.IncidentRef, AlertTarget: grant.AlertTarget,
 		AuditEventID: grant.AuditEventID, ExpiresAt: grant.ExpiresAt.UTC().Format(time.RFC3339Nano), Revision: grant.Revision,
 		CreatedAt: grant.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: grant.UpdatedAt.UTC().Format(time.RFC3339Nano),
@@ -135,7 +135,7 @@ func (s OperationsStore) RevokeOperationsBreakGlass(ctx context.Context, grant o
 
 func operationsBreakGlassFromRecord(record sharedoperation.BreakGlassGrant) (operationsmodel.OperationsBreakGlassGrant, error) {
 	grant := operationsmodel.OperationsBreakGlassGrant{
-		ID: record.ID, BreakGlassGrantID: record.BreakGlassGrantID, WorkspaceID: record.WorkspaceID, State: operationsmodel.OperationsBreakGlassState(record.State), ActorID: record.ActorID,
+		ID: record.ID, BreakGlassGrantID: record.BreakGlassGrantID, TenantID: record.TenantID, State: operationsmodel.OperationsBreakGlassState(record.State), ActorID: record.ActorID,
 		Reason: record.Reason, IncidentRef: record.IncidentRef, AlertTarget: record.AlertTarget, AuditEventID: record.AuditEventID,
 		Revision: record.Revision, RevokedBy: record.RevokedBy, RevocationNote: record.RevocationNote,
 	}

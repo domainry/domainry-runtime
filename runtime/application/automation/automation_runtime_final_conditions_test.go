@@ -113,7 +113,7 @@ func TestAutomationOutboxCoversTerminalCommitMatrix(t *testing.T) {
 	rule := automationmodel.AutomationRuleSchema{Key: "after", ObjectKey: "order", Enabled: true, Trigger: automationmodel.AutomationTriggerSchema{Phase: "after"}}
 	registry := &automationFacadeRegistry{rules: map[string]automationmodel.AutomationRuleSchema{"after": rule}}
 	message := func() publicationmodel.Message {
-		return publicationmodel.Message{WorkspaceID: "workspace-1", Payload: automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{
+		return publicationmodel.Message{TenantID: "tenant-1", Payload: automationbusiness.LifecycleEventPayload(automationmodel.AutomationLifecycleEvent{
 			RuleKey: "after", Rule: rule, RecordVersion: "v1", Record: recordmodel.Record{RecordID: "order-1"}, ActorUserID: "operator", ActorRoleKey: "admin",
 		})}
 	}

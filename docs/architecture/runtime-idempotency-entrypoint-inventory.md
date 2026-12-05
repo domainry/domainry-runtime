@@ -13,7 +13,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `automation` | `POST /automation/rules/{ruleKey}/publish` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/automation/automation_routes.go` |
 | `automation` | `POST /automation/rules/{ruleKey}/simulate` | `not_applicable` | none | `runtime/transport/http/automation/automation_routes.go` |
 | `automation` | `POST /automation/rules/{ruleKey}/state` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/automation/automation_routes.go` |
-| `automation` | `PUT /automation/rules/{ruleKey}/draft` | `natural_key` | workspace plus stable path resource | `runtime/transport/http/automation/automation_routes.go` |
+| `automation` | `PUT /automation/rules/{ruleKey}/draft` | `natural_key` | tenant plus stable path resource | `runtime/transport/http/automation/automation_routes.go` |
 | `dispatch` | `POST /dispatch/executions` | `system_key_required` | upstream operation and resolved target identity | `runtime/transport/http/dispatch/dispatch_routes.go` |
 | `lifecycle` | `POST /operations/lifecycle/cleanup/jobs/{jobID}/run` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/lifecycle/lifecycle_routes.go` |
 | `operations` | `POST /operations/break-glass-grants` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
@@ -29,7 +29,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `operations` | `POST /operations/idempotency/receipts/{owner}/{receiptID}/reset` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/idempotency/receipts/{owner}/{receiptID}/retry` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/leases/{owner}/{resourceID}/force-release` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
-| `operations` | `PUT /operations/controls/{controlKind}/{owner}` | `natural_key` | workspace plus stable path resource | `runtime/transport/http/operations/operations_routes.go` |
+| `operations` | `PUT /operations/controls/{controlKind}/{owner}` | `natural_key` | tenant plus stable path resource | `runtime/transport/http/operations/operations_routes.go` |
 | `records` | `DELETE /records/{objectKey}/items/{recordID}` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
 | `records` | `PATCH /records/{objectKey}/items/{recordID}` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
 | `records` | `POST /records/action-assurance/challenges` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
@@ -44,6 +44,9 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `records` | `POST /records/{objectKey}/items/{recordID}/actions/{actionKey}` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
 | `records` | `POST /records/{objectKey}/items/{recordID}/profile/deactivate` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
 | `records` | `POST /records/{objectKey}/items/{recordID}/profile/reactivate` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
+| `tenantprovision` | `POST /tenants` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/tenantprovision/tenantprovision_routes.go` |
+| `tenantprovision` | `POST /tenants/{tenantCode}/reactivate` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/tenantprovision/tenantprovision_routes.go` |
+| `tenantprovision` | `POST /tenants/{tenantCode}/suspend` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/tenantprovision/tenantprovision_routes.go` |
 | `uploads` | `POST /uploads` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/uploads/uploads_routes.go` |
 | `workflows` | `POST /workflow/definitions/{workflowKey}/run` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/processes/{processID}/retry` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
@@ -56,9 +59,6 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `workflows` | `POST /workflow/tasks/{taskID}/approve` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/tasks/{taskID}/reject` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/tasks/{taskID}/return` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
-| `workspaceprovision` | `POST /workspaces` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workspaceprovision/workspaceprovision_routes.go` |
-| `workspaceprovision` | `POST /workspaces/{workspaceCode}/reactivate` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workspaceprovision/workspaceprovision_routes.go` |
-| `workspaceprovision` | `POST /workspaces/{workspaceCode}/suspend` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workspaceprovision/workspaceprovision_routes.go` |
 
 ## Application mutation commands (134)
 
@@ -80,10 +80,10 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `automation` | `Run` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/automation/automation_before_application_service.go` |
 | `automation` | `RunBefore` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/automation/automation_application_service.go` |
 | `automation` | `RunWebhookAutomation` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/automation/automation_application_service.go` |
-| `automation` | `SaveAutomationRuleDraft` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/automation/automation_application_service.go` |
-| `automation` | `SaveDraft` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/automation/automation_rule_definition_application_service.go` |
-| `automation` | `SetAutomationRuleEnabled` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/automation/automation_application_service.go` |
-| `automation` | `SetEnabled` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/automation/automation_rule_definition_application_service.go` |
+| `automation` | `SaveAutomationRuleDraft` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/automation/automation_application_service.go` |
+| `automation` | `SaveDraft` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/automation/automation_rule_definition_application_service.go` |
+| `automation` | `SetAutomationRuleEnabled` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/automation/automation_application_service.go` |
+| `automation` | `SetEnabled` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/automation/automation_rule_definition_application_service.go` |
 | `businessevent` | `Publish` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/businessevent/business_event_application_service.go` |
 | `deployment` | `ProcessIdempotencyCleanup` | `system_key_required` | claimed work or deterministic operation identity | `runtime/application/deployment/deployment_runtime_status_application_service.go` |
 | `deployment` | `ResetIdempotencyReceipt` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/deployment/deployment_runtime_status_application_service.go` |
@@ -92,34 +92,34 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `dispatch` | `Execute` | `system_key_required` | upstream operation and resolved target identity | `runtime/application/dispatch/target_execution_application_service.go` |
 | `notificationfacade` | `ApprovePublication` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/notificationfacade/notification_application_service.go` |
 | `notificationfacade` | `CancelPublication` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/notificationfacade/notification_application_service.go` |
-| `notificationfacade` | `DeleteInboxSavedView` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
-| `notificationfacade` | `DeleteMyInboxDelegation` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
-| `notificationfacade` | `Disable` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
+| `notificationfacade` | `DeleteInboxSavedView` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `DeleteMyInboxDelegation` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `Disable` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
 | `notificationfacade` | `PublishInboxIntent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/notificationfacade/notification_application_service.go` |
 | `notificationfacade` | `RejectPublication` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/notificationfacade/notification_application_service.go` |
 | `notificationfacade` | `ResolveInboxAction` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/notificationfacade/notification_inbox_application.go` |
 | `notificationfacade` | `RestoreVersionDraft` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/notificationfacade/notification_application_service.go` |
-| `notificationfacade` | `SaveDeliveryPolicy` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
-| `notificationfacade` | `SaveDraft` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
-| `notificationfacade` | `SaveInboxSavedView` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
-| `notificationfacade` | `SaveMyInboxDelegation` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
-| `notificationfacade` | `SaveMyNotificationPreference` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
-| `notificationfacade` | `SaveRecipientPreference` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
-| `notificationfacade` | `SetInboxArchived` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
-| `notificationfacade` | `SetInboxRead` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `SaveDeliveryPolicy` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
+| `notificationfacade` | `SaveDraft` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
+| `notificationfacade` | `SaveInboxSavedView` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `SaveMyInboxDelegation` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `SaveMyNotificationPreference` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `SaveRecipientPreference` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_application_service.go` |
+| `notificationfacade` | `SetInboxArchived` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
+| `notificationfacade` | `SetInboxRead` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/notificationfacade/notification_inbox_application.go` |
 | `operations` | `ApplyBulkDeadLetters` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_bulk_application_service.go` |
-| `operations` | `DisableBreakGlass` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/operations/operations_break_glass_application_service.go` |
-| `operations` | `EnableBreakGlass` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/operations/operations_break_glass_application_service.go` |
+| `operations` | `DisableBreakGlass` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/operations/operations_break_glass_application_service.go` |
+| `operations` | `EnableBreakGlass` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/operations/operations_break_glass_application_service.go` |
 | `operations` | `Execute` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/database_retirement_application_service.go` |
 | `operations` | `ExecuteOwnerOperation` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_owner_execution_application_service.go` |
 | `operations` | `ForceRelease` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_lease_application_service.go` |
 | `operations` | `ResetLegacyReceipt` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_application_service.go` |
 | `operations` | `RetryLegacyReceipt` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_application_service.go` |
-| `operations` | `Set` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/operations/operations_control_application_service.go` |
+| `operations` | `Set` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/operations/operations_control_application_service.go` |
 | `pipeline` | `ApplyItemDefaults` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/pipeline/pipeline_application_service.go` |
 | `pipeline` | `Execute` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/pipeline/pipeline_transition_application_service.go` |
 | `principal` | `ResolveBusinessPrincipal` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/principal/business_principal_application_service.go` |
-| `publicationhandoff` | `UpdatePublicationStatus` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/publicationhandoff/publication_handoff_application_service.go` |
+| `publicationhandoff` | `UpdatePublicationStatus` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/publicationhandoff/publication_handoff_application_service.go` |
 | `record` | `Apply` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_application_service.go` |
 | `record` | `ApplyIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_application_service.go` |
 | `record` | `ApplyImport` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
@@ -134,11 +134,11 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `record` | `CreateRecord` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
 | `record` | `CreateRecordIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
 | `record` | `CreateRecordIdempotentResult` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
-| `record` | `Delete` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_delete_application_service.go` |
-| `record` | `DeleteExpected` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_delete_application_service.go` |
+| `record` | `Delete` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_delete_application_service.go` |
+| `record` | `DeleteExpected` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_delete_application_service.go` |
 | `record` | `DeleteExpectedIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_delete_application_service.go` |
-| `record` | `DeleteRecord` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
-| `record` | `DeleteRecordExpected` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
+| `record` | `DeleteRecord` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
+| `record` | `DeleteRecordExpected` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
 | `record` | `DeleteRecordExpectedIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
 | `record` | `DispatchExportIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_data_exchange_application_service.go` |
 | `record` | `DispatchExportIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
@@ -152,21 +152,21 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `record` | `ResolveSubject` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_subject_lifecycle_application_service.go` |
 | `record` | `Restore` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_restore_application_service.go` |
 | `record` | `RestoreRecord` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
-| `record` | `Update` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_update_application_service.go` |
+| `record` | `Update` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_update_application_service.go` |
 | `record` | `UpdateIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_update_application_service.go` |
-| `record` | `UpdateLocalized` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_update_application_service.go` |
+| `record` | `UpdateLocalized` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_update_application_service.go` |
 | `record` | `UpdateLocalizedIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_update_application_service.go` |
-| `record` | `UpdateLocalizedRecord` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
+| `record` | `UpdateLocalizedRecord` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
 | `record` | `UpdateLocalizedRecordIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
-| `record` | `UpdateRecord` | `optimistic_only` | workspace plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
+| `record` | `UpdateRecord` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/record/record_import_facade.go` |
 | `record` | `UpdateRecordIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |
 | `recordmutation` | `Dispatch` | `system_key_required` | claimed work or deterministic operation identity | `runtime/application/recordmutation/record_mutation_application_service.go` |
 | `recordtimer` | `CancelRecordTimers` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/recordtimer/record_timer_core.go` |
-| `recordtimer` | `ProcessDueForAllWorkspaces` | `system_key_required` | claimed work or deterministic operation identity | `runtime/application/recordtimer/record_timer_processing.go` |
+| `recordtimer` | `ProcessDueForAllTenants` | `system_key_required` | claimed work or deterministic operation identity | `runtime/application/recordtimer/record_timer_processing.go` |
 | `recordtimer` | `ProcessDueRecordTimers` | `system_key_required` | claimed work or deterministic operation identity | `runtime/application/recordtimer/record_timer_processing.go` |
 | `recordtimer` | `ResolveFailure` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/recordtimer/record_timer_recovery.go` |
 | `recordtimer` | `RetryFailure` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/recordtimer/record_timer_recovery.go` |
-| `report` | `PrepareResolvedExport` | `caller_key_required` | Report prepare caller key scoped by workspace, requester, report object, and audit | `runtime/application/report/export/application/report_export_data_exchange_application.go` |
+| `report` | `PrepareResolvedExport` | `caller_key_required` | Report prepare caller key scoped by tenant, requester, report object, and audit | `runtime/application/report/export/application/report_export_data_exchange_application.go` |
 | `upload` | `RecordTicketDownload` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/upload/upload_access_application_service.go` |
 | `upload` | `RecordUploaded` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/upload/upload_access_application_service.go` |
 | `workflow` | `CancelWorkflowProcess` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/workflow/workflow_process_application_service.go` |
@@ -205,14 +205,14 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 |---|---|---|---|---|
 | `workflow` | `StartWorkflowWorker` | `system_key_required` | workflow execution/process/node attempt identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 | `scheduler` | `SchedulerBinding.Start` | `system_key_required` | Scheduler-owned definition/window/run identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
-| `recordtimer` | `startRecordTimerWorker -> RecordTimers.ProcessDueForAllWorkspaces` | `system_key_required` | Record Timer identity plus fencing token | `runtime/bootstrap/runtime/worker_lifecycle.go` |
-| `integration` | `StartIntegrationEventWorker -> LocalWorkers.ProcessDueEvents` | `system_key_required` | Integration-owned workspace/provider/external event identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
+| `recordtimer` | `startRecordTimerWorker -> RecordTimers.ProcessDueForAllTenants` | `system_key_required` | Record Timer identity plus fencing token | `runtime/bootstrap/runtime/worker_lifecycle.go` |
+| `integration` | `StartIntegrationEventWorker -> LocalWorkers.ProcessDueEvents` | `system_key_required` | Integration-owned tenant/provider/external event identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 | `runtime` | `StartPublicationHandoffWorker` | `system_key_required` | Runtime publication message and deduplication identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 | `notification` | `StartNotificationPublicationWorker` | `system_key_required` | publication request identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
-| `notification` | `startNotificationInboxWorker` | `system_key_required` | workspace plus source and source_event_id materialization identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
+| `notification` | `startNotificationInboxWorker` | `system_key_required` | tenant plus source and source_event_id materialization identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 | `integration` | `startConnectorProviderBackgroundWorker -> LocalWorkers.ProcessDueProviderTasks` | `system_key_required` | Integration-owned Provider task and fencing identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 | `integration` | `startIntegrationInvocationReconciliationWorker -> LocalWorkers.ProcessDueReconciliations` | `system_key_required` | Integration-owned invocation and reconciliation attempt identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
-| `integration` | `startIntegrationCredentialExpiryWorker -> LocalWorkers.ProcessDueCredentialExpirations` | `natural_key` | Integration-owned workspace and secret identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
+| `integration` | `startIntegrationCredentialExpiryWorker -> LocalWorkers.ProcessDueCredentialExpirations` | `natural_key` | Integration-owned tenant and secret identity | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 | `metadata` | `startMetadataSnapshotWatcher` | `natural_key` | latest durable metadata revision | `runtime/bootstrap/runtime/worker_lifecycle.go` |
 
 ## External side effects (3)

@@ -17,7 +17,7 @@ import (
 // proves read access to the exact business record and field; this service then
 // proves upload ownership, clean scan state, and byte identity.
 type AgentTaskAttachmentFileRequest struct {
-	WorkspaceID string
+	TenantID    string
 	OwnerUserID string
 	ObjectKey   string
 	RecordID    string
@@ -46,7 +46,7 @@ func NewAgentTaskAttachmentFileService(subjects *UploadSubjectRegistry, scans *F
 }
 
 func (s *AgentTaskAttachmentFileService) Open(ctx context.Context, request AgentTaskAttachmentFileRequest) (AgentTaskAttachmentFile, error) {
-	request.WorkspaceID = strings.TrimSpace(request.WorkspaceID)
+	request.TenantID = strings.TrimSpace(request.TenantID)
 	request.OwnerUserID = strings.TrimSpace(request.OwnerUserID)
 	request.ObjectKey = strings.TrimSpace(request.ObjectKey)
 	request.RecordID = strings.TrimSpace(request.RecordID)
@@ -56,7 +56,7 @@ func (s *AgentTaskAttachmentFileService) Open(ctx context.Context, request Agent
 	if s == nil || s.subjects == nil || s.scans == nil || s.files == nil {
 		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindUnavailable, "agent.task.attachment_source_unavailable", nil, nil)
 	}
-	requiredIdentity := []string{request.WorkspaceID, request.OwnerUserID, request.ObjectKey, request.RecordID, request.FieldKey, request.FileID, request.Filename}
+	requiredIdentity := []string{request.TenantID, request.OwnerUserID, request.ObjectKey, request.RecordID, request.FieldKey, request.FileID, request.Filename}
 	for _, value := range requiredIdentity {
 		if value == "" {
 			return AgentTaskAttachmentFile{}, apperror.New(apperror.KindBadRequest, "agent.task.attachment_source_invalid", nil, nil)
@@ -65,10 +65,10 @@ func (s *AgentTaskAttachmentFileService) Open(ctx context.Context, request Agent
 	if filepath.Base(request.Filename) != request.Filename || request.MaxBytes < 1 {
 		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindBadRequest, "agent.task.attachment_source_invalid", nil, nil)
 	}
-	if err := s.subjects.Authorize(ctx, request.WorkspaceID, request.OwnerUserID, request.FileID); err != nil {
+	if err := s.subjects.Authorize(ctx, request.TenantID, request.OwnerUserID, request.FileID); err != nil {
 		return AgentTaskAttachmentFile{}, err
 	}
-	evidence, err := s.scans.Status(ctx, request.WorkspaceID, request.FileID)
+	evidence, err := s.scans.Status(ctx, request.TenantID, request.FileID)
 	if err != nil {
 		return AgentTaskAttachmentFile{}, err
 	}
@@ -78,7 +78,7 @@ func (s *AgentTaskAttachmentFileService) Open(ctx context.Context, request Agent
 	if strings.TrimSpace(evidence.ObjectKey) != request.ObjectKey || strings.TrimSpace(evidence.FieldKey) != request.FieldKey || evidence.Size < 1 || evidence.Size > request.MaxBytes {
 		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindForbidden, "agent.task.attachment_source_mismatch", nil, nil)
 	}
-	verified, err := s.files.OpenVerified(ctx, request.WorkspaceID, runtimeext.VerifiedFileRequest{
+	verified, err := s.files.OpenVerified(ctx, request.TenantID, runtimeext.VerifiedFileRequest{
 		FileVerificationRequest: runtimeext.FileVerificationRequest{
 			FileID: request.FileID, ContentSHA256: evidence.SHA256, ScanReceipt: evidence.Receipt,
 		},

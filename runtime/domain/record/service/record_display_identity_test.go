@@ -16,10 +16,10 @@ func TestUniquenessValidatorAllowsRepeatedDisplayValues(t *testing.T) {
 			object := definitionmodel.ObjectSchema{Key: "class_session", Fields: []definitionmodel.FieldSchema{{Key: field, Type: "text"}}}
 			data := map[string]any{field: "Strength basics"}
 			for _, currentID := range []string{"", "session-next-week"} {
-				if err := validator.ValidateUnique(t.Context(), "workspace", object.Key, object, currentID, data); err != nil {
+				if err := validator.ValidateUnique(t.Context(), "tenant", object.Key, object, currentID, data); err != nil {
 					t.Fatalf("display value rejected by explicit constraints: %v", err)
 				}
-				if err := validator.ValidateDuplicateIdentity(t.Context(), "workspace", object, currentID, data); err != nil {
+				if err := validator.ValidateDuplicateIdentity(t.Context(), "tenant", object, currentID, data); err != nil {
 					t.Fatalf("repeated display value rejected for record %q: %v", currentID, err)
 				}
 			}
@@ -32,7 +32,7 @@ func TestUniquenessValidatorRetainsExplicitDisplayUniqueness(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			validator := NewRecordUniquenessValidator(&uniquenessRepositoryProbe{uniqueExists: true})
 			object := definitionmodel.ObjectSchema{Key: "catalog_entry", Fields: []definitionmodel.FieldSchema{{Key: field, Type: "text", Unique: true}}}
-			err := validator.ValidateUnique(t.Context(), "workspace", object.Key, object, "", map[string]any{field: "Unique catalog entry"})
+			err := validator.ValidateUnique(t.Context(), "tenant", object.Key, object, "", map[string]any{field: "Unique catalog entry"})
 			assertRecordAppError(t, err, apperror.KindBadRequest, "backend.unique.field", map[string]string{"field": field})
 		})
 	}

@@ -66,9 +66,9 @@ func TestConfigContractTypedSettersAndCollectionParsers(t *testing.T) {
 				t.Fatalf("csv=%#v", cfg.CORSAllowedOrigins)
 			}
 		}},
-		{Definition{Field: "TelemetryHeaders", Type: TypeKeyMap}, " authorization=token, invalid, tenant = workspace-a ", func(t *testing.T, cfg Config) {
+		{Definition{Field: "TelemetryHeaders", Type: TypeKeyMap}, " authorization=token, invalid, tenant = tenant-a ", func(t *testing.T, cfg Config) {
 			t.Helper()
-			if len(cfg.TelemetryHeaders) != 2 || cfg.TelemetryHeaders["tenant"] != "workspace-a" {
+			if len(cfg.TelemetryHeaders) != 2 || cfg.TelemetryHeaders["tenant"] != "tenant-a" {
 				t.Fatalf("key map=%#v", cfg.TelemetryHeaders)
 			}
 		}},
@@ -102,12 +102,12 @@ func TestConfigContractTypedSettersAndCollectionParsers(t *testing.T) {
 
 func TestConfigContractProvenanceReportAndImplicitVersions(t *testing.T) {
 	cfg, snapshot, err := LoadContract(Source{Name: "runtime-source", Priority: 10, Values: map[string]string{
-		"PORT": "9091", "AUDIT_EXPORT_TOKEN_KEY": "runtime-secret", "TELEMETRY_HEADERS": "tenant=workspace-a",
+		"PORT": "9091", "AUDIT_EXPORT_TOKEN_KEY": "runtime-secret", "TELEMETRY_HEADERS": "tenant=tenant-a",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != "9091" || cfg.AuditExportTokenKey != "runtime-secret" || cfg.TelemetryHeaders["tenant"] != "workspace-a" {
+	if cfg.Port != "9091" || cfg.AuditExportTokenKey != "runtime-secret" || cfg.TelemetryHeaders["tenant"] != "tenant-a" {
 		t.Fatalf("cfg=%+v", cfg)
 	}
 	if snapshot.Entries["AUDIT_EXPORT_TOKEN_KEY"].Version != "unversioned" || !snapshot.Entries["AUDIT_EXPORT_TOKEN_KEY"].Redacted || snapshot.Entries["PORT"].Version != valueVersion("9091") {
@@ -151,13 +151,13 @@ func TestConfigValidationRejectsEachRuntimeBoundary(t *testing.T) {
 		{"JSON body", func(cfg *Config) { cfg.HTTPMaxJSONBodyBytes = 1 }, "HTTP_MAX_JSON_BODY_BYTES"},
 		{"header bytes", func(cfg *Config) { cfg.HTTPMaxHeaderBytes = 1 }, "HTTP_MAX_HEADER_BYTES"},
 		{"global in flight", func(cfg *Config) { cfg.CapacityGlobalInFlight = 0 }, "CAPACITY_GLOBAL_IN_FLIGHT"},
-		{"workspace in flight", func(cfg *Config) { cfg.CapacityWorkspaceInFlight = cfg.CapacityGlobalInFlight + 1 }, "CAPACITY_WORKSPACE_IN_FLIGHT"},
+		{"tenant in flight", func(cfg *Config) { cfg.CapacityTenantInFlight = cfg.CapacityGlobalInFlight + 1 }, "CAPACITY_TENANT_IN_FLIGHT"},
 		{"use case in flight", func(cfg *Config) { cfg.CapacityUseCaseInFlight = cfg.CapacityGlobalInFlight + 1 }, "CAPACITY_USE_CASE_IN_FLIGHT"},
 		{"retry in flight", func(cfg *Config) { cfg.CapacityRetryInFlight = cfg.CapacityGlobalInFlight }, "CAPACITY_RETRY_IN_FLIGHT"},
-		{"rate budgets", func(cfg *Config) { cfg.CapacityWorkspaceRatePerMinute = cfg.CapacityGlobalRatePerMinute + 1 }, "capacity rate budgets"},
-		{"state limits", func(cfg *Config) { cfg.CapacityMaxWorkspaceStates = 0 }, "capacity state"},
+		{"rate budgets", func(cfg *Config) { cfg.CapacityTenantRatePerMinute = cfg.CapacityGlobalRatePerMinute + 1 }, "capacity rate budgets"},
+		{"state limits", func(cfg *Config) { cfg.CapacityMaxTenantStates = 0 }, "capacity state"},
 		{"hysteresis", func(cfg *Config) { cfg.CapacityRecoveryRatio = cfg.CapacityDegradedRatio }, "hysteresis"},
-		{"connector in flight", func(cfg *Config) { cfg.CapacityConnectorWorkspaceInFlight = cfg.CapacityConnectorGlobalInFlight + 1 }, "connector in-flight"},
+		{"connector in flight", func(cfg *Config) { cfg.CapacityConnectorTenantInFlight = cfg.CapacityConnectorGlobalInFlight + 1 }, "connector in-flight"},
 		{"connector rate", func(cfg *Config) {
 			cfg.CapacityConnectorProviderRatePerMinute = cfg.CapacityConnectorGlobalRatePerMinute + 1
 		}, "connector rate"},
@@ -241,8 +241,8 @@ func TestConfigLoadAcceptsSourceOwnedModuleEnvironment(t *testing.T) {
 	t.Setenv("DATABASE_BOOTSTRAP_RESOURCE", "knowledge-database")
 	t.Setenv("DATABASE_BOOTSTRAP_REVISION", "revision-1")
 	t.Setenv("DATABASE_BOOTSTRAP_TIMEOUT", "15m")
-	t.Setenv("IDENTITY_APPLICATION_SERVICE_CREDENTIALS", "workspace-a/verdent-knowledge=source-owned-workspace-secret")
-	t.Setenv("IDENTITY_APPLICATION_PERMISSION_OWNERS", "workspace-a/verdent-knowledge=module:knowledge|project:verdent_knowledge")
+	t.Setenv("IDENTITY_APPLICATION_SERVICE_CREDENTIALS", "tenant-a/verdent-knowledge=source-owned-tenant-secret")
+	t.Setenv("IDENTITY_APPLICATION_PERMISSION_OWNERS", "tenant-a/verdent-knowledge=module:knowledge|project:verdent_knowledge")
 	t.Setenv("IDENTITY_CLIENT_SECRET", "source-owned-client-secret")
 	t.Setenv("IDENTITY_COOKIE_NAME", "verdent_knowledge_refresh")
 	t.Setenv("IDENTITY_COOKIE_SECURE", "true")

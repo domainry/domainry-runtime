@@ -44,7 +44,7 @@ func (s agentTaskActionStub) Invoke(context.Context, actionmodel.ActionSource, a
 func (s agentTaskActionStub) Definitions() []definitionmodel.ActionSchema { return s.definitions }
 
 func TestAgentTaskQueryAdapterRemainingBranches(t *testing.T) {
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{WorkspaceID: "workspace"}}
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}
 	scope := agentapplication.AgentToolFieldScope{VisibleFields: map[string][]string{"customer": {"name"}, "order": {"number"}}}
 	wantErr := errors.New("records failure")
 	if _, err := (agentTaskToolQueryAdapter{}).QueryAgentRecords(t.Context(), "customer", nil, scope, principal); apperror.CodeOf(err) != "agent.tool.query_unavailable" {

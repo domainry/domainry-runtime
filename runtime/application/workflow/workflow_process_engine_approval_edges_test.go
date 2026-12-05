@@ -71,7 +71,7 @@ func workflowEngineEdge(store *workflowProcessStoreEdgeStub, identity identitysd
 }
 
 func workflowEngineProcess(nodes []definitionmodel.WorkflowGraphNode, edges []definitionmodel.WorkflowGraphEdge) workflowmodel.WorkflowProcessInstance {
-	return workflowmodel.WorkflowProcessInstance{ProcessID: "process", WorkspaceID: "workspace", WorkflowKey: "flow", ObjectKey: "order", RecordID: "record", InitiatorID: "initiator", Variables: map[string]any{"employee": "employee", "record_owner": "owner"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: nodes, Edges: edges}}}
+	return workflowmodel.WorkflowProcessInstance{ProcessID: "process", TenantID: "tenant", WorkflowKey: "flow", ObjectKey: "order", RecordID: "record", InitiatorID: "initiator", Variables: map[string]any{"employee": "employee", "record_owner": "owner"}, DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: &definitionmodel.WorkflowGraphSchema{Version: 2, Nodes: nodes, Edges: edges}}}
 }
 
 func TestWorkflowProcessEngineStartAndRunFailureOutcomes(t *testing.T) {
@@ -80,7 +80,7 @@ func TestWorkflowProcessEngineStartAndRunFailureOutcomes(t *testing.T) {
 		return &workflowProcessStoreEdgeStub{workflowExecutionProcessStub: workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{}}}
 	}
 	engine := workflowEngineEdge(base(), nil, nil)
-	if _, err := engine.Start(t.Context(), definitionmodel.WorkflowSchema{}, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := engine.Start(t.Context(), definitionmodel.WorkflowSchema{}, nil, principalmodel.Principal{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("authorization=%v", err)
 	}
 	if _, err := engine.Start(t.Context(), definitionmodel.WorkflowSchema{}, nil, principal); apperror.CodeOf(err) != "backend.workflow.process_graph_required" {
@@ -282,7 +282,7 @@ func TestWorkflowProcessEngineNodeAndActionOutcomes(t *testing.T) {
 		t.Fatalf("exhausted attempts=%d err=%v", attempts, err)
 	}
 	store.listNodesErr = errors.New("nodes")
-	instance := engine.newNodeInstance(t.Context(), process.WorkspaceID, process.ProcessID, action, "running", nil, nil)
+	instance := engine.newNodeInstance(t.Context(), process.TenantID, process.ProcessID, action, "running", nil, nil)
 	if instance.CompletedAt != "" {
 		t.Fatalf("running instance=%+v", instance)
 	}
@@ -590,7 +590,7 @@ func TestWorkflowApprovalFailureRoleCompletionAndPreparationOutcomes(t *testing.
 		t.Fatalf("list tasks=%v", err)
 	}
 	store.listTasksErr = nil
-	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "approved", NodeID: "approval", Status: "approved"}, {TaskID: "open", NodeID: "approval", Status: "open", WorkspaceID: "workspace", ProcessID: "process"}}
+	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "approved", NodeID: "approval", Status: "approved"}, {TaskID: "open", NodeID: "approval", Status: "open", TenantID: "tenant", ProcessID: "process"}}
 	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "approved" || !complete {
 		t.Fatalf("any outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
@@ -614,28 +614,28 @@ func TestWorkflowApprovalFailureRoleCompletionAndPreparationOutcomes(t *testing.
 	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "" || complete {
 		t.Fatalf("sequential open outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
-	engine.cancelUnfinishedApprovalTasks(t.Context(), []workflowmodel.WorkflowTask{{TaskID: "pending", Status: "pending", WorkspaceID: "workspace", ProcessID: "process"}, {TaskID: "done", Status: "done"}}, "", principal.UserID)
+	engine.cancelUnfinishedApprovalTasks(t.Context(), []workflowmodel.WorkflowTask{{TaskID: "pending", Status: "pending", TenantID: "tenant", ProcessID: "process"}, {TaskID: "done", Status: "done"}}, "", principal.UserID)
 
 	store.listNodesErr = errors.New("nodes")
-	if err := engine.completeApprovalNode(t.Context(), "workspace", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
+	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("list nodes=%v", err)
 	}
 	store.listNodesErr = nil
 	store.nodes["process"] = []workflowmodel.WorkflowNodeInstance{{NodeID: "other", Status: "waiting"}}
-	if err := engine.completeApprovalNode(t.Context(), "workspace", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
+	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
 		t.Fatalf("missing node=%v", err)
 	}
 	store.nodes["process"] = []workflowmodel.WorkflowNodeInstance{{NodeID: "approval", Status: "completed"}}
-	if err := engine.completeApprovalNode(t.Context(), "workspace", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
+	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
 		t.Fatalf("completed node=%v", err)
 	}
 	store.nodes["process"] = append(store.nodes["process"], workflowmodel.WorkflowNodeInstance{NodeID: "approval", Status: "waiting"})
 	store.updateNodeErr = errors.New("node")
-	if err := engine.completeApprovalNode(t.Context(), "workspace", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
+	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("update node=%v", err)
 	}
 	store.updateNodeErr = nil
-	if err := engine.completeApprovalNode(t.Context(), "workspace", "process", "approval", "approved", principal.UserID); err != nil {
+	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); err != nil {
 		t.Fatal(err)
 	}
 

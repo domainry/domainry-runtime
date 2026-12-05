@@ -26,4 +26,4 @@ Runtime 领域层的 workflow、business action、audit、record 和 idempotency
 
 - 先区分产品 Monitoring 数据与平台 telemetry，避免双重 owner。
 - Remote 不可用时的 readiness、缓冲、丢弃或拒绝策略必须按操作类型明确，禁止静默成功。
-- 两种模式的 workspace、时间范围、聚合与保留语义必须由 contract test 对齐。
+- 两种模式的 tenant、时间范围、聚合与保留语义必须由 contract test 对齐。

@@ -51,10 +51,10 @@ func TestWorkflowAgentTaskNodeStartsCapabilityAndCommitsWaitingIdentity(t *testi
 				t.Fatalf("Agent task became runnable before its identity was durable: commits=%#v request=%#v", state.commits, request)
 			}
 			prepared = request
-			return agentsdk.TaskResult{ExternalRunID: request.WorkspaceID + "/" + request.RunID, Status: agentsdk.ProviderRunAccepted}, nil
+			return agentsdk.TaskResult{ExternalRunID: request.TenantID + "/" + request.RunID, Status: agentsdk.ProviderRunAccepted}, nil
 		},
 	})
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process-1", WorkspaceID: principal.WorkspaceID, DefinitionHash: "definition-hash", Variables: map[string]any{"record_id": "record-1"}}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process-1", TenantID: principal.TenantID, DefinitionHash: "definition-hash", Variables: map[string]any{"record_id": "record-1"}}
 	node := definitionmodel.WorkflowGraphNode{ID: "agent", Type: "agent_task", Name: "Review", Contract: &definitionmodel.WorkflowNodeContract{AgentTask: &definitionmodel.WorkflowAgentTaskNodeContract{TaskKey: "customer.review", TaskVersion: "1.0.0", Identity: definitionmodel.WorkflowAgentTaskIdentity{Mode: agentsdk.AgentTaskIdentityInherit}, Input: map[string]any{"record_id": "{{record_id}}", workflowAgentEvidenceKey: "forged-input"}, OutputVariable: "review", ExecutionMode: "async"}}}
 	outcome, waiting, err := runtime.ProcessEngine().executeNode(t.Context(), &process, node, principal)
 	if err != nil || !waiting || outcome != "waiting" {
@@ -90,7 +90,7 @@ func TestAgentCapabilityCompletionAtomicallyUpdatesNodeProcessAndResumeIntent(t 
 		{ID: "agent", Type: "agent_task", Contract: &definitionmodel.WorkflowNodeContract{AgentTask: &definitionmodel.WorkflowAgentTaskNodeContract{TaskKey: "customer.review", TaskVersion: "1.0.0", OutputVariable: "review", AllowedOutcomes: []string{"success", "error"}}}},
 		{ID: "done", Type: "condition"},
 	}, Edges: []definitionmodel.WorkflowGraphEdge{{Source: "agent", Target: "done", Branch: "success"}}}
-	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process-1", WorkspaceID: principal.WorkspaceID, WorkflowKey: "flow", WorkflowName: "Flow", DefinitionHash: "hash", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: graph}, Status: "waiting", CurrentNodeIDs: []string{"agent"}, Variables: map[string]any{}, CreatedAt: "created"}
+	process := workflowmodel.WorkflowProcessInstance{ProcessID: "process-1", TenantID: principal.TenantID, WorkflowKey: "flow", WorkflowName: "Flow", DefinitionHash: "hash", DefinitionSnapshot: definitionmodel.WorkflowSchema{Key: "flow", Graph: graph}, Status: "waiting", CurrentNodeIDs: []string{"agent"}, Variables: map[string]any{}, CreatedAt: "created"}
 	processes := &workflowExecutionProcessStub{processes: map[string]workflowmodel.WorkflowProcessInstance{process.ProcessID: process}, nodes: map[string][]workflowmodel.WorkflowNodeInstance{process.ProcessID: {{NodeInstanceID: "node-instance", ProcessID: process.ProcessID, NodeID: "agent", NodeType: "agent_task", Iteration: 1, Status: "waiting", Input: map[string]any{"agent_task_run_id": "run-1"}}}}}
 	state.apply = func(commit transactionmodel.WorkflowStateCommit) {
 		for _, n := range commit.UpdateNodes {
@@ -105,7 +105,7 @@ func TestAgentCapabilityCompletionAtomicallyUpdatesNodeProcessAndResumeIntent(t 
 		}
 	}
 	service := NewWorkflowApplicationService(WorkflowDependencies{Processes: processes, Decisions: state})
-	completion := WorkflowAgentTaskCompletion{TaskRunID: "run-1", WorkspaceID: principal.WorkspaceID, ProcessID: process.ProcessID, NodeInstanceID: "node-instance", TaskKey: "customer.review", TaskVersion: "1.0.0", Status: "succeeded", Outcome: "success", Output: map[string]any{"score": 90}, Identity: agentsdk.ExecutionIdentity{Mode: agentsdk.AgentTaskIdentityInherit, Execution: agentsdk.PrincipalReference{UserID: principal.UserID, RoleKey: principal.RoleKey}}, Evidence: agentmodel.AgentTaskExecutionEvidence{AgentKey: "customer-agent", ToolInvocationRefs: []string{"tool-1"}, AuditRefs: []string{"audit-1"}}}
+	completion := WorkflowAgentTaskCompletion{TaskRunID: "run-1", TenantID: principal.TenantID, ProcessID: process.ProcessID, NodeInstanceID: "node-instance", TaskKey: "customer.review", TaskVersion: "1.0.0", Status: "succeeded", Outcome: "success", Output: map[string]any{"score": 90}, Identity: agentsdk.ExecutionIdentity{Mode: agentsdk.AgentTaskIdentityInherit, Execution: agentsdk.PrincipalReference{UserID: principal.UserID, RoleKey: principal.RoleKey}}, Evidence: agentmodel.AgentTaskExecutionEvidence{AgentKey: "customer-agent", ToolInvocationRefs: []string{"tool-1"}, AuditRefs: []string{"audit-1"}}}
 	mismatched := completion
 	mismatched.TaskRunID = "other-run"
 	if err := service.CompleteAgentTask(t.Context(), mismatched); apperror.CodeOf(err) != "backend.workflow.agent_task_identity_mismatch" {
@@ -128,7 +128,7 @@ func TestAgentCapabilityCompletionAtomicallyUpdatesNodeProcessAndResumeIntent(t 
 	}
 	select {
 	case locator := <-WorkflowContinuationWakeups(service):
-		if locator.WorkspaceID != completion.WorkspaceID || entityid.Validate("wfexec", locator.ExecutionID) != nil {
+		if locator.TenantID != completion.TenantID || entityid.Validate("wfexec", locator.ExecutionID) != nil {
 			t.Fatalf("continuation wakeup=%#v", locator)
 		}
 	default:
@@ -187,8 +187,8 @@ func TestAgentTaskContinuationReauthorizesDurableExecutionIdentity(t *testing.T)
 	worker := workflowExecutionPrincipal()
 	worker.UserID, worker.RoleKey, worker.RequestID, worker.CausationID = "system-worker", "system", "4bf92f3577b34da6a3ce929d0e0e4736", "causation"
 	execution := workflowmodel.WorkflowExecution{Result: map[string]any{"agent_task_run_id": "run-1", "execution_user_id": "service-user", "execution_role_key": "agent-service"}}
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace-1"}
-	resolved := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "service-user"}}, accessfixture.Bundle{Key: "agent-service"})
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant-1"}
+	resolved := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-1", UserID: "service-user"}}, accessfixture.Bundle{Key: "agent-service"})
 	resolver := &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(resolved)}
 	service := NewWorkflowApplicationService(WorkflowDependencies{Principals: resolver})
 
@@ -204,7 +204,7 @@ func TestAgentTaskContinuationReauthorizesDurableExecutionIdentity(t *testing.T)
 func TestWorkflowRecoveryReauthorizesTriggerInitiatorBeforeInheritedTask(t *testing.T) {
 	worker := workflowExecutionPrincipal()
 	worker.UserID, worker.RoleKey = "system-worker", "system"
-	actor := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: worker.WorkspaceID, UserID: "sales-user"}}, accessfixture.Bundle{Key: "sales"})
+	actor := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: worker.TenantID, UserID: "sales-user"}}, accessfixture.Bundle{Key: "sales"})
 	resolver := &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(actor)}
 	service := NewWorkflowApplicationService(WorkflowDependencies{Principals: resolver})
 	intent := workflowmodel.WorkflowExecution{ExecutionID: "intent-1", ActorID: "sales-user", Payload: map[string]any{"initiating_user_id": "sales-user", "initiating_role_key": "sales"}}
@@ -231,7 +231,7 @@ func TestWorkflowRecoveryReauthorizesTriggerInitiatorBeforeInheritedTask(t *test
 
 func TestAgentTaskContinuationPrincipalFailsClosed(t *testing.T) {
 	worker := workflowExecutionPrincipal()
-	process := workflowmodel.WorkflowProcessInstance{WorkspaceID: "workspace-1"}
+	process := workflowmodel.WorkflowProcessInstance{TenantID: "tenant-1"}
 	validResult := map[string]any{"agent_task_run_id": "run-1", "execution_user_id": "service-user", "execution_role_key": "agent-service"}
 	tests := []struct {
 		name       string
@@ -243,7 +243,7 @@ func TestAgentTaskContinuationPrincipalFailsClosed(t *testing.T) {
 		{name: "missing durable identity", result: map[string]any{"agent_task_run_id": "run-1"}, code: "backend.workflow.execution_principal_revoked"},
 		{name: "resolver failure", principals: &workflowPrincipalResolverTestStub{err: errors.New("directory unavailable")}, result: validResult, code: ""},
 		{name: "unknown principal", principals: &workflowPrincipalResolverTestStub{}, result: validResult, code: "backend.workflow.execution_principal_revoked"},
-		{name: "wrong workspace", principals: &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-2", UserID: "service-user"}}, accessfixture.Bundle{Key: "agent-service"}))}, result: validResult, code: "backend.workflow.execution_principal_revoked"},
+		{name: "wrong tenant", principals: &workflowPrincipalResolverTestStub{resolution: workflowPrincipalResolution(accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-2", UserID: "service-user"}}, accessfixture.Bundle{Key: "agent-service"}))}, result: validResult, code: "backend.workflow.execution_principal_revoked"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

@@ -20,11 +20,11 @@ func projectIdentityDatabaseHandle(database *bootstrap.ProjectDatabase, filePath
 		profileResolver = profile.Resolve
 	}
 	handle := identitysdk.DatabaseHandle{Pool: database.DB(), Driver: database.Driver(), Schema: database.DatabaseSchema(), FilePath: filePath, BusinessProfileResolver: profileResolver, Migrations: database, ModuleMigrations: database}
-	handle.WorkspaceResolver = runtimeIdentityWorkspaceResolver{database: database}
-	handle.ExternalWorkspaces = &runtimeExternalWorkspaceHost{database: database}
+	handle.TenantResolver = runtimeIdentityTenantResolver{database: database}
+	handle.ExternalTenants = &runtimeExternalTenantHost{database: database}
 	if len(usageOptions) > 0 && strings.TrimSpace(usageOptions[0].ApplicationKey) != "" && strings.TrimSpace(usageOptions[0].CursorSecret) != "" {
-		handle.WorkspaceIdentityUsageAuthority = newRuntimeWorkspaceIdentityUsageAuthority(database, usageOptions[0].ApplicationKey)
-		handle.WorkspaceIdentityUsageCursorKey = workspaceIdentityUsageCursorKey(usageOptions[0].CursorSecret)
+		handle.TenantIdentityUsageAuthority = newRuntimeTenantIdentityUsageAuthority(database, usageOptions[0].ApplicationKey)
+		handle.TenantIdentityUsageCursorKey = tenantIdentityUsageCursorKey(usageOptions[0].CursorSecret)
 	}
 	return handle
 }
@@ -48,7 +48,7 @@ func (p *runtimeBusinessProfileProjection) Publish(objects []definitionmodel.Obj
 	p.objects = append([]definitionmodel.ObjectSchema(nil), objects...)
 	p.extensions = append([]profilebindingmodel.Binding(nil), extensions...)
 }
-func (p *runtimeBusinessProfileProjection) Resolve(ctx context.Context, workspaceID, userID string) ([]identitysdk.BusinessProfileBinding, error) {
+func (p *runtimeBusinessProfileProjection) Resolve(ctx context.Context, tenantID, userID string) ([]identitysdk.BusinessProfileBinding, error) {
 	if p == nil {
 		return nil, nil
 	}
@@ -57,7 +57,7 @@ func (p *runtimeBusinessProfileProjection) Resolve(ctx context.Context, workspac
 	extensions := append([]profilebindingmodel.Binding(nil), p.extensions...)
 	p.mu.RUnlock()
 	service := principalapplication.NewBusinessPrincipalApplicationService(principalapplication.BusinessPrincipalDependencies{Records: p.records, Objects: func() []definitionmodel.ObjectSchema { return objects }, Extensions: func() []profilebindingmodel.Binding { return extensions }})
-	resolved, err := service.ResolveBusinessPrincipal(ctx, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: workspaceID, UserID: userID}}, "", "")
+	resolved, err := service.ResolveBusinessPrincipal(ctx, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: tenantID, UserID: userID}}, "", "")
 	if err != nil {
 		return nil, err
 	}

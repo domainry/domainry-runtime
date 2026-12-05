@@ -20,7 +20,7 @@ import (
 // tests. Store is only a test convenience: NewRuntimeServices expands it into
 // focused owner stores before entering the production composition root.
 type RuntimeServicesConfig struct {
-	InstallationWorkspaceID     string
+	InstallationTenantID        string
 	ProjectKey                  string
 	SchemaVersion               string
 	Name                        string

@@ -16,7 +16,7 @@ import (
 func ReportAccessScopeHash(principal principalmodel.Principal) (string, error) {
 	principal = canonicalReportAccessPrincipal(principal)
 	payload := struct {
-		WorkspaceID           string
+		TenantID              string
 		UserID                string
 		OrgID                 string
 		OrgScopeIDs           []string
@@ -28,7 +28,7 @@ func ReportAccessScopeHash(principal principalmodel.Principal) (string, error) {
 		AuthorizationRevision string
 		SystemScopeKind       principalmodel.SystemScopeKind
 		SystemCapabilities    []string
-	}{principal.WorkspaceID, principal.UserID, principal.OrgID, principal.OrgScopeIDs, principal.ReportingScopeUserIDs, principal.RoleKey, principal.BusinessProfiles, principal.ActiveBusinessProfile, principal.BusinessClaims, principal.EffectiveAuthorizationRevision(), principal.SystemScope.Kind, principal.SystemCapabilities}
+	}{principal.TenantID, principal.UserID, principal.OrgID, principal.OrgScopeIDs, principal.ReportingScopeUserIDs, principal.RoleKey, principal.BusinessProfiles, principal.ActiveBusinessProfile, principal.BusinessClaims, principal.EffectiveAuthorizationRevision(), principal.SystemScope.Kind, principal.SystemCapabilities}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return "", err

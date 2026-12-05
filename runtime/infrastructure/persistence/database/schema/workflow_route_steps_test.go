@@ -57,7 +57,7 @@ func TestWorkflowRouteStepsSchemaRendersAllDialectsAndPropagatesFailures(t *test
 			}
 			ddl := state.execQueries[0]
 			for _, required := range []string{
-				"CREATE TABLE IF NOT EXISTS", WorkflowRouteStepsTable, "workspace_id", "process_id", "node_id", "step_no", "step_key",
+				"CREATE TABLE IF NOT EXISTS", WorkflowRouteStepsTable, "tenant_id", "process_id", "node_id", "step_no", "step_key",
 				"title", "mode", "required_approvals", "status", "assignee_snapshot_json", "configured_by", "configured_at",
 				"configure_source", "node_instance_id", "created_at", "updated_at", "PRIMARY KEY",
 			} {
@@ -75,11 +75,11 @@ func TestWorkflowRouteStepsSchemaRendersAllDialectsAndPropagatesFailures(t *test
 				t.Fatalf("indexes=%#v", store.indexes)
 			}
 			unique := store.indexes[0]
-			if unique.name != "uniq_workflow_route_step_no" || !unique.unique || strings.Join(unique.columns, ",") != "workspace_id,process_id,step_no" {
+			if unique.name != "uniq_workflow_route_step_no" || !unique.unique || strings.Join(unique.columns, ",") != "tenant_id,process_id,step_no" {
 				t.Fatalf("unique index=%#v", unique)
 			}
 			byStatus := store.indexes[1]
-			if byStatus.name != "idx_workflow_route_step_status" || byStatus.unique || strings.Join(byStatus.columns, ",") != "workspace_id,process_id,status" {
+			if byStatus.name != "idx_workflow_route_step_status" || byStatus.unique || strings.Join(byStatus.columns, ",") != "tenant_id,process_id,status" {
 				t.Fatalf("status index=%#v", byStatus)
 			}
 			store.indexErr = errSchemaSQL

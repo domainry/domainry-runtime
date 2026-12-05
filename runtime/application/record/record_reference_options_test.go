@@ -21,9 +21,9 @@ type referenceOptionRepository struct {
 	query recordmodel.RecordListQuery
 }
 
-func (r *referenceOptionRepository) ListRecords(_ context.Context, workspaceID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
+func (r *referenceOptionRepository) ListRecords(_ context.Context, tenantID string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
 	r.query = query
-	if workspaceID != "workspace-a" || object.Key != "customer" {
+	if tenantID != "tenant-a" || object.Key != "customer" {
 		return recordmodel.RecordPageResult{}, nil
 	}
 	return recordmodel.RecordPageResult{
@@ -75,7 +75,7 @@ func referenceOptionPrincipal(withPolicy bool) principalmodel.Principal {
 			SourceObjectKey: "order", RelationFieldKey: "customer_id", TargetObjectKey: "customer", DisplayFields: []string{"name"},
 		}}
 	}
-	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "operator"}}, bundle)
+	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, bundle)
 }
 
 func TestReferenceOptionsReturnsStableAuthorizedIDNameProjection(t *testing.T) {
@@ -146,7 +146,7 @@ func TestReferenceOptionsCanSearchByTechnicalIDWhenItIsTheDisplayFallback(t *tes
 		},
 	})
 	service := NewRecordApplicationService(RecordApplicationDependencies{Repository: repository, QueryPolicy: queryPolicy, SchemaMap: func() map[string]definitionmodel.ObjectSchema { return objects }})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a"}}, accessfixture.Bundle{
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
 		Permissions: []string{"customer.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"customer.read"}, "all"),
 		ReferencePolicies: []accessfixture.ReferencePolicyFixture{{SourceObjectKey: "order", RelationFieldKey: "customer_id", TargetObjectKey: "customer", DisplayFields: []string{"id"}}},
 	})
