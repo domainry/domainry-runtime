@@ -162,6 +162,8 @@ github.com/domainry/domainry-lifecycle-sdk v0.1.34 h1:p3N6ZXPyW9M9GtduafzHTCMzj6
 github.com/domainry/domainry-lifecycle-sdk v0.1.34/go.mod h1:kAmu2juIH+POeWceiOvrviIONu4FO3HhByaXAbkMaJo=
 github.com/domainry/domainry-lifecycle-sdk v0.1.35 h1:nF+w5xgqGaogrj79nnGEpikDPtsXahJzK+Bp8X7bDw8=
 github.com/domainry/domainry-lifecycle-sdk v0.1.35/go.mod h1:BZWhQsRZdeokrGPP9R8aHp1ojwG6uOfaeByv1xL2DCQ=
+github.com/domainry/domainry-lifecycle-sdk v0.1.36 h1:NmZ4M7Qexxyjf/DiYM+k6fKo7fD4gUFtLa/+NLArYjA=
+github.com/domainry/domainry-lifecycle-sdk v0.1.36/go.mod h1:uH9glvDJbZYhmUU9xRxM3J6ujN66OZNmV/JLaxjq7RE=
 github.com/domainry/domainry-metadata v0.1.44 h1:tEMnAubgQLXOk84NKHDOZDwKnzfPLdqSfFJ2cOOaO6Y=
 github.com/domainry/domainry-metadata v0.1.44/go.mod h1:uD89SJNbNC9xImB/iPrAcNS3X/zsgUrcdVvflWB1cNY=
 github.com/domainry/domainry-metadata v0.1.45 h1:SNHYsd0Zyx1D7Wglo+LuMs46RcU12saReNiYEfKgsc0=
