@@ -60,6 +60,15 @@ func TestProjectSchemaCapabilitiesSelectLifecycleForAccountErasure(t *testing.T)
 	}
 }
 
+func TestProjectSchemaCapabilitiesSelectLifecycleForRolePermission(t *testing.T) {
+	selected := projectSchemaCapabilities(projectmodel.RuntimeModel{Roles: []projectmodel.Role{{
+		Permissions: []projectmodel.RolePermission{{PermissionKey: "lifecycle.policies.list"}},
+	}}}, runtimeext.ProjectDefinitions{}, nil)
+	if !selected.Lifecycle || selected.Uploads {
+		t.Fatalf("lifecycle permission capability selection=%#v", selected)
+	}
+}
+
 func TestRuntimeAuthorizationRegistryOmitsUnselectedNativeCapabilities(t *testing.T) {
 	minimal := persistence.RuntimeSchemaCapabilities{}
 	contracts := runtimeEndpointContractsForCapabilities(minimal)

@@ -41,11 +41,18 @@ func projectSchemaCapabilities(model projectmodel.RuntimeModel, definitions runt
 		Workflow:   len(definitions.Workflows) != 0,
 		Automation: len(definitions.AutomationRules) != 0,
 		Uploads:    uploads,
-		Lifecycle:  uploads || projectUsesLifecycle(handlers),
+		Lifecycle:  uploads || projectUsesLifecycle(model, handlers),
 	}
 }
 
-func projectUsesLifecycle(handlers []runtimeext.HandlerDescriptor) bool {
+func projectUsesLifecycle(model projectmodel.RuntimeModel, handlers []runtimeext.HandlerDescriptor) bool {
+	for _, role := range model.Roles {
+		for _, permission := range role.Permissions {
+			if strings.HasPrefix(strings.TrimSpace(permission.PermissionKey), "lifecycle.") {
+				return true
+			}
+		}
+	}
 	for _, handler := range handlers {
 		if handler.AccountErasure != nil {
 			return true
