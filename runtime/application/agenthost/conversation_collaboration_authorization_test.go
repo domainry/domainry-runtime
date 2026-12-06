@@ -3,6 +3,7 @@ package agenthost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -108,5 +109,69 @@ func TestConversationCollaborationUsesCurrentRoleAndActualDelegationOwner(t *tes
 	}
 	if records.queries != 0 {
 		t.Fatal("collaboration policy read business records")
+	}
+}
+
+func TestConversationCollaborationBatchResolvesPrincipalOnce(t *testing.T) {
+	h, resolver, _, a := newConversationBusinessFixture(t)
+	resolver.mu.Lock()
+	resolver.principal = fixture.Attach(principal.Principal{Principal: identity.Principal{Known: true, TenantID: a.TenantID, UserID: a.UserID, RoleKey: a.RoleKey}}, fixture.Bundle{
+		Key: a.RoleKey,
+		Permissions: []string{
+			agent.ConversationCollaborationPermission("view").Key,
+			agent.ConversationCollaborationPermission("execution_read").Key,
+		},
+		DataPolicies: []fixture.DataPolicyFixture{
+			{ObjectKey: "agent.collaboration", Action: "view", Scope: identity.DataScopeAll, Read: true},
+			{ObjectKey: "agent.collaboration", Action: "execution_read", Scope: identity.DataScopeAll, Read: true},
+		},
+	})
+	resolver.mu.Unlock()
+	requests := make([]agent.ConversationCollaborationAuthorizationRequest, 10)
+	for index := range requests {
+		requests[index] = agent.ConversationCollaborationAuthorizationRequest{
+			Authority: a, OwnerUserID: fmt.Sprintf("owner-%02d", index), DelegationID: fmt.Sprintf("delegation-%02d", index),
+			Operations: []string{"view", "execution_read"},
+		}
+	}
+	before := resolver.checks
+	decisions, itemErrors, err := h.AuthorizeConversationCollaborations(t.Context(), requests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolver.checks-before != 1 {
+		t.Fatalf("principal resolutions=%d want 1", resolver.checks-before)
+	}
+	if len(decisions) != len(requests) || len(itemErrors) != len(requests) {
+		t.Fatalf("authorization lengths=%d/%d want %d", len(decisions), len(itemErrors), len(requests))
+	}
+	for index, decision := range decisions {
+		if itemErrors[index] != nil || !slices.Equal(decision.Allowed, requests[index].Operations) || decision.Revision == "" {
+			t.Fatalf("decision %d=%+v item_error=%v", index, decision, itemErrors[index])
+		}
+	}
+}
+
+func TestConversationCollaborationBatchRejectsMixedAuthorityAndOversizeBeforePrincipalResolution(t *testing.T) {
+	h, resolver, _, a := newConversationBusinessFixture(t)
+	request := agent.ConversationCollaborationAuthorizationRequest{Authority: a, OwnerUserID: a.UserID, Operations: []string{"view"}}
+	other := request
+	other.Authority.UserID = "other"
+	before := resolver.checks
+	if _, _, err := h.AuthorizeConversationCollaborations(t.Context(), []agent.ConversationCollaborationAuthorizationRequest{request, other}); err == nil {
+		t.Fatal("mixed authority batch was accepted")
+	}
+	if resolver.checks != before {
+		t.Fatalf("mixed authority resolved principal %d times", resolver.checks-before)
+	}
+	requests := make([]agent.ConversationCollaborationAuthorizationRequest, conversationCollaborationAuthorizationBatchLimit+1)
+	for index := range requests {
+		requests[index] = request
+	}
+	if _, _, err := h.AuthorizeConversationCollaborations(t.Context(), requests); err == nil {
+		t.Fatal("oversize collaboration batch was accepted")
+	}
+	if resolver.checks != before {
+		t.Fatalf("oversize batch resolved principal %d times", resolver.checks-before)
 	}
 }
