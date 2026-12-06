@@ -381,3 +381,66 @@ func TestConversationBusinessAuthorizesExactProductToolCatalogContracts(t *testi
 		})
 	}
 }
+
+func TestConversationBusinessBatchToolAuthorizationResolvesPrincipalOnce(t *testing.T) {
+	host, resolver, _, authority := newConversationBusinessFixture(t)
+	product := agentsdk.ConversationToolDefinition{
+		Key: "crm_search_accounts", Version: "1", ActionKey: "agent.conversation_tools.crm_search_accounts",
+		Effect: "read", Idempotency: "natural",
+	}
+	builtin := agentsdk.BusinessConversationTools()[0]
+	forged := product
+	forged.Version = "forged"
+	before := resolver.checks
+	authorizations, itemErrors, err := host.AuthorizeConversationToolCatalogBatch(t.Context(), []agentsdk.ConversationToolRequest{
+		{Authority: authority, Definition: builtin},
+		{Authority: authority, Definition: product},
+		{Authority: authority, Definition: forged},
+	}, []agentsdk.ConversationToolDefinition{product})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolver.checks-before != 1 {
+		t.Fatalf("principal resolutions=%d want 1", resolver.checks-before)
+	}
+	if len(authorizations) != 3 || len(itemErrors) != 3 {
+		t.Fatalf("authorization lengths=%d/%d", len(authorizations), len(itemErrors))
+	}
+	if !authorizations[0].Granted || !authorizations[1].Granted || authorizations[2].Granted {
+		t.Fatalf("authorizations=%+v", authorizations)
+	}
+	for index, itemErr := range itemErrors {
+		if itemErr != nil {
+			t.Fatalf("item error %d: %v", index, itemErr)
+		}
+	}
+}
+
+func TestConversationBusinessBatchToolAuthorizationRejectsMixedAuthorityAndOversize(t *testing.T) {
+	host, resolver, _, authority := newConversationBusinessFixture(t)
+	definition := agentsdk.BusinessConversationTools()[0]
+	other := authority
+	other.UserID = "other"
+	before := resolver.checks
+	_, _, err := host.AuthorizeConversationToolCatalogBatch(t.Context(), []agentsdk.ConversationToolRequest{
+		{Authority: authority, Definition: definition},
+		{Authority: other, Definition: definition},
+	}, nil)
+	if err == nil || !strings.Contains(err.Error(), "mixes authority at index 1") {
+		t.Fatalf("mixed authority error=%v", err)
+	}
+	if resolver.checks != before {
+		t.Fatalf("mixed authority resolved principal %d times", resolver.checks-before)
+	}
+	requests := make([]agentsdk.ConversationToolRequest, conversationToolAuthorizationBatchLimit+1)
+	for index := range requests {
+		requests[index] = agentsdk.ConversationToolRequest{Authority: authority, Definition: definition}
+	}
+	_, _, err = host.AuthorizeConversationToolCatalogBatch(t.Context(), requests, nil)
+	if err == nil || !strings.Contains(err.Error(), "exceeds limit") {
+		t.Fatalf("oversize batch error=%v", err)
+	}
+	if resolver.checks != before {
+		t.Fatalf("oversize batch resolved principal %d times", resolver.checks-before)
+	}
+}

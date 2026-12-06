@@ -180,6 +180,11 @@ func TestRuntimeConversationAuthorizerCarriesProductToolDefinitions(t *testing.T
 	if _, ok := any(authorizer).(agent.ConversationExecutionAuthorizer); !ok {
 		t.Fatal("product authorizer dropped current execution authorization")
 	}
+	if _, ok := any(authorizer).(interface {
+		AuthorizeConversationTools(context.Context, []agent.ConversationToolRequest) ([]agent.ConversationToolAuthorization, []error, error)
+	}); !ok {
+		t.Fatal("product authorizer dropped collection Tool authorization")
+	}
 }
 
 type conversationDefinitionFactoryProbe struct {

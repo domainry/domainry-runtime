@@ -266,12 +266,15 @@ func (h runtimeAgentApplicationHost) AnalysisAgent() agentmodulehost.AnalysisHos
 type runtimeConversationToolAuthorizer struct {
 	*agentapplication.ConversationBusinessHost
 	definitions []agentsdk.ConversationToolDefinition
+	catalog     agentapplication.ConversationToolAuthorizationCatalog
 }
 
 func (h runtimeAgentApplicationHost) conversationToolAuthorizer() runtimeConversationToolAuthorizer {
+	definitions := append([]agentsdk.ConversationToolDefinition(nil), h.ConversationToolDefinitions()...)
 	return runtimeConversationToolAuthorizer{
 		ConversationBusinessHost: h.conversations,
-		definitions:              append([]agentsdk.ConversationToolDefinition(nil), h.ConversationToolDefinitions()...),
+		definitions:              definitions,
+		catalog:                  agentapplication.CompileConversationToolAuthorizationCatalog(definitions),
 	}
 }
 
@@ -279,7 +282,14 @@ func (a runtimeConversationToolAuthorizer) AuthorizeConversationTool(ctx context
 	if a.ConversationBusinessHost == nil {
 		return agentsdk.ConversationToolAuthorization{}, nil
 	}
-	return a.ConversationBusinessHost.AuthorizeConversationToolCatalog(ctx, request, a.definitions)
+	return a.ConversationBusinessHost.AuthorizeConversationToolCompiledCatalog(ctx, request, a.catalog)
+}
+
+func (a runtimeConversationToolAuthorizer) AuthorizeConversationTools(ctx context.Context, requests []agentsdk.ConversationToolRequest) ([]agentsdk.ConversationToolAuthorization, []error, error) {
+	if a.ConversationBusinessHost == nil {
+		return make([]agentsdk.ConversationToolAuthorization, len(requests)), make([]error, len(requests)), nil
+	}
+	return a.ConversationBusinessHost.AuthorizeConversationToolsCompiledCatalog(ctx, requests, a.catalog)
 }
 
 type runtimeAgentTaskHost struct {

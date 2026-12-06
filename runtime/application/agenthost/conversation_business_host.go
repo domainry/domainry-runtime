@@ -35,6 +35,61 @@ type ConversationBusinessRecords interface {
 	GetRecord(context.Context, string, string, principalmodel.Principal) (recordmodel.Record, error)
 }
 
+const conversationToolAuthorizationBatchLimit = 256
+
+type conversationToolAuthorizationContract struct {
+	key       string
+	actionKey string
+	version   string
+}
+
+// conversationToolAuthorizationCatalog is an immutable, compiled lookup used
+// by both singular and collection authorization. A collection call compiles
+// the complete built-in + product catalog once and never re-enters the
+// singular authorization method for individual requests.
+type conversationToolAuthorizationCatalog struct {
+	contracts map[conversationToolAuthorizationContract]struct{}
+}
+
+// ConversationToolAuthorizationCatalog is an opaque, immutable compiled
+// catalog. Runtime composition can build it once and reuse it for every
+// singular or collection authorization request.
+type ConversationToolAuthorizationCatalog struct {
+	compiled conversationToolAuthorizationCatalog
+}
+
+// CompileConversationToolAuthorizationCatalog compiles built-in and selected
+// product Tool contracts into an exact key/action/version lookup.
+func CompileConversationToolAuthorizationCatalog(product []agentsdk.ConversationToolDefinition) ConversationToolAuthorizationCatalog {
+	return ConversationToolAuthorizationCatalog{compiled: compileConversationToolAuthorizationCatalog(product)}
+}
+
+func compileConversationToolAuthorizationCatalog(product []agentsdk.ConversationToolDefinition) conversationToolAuthorizationCatalog {
+	definitions := make([]agentsdk.ConversationToolDefinition, 0, 128+len(product))
+	definitions = append(definitions, agentsdk.PersonalConversationTools()...)
+	definitions = append(definitions, agentsdk.ArtifactConversationTools()...)
+	definitions = append(definitions, agentsdk.AttachmentConversationTools()...)
+	definitions = append(definitions, agentsdk.BusinessConversationTools()...)
+	definitions = append(definitions, agentsdk.BusinessRelationConversationTools()...)
+	definitions = append(definitions, agentsdk.BusinessActionConversationTools()...)
+	definitions = append(definitions, agentsdk.BusinessWorkflowConversationTools()...)
+	definitions = append(definitions, agentsdk.ConversationCollaborationTools()...)
+	definitions = append(definitions, toolsdk.ReportQueryDefinitions()...)
+	definitions = append(definitions, toolsdk.AnalysisDefinitions()...)
+	definitions = append(definitions, toolsdk.MCPDefinitions()...)
+	definitions = append(definitions, product...)
+	contracts := make(map[conversationToolAuthorizationContract]struct{}, len(definitions))
+	for _, definition := range definitions {
+		contracts[conversationToolAuthorizationContract{key: definition.Key, actionKey: definition.ActionKey, version: definition.Version}] = struct{}{}
+	}
+	return conversationToolAuthorizationCatalog{contracts: contracts}
+}
+
+func (catalog conversationToolAuthorizationCatalog) contains(definition agentsdk.ConversationToolDefinition) bool {
+	_, found := catalog.contracts[conversationToolAuthorizationContract{key: definition.Key, actionKey: definition.ActionKey, version: definition.Version}]
+	return found
+}
+
 // ConversationBusinessHost uses the ordinary Runtime read boundary, including
 // its row scope, field policies and masking. It never obtains a Task credential
 // or an internal Action/system principal on behalf of a conversation.
@@ -135,11 +190,16 @@ func (h *ConversationBusinessHost) authorizeAction(ctx context.Context, a agents
 	if err != nil {
 		return out, err
 	}
+	return h.authorizeActionForPrincipal(a, p, key, time.Now().UTC())
+}
+
+func (*ConversationBusinessHost) authorizeActionForPrincipal(a agentsdk.ConversationAuthority, p principalmodel.Principal, key string, now time.Time) (agentsdk.ConversationToolAuthorization, error) {
+	var out agentsdk.ConversationToolAuthorization
 	separator := strings.LastIndexByte(key, '.')
 	if separator < 1 {
 		return out, nil
 	}
-	decision, err := evaluator.Evaluate(*p.AccessBundle, identitysdk.AccessRequest{ObjectKey: key[:separator], Action: key[separator+1:]}, identitysdk.ResourceFacts{"owner_user_id": a.UserID, "tenant_id": a.TenantID}, time.Now().UTC())
+	decision, err := evaluator.Evaluate(*p.AccessBundle, identitysdk.AccessRequest{ObjectKey: key[:separator], Action: key[separator+1:]}, identitysdk.ResourceFacts{"owner_user_id": a.UserID, "tenant_id": a.TenantID}, now)
 	if err != nil {
 		return out, conversationBusinessReadError(err)
 	}
@@ -155,26 +215,74 @@ func (h *ConversationBusinessHost) AuthorizeConversationTool(ctx context.Context
 // source-selected ConversationToolsFactory. The Action grant still comes from
 // current Identity state; catalog membership alone never grants execution.
 func (h *ConversationBusinessHost) AuthorizeConversationToolCatalog(ctx context.Context, in agentsdk.ConversationToolRequest, product []agentsdk.ConversationToolDefinition) (agentsdk.ConversationToolAuthorization, error) {
-	if (in.Definition.Key == "workflow_start" || in.Definition.Key == "workflow_get") && (h.workflows == nil || len(h.evidenceKey) == 0) {
-		return agentsdk.ConversationToolAuthorization{}, nil
+	return h.authorizeConversationToolCatalog(ctx, in, compileConversationToolAuthorizationCatalog(product))
+}
+
+// AuthorizeConversationToolCatalogBatch is the Runtime collection boundary
+// consumed structurally by the Agent ToolBatchAuthorizer. All requests must
+// share one exact authority so current Identity state is resolved once. Item
+// decisions and errors retain input order; a batch error means no item was
+// evaluated.
+func (h *ConversationBusinessHost) AuthorizeConversationToolCatalogBatch(ctx context.Context, requests []agentsdk.ConversationToolRequest, product []agentsdk.ConversationToolDefinition) ([]agentsdk.ConversationToolAuthorization, []error, error) {
+	return h.authorizeConversationToolCatalogBatch(ctx, requests, compileConversationToolAuthorizationCatalog(product))
+}
+
+// AuthorizeConversationToolCompiledCatalog authorizes one request against a
+// catalog compiled by Runtime composition.
+func (h *ConversationBusinessHost) AuthorizeConversationToolCompiledCatalog(ctx context.Context, request agentsdk.ConversationToolRequest, catalog ConversationToolAuthorizationCatalog) (agentsdk.ConversationToolAuthorization, error) {
+	return h.authorizeConversationToolCatalog(ctx, request, catalog.compiled)
+}
+
+// AuthorizeConversationToolsCompiledCatalog authorizes a same-authority
+// collection without rebuilding the catalog or re-resolving the principal.
+func (h *ConversationBusinessHost) AuthorizeConversationToolsCompiledCatalog(ctx context.Context, requests []agentsdk.ConversationToolRequest, catalog ConversationToolAuthorizationCatalog) ([]agentsdk.ConversationToolAuthorization, []error, error) {
+	return h.authorizeConversationToolCatalogBatch(ctx, requests, catalog.compiled)
+}
+
+func (h *ConversationBusinessHost) authorizeConversationToolCatalog(ctx context.Context, in agentsdk.ConversationToolRequest, catalog conversationToolAuthorizationCatalog) (agentsdk.ConversationToolAuthorization, error) {
+	authorizations, itemErrors, err := h.authorizeConversationToolCatalogBatch(ctx, []agentsdk.ConversationToolRequest{in}, catalog)
+	if err != nil {
+		return agentsdk.ConversationToolAuthorization{}, err
 	}
-	definitions := append(agentsdk.PersonalConversationTools(), agentsdk.ArtifactConversationTools()...)
-	definitions = append(definitions, agentsdk.AttachmentConversationTools()...)
-	definitions = append(definitions, agentsdk.BusinessConversationTools()...)
-	definitions = append(definitions, agentsdk.BusinessRelationConversationTools()...)
-	definitions = append(definitions, agentsdk.BusinessActionConversationTools()...)
-	definitions = append(definitions, agentsdk.BusinessWorkflowConversationTools()...)
-	definitions = append(definitions, agentsdk.ConversationCollaborationTools()...)
-	definitions = append(definitions, toolsdk.ReportQueryDefinitions()...)
-	definitions = append(definitions, toolsdk.AnalysisDefinitions()...)
-	definitions = append(definitions, toolsdk.MCPDefinitions()...)
-	definitions = append(definitions, product...)
-	for _, definition := range definitions {
-		if definition.Key == in.Definition.Key && definition.ActionKey == in.Definition.ActionKey && definition.Version == in.Definition.Version {
-			return h.authorizeAction(ctx, in.Authority, definition.ActionKey)
+	if itemErrors[0] != nil {
+		return agentsdk.ConversationToolAuthorization{}, itemErrors[0]
+	}
+	return authorizations[0], nil
+}
+
+func (h *ConversationBusinessHost) authorizeConversationToolCatalogBatch(ctx context.Context, requests []agentsdk.ConversationToolRequest, catalog conversationToolAuthorizationCatalog) ([]agentsdk.ConversationToolAuthorization, []error, error) {
+	authorizations := make([]agentsdk.ConversationToolAuthorization, len(requests))
+	itemErrors := make([]error, len(requests))
+	if len(requests) == 0 {
+		return authorizations, itemErrors, nil
+	}
+	if len(requests) > conversationToolAuthorizationBatchLimit {
+		return nil, nil, fmt.Errorf("Conversation Tool authorization batch size %d exceeds limit %d: %w", len(requests), conversationToolAuthorizationBatchLimit, conversationBusinessError("bad_request"))
+	}
+	authority := requests[0].Authority
+	for index := 1; index < len(requests); index++ {
+		if requests[index].Authority != authority {
+			return nil, nil, fmt.Errorf("Conversation Tool authorization batch mixes authority at index %d: %w", index, conversationBusinessError("bad_request"))
 		}
 	}
-	return agentsdk.ConversationToolAuthorization{}, nil
+	principal, err := h.principal(ctx, authority)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve Conversation Tool authorization batch principal: %w", err)
+	}
+	now := time.Now().UTC()
+	for index, request := range requests {
+		if (request.Definition.Key == "workflow_start" || request.Definition.Key == "workflow_get") && (h.workflows == nil || len(h.evidenceKey) == 0) {
+			continue
+		}
+		if !catalog.contains(request.Definition) {
+			continue
+		}
+		authorizations[index], err = h.authorizeActionForPrincipal(authority, principal, request.Definition.ActionKey, now)
+		if err != nil {
+			itemErrors[index] = fmt.Errorf("authorize Conversation Tool batch item %d: %w", index, err)
+		}
+	}
+	return authorizations, itemErrors, nil
 }
 func (h *ConversationBusinessHost) AuthorizeConversationInteraction(ctx context.Context, a agentsdk.ConversationAuthority, _ agentsdk.ConversationInteraction) (agentsdk.ConversationToolAuthorization, error) {
 	return h.authorizeAction(ctx, a, agentsdk.ConversationInteractionPermission().Key)
