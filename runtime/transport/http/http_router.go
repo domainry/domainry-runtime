@@ -240,7 +240,7 @@ func (s *HTTPRouter) Routes() http.Handler {
 	runOptionalRouteRegistrar(s.tenantProvisionHTTP != nil, func() { s.tenantProvisionHTTP.RegisterRoutes(mux) })
 	s.registerModuleHTTPRoutes(mux)
 	if s.projectHTTP != nil {
-		registerProjectHTTPRoutes(mux, s.projectHTTP)
+		registerProjectHTTPRoutes(mux, s.withProjectHTTPSecurityAudit(s.projectHTTP))
 	}
 	s.registerFallbackRoutes(mux)
 	admitted := s.withAdmission(mux, mux)
