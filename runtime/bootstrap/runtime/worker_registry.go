@@ -73,6 +73,13 @@ func (a *Runtime) close(ctx context.Context) error {
 		a.agentBinding = nil
 	}
 	var knowledgeErr error
+	var deliveryErr error
+	if a.deliveryBinding != nil {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.HTTPShutdownTimeout)
+		deliveryErr = a.deliveryBinding.Close(closeCtx)
+		cancel()
+		a.deliveryBinding = nil
+	}
 	if a.knowledgeBinding != nil {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.HTTPShutdownTimeout)
 		knowledgeErr = a.knowledgeBinding.Close(closeCtx)
@@ -127,9 +134,9 @@ func (a *Runtime) close(ctx context.Context) error {
 		a.principalCache = nil
 	}
 	if a.borrowedStore {
-		return errors.Join(releaseErr, notificationErr, monitoringErr, schedulerErr, dataExchangeErr, agentErr, knowledgeErr, lifecycleErr, integrationErr, auditErr, metadataErr, reportErr, rateLimiterErr, principalCacheErr)
+		return errors.Join(releaseErr, notificationErr, monitoringErr, schedulerErr, dataExchangeErr, agentErr, deliveryErr, knowledgeErr, lifecycleErr, integrationErr, auditErr, metadataErr, reportErr, rateLimiterErr, principalCacheErr)
 	}
-	return errors.Join(releaseErr, notificationErr, monitoringErr, schedulerErr, dataExchangeErr, agentErr, knowledgeErr, lifecycleErr, integrationErr, auditErr, metadataErr, reportErr, rateLimiterErr, principalCacheErr, a.store.Close())
+	return errors.Join(releaseErr, notificationErr, monitoringErr, schedulerErr, dataExchangeErr, agentErr, deliveryErr, knowledgeErr, lifecycleErr, integrationErr, auditErr, metadataErr, reportErr, rateLimiterErr, principalCacheErr, a.store.Close())
 }
 
 func (a *Runtime) startTrackedWorker(parent context.Context, start func(context.Context) <-chan struct{}) {

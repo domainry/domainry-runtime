@@ -16,27 +16,27 @@ require (
 	github.com/domainry/domainry-agent-sdk v0.1.89
 	github.com/domainry/domainry-audit v0.1.52
 	github.com/domainry/domainry-audit-sdk v0.1.25
-	github.com/domainry/domainry-connector-sdk v0.1.27
+	github.com/domainry/domainry-connector-sdk v0.1.28
 	github.com/domainry/domainry-data-exchange v0.3.47
 	github.com/domainry/domainry-data-exchange-sdk v0.3.24
-	github.com/domainry/domainry-foundation v0.2.39
-	github.com/domainry/domainry-identity v0.2.107
-	github.com/domainry/domainry-identity-sdk v0.1.50
+	github.com/domainry/domainry-foundation v0.2.40
+	github.com/domainry/domainry-identity v0.2.108
+	github.com/domainry/domainry-identity-sdk v0.1.52
 	github.com/domainry/domainry-integration v0.1.74
-	github.com/domainry/domainry-integration-sdk v0.1.32
+	github.com/domainry/domainry-integration-sdk v0.1.33
 	github.com/domainry/domainry-knowledge v0.1.126
 	github.com/domainry/domainry-knowledge-sdk v0.1.49
 	github.com/domainry/domainry-lifecycle v0.1.50
 	github.com/domainry/domainry-lifecycle-sdk v0.1.36
 	github.com/domainry/domainry-metadata v0.1.45
 	github.com/domainry/domainry-metadata-sdk v0.1.22
-	github.com/domainry/domainry-monitoring-sdk v0.2.9
+	github.com/domainry/domainry-monitoring-sdk v0.2.10
 	github.com/domainry/domainry-notification v0.1.51
 	github.com/domainry/domainry-notification-sdk v0.1.29
 	github.com/domainry/domainry-report v0.1.52
 	github.com/domainry/domainry-report-sdk v0.1.33
-	github.com/domainry/domainry-scheduler v0.1.58
-	github.com/domainry/domainry-scheduler-sdk v0.1.31
+	github.com/domainry/domainry-scheduler v0.1.59
+	github.com/domainry/domainry-scheduler-sdk v0.1.33
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0
@@ -77,6 +77,7 @@ require (
 	github.com/cloudwego/base64x v0.1.6 // indirect
 	github.com/coreos/go-oidc/v3 v3.20.0 // indirect
 	github.com/crewjam/saml v0.5.1 // indirect
+	github.com/domainry/domainry-delivery-sdk v0.1.38 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.15 // indirect
 	github.com/gin-contrib/sse v1.1.0 // indirect
 	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect

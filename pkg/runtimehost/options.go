@@ -8,6 +8,7 @@ import (
 	auditsdk "github.com/domainry/domainry-audit-sdk"
 	"github.com/domainry/domainry-connector-sdk"
 	dataexchangesdk "github.com/domainry/domainry-data-exchange-sdk"
+	deliverysdk "github.com/domainry/domainry-delivery-sdk"
 	"github.com/domainry/domainry-foundation/modulehttp"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	identityhttpapi "github.com/domainry/domainry-identity-sdk/httpapi"
@@ -110,6 +111,11 @@ type Options struct {
 	// its SaaS Remote binding. Nil leaves import/export jobs, their routes,
 	// workers, lifecycle owner, and storage uninstalled.
 	DataExchangeFactory dataexchangesdk.Factory
+	// DeliveryFactory selects the source-owned in-process Delivery Module.
+	// Runtime supplies only its shared database and module lifecycle host; all
+	// release state, deployment receipts, commands and HTTP routes remain owned
+	// by Delivery. Nil leaves Delivery uninstalled.
+	DeliveryFactory deliverysdk.Factory
 	// AgentFactory optionally selects the in-process domainry-agent Module or
 	// its SaaS Remote Binding. Nil is valid when the project declares no Agent
 	// definitions or conversation capability.

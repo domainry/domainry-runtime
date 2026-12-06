@@ -2,6 +2,7 @@ package runtime
 
 import (
 	agentsdk "github.com/domainry/domainry-agent-sdk"
+	deliverysdk "github.com/domainry/domainry-delivery-sdk"
 	knowledgecontract "github.com/domainry/domainry-knowledge-sdk/contract"
 	knowledgefiles "github.com/domainry/domainry-knowledge-sdk/files"
 	knowledgemodulehost "github.com/domainry/domainry-knowledge-sdk/modulehost"
@@ -28,6 +29,7 @@ type ProjectStartupOptions struct {
 	BlobStore                      runtimefile.BlobStore
 	FileScanner                    runtimefile.FileScanner
 	ProjectHTTP                    runtimeengine.HTTPFactory
+	DeliveryFactory                deliverysdk.Factory
 	MonitoringTraceDetailResolvers map[string]monitoringmodulehost.TraceDetailResolver
 }
 

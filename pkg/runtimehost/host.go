@@ -558,6 +558,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 				BlobStore:                      options.BlobStore,
 				FileScanner:                    options.FileScanner,
 				ProjectHTTP:                    options.ProjectHTTP,
+				DeliveryFactory:                options.DeliveryFactory,
 				MonitoringTraceDetailResolvers: options.MonitoringTraceDetailResolvers,
 			})
 			if runtime == nil {

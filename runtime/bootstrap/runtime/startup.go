@@ -408,6 +408,8 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		startupOptions.KnowledgeOptions,
 	)
 	mustCompleteRuntimeStartup(err)
+	deliveryBinding, err := openRuntimeDelivery(ctx, cfg.RuntimeInstanceID, store, startupOptions.DeliveryFactory)
+	mustCompleteRuntimeStartup(err)
 
 	auditHostBinder, ok := auditBinding.(auditsdk.ApplicationHostBinder)
 	if !ok {
@@ -502,7 +504,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	// of that immutable registry; remote SaaS bindings intentionally expose no
 	// local provider and are skipped by monitoringProvidersFrom.
 	monitoringSources := newRuntimeMonitoringSources(records.Applications().RuntimeStatus, store, workerDependencies.Control, serviceAssembly.blobStore, publicationhandoffpersistence.NewPublicationStore(store), cfg)
-	monitoringOwnerBindings := []any{identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, schedulerBinding, notificationBinding, serviceAssembly.dataExchangeBinding, reportBinding, auditBinding, serviceAssembly.lifecycleBinding, metadataBinding}
+	monitoringOwnerBindings := []any{identityBinding, agentBinding, integrationOwner.Binding, knowledgeOwner.binding, deliveryBinding, schedulerBinding, notificationBinding, serviceAssembly.dataExchangeBinding, reportBinding, auditBinding, serviceAssembly.lifecycleBinding, metadataBinding}
 	monitoringProviders := monitoringProvidersFrom(monitoringOwnerBindings...)
 	monitoringControlExecutors, monitoringControlVerifiers, err := monitoringControlExecutorsFrom(monitoringOwnerBindings...)
 	mustCompleteRuntimeStartup(err)
@@ -519,7 +521,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	}
 	moduleBindings := newRuntimeModuleBindingInventory(
 		notificationBinding, integrationOwner.Binding, schedulerBinding, monitoringBinding,
-		serviceAssembly.dataExchangeBinding, knowledgeOwner.binding, agentBinding, serviceAssembly.lifecycleBinding,
+		serviceAssembly.dataExchangeBinding, knowledgeOwner.binding, deliveryBinding, agentBinding, serviceAssembly.lifecycleBinding,
 		auditBinding, metadataBinding, reportBinding,
 	)
 	authorizationModuleActions, err := moduleBindings.AuthorizationActions()
@@ -603,6 +605,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		integrationWorkers:       integrationOwner.Workers,
 		integrationWakeups:       integrationOwner.Wakeups,
 		dataExchangeBinding:      serviceAssembly.dataExchangeBinding,
+		deliveryBinding:          deliveryBinding,
 		lifecycleBinding:         serviceAssembly.lifecycleBinding,
 		fileScanProcessor:        serviceAssembly.fileScanProcessor,
 		blobStore:                serviceAssembly.blobStore,

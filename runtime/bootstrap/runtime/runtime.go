@@ -8,6 +8,7 @@ import (
 	agentsdk "github.com/domainry/domainry-agent-sdk"
 	auditsdk "github.com/domainry/domainry-audit-sdk"
 	dataexchangesdk "github.com/domainry/domainry-data-exchange-sdk"
+	deliverysdk "github.com/domainry/domainry-delivery-sdk"
 
 	connector "github.com/domainry/domainry-connector-sdk"
 	actioncontract "github.com/domainry/domainry-foundation/action"
@@ -64,6 +65,7 @@ type Runtime struct {
 	integrationWakeupsOnce     sync.Once
 	integrationWakeups         *integrationQueueWakeups
 	dataExchangeBinding        dataexchangesdk.Binding
+	deliveryBinding            deliverysdk.Binding
 	lifecycleBinding           lifecyclesdk.Binding
 	fileScanProcessor          *uploadapplication.FileScanProcessor
 	blobStore                  runtimefile.BlobStore

@@ -5,6 +5,7 @@ import (
 	auditsdk "github.com/domainry/domainry-audit-sdk"
 	connector "github.com/domainry/domainry-connector-sdk"
 	dataexchangesdk "github.com/domainry/domainry-data-exchange-sdk"
+	deliverysdk "github.com/domainry/domainry-delivery-sdk"
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	"github.com/domainry/domainry-foundation/ratelimit"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
@@ -55,6 +56,7 @@ type runtimeConstructionInput struct {
 	integrationWorkers       integrationsdk.LocalWorkers
 	integrationWakeups       *integrationQueueWakeups
 	dataExchangeBinding      dataexchangesdk.Binding
+	deliveryBinding          deliverysdk.Binding
 	lifecycleBinding         lifecyclesdk.Binding
 	fileScanProcessor        *uploadapplication.FileScanProcessor
 	blobStore                runtimefile.BlobStore
@@ -108,6 +110,7 @@ func constructRuntime(input runtimeConstructionInput) *Runtime {
 		integrationWorkers:         input.integrationWorkers,
 		integrationWakeups:         input.integrationWakeups,
 		dataExchangeBinding:        input.dataExchangeBinding,
+		deliveryBinding:            input.deliveryBinding,
 		lifecycleBinding:           input.lifecycleBinding,
 		fileScanProcessor:          input.fileScanProcessor,
 		blobStore:                  input.blobStore,
