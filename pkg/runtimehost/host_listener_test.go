@@ -5,6 +5,9 @@ import (
 	"net"
 	"net/http"
 	"testing"
+
+	"github.com/domainry/domainry-runtime/runtime/platform/config"
+	runtimehttp "github.com/domainry/domainry-runtime/runtime/transport/http"
 )
 
 type listenerProbe struct{ closed bool }
@@ -34,5 +37,20 @@ func TestBindHTTPListenersClosesPartialStartupBeforeStarted(t *testing.T) {
 	})
 	if !errors.Is(err, wantErr) || listeners != nil || !first.closed {
 		t.Fatalf("listeners=%v closed=%v err=%v", listeners, first.closed, err)
+	}
+}
+
+func TestRuntimeHTTPListenersUnifiedUsesSingleAllRouteGroup(t *testing.T) {
+	listeners := runtimeHTTPListeners(config.Config{
+		HTTPUnifiedListener: true,
+		HTTPBindHost:        "0.0.0.0",
+		Port:                "31800",
+	})
+	if len(listeners) != 1 {
+		t.Fatalf("listeners=%v", listeners)
+	}
+	listener := listeners[0]
+	if listener.addr != "0.0.0.0:31800" || listener.group != runtimehttp.ListenerRouteGroupAll {
+		t.Fatalf("listener=%+v", listener)
 	}
 }

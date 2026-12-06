@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +41,7 @@ type Config struct {
 	AppLocale                              string
 	HTTPBindHost                           string
 	Port                                   string
+	HTTPUnifiedListener                    bool
 	HTTPPublicAddr                         string
 	HTTPManagementAddr                     string
 	HTTPOpsAddr                            string
@@ -238,6 +240,7 @@ func FromEnv() Config {
 		AppLocale:                                       env("APP_LOCALE", "en-US"),
 		HTTPBindHost:                                    strings.TrimSpace(os.Getenv("HTTP_BIND_HOST")),
 		Port:                                            env("PORT", "8081"),
+		HTTPUnifiedListener:                             boolEnv("HTTP_UNIFIED_LISTENER", false),
 		HTTPPublicAddr:                                  strings.TrimSpace(os.Getenv("HTTP_PUBLIC_ADDR")),
 		HTTPManagementAddr:                              strings.TrimSpace(os.Getenv("HTTP_MANAGEMENT_ADDR")),
 		HTTPOpsAddr:                                     strings.TrimSpace(os.Getenv("HTTP_OPS_ADDR")),
@@ -485,11 +488,17 @@ func (c Config) ValidateSecurity() error {
 			return fmt.Errorf("CORS_ALLOWED_ORIGINS must not contain * in production")
 		}
 	}
-	if err := c.validateProductionListenerOrigins(); err != nil {
-		return err
-	}
-	if err := c.validateProductionListeners(); err != nil {
-		return err
+	if c.HTTPUnifiedListener {
+		if err := c.validateProductionUnifiedListener(); err != nil {
+			return err
+		}
+	} else {
+		if err := c.validateProductionListenerOrigins(); err != nil {
+			return err
+		}
+		if err := c.validateProductionListeners(); err != nil {
+			return err
+		}
 	}
 	if c.SchedulerEnabled && c.SchedulerPollInterval < time.Second {
 		return fmt.Errorf("SCHEDULER_POLL_INTERVAL must be at least 1s in production")
@@ -573,6 +582,36 @@ func (c Config) validateProductionListeners() error {
 	if !private {
 		if !c.HTTPOpsAllowPublicBindBreakGlass || strings.TrimSpace(c.HTTPOpsPublicBindBreakGlassReason) == "" {
 			return fmt.Errorf("HTTP_OPS_ADDR must bind a loopback/private IP in production unless reviewed break-glass is enabled with a reason")
+		}
+	}
+	return nil
+}
+
+func (c Config) validateProductionUnifiedListener() error {
+	if strings.TrimSpace(c.HTTPPublicAddr) != "" || strings.TrimSpace(c.HTTPManagementAddr) != "" || strings.TrimSpace(c.HTTPOpsAddr) != "" {
+		return fmt.Errorf("HTTP_UNIFIED_LISTENER cannot be combined with HTTP_PUBLIC_ADDR, HTTP_MANAGEMENT_ADDR, or HTTP_OPS_ADDR")
+	}
+	if len(c.HTTPPublicOrigins) != 0 || len(c.HTTPManagementOrigins) != 0 || len(c.HTTPOpsOrigins) != 0 {
+		return fmt.Errorf("HTTP_UNIFIED_LISTENER uses CORS_ALLOWED_ORIGINS and cannot be combined with listener-specific origins")
+	}
+	host := strings.TrimSpace(c.HTTPBindHost)
+	port := strings.TrimPrefix(strings.TrimSpace(c.Port), ":")
+	if host == "" || port == "" {
+		return fmt.Errorf("HTTP_BIND_HOST and PORT must be set when HTTP_UNIFIED_LISTENER is enabled")
+	}
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber < 1 || portNumber > 65535 {
+		return fmt.Errorf("PORT must be a valid TCP port when HTTP_UNIFIED_LISTENER is enabled")
+	}
+	if len(c.CORSAllowedOrigins) == 0 {
+		return fmt.Errorf("CORS_ALLOWED_ORIGINS must declare at least one exact HTTPS origin when HTTP_UNIFIED_LISTENER is enabled")
+	}
+	for _, raw := range c.CORSAllowedOrigins {
+		origin := strings.TrimSpace(raw)
+		parsed, err := url.Parse(origin)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil ||
+			parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return fmt.Errorf("CORS_ALLOWED_ORIGINS contains invalid production origin %q for HTTP_UNIFIED_LISTENER", raw)
 		}
 	}
 	return nil

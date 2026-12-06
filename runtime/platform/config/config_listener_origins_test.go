@@ -119,6 +119,42 @@ func TestValidateProductionListeners(t *testing.T) {
 	}
 }
 
+func TestValidateProductionUnifiedListener(t *testing.T) {
+	valid := Config{
+		HTTPUnifiedListener: true,
+		HTTPBindHost:        "0.0.0.0",
+		Port:                "31800",
+		CORSAllowedOrigins:  []string{"https://console.example.com", "https://code.example.com"},
+	}
+	if err := valid.validateProductionUnifiedListener(); err != nil {
+		t.Fatalf("valid unified listener: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		mutate  func(*Config)
+		message string
+	}{
+		{"group listener cannot be combined", func(cfg *Config) { cfg.HTTPPublicAddr = "0.0.0.0:31800" }, "cannot be combined"},
+		{"group origins cannot be combined", func(cfg *Config) { cfg.HTTPPublicOrigins = []string{"https://console.example.com"} }, "listener-specific origins"},
+		{"bind host is required", func(cfg *Config) { cfg.HTTPBindHost = "" }, "HTTP_BIND_HOST"},
+		{"numeric port is required", func(cfg *Config) { cfg.Port = "https" }, "valid TCP port"},
+		{"cors origin is required", func(cfg *Config) { cfg.CORSAllowedOrigins = nil }, "at least one exact HTTPS origin"},
+		{"cors origin must use https", func(cfg *Config) { cfg.CORSAllowedOrigins = []string{"http://console.example.com"} }, "invalid production origin"},
+		{"cors origin cannot contain a path", func(cfg *Config) { cfg.CORSAllowedOrigins = []string{"https://console.example.com/login"} }, "invalid production origin"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := valid
+			test.mutate(&cfg)
+			err := cfg.validateProductionUnifiedListener()
+			if err == nil || !strings.Contains(err.Error(), test.message) {
+				t.Fatalf("error=%v want message containing %q", err, test.message)
+			}
+		})
+	}
+}
+
 func TestProductionListenerValidationRemainingConditions(t *testing.T) {
 	valid := Config{
 		Environment: "production", AuditExportTokenKey: "audit-export-secret",
@@ -127,6 +163,20 @@ func TestProductionListenerValidationRemainingConditions(t *testing.T) {
 		SchedulerPollInterval: time.Second,
 	}
 	setValidProductionListenerOrigins(&valid)
+	unified := valid
+	unified.HTTPUnifiedListener = true
+	unified.HTTPBindHost = "0.0.0.0"
+	unified.Port = "31800"
+	unified.HTTPPublicAddr = ""
+	unified.HTTPManagementAddr = ""
+	unified.HTTPOpsAddr = ""
+	unified.HTTPPublicOrigins = nil
+	unified.HTTPManagementOrigins = nil
+	unified.HTTPOpsOrigins = nil
+	unified.CORSAllowedOrigins = []string{"https://console.example.com", "https://code.example.com"}
+	if err := unified.ValidateSecurity(); err != nil {
+		t.Fatalf("ValidateSecurity unified listener error=%v", err)
+	}
 
 	invalidOrigins := valid
 	invalidOrigins.HTTPOpsOrigins = []string{"https://admin.example.com"}
