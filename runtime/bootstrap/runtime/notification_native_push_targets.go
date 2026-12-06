@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	integrationsdk "github.com/domainry/domainry-integration-sdk"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -24,20 +26,25 @@ type notificationNativePushTargetBinding struct {
 type notificationNativePushTargetResolver struct {
 	records  notificationNativePushRecordReader
 	bindings []notificationNativePushTargetBinding
+	webPush  integrationsdk.WebPushSubscriptions
 }
 
-func newNotificationNativePushTargetResolver(records notificationNativePushRecordReader, objects []definitionmodel.ObjectSchema, definitions []runtimeext.NotificationNativePushTargetDefinition) (*notificationNativePushTargetResolver, error) {
-	if len(definitions) == 0 {
+func newNotificationNativePushTargetResolver(records notificationNativePushRecordReader, objects []definitionmodel.ObjectSchema, definitions []runtimeext.NotificationNativePushTargetDefinition, webPush ...integrationsdk.WebPushSubscriptions) (*notificationNativePushTargetResolver, error) {
+	var webPushSubscriptions integrationsdk.WebPushSubscriptions
+	if len(webPush) != 0 {
+		webPushSubscriptions = webPush[0]
+	}
+	if len(definitions) == 0 && webPushSubscriptions == nil {
 		return nil, nil
 	}
-	if records == nil {
+	if len(definitions) != 0 && records == nil {
 		return nil, fmt.Errorf("notification native push target record reader is required")
 	}
 	objectIndex := make(map[string]definitionmodel.ObjectSchema, len(objects))
 	for _, object := range objects {
 		objectIndex[strings.TrimSpace(object.Key)] = object
 	}
-	result := &notificationNativePushTargetResolver{records: records, bindings: make([]notificationNativePushTargetBinding, 0, len(definitions))}
+	result := &notificationNativePushTargetResolver{records: records, bindings: make([]notificationNativePushTargetBinding, 0, len(definitions)), webPush: webPushSubscriptions}
 	for _, definition := range definitions {
 		object, found := objectIndex[strings.TrimSpace(definition.ObjectKey)]
 		if !found {
@@ -83,6 +90,13 @@ func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.C
 	if r == nil {
 		return "", false, nil
 	}
+	tenantID, userID = strings.TrimSpace(tenantID), strings.TrimSpace(userID)
+	if tenantID == "" || userID == "" {
+		return "", false, nil
+	}
+	if strings.TrimSpace(provider) == "web_push" {
+		return r.findWebPushSubscription(ctx, tenantID, userID)
+	}
 	platform := ""
 	switch strings.TrimSpace(provider) {
 	case "fcm":
@@ -91,10 +105,6 @@ func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.C
 		platform = "ios"
 	default:
 		return "", false, fmt.Errorf("notification native push provider %q is unsupported", provider)
-	}
-	tenantID, userID = strings.TrimSpace(tenantID), strings.TrimSpace(userID)
-	if tenantID == "" || userID == "" {
-		return "", false, nil
 	}
 	for _, binding := range r.bindings {
 		definition := binding.definition
@@ -113,6 +123,30 @@ func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.C
 				return token, true, nil
 			}
 		}
+	}
+	return "", false, nil
+}
+
+func (r *notificationNativePushTargetResolver) findWebPushSubscription(ctx context.Context, tenantID, userID string) (string, bool, error) {
+	if r.webPush == nil {
+		return "", false, nil
+	}
+	values, err := r.webPush.List(ctx, tenantID, userID)
+	if err != nil {
+		return "", false, err
+	}
+	now := time.Now().UTC()
+	for _, value := range values {
+		if strings.TrimSpace(value.Status) != "active" || strings.TrimSpace(value.SubscriptionID) == "" {
+			continue
+		}
+		if expiresAt := strings.TrimSpace(value.ExpiresAt); expiresAt != "" {
+			expires, parseErr := time.Parse(time.RFC3339, expiresAt)
+			if parseErr != nil || !expires.After(now) {
+				continue
+			}
+		}
+		return strings.TrimSpace(value.SubscriptionID), true, nil
 	}
 	return "", false, nil
 }

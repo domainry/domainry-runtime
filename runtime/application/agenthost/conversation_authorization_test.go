@@ -9,8 +9,8 @@ import (
 func TestConversationExecutionAuthorizationUsesCurrentRuntimePrincipal(t *testing.T) {
 	host, resolver, _, a := newConversationBusinessFixture(t)
 	in := agentsdk.ConversationExecutionAuthorizationRequest{Authority: a, ConversationID: "conversation", RunID: "run", Stage: "execute"}
-	if allowed, err := host.AuthorizeConversationExecution(t.Context(), in); err != nil || !allowed {
-		t.Fatal("current authenticated owner denied", err)
+	if authorization, err := host.AuthorizeConversationExecution(t.Context(), in); err != nil || !authorization.Granted || authorization.Revision == "" {
+		t.Fatalf("current authenticated owner authorization=%+v err=%v", authorization, err)
 	}
 	if resolver.request.SubjectID != "operator" || resolver.request.RoleKey != a.RoleKey || resolver.tenant != string(host.application.TenantID) {
 		t.Fatal("current principal not resolved in host application")
@@ -27,12 +27,12 @@ func TestConversationExecutionAuthorizationUsesCurrentRuntimePrincipal(t *testin
 		case "known":
 			forged.Authority.Known = false
 		}
-		if allowed, _ := host.AuthorizeConversationExecution(t.Context(), forged); allowed {
+		if authorization, _ := host.AuthorizeConversationExecution(t.Context(), forged); authorization.Granted {
 			t.Fatalf("forged %s accepted", change)
 		}
 	}
 	resolver.revoke()
-	if allowed, _ := host.AuthorizeConversationExecution(t.Context(), in); allowed {
+	if authorization, _ := host.AuthorizeConversationExecution(t.Context(), in); authorization.Granted {
 		t.Fatal("queued identity snapshot survived current principal revocation")
 	}
 }

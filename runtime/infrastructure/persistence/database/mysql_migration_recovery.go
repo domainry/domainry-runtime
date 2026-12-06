@@ -17,9 +17,10 @@ var mysqlDynamicIndexExecutePattern = regexp.MustCompile(`(?is)^EXECUTE\s+([a-z0
 var mysqlDynamicIndexDeallocatePattern = regexp.MustCompile(`(?is)^DEALLOCATE\s+PREPARE\s+([a-z0-9_]+)\s*$`)
 
 type mysqlMigrationStep struct {
-	statement string
-	table     *ormmigration.Table
-	index     *mysqlMigrationIndex
+	statement   string
+	table       *ormmigration.Table
+	index       *mysqlMigrationIndex
+	foreignKeys []mysqlMigrationForeignKey
 }
 
 type mysqlMigrationIndex struct {
@@ -27,14 +28,24 @@ type mysqlMigrationIndex struct {
 	value ormmigration.Index
 }
 
+type mysqlMigrationForeignKey struct {
+	table             string
+	columns           []string
+	referencedTable   string
+	referencedColumns []string
+	onDelete          sqlparser.ReferenceAction
+	onUpdate          sqlparser.ReferenceAction
+}
+
 type mysqlMigrationContract struct {
 	steps         []mysqlMigrationStep
 	createdTables map[string]ormmigration.Table
 	indexes       []mysqlMigrationIndex
+	foreignKeys   map[string][]mysqlMigrationForeignKey
 }
 
 func buildMySQLMigrationContract(statements []string) (mysqlMigrationContract, error) {
-	contract := mysqlMigrationContract{createdTables: map[string]ormmigration.Table{}}
+	contract := mysqlMigrationContract{createdTables: map[string]ormmigration.Table{}, foreignKeys: map[string][]mysqlMigrationForeignKey{}}
 	parser, err := sqlparser.New(sqlparser.Options{})
 	if err != nil {
 		return mysqlMigrationContract{}, fmt.Errorf("create MySQL DDL parser: %w", err)
@@ -57,8 +68,14 @@ func buildMySQLMigrationContract(statements []string) (mysqlMigrationContract, e
 			if _, exists := contract.createdTables[table.Name]; exists {
 				return mysqlMigrationContract{}, fmt.Errorf("statement[%d] creates table %s more than once", position, table.Name)
 			}
+			foreignKeys, err := mysqlForeignKeyContracts(value, table.Name)
+			if err != nil {
+				return mysqlMigrationContract{}, fmt.Errorf("statement[%d]: %w", position, err)
+			}
 			contract.createdTables[table.Name] = table
+			contract.foreignKeys[table.Name] = foreignKeys
 			step.table = &table
+			step.foreignKeys = foreignKeys
 		case *sqlparser.AlterTable:
 			index, err := mysqlIndexContract(value)
 			if err != nil {
@@ -132,9 +149,6 @@ func mysqlTableContract(statement *sqlparser.CreateTable) (ormmigration.Table, e
 	if !moduleSchemaIdentityPattern.MatchString(table.Name) {
 		return ormmigration.Table{}, fmt.Errorf("CREATE TABLE name %q is invalid", table.Name)
 	}
-	if len(statement.TableSpec.Constraints) != 0 {
-		return ormmigration.Table{}, fmt.Errorf("CREATE TABLE %s contains constraints that the recovery verifier cannot inspect", table.Name)
-	}
 	primary := map[string]bool{}
 	indexNames := map[string]int{}
 	for _, definition := range statement.TableSpec.Indexes {
@@ -183,6 +197,72 @@ func mysqlTableContract(statement *sqlparser.CreateTable) (ormmigration.Table, e
 		return ormmigration.Table{}, fmt.Errorf("CREATE TABLE %s has no columns", table.Name)
 	}
 	return table, nil
+}
+
+func mysqlForeignKeyContracts(statement *sqlparser.CreateTable, table string) ([]mysqlMigrationForeignKey, error) {
+	if statement == nil || statement.TableSpec == nil {
+		return nil, fmt.Errorf("CREATE TABLE has no table definition")
+	}
+	result := make([]mysqlMigrationForeignKey, 0, len(statement.TableSpec.Constraints))
+	for _, constraint := range statement.TableSpec.Constraints {
+		foreignKey, ok := constraint.Details.(*sqlparser.ForeignKeyDefinition)
+		if !ok || foreignKey.ReferenceDefinition == nil {
+			return nil, fmt.Errorf("CREATE TABLE %s contains an unsupported constraint", table)
+		}
+		columns, err := mysqlForeignKeyColumns(foreignKey.Source)
+		if err != nil {
+			return nil, fmt.Errorf("table %s foreign key source: %w", table, err)
+		}
+		referencedColumns, err := mysqlForeignKeyColumns(foreignKey.ReferenceDefinition.ReferencedColumns)
+		if err != nil {
+			return nil, fmt.Errorf("table %s foreign key reference: %w", table, err)
+		}
+		referencedTable := foreignKey.ReferenceDefinition.ReferencedTable.Name.String()
+		if !moduleSchemaIdentityPattern.MatchString(referencedTable) || len(columns) != len(referencedColumns) {
+			return nil, fmt.Errorf("table %s foreign key target is invalid", table)
+		}
+		result = append(result, mysqlMigrationForeignKey{
+			table: table, columns: columns, referencedTable: referencedTable, referencedColumns: referencedColumns,
+			onDelete: foreignKey.ReferenceDefinition.OnDelete, onUpdate: foreignKey.ReferenceDefinition.OnUpdate,
+		})
+	}
+	return result, nil
+}
+
+func mysqlForeignKeyColumns(columns sqlparser.Columns) ([]string, error) {
+	result := make([]string, len(columns))
+	for index, column := range columns {
+		result[index] = column.String()
+		if !moduleSchemaIdentityPattern.MatchString(result[index]) {
+			return nil, fmt.Errorf("column[%d] %q is invalid", index, result[index])
+		}
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("foreign key has no columns")
+	}
+	return result, nil
+}
+
+func mysqlForeignKeySignature(value mysqlMigrationForeignKey) string {
+	return fmt.Sprintf("%s(%s)->%s(%s):%d:%d", value.table, strings.Join(value.columns, ","), value.referencedTable, strings.Join(value.referencedColumns, ","), value.onDelete, value.onUpdate)
+}
+
+func compareMySQLForeignKeys(expected, actual []mysqlMigrationForeignKey) error {
+	if len(expected) != len(actual) {
+		return fmt.Errorf("foreign keys=%d want=%d", len(actual), len(expected))
+	}
+	remaining := make(map[string]int, len(expected))
+	for _, value := range expected {
+		remaining[mysqlForeignKeySignature(value)]++
+	}
+	for _, value := range actual {
+		signature := mysqlForeignKeySignature(value)
+		if remaining[signature] == 0 {
+			return fmt.Errorf("unexpected foreign key %s", signature)
+		}
+		remaining[signature]--
+	}
+	return nil
 }
 
 func nextMySQLIndexName(base string, used map[string]int) string {
@@ -244,6 +324,26 @@ func mysqlIndexColumns(definition *sqlparser.IndexDefinition) ([]string, error) 
 	return columns, nil
 }
 
+func (s *RuntimeStore) inspectMySQLForeignKeys(ctx context.Context, table string) ([]mysqlMigrationForeignKey, error) {
+	var tableName, statement string
+	if err := s.schemaDatabase().QueryRowContext(ctx, "SHOW CREATE TABLE "+s.SQLRenderer.Table(table)).Scan(&tableName, &statement); err != nil {
+		return nil, fmt.Errorf("inspect table %s foreign keys: %w", table, err)
+	}
+	parser, err := sqlparser.New(sqlparser.Options{})
+	if err != nil {
+		return nil, fmt.Errorf("create MySQL DDL parser: %w", err)
+	}
+	parsed, err := parser.ParseStrictDDL(statement)
+	if err != nil {
+		return nil, fmt.Errorf("parse table %s physical DDL: %w", table, err)
+	}
+	created, ok := parsed.(*sqlparser.CreateTable)
+	if !ok {
+		return nil, fmt.Errorf("table %s physical DDL is not CREATE TABLE", table)
+	}
+	return mysqlForeignKeyContracts(created, table)
+}
+
 func (s *RuntimeStore) reconcileMySQLMigration(ctx context.Context, contract mysqlMigrationContract) error {
 	for _, step := range contract.steps {
 		switch {
@@ -254,6 +354,13 @@ func (s *RuntimeStore) reconcileMySQLMigration(ctx context.Context, contract mys
 			}
 			if exists {
 				if err := compareModuleSchemaTableSubset(*step.table, actual); err != nil {
+					return fmt.Errorf("table %s: %w", step.table.Name, err)
+				}
+				foreignKeys, err := s.inspectMySQLForeignKeys(ctx, step.table.Name)
+				if err != nil {
+					return err
+				}
+				if err := compareMySQLForeignKeys(step.foreignKeys, foreignKeys); err != nil {
 					return fmt.Errorf("table %s: %w", step.table.Name, err)
 				}
 				continue
@@ -293,6 +400,13 @@ func (s *RuntimeStore) proveMySQLMigrationContract(ctx context.Context, contract
 			continue
 		}
 		if err := compareModuleSchemaTable(expected, actual); err != nil {
+			return false, fmt.Errorf("table %s: %w", expected.Name, err)
+		}
+		foreignKeys, err := s.inspectMySQLForeignKeys(ctx, expected.Name)
+		if err != nil {
+			return false, err
+		}
+		if err := compareMySQLForeignKeys(contract.foreignKeys[expected.Name], foreignKeys); err != nil {
 			return false, fmt.Errorf("table %s: %w", expected.Name, err)
 		}
 		present++

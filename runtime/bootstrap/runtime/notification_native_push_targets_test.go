@@ -6,11 +6,33 @@ import (
 	"strings"
 	"testing"
 
+	integrationsdk "github.com/domainry/domainry-integration-sdk"
 	"github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
+
+type notificationWebPushProbe struct {
+	tenantID string
+	userID   string
+	values   []integrationsdk.WebPushSubscription
+}
+
+func (*notificationWebPushProbe) Readiness(context.Context, string) (integrationsdk.WebPushReadiness, error) {
+	return integrationsdk.WebPushReadiness{}, nil
+}
+func (p *notificationWebPushProbe) List(_ context.Context, tenantID, userID string) ([]integrationsdk.WebPushSubscription, error) {
+	p.tenantID, p.userID = tenantID, userID
+	return p.values, nil
+}
+func (*notificationWebPushProbe) Upsert(context.Context, string, string, string, integrationsdk.WebPushSubscriptionInput) (integrationsdk.WebPushSubscription, error) {
+	return integrationsdk.WebPushSubscription{}, nil
+}
+func (*notificationWebPushProbe) Revoke(context.Context, string, string, string) (integrationsdk.WebPushSubscription, error) {
+	return integrationsdk.WebPushSubscription{}, nil
+}
+func (*notificationWebPushProbe) CleanupExpired(context.Context, string) (int, error) { return 0, nil }
 
 type notificationNativePushRecordReaderProbe struct {
 	tenantID string
@@ -54,6 +76,24 @@ func TestNotificationNativePushTargetResolverRejectsVisibleTokenField(t *testing
 	}
 }
 
+func TestNotificationNativePushTargetResolverReadsIntegrationWebPushSubscription(t *testing.T) {
+	probe := &notificationWebPushProbe{values: []integrationsdk.WebPushSubscription{
+		{SubscriptionID: "revoked", Status: "revoked"},
+		{SubscriptionID: " pushsub-active ", Status: "active"},
+	}}
+	resolver, err := newNotificationNativePushTargetResolver(nil, nil, nil, probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, found, err := resolver.FindNativePushToken(t.Context(), "tenant-a", "user-a", "web_push")
+	if err != nil || !found || token != "pushsub-active" {
+		t.Fatalf("token=%q found=%v err=%v", token, found, err)
+	}
+	if probe.tenantID != "tenant-a" || probe.userID != "user-a" {
+		t.Fatalf("tenant=%q user=%q", probe.tenantID, probe.userID)
+	}
+}
+
 func TestNotificationSDKOutboxPayloadCompilesNativePushContract(t *testing.T) {
 	payload, err := notificationSDKOutboxPayload(contract.RenderedNotification{
 		Channel: "native_push", Provider: "fcm", Recipients: []string{"device-token"}, Title: "Safety alert", Text: "Please confirm",
@@ -69,6 +109,25 @@ func TestNotificationSDKOutboxPayloadCompilesNativePushContract(t *testing.T) {
 	data, ok := payload["data"].(map[string]string)
 	if !ok || !reflect.DeepEqual(data, map[string]string{"notification_event_id": "event-a", "notification_channel_plan_id": "plan-a"}) {
 		t.Fatalf("data=%#v", payload["data"])
+	}
+}
+
+func TestNotificationSDKOutboxPayloadCompilesWebPushContract(t *testing.T) {
+	payload, err := notificationSDKOutboxPayload(contract.RenderedNotification{
+		Channel: "native_push", Provider: "web_push", Recipients: []string{"pushsub-a"}, Title: "Run completed", Text: "The coding run is ready.",
+		Actions:     []contract.NotificationTemplateAction{{Label: "Open", URL: "/engineer/sessions/session-a"}},
+		TemplateKey: "code.run.completed.web_push", TemplateVersion: 1, TemplateLocale: "en-US", TemplateContentHash: "content", VariablesHash: "variables",
+		Metadata: map[string]any{"notification_event_id": "event-a"},
+	}, "Domainry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload["subscription_id"] != "pushsub-a" || payload["device_token"] != nil {
+		t.Fatalf("payload=%#v", payload)
+	}
+	push, ok := payload["payload"].(map[string]any)
+	if !ok || push["title"] != "Run completed" || push["body"] != "The coding run is ready." || push["url"] != "/engineer/sessions/session-a" {
+		t.Fatalf("Web Push payload=%#v", payload["payload"])
 	}
 }
 

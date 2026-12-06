@@ -396,6 +396,14 @@ func notificationSDKOutboxPayload(content contract.RenderedNotification, product
 				data[key] = strings.TrimSpace(value)
 			}
 		}
+		if content.Provider == "web_push" {
+			push := map[string]any{"title": content.Title, "body": content.Text, "data": data}
+			if len(content.Actions) != 0 && strings.TrimSpace(content.Actions[0].URL) != "" {
+				push["url"] = strings.TrimSpace(content.Actions[0].URL)
+			}
+			payload["subscription_id"], payload["payload"] = content.Recipients[0], push
+			return payload, nil
+		}
 		payload["device_token"], payload["title"], payload["body"] = content.Recipients[0], content.Title, content.Text
 		payload["data"], payload["priority"] = data, "high"
 		if value, ok := metadata["dedupe_key"].(string); ok && strings.TrimSpace(value) != "" {

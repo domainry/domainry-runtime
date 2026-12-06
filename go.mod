@@ -19,6 +19,7 @@ require (
 	github.com/domainry/domainry-connector-sdk v0.1.28
 	github.com/domainry/domainry-data-exchange v0.3.47
 	github.com/domainry/domainry-data-exchange-sdk v0.3.24
+	github.com/domainry/domainry-delivery-sdk v0.1.38
 	github.com/domainry/domainry-foundation v0.2.40
 	github.com/domainry/domainry-identity v0.2.108
 	github.com/domainry/domainry-identity-sdk v0.1.52
@@ -77,7 +78,6 @@ require (
 	github.com/cloudwego/base64x v0.1.6 // indirect
 	github.com/coreos/go-oidc/v3 v3.20.0 // indirect
 	github.com/crewjam/saml v0.5.1 // indirect
-	github.com/domainry/domainry-delivery-sdk v0.1.38 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.15 // indirect
 	github.com/gin-contrib/sse v1.1.0 // indirect
 	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect
@@ -113,7 +113,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/domainry/domainry-orm v0.1.36
+	github.com/domainry/domainry-orm v0.1.37
 	github.com/domainry/domainry-tools v0.1.39
 	github.com/domainry/domainry-tools-sdk v0.1.32
 	github.com/dustin/go-humanize v1.0.1 // indirect

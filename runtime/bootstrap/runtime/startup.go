@@ -258,7 +258,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		mustCompleteRuntimeStartup(scopeErr)
 		application := notificationScope.applicationRef()
 		if moduleFactory, ok := notificationFactory.(modulehost.Factory); ok {
-			nativePushTargets, nativePushErr := newNotificationNativePushTargetResolver(recordpersistence.NewRecordStore(store), projectModel.Objects, projectDefinitions.NotificationNativePushTargets)
+			nativePushTargets, nativePushErr := newNotificationNativePushTargetResolver(recordpersistence.NewRecordStore(store), projectModel.Objects, projectDefinitions.NotificationNativePushTargets, integrationOwner.WebPush)
 			mustCompleteRuntimeStartup(nativePushErr)
 			host := notificationSDKModuleHost{
 				store: store, identity: identityBinding, clock: workerDependencies.Clock, workerID: workerDependencies.WorkerID.String(), catalog: catalog,

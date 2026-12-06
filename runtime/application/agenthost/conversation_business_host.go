@@ -235,13 +235,20 @@ func (h *ConversationBusinessHost) ResolveConversationIdentityPrincipal(ctx cont
 	return principal.Principal, nil
 }
 
-func (h *ConversationBusinessHost) AuthorizeConversationExecution(ctx context.Context, in agentsdk.ConversationExecutionAuthorizationRequest) (bool, error) {
-	_, err := h.principal(ctx, in.Authority)
+func (h *ConversationBusinessHost) AuthorizeConversationExecution(ctx context.Context, in agentsdk.ConversationExecutionAuthorizationRequest) (agentsdk.ConversationExecutionAuthorization, error) {
+	p, err := h.principal(ctx, in.Authority)
 	var denied *agentsdk.Error
 	if errors.As(err, &denied) && (denied.Class == "forbidden" || denied.Class == "not_found") {
-		return false, nil
+		return agentsdk.ConversationExecutionAuthorization{}, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return agentsdk.ConversationExecutionAuthorization{}, err
+	}
+	revision := strings.TrimSpace(p.EffectiveAuthorizationRevision())
+	if revision == "" {
+		return agentsdk.ConversationExecutionAuthorization{}, conversationBusinessError("unavailable")
+	}
+	return agentsdk.ConversationExecutionAuthorization{Granted: true, Revision: revision}, nil
 }
 
 var _ agentsdk.ConversationExecutionAuthorizer = (*ConversationBusinessHost)(nil)

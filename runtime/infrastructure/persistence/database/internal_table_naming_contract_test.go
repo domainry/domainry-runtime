@@ -56,6 +56,7 @@ func TestFreshRuntimeSchemaUsesOwnedBusinessNamesAndOneHostLedger(t *testing.T) 
 		"_release_cohorts",
 		"_release_instances",
 		"_schema_migrations",
+		"_tenants",
 		"_worker_scopes",
 		"_workflow_executions",
 		"_workflow_node_instances",
@@ -63,7 +64,6 @@ func TestFreshRuntimeSchemaUsesOwnedBusinessNamesAndOneHostLedger(t *testing.T) 
 		"_workflow_process_instances",
 		"_workflow_route_steps",
 		"_workflow_tasks",
-		"_tenants",
 	}
 	if !reflect.DeepEqual(actual, expected) {
 		t.Fatalf("fresh Runtime table inventory changed\nactual:   %q\nexpected: %q", actual, expected)

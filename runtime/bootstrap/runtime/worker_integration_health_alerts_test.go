@@ -96,7 +96,7 @@ func (s integrationHealthIdentityProjectionStub) ListUserRoleAssignments(context
 func TestInstallationAdministratorRecipientsUseOnlyActiveRoleAssignmentsAndUsers(t *testing.T) {
 	expired := "2026-09-29T02:00:00Z"
 	projection := integrationHealthIdentityProjectionStub{
-		roles: []identitysdk.Role{{RoleID: "role-admin", Key: "tenant_admin", Status: "active"}, {RoleID: "role-tenant", Key: "tenant_admin", Status: "active"}},
+		roles: []identitysdk.Role{{RoleID: "role-admin", Key: "tenant_admin", Status: "active"}, {RoleID: "role-tenant", Key: "ordinary", Status: "active"}},
 		users: []identitysdk.User{{UserID: "admin-b", Status: "active"}, {UserID: "admin-a", Status: "active"}, {UserID: "disabled", Status: "disabled"}, {UserID: "ordinary", Status: "active"}, {UserID: "expired", Status: "active"}},
 		assignments: []identitysdk.UserRoleAssignment{
 			{UserID: "admin-b", RoleID: "role-admin", Status: "active"}, {UserID: "admin-a", RoleID: "role-admin", Status: "active"},

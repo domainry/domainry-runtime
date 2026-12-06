@@ -49,7 +49,7 @@ func TestProjectHTTPAuthorizationDenialWritesSecurityAudit(t *testing.T) {
 		t.Fatalf("audit entries=%d", len(audit.entries))
 	}
 	entry := audit.entries[0]
-	if entry.event != "project_http_access_denied" || entry.principal.TenantID != "tenant-a" || entry.principal.UserID != "developer-a" {
+	if entry.event != "project_http_access_denied" || entry.principal.TenantID != principalmodel.InstallationTenantID || entry.principal.UserID != "developer-a" {
 		t.Fatalf("audit entry=%+v", entry)
 	}
 	if entry.metadata["decision"] != "denied" || entry.metadata["source"] != "project_http" || entry.metadata["status"] != http.StatusForbidden || entry.metadata["error_code"] != "auth.data_scope_denied" || entry.metadata["path"] != "/api/code/v1/workspaces/workspace-b/connection" || entry.metadata["method"] != http.MethodGet {

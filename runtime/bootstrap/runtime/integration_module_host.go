@@ -26,6 +26,7 @@ type openedRuntimeIntegration struct {
 	Operations         integrationsdk.Operations
 	AccountReads       integrationsdk.ConnectionAccountReads
 	AccountWrites      integrationsdk.ConnectionAccountWrites
+	WebPush            integrationsdk.WebPushSubscriptions
 	Workers            integrationsdk.LocalWorkers
 	Subjects           integrationsdk.SubjectLifecycle
 	SubjectPersistence integrationsdk.SubjectLifecyclePersistenceBinding
@@ -103,6 +104,7 @@ func openRuntimeIntegration(ctx context.Context, application integrationsdk.Appl
 	if !ok || webPush.WebPushSubscriptions() == nil {
 		return openedRuntimeIntegration{}, fmt.Errorf("Integration Binding returned no Web Push subscriptions port")
 	}
+	result.WebPush = webPush.WebPushSubscriptions()
 	return result, nil
 }
 
