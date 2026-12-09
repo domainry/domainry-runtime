@@ -22,7 +22,7 @@ func (e *objectQueryEmitter) statementKeysetPage(plan querymodel.Plan, ctes []st
 		return "", fmt.Errorf("invalid object query sources")
 	}
 	e.bindSources(plan)
-	if position < 0 || pageSize < 1 || position > plan.Limit {
+	if position < 0 || pageSize < 1 || plan.Limit > 0 && position > plan.Limit {
 		return "", fmt.Errorf("invalid object query keyset page")
 	}
 	if len(plan.OrderBy) == 0 || len(after) != 0 && len(after) != len(plan.OrderBy) {
@@ -114,10 +114,12 @@ func (e *objectQueryEmitter) statementKeysetPage(plan querymodel.Plan, ctes []st
 		orders = append(orders, e.dialect.Identifier(objectQueryKeysetNullAlias(index))+" ASC", e.dialect.Identifier(objectQueryKeysetValueAlias(index))+" "+direction)
 	}
 	statement += " ORDER BY " + strings.Join(orders, ", ")
-	remaining := plan.Limit - position
 	limit := pageSize + 1
-	if limit > remaining {
-		limit = remaining
+	if plan.Limit > 0 {
+		remaining := plan.Limit - position
+		if limit > remaining {
+			limit = remaining
+		}
 	}
 	statement += " LIMIT " + strconv.Itoa(limit)
 	return statement, nil

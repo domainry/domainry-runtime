@@ -33,6 +33,12 @@ func (s *SQLStore) ExecuteObjectQuery(ctx context.Context, request objectqueryco
 	if err := request.Pagination.Validate(); err != nil {
 		return objectquerycontract.ExecutionResult{}, fmt.Errorf("invalid object query pagination: %w", err)
 	}
+	if request.PaginationOwnsLimit {
+		if request.Plan.ExplicitLimit {
+			return objectquerycontract.ExecutionResult{}, fmt.Errorf("object query pagination cannot override an explicit result limit")
+		}
+		request.Plan.Limit = 0
+	}
 	if request.CrossTenantAggregate {
 		request.Plan = crossTenantJoinSafePlan(request.Plan)
 	}
@@ -87,7 +93,7 @@ func (s *SQLStore) ExecuteObjectQuery(ctx context.Context, request objectqueryco
 		}
 		total = &count
 	}
-	if position >= request.Plan.Limit {
+	if request.Plan.Limit > 0 && position >= request.Plan.Limit {
 		result.PageInfo = objectQueryPageInfo(request.Pagination, total, false, "")
 		if err := tx.Commit(); err != nil {
 			return objectquerycontract.ExecutionResult{}, err
@@ -105,10 +111,12 @@ func (s *SQLStore) ExecuteObjectQuery(ctx context.Context, request objectqueryco
 		var complete string
 		complete, err = emitter.statement(request.Plan, cteParts)
 		if err == nil {
-			remaining := request.Plan.Limit - position
 			limit := pageSize + 1
-			if limit > remaining {
-				limit = remaining
+			if request.Plan.Limit > 0 {
+				remaining := request.Plan.Limit - position
+				if limit > remaining {
+					limit = remaining
+				}
 			}
 			statement = "SELECT * FROM (" + complete + ") AS " + s.store.Identifier("domainry_query_offset_page") + " LIMIT " + strconv.Itoa(limit) + " OFFSET " + strconv.Itoa(position)
 		}

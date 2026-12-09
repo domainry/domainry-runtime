@@ -94,7 +94,9 @@ func (e *objectQueryEmitter) statement(plan querymodel.Plan, ctes []string) (str
 		}
 		statement += " ORDER BY " + strings.Join(values, ", ")
 	}
-	statement += " LIMIT " + strconv.Itoa(plan.Limit)
+	if plan.Limit > 0 {
+		statement += " LIMIT " + strconv.Itoa(plan.Limit)
+	}
 	return statement, nil
 }
 

@@ -31,3 +31,19 @@ func TestCompileCatalogInjectsReservedIdentityParametersAndFailsFast(t *testing.
 		t.Fatal("invalid reserved identity declaration was accepted")
 	}
 }
+
+func TestCompileCatalogKeepsOmittedLimitDistinctFromAnAuthoredResultCeiling(t *testing.T) {
+	objects := []definitionmodel.ObjectSchema{{Key: "task", Fields: []definitionmodel.FieldSchema{{Key: "title", Type: "text"}}}}
+	catalog, err := CompileCatalog([]readquerymodel.SourceDefinition{
+		{Key: "all_tasks", Query: querymodel.Schema{SQL: `SELECT t.record_id AS task_id FROM task t ORDER BY task_id`}},
+		{Key: "top_tasks", Query: querymodel.Schema{SQL: `SELECT t.record_id AS task_id FROM task t ORDER BY task_id LIMIT 2`}},
+	}, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allTasks, _ := catalog.Definition("all_tasks")
+	topTasks, _ := catalog.Definition("top_tasks")
+	if allTasks.Plan.ExplicitLimit || !topTasks.Plan.ExplicitLimit || topTasks.Plan.Limit != 2 {
+		t.Fatalf("all=%+v top=%+v", allTasks.Plan, topTasks.Plan)
+	}
+}

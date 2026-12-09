@@ -16,12 +16,16 @@ var ErrInvalidCursor = errors.New("object query cursor is invalid")
 type ExecutionRequest struct {
 	TenantID             string
 	CrossTenantAggregate bool
-	Plan                 querymodel.Plan
-	Objects              map[string]definitionmodel.ObjectSchema
-	Queries              map[string]recordmodel.RecordListQuery
-	Parameters           map[string]any
-	Timeout              time.Duration
-	Pagination           querypagemodel.Request
+	// PaginationOwnsLimit removes only the Object SQL compiler's implicit
+	// total-row ceiling. Each execution remains bounded by Pagination.PageSize.
+	// Callers must leave this false when the author wrote an explicit LIMIT.
+	PaginationOwnsLimit bool
+	Plan                querymodel.Plan
+	Objects             map[string]definitionmodel.ObjectSchema
+	Queries             map[string]recordmodel.RecordListQuery
+	Parameters          map[string]any
+	Timeout             time.Duration
+	Pagination          querypagemodel.Request
 }
 
 type Row map[string]any

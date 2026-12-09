@@ -73,7 +73,8 @@ func (s *ApplicationService) Execute(ctx context.Context, key string, request re
 		authorizedObjects[source.Alias] = authorized
 	}
 	executed, err := s.executor.ExecuteObjectQuery(ctx, objectquerycontract.ExecutionRequest{
-		TenantID: principal.TenantID, Plan: definition.Plan, Objects: authorizedObjects, Queries: queries,
+		TenantID: principal.TenantID, PaginationOwnsLimit: !definition.Plan.ExplicitLimit,
+		Plan: definition.Plan, Objects: authorizedObjects, Queries: queries,
 		Parameters: parameters, Timeout: definition.Timeout, Pagination: request.Pagination,
 	})
 	if err != nil {
