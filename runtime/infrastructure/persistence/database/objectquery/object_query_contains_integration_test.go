@@ -70,7 +70,7 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 		t.Helper()
 		schema := querymodel.Schema{
 			SQL:        "SELECT COUNT(v.id) AS record_count, COALESCE(SUM(v.amount), 0) AS amount FROM voucher v WHERE " + predicate + " LIMIT 1",
-			Parameters: []querymodel.Parameter{{Key: "keyword", Type: "text"}, {Key: "cast_keyword", Type: "text"}},
+			Parameters: []querymodel.Parameter{{Key: "keyword", Type: "text"}, {Key: "cast_keyword", Type: "text"}, {Key: "separator", Type: "text"}},
 		}
 		canonical, plan, err := queryobjectsql.Canonical(schema, objects)
 		if err != nil {
@@ -112,5 +112,11 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 	row = execute(predicate, map[string]any{"keyword": "", "cast_keyword": "花子"}, recordmodel.RecordQueryAuthorizationDeny)
 	if row["record_count"] != int64(0) || row["amount"] != int64(0) {
 		t.Fatalf("denied aggregate=%+v", row)
+	}
+	row = execute("CONTAINS(CONCAT(v.customer, :separator, v.cast_names), :keyword)", map[string]any{
+		"separator": " / ", "keyword": "end / 東京",
+	}, recordmodel.RecordQueryAuthorizationUnrestricted)
+	if row["record_count"] != int64(265) || row["amount"] != int64(16005405) {
+		t.Fatalf("concat contains row=%+v", row)
 	}
 }

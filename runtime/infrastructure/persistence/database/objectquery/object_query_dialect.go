@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	ormdialect "github.com/domainry/domainry-orm/dialect"
 	"github.com/shopspring/decimal"
 
 	querymodel "github.com/domainry/domainry-query-sdk/model"
@@ -329,6 +330,9 @@ func (e *objectQueryEmitter) functionExpression(expression querymodel.Expression
 	if expression.Name == "contains" {
 		return e.containsExpression(expression)
 	}
+	if expression.Name == "concat" {
+		return e.concatExpression(expression)
+	}
 	arguments := make([]string, len(expression.Arguments))
 	for index, argument := range expression.Arguments {
 		value, err := e.expression(argument)
@@ -361,6 +365,31 @@ func (e *objectQueryEmitter) functionExpression(expression querymodel.Expression
 		}
 	}
 	return strings.ToUpper(expression.Name) + "(" + strings.Join(arguments, ", ") + ")", nil
+}
+
+func (e *objectQueryEmitter) concatExpression(expression querymodel.Expression) (string, error) {
+	if len(expression.Arguments) < 2 || len(expression.Arguments) > 8 || expression.Type != "text" {
+		return "", fmt.Errorf("invalid bound object query concat expression")
+	}
+	arguments := make([]string, len(expression.Arguments))
+	for index, argument := range expression.Arguments {
+		if argument.Type != "text" {
+			return "", fmt.Errorf("object query concat requires text expressions")
+		}
+		value, err := e.expression(argument)
+		if err != nil {
+			return "", err
+		}
+		arguments[index] = value
+	}
+	switch e.profile.Name() {
+	case ormdialect.MySQL:
+		return "CONCAT(" + strings.Join(arguments, ", ") + ")", nil
+	case ormdialect.Postgres, ormdialect.SQLite:
+		return "(" + strings.Join(arguments, " || ") + ")", nil
+	default:
+		return "", fmt.Errorf("object query concat does not support dialect %q", e.profile.Name())
+	}
 }
 
 func (e *objectQueryEmitter) aggregateExpression(expression querymodel.Expression) (string, error) {

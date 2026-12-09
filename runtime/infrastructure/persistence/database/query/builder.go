@@ -456,8 +456,12 @@ func splitFilterKey(key string) (string, string, bool) {
 // LiteralContainsPredicate gives record lists and Object SQL reports the same
 // substring semantics. Callers must validate the field against published metadata.
 func LiteralContainsPredicate(column query.Expression, value string) query.Predicate {
-	return query.LikeValueEscaped(column, "%"+escapeLikePattern(value)+"%")
+	return query.LikeValueEscaped(column, LiteralContainsPattern(value))
 }
+
+// LiteralContainsPattern escapes a literal substring for a governed LIKE
+// expression. Callers still bind the returned pattern as an argument.
+func LiteralContainsPattern(value string) string { return "%" + escapeLikePattern(value) + "%" }
 
 func escapeLikePattern(value string) string {
 	value = strings.ReplaceAll(value, "~", "~~")
