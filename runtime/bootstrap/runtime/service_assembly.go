@@ -7,11 +7,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
-	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	"io"
 	"strings"
 	"time"
+
+	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 
 	agentsdk "github.com/domainry/domainry-agent-sdk"
 	agentlifecycle "github.com/domainry/domainry-agent-sdk/lifecycle"
@@ -58,6 +59,7 @@ import (
 	automationnotification "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/automationnotification"
 	deploymentpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/deployment"
 	notificationpublicationpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/notificationpublication"
+	objectquerypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/objectquery"
 	operationspersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/operations"
 	publicationhandoffpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicationhandoff"
 	publicresourcepersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicresource"
@@ -411,6 +413,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		}
 	}
 
+	objectQueryStore := objectquerypersistence.NewSQLStore(store)
 	var reportSQLStore *reportpersistence.ReportSQLStore
 	var reportExportPrepareReceipts *reportpersistence.ReportExportPrepareReceiptStore
 	var reportSnapshotNotificationCommitter composition.ReportSnapshotNotificationCommitter
@@ -552,7 +555,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			ActionProjectRevision:               projectRevision,
 			ActionMetadataRevision:              metadataRevision,
 			Records:                             records,
-			ReportObjectSQL:                     reportSQLStore,
+			ObjectQueries:                       objectQueryStore,
 			ReportSnapshotSources:               reportSQLStore,
 			ReportAnalysisTables:                reportAnalysisTables,
 			ReportExportPrepareReceipts:         reportExportPrepareReceipts,

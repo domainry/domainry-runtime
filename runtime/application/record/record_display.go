@@ -227,8 +227,7 @@ func (s *RecordApplicationService) RecordScopeAllowsAction(ctx context.Context, 
 	if _, err := s.queryPolicy.ObjectForAction(principal, objectKey, action); err != nil {
 		return false, nil
 	}
-	query := s.queryPolicy.NormalizeListQueryForAction(object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 1, SkipTotal: true,
+	query := s.queryPolicy.NormalizeListQueryForAction(object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", 1, false),
 		Filters: map[string]any{"record_id__in": []any{recordID}},
 	}, principal, action)
 	page, err := s.RecordDomainService.Repository().ListRecords(ctx, principal.TenantID, object, query)

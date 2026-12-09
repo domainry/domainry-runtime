@@ -27,8 +27,7 @@ func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	query := recordmodel.RecordListQuery{
-		Page: 1, PageSize: limit, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, limit), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 		Filters: map[string]any{"status": "scheduled", "due_at__lte": now.UTC().Format(time.RFC3339Nano)},
 		Sort:    []recordmodel.RecordSortRule{{Field: "priority", Direction: "desc"}, {Field: "sequence", Direction: "asc"}, {Field: "created_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}},
 	}
@@ -38,7 +37,7 @@ func (s *RecordTimerApplicationService) ClaimDueRecordTimers(ctx context.Context
 	}
 	candidates := append([]recordmodel.Record(nil), page.Items...)
 	if len(candidates) < limit {
-		query.PageSize = limit - len(candidates)
+		query.Pagination = recordmodel.OffsetPage(1, limit-len(candidates))
 		query.Filters = map[string]any{"status": "leased", "due_at__lte": now.UTC().Format(time.RFC3339Nano), "lease_expires_at__lte": now.UTC().Format(time.RFC3339Nano)}
 		expired, expiredErr := s.repository.ListRecords(ctx, tenantID, object, query)
 		if expiredErr != nil {

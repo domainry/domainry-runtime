@@ -41,8 +41,8 @@ func TestQueryPolicyServiceNormalizesExplicitListQuery(t *testing.T) {
 		DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "customer", Scope: "all", Read: true}},
 	})
 
-	query := service.NormalizeListQuery(object, recordmodel.RecordListQuery{PageSize: 50, SearchFields: []string{"name"}, Filters: map[string]any{"owner_id": "user-1"}, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "desc"}}}, principal)
-	if query.Page != 1 || query.PageSize != 50 || !reflect.DeepEqual(query.SearchFields, []string{"name"}) {
+	query := service.NormalizeListQuery(object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 50), SearchFields: []string{"name"}, Filters: map[string]any{"owner_id": "user-1"}, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "desc"}}}, principal)
+	if query.Pagination.Number() != 1 || query.Pagination.PageSize() != 50 || !reflect.DeepEqual(query.SearchFields, []string{"name"}) {
 		t.Fatalf("pagination/search normalization = %#v", query)
 	}
 	if got := query.Filters["owner_id"]; got != "user-1" {

@@ -2,9 +2,10 @@ package record_test
 
 import (
 	"context"
-	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	"strings"
 	"testing"
+
+	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 
@@ -63,7 +64,7 @@ func TestContextualFieldPolicyEndToEndKeepsReadExportAuditAndWriteAligned(t *tes
 			}
 		},
 	})
-	page, err := reader.ListRecords(t.Context(), "member", recordmodel.RecordListQuery{Page: 1, PageSize: 20}, principal)
+	page, err := reader.ListRecords(t.Context(), "member", recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20)}, principal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestContextualFieldPolicyEndToEndKeepsReadExportAuditAndWriteAligned(t *tes
 			scopeDenials = append(scopeDenials, object.Key+":"+recordID)
 		},
 	})
-	selfPage, err := memberReader.ListRecords(t.Context(), "member", recordmodel.RecordListQuery{Page: 1, PageSize: 20, Filters: map[string]any{"record_id__in": []any{"member-1", "member-2"}}}, memberPrincipal)
+	selfPage, err := memberReader.ListRecords(t.Context(), "member", recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20), Filters: map[string]any{"record_id__in": []any{"member-1", "member-2"}}}, memberPrincipal)
 	if err != nil || selfPage.Total != 1 || len(selfPage.Items) != 1 || selfPage.Items[0].RecordID != "member-1" || selfPage.Items[0].Data["phone"] != "10000000004" || selfPage.Items[0].Data["health_note"] != "allergy-a" {
 		t.Fatalf("member self RLS/CLS mismatch: page=%#v err=%v", selfPage, err)
 	}

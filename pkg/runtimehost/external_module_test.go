@@ -241,8 +241,7 @@ func writePinnedExternalProjectGoMod(t *testing.T, repositoryRoot, externalRoot,
 			t.Fatal(err)
 		}
 	}
-	// Test consumers use the published dependency versions, independent of
-	// unrelated sibling checkouts on the developer's machine.
+	// Test consumers use the same published dependency versions as Runtime.
 	for _, modules := range additionalModules {
 		for path, version := range modules {
 			if err := generated.AddRequire(path, version); err != nil {

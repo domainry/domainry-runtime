@@ -1,4 +1,4 @@
-package report
+package objectquery
 
 import (
 	persistencedriver "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/driver"
@@ -7,7 +7,7 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/sqlite"
 )
 
-func reportTestEngineProfile(name string) persistencedriver.EngineProfile {
+func objectQueryTestEngineProfile(name string) persistencedriver.EngineProfile {
 	switch name {
 	case "mysql":
 		return mysql.NewEngine()

@@ -3,16 +3,20 @@ package reportmodulehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
+	queryengine "github.com/domainry/domainry-query-sdk/query"
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	reportmodulehost "github.com/domainry/domainry-report-sdk/modulehost"
-	reportquery "github.com/domainry/domainry-report-sdk/query"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
+	querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
@@ -21,7 +25,7 @@ import (
 type ReportModuleQueryHostDependencies struct {
 	Access             reportcontract.ReportRecordAccess
 	AnalysisObjectKeys func() []string
-	ObjectSQL          reportcontract.ReportObjectSQLExecutor
+	ObjectSQL          objectquerycontract.Executor
 	SnapshotSources    reportcontract.ReportSnapshotSourceVersionReader
 	ResolveSubject     func(context.Context, reportmodel.ReportAuthority) (principalmodel.Principal, error)
 	Audit              func(context.Context, reportmodel.ReportSchema, reportmodel.ReportSummary, principalmodel.Principal) error
@@ -82,7 +86,7 @@ func (h *ReportModuleQueryHost) ResolveReportObjectSQLSources(ctx context.Contex
 	return result, nil
 }
 
-func (h *ReportModuleQueryHost) AuthorizeReportObjectSQLPlan(ctx context.Context, _ reportmodel.ReportSchema, plan reportmodel.ReportObjectSQLPlan, subject reportmodel.ReportSubject) error {
+func (h *ReportModuleQueryHost) AuthorizeReportObjectSQLPlan(ctx context.Context, _ reportmodel.ReportSchema, plan querymodel.Plan, subject reportmodel.ReportSubject) error {
 	authorizer, ok := h.dependencies.Access.(reportcontract.ReportObjectSQLFieldAuthorizer)
 	if h == nil || !ok {
 		return stableReportHostError(&apperror.AppError{Kind: apperror.KindInternal, Code: "backend.report.object_sql_field_authorization_unavailable"})
@@ -137,19 +141,44 @@ func (h *ReportModuleQueryHost) ExecuteReportObjectSQL(ctx context.Context, requ
 		if err != nil {
 			return reportmodel.ReportObjectSQLExecutionResult{}, stableReportHostError(err)
 		}
-		query := recordmodel.RecordListQuery{Page: 1, PageSize: reportQueryPageSize, SelectFields: append([]string(nil), source.Fields...)}
+		query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, reportQueryPageSize), SelectFields: append([]string(nil), source.Fields...)}
 		query = h.dependencies.Access.NormalizeReportListQuery(ctx, object, query, principal)
 		objects[source.Alias], queries[source.Alias] = object, reportIncludeAuthorizationProjection(query)
 	}
-	result, err := h.dependencies.ObjectSQL.ExecuteReportObjectSQL(ctx, reportcontract.ReportObjectSQLExecutionRequest{
+	pageSize := request.PageSize
+	includeTotal := pageSize > 0
+	if pageSize < 1 {
+		pageSize = request.Plan.Limit
+		if pageSize < 1 {
+			pageSize = 1
+		}
+	}
+	result, err := h.dependencies.ObjectSQL.ExecuteObjectQuery(ctx, objectquerycontract.ExecutionRequest{
 		TenantID: principal.TenantID, CrossTenantAggregate: reportmodel.ReportCrossTenantAggregate(request.Report),
 		Plan: request.Plan, Objects: objects, Queries: queries, Parameters: request.Parameters, Timeout: request.Timeout,
-		PageCursor: request.PageCursor, PagePosition: request.PagePosition, PageSize: request.PageSize,
+		Pagination: querypagemodel.Cursor(request.PageCursor, pageSize, includeTotal),
 	})
 	if err != nil {
 		return reportmodel.ReportObjectSQLExecutionResult{}, stableReportHostError(&apperror.AppError{Kind: apperror.KindInternal, Code: "backend.report.object_sql_query_failed", Err: err})
 	}
-	return reportmodel.ReportObjectSQLExecutionResult{Rows: result.Rows, HasMore: result.HasMore, Total: result.Total, TotalKnown: result.TotalKnown, NextCursor: result.NextCursor}, nil
+	rows := make([]map[string]string, len(result.Rows))
+	for index, source := range result.Rows {
+		row := make(map[string]string, len(source))
+		for key, value := range source {
+			if value != nil {
+				row[key] = fmt.Sprint(value)
+			}
+		}
+		rows[index] = row
+	}
+	response := reportmodel.ReportObjectSQLExecutionResult{Rows: rows}
+	if result.PageInfo.Cursor != nil {
+		response.HasMore, response.NextCursor = result.PageInfo.Cursor.HasNext, result.PageInfo.Cursor.NextCursor
+		if result.PageInfo.Cursor.Total != nil {
+			response.Total, response.TotalKnown = *result.PageInfo.Cursor.Total, true
+		}
+	}
+	return response, nil
 }
 
 func (h *ReportModuleQueryHost) ReadReportSourceVersion(ctx context.Context, report reportmodel.ReportSchema, subject reportmodel.ReportSubject) (reportmodel.ReportSnapshotSourceVersion, error) {
@@ -203,7 +232,7 @@ func (h *ReportModuleQueryHost) reportSourceVersionRequest(ctx context.Context, 
 				return request, err
 			}
 		}
-		query := recordmodel.RecordListQuery{Page: 1, PageSize: reportQueryPageSize, SelectFields: append([]string(nil), source.Fields...)}
+		query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, reportQueryPageSize), SelectFields: append([]string(nil), source.Fields...)}
 		query = h.dependencies.Access.NormalizeReportListQuery(ctx, object, query, principal)
 		request.Objects[source.Alias], request.Queries[source.Alias] = object, reportIncludeAuthorizationProjection(query)
 	}
@@ -217,7 +246,7 @@ func (h *ReportModuleQueryHost) AppendReportExecution(ctx context.Context, repor
 	return stableReportHostError(h.dependencies.Audit(ctx, report, summary, RuntimePrincipalFromReportSubject(subject)))
 }
 
-func portableReportObject(object reportquery.Object) reportmodel.ReportSourceObject {
+func portableReportObject(object queryengine.Object) reportmodel.ReportSourceObject {
 	fields := make([]reportmodel.ReportSourceField, 0, len(object.Fields))
 	for _, field := range object.Fields {
 		fields = append(fields, reportmodel.ReportSourceField{
@@ -229,7 +258,7 @@ func portableReportObject(object reportquery.Object) reportmodel.ReportSourceObj
 }
 
 func reportObjectSQLHostError(err error) error {
-	var planErr *reportmodel.ReportObjectSQLPlanError
+	var planErr *querymodel.PlanError
 	if errors.As(err, &planErr) {
 		return &apperror.AppError{Kind: apperror.KindBadRequest, Code: planErr.Code, Params: planErr.Params, Err: planErr}
 	}

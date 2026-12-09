@@ -51,7 +51,7 @@ func TestExportServiceOwnsCSVRelationDisplayAndAudit(t *testing.T) {
 		},
 		ListRecords: func(_ context.Context, objectKey string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 			relationCalls++
-			if objectKey != "customer" || query.PageSize != 1 {
+			if objectKey != "customer" || query.Pagination.PageSize() != 1 {
 				t.Fatalf("relation query object=%q query=%#v", objectKey, query)
 			}
 			return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1", Data: map[string]any{"name": "Acme"}}}}, nil
@@ -78,7 +78,7 @@ func TestExportServiceOwnsCSVRelationDisplayAndAudit(t *testing.T) {
 	if filename != "order.csv" || len(rows) != 2 || len(rows[0]) != 6 || rows[0][5] != "customer_id__display" || rows[1][4] != "customer-1" || rows[1][5] != "Acme" {
 		t.Fatalf("filename=%q rows=%#v", filename, rows)
 	}
-	if repository.lastQuery.Page != 1 || repository.lastQuery.PageSize != 200 || repository.lastQuery.Search != "filtered" || repository.lastQuery.Locale != "zh-CN" || repository.lastQuery.FallbackLocale != "en-US" || relationCalls != 1 {
+	if repository.lastQuery.Pagination.Number() != 1 || repository.lastQuery.Pagination.PageSize() != 200 || repository.lastQuery.Search != "filtered" || repository.lastQuery.Locale != "zh-CN" || repository.lastQuery.FallbackLocale != "en-US" || relationCalls != 1 {
 		t.Fatalf("query=%#v relationCalls=%d", repository.lastQuery, relationCalls)
 	}
 	if auditMetadata["record_count"] != 1 || auditMetadata["export_reason"] != "analysis" || auditMetadata["download_status"] != "ready" {

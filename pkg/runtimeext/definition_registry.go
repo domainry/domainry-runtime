@@ -29,6 +29,7 @@ var (
 )
 
 const (
+	ProjectDefinitionReadQuery              = "read_query"
 	ProjectDefinitionReport                 = "report"
 	ProjectDefinitionPublicResource         = "public_resource"
 	ProjectDefinitionWorkflow               = "workflow"
@@ -50,6 +51,7 @@ const (
 )
 
 type frozenProjectDefinitions struct {
+	readQueries             map[string]ReadQueryDefinition
 	reports                 map[string]ReportDefinition
 	publicResources         map[string]PublicResourceDefinition
 	workflows               map[string]definitionmodel.WorkflowSchema
@@ -73,7 +75,7 @@ type frozenProjectDefinitions struct {
 
 func newFrozenProjectDefinitions() frozenProjectDefinitions {
 	return frozenProjectDefinitions{
-		reports: map[string]ReportDefinition{}, publicResources: map[string]PublicResourceDefinition{}, workflows: map[string]definitionmodel.WorkflowSchema{},
+		readQueries: map[string]ReadQueryDefinition{}, reports: map[string]ReportDefinition{}, publicResources: map[string]PublicResourceDefinition{}, workflows: map[string]definitionmodel.WorkflowSchema{},
 		businessCalendars: map[string]businesscalendarmodel.BusinessCalendarSchema{}, schedules: map[string]schedulersdk.Definition{},
 		automationRules: map[string]automationmodel.AutomationRuleSchema{}, notificationTemplates: map[string]notificationcontract.NotificationTemplate{},
 		notificationEventTypes: map[string]notificationcontract.NotificationEventType{}, notificationRules: map[string]notificationcontract.NotificationRule{},
@@ -102,6 +104,16 @@ func validateProjectDefinitions(input ProjectDefinitions) (frozenProjectDefiniti
 		}
 		result.identities[identityKey] = ProjectDefinitionIdentity{Kind: kind, Key: key, SHA256: hash}
 		return nil
+	}
+	for _, value := range input.ReadQueries {
+		value.Key = strings.TrimSpace(value.Key)
+		if strings.TrimSpace(value.Query.SQL) == "" {
+			return result, fmt.Errorf("%w: read query %s requires SQL", ErrProjectDefinitionInvalid, value.Key)
+		}
+		if err := register(ProjectDefinitionReadQuery, value.Key, value); err != nil {
+			return result, err
+		}
+		result.readQueries[value.Key] = cloneDefinition(value)
 	}
 	for _, value := range input.Reports {
 		key := strings.TrimSpace(value.Report.Key)
@@ -358,6 +370,7 @@ func (d frozenProjectDefinitions) rejectDuplicates(candidate frozenProjectDefini
 }
 
 func (d *frozenProjectDefinitions) merge(candidate frozenProjectDefinitions) {
+	mergeMap(d.readQueries, candidate.readQueries)
 	mergeMap(d.reports, candidate.reports)
 	mergeMap(d.publicResources, candidate.publicResources)
 	mergeMap(d.workflows, candidate.workflows)
@@ -396,7 +409,7 @@ func (d frozenProjectDefinitions) identityList() []ProjectDefinitionIdentity {
 
 func (d frozenProjectDefinitions) snapshot() ProjectDefinitions {
 	return ProjectDefinitions{
-		Reports: values(d.reports), PublicResources: values(d.publicResources), Workflows: values(d.workflows), BusinessCalendars: values(d.businessCalendars),
+		ReadQueries: values(d.readQueries), Reports: values(d.reports), PublicResources: values(d.publicResources), Workflows: values(d.workflows), BusinessCalendars: values(d.businessCalendars),
 		Schedules: values(d.schedules), AutomationRules: values(d.automationRules), NotificationTemplates: values(d.notificationTemplates),
 		NotificationEventTypes: values(d.notificationEventTypes), NotificationRules: values(d.notificationRules), NotificationNativePushTargets: values(d.notificationPushTargets), IntegrationConnections: values(d.integrationConnections), IntegrationMappings: values(d.integrationMappings),
 		AgentSkills: values(d.agentSkills), Agents: values(d.agents), AgentTasks: values(d.agentTasks), AgentEntrypoints: values(d.agentEntrypoints),

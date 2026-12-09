@@ -81,7 +81,7 @@ func GenerateIfEmpty(ctx context.Context, store Store, tenantID string, model pr
 		return Result{Skipped: true, Reason: "no_eligible_objects"}, nil
 	}
 	for _, object := range objects {
-		page, err := store.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, SkipTotal: true})
+		page, err := store.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", 1, false)})
 		if err != nil {
 			return Result{}, fmt.Errorf("inspect development data target %s: %w", object.Key, err)
 		}

@@ -125,14 +125,14 @@ func TestExportPaginationAccessFilteringAndMidPageCancellation(t *testing.T) {
 	pages := 0
 	repository := &exportEdgeRepository{list: func(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
 		pages++
-		if query.Page != 1 || query.PageSize != recordExportBatchSize || !query.SkipTotal || len(query.Sort) != 1 || query.Sort[0].Field != recordmodel.IDField || query.Sort[0].Direction != "asc" {
+		if query.Pagination.PageSize() != recordExportBatchSize || query.Pagination.WantsTotal() || len(query.Sort) != 1 || query.Sort[0].Field != recordmodel.IDField || query.Sort[0].Direction != "asc" {
 			t.Fatalf("export did not use stable keyset pagination: %#v", query)
 		}
-		if query.AfterID == "" {
-			return recordmodel.RecordPageResult{Items: []recordmodel.Record{{ID: 41, RecordID: "hidden", Data: map[string]any{"name": "Hidden"}}}, HasNext: true}, nil
+		if query.Pagination.CursorValue() == "" {
+			return recordmodel.RecordPageResult{Items: []recordmodel.Record{{ID: 41, RecordID: "hidden", Data: map[string]any{"name": "Hidden"}}}, HasNext: true, NextCursor: "cursor-41"}, nil
 		}
-		if query.AfterID != "41" {
-			t.Fatalf("second page cursor=%q", query.AfterID)
+		if query.Pagination.CursorValue() != "cursor-41" {
+			t.Fatalf("second page cursor=%q", query.Pagination.CursorValue())
 		}
 		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{ID: 42, RecordID: "visible", Data: map[string]any{"name": "Visible"}}}}, nil
 	}}
@@ -203,7 +203,7 @@ func TestExportRelationLabelFallbackEdges(t *testing.T) {
 		return map[string]definitionmodel.ObjectSchema{"customer": {Key: "customer"}}
 	}
 	service.dependencies.ListRecords = func(_ context.Context, _ string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
-		if query.PageSize != 1 {
+		if query.Pagination.PageSize() != 1 {
 			t.Fatalf("query=%#v", query)
 		}
 		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1"}}}, nil
@@ -222,8 +222,8 @@ func TestExportRelationLabelCapsLookupAndIdentityProjectionFallbacks(t *testing.
 	}
 	service := NewRecordExportApplicationService(RecordExportDependencies{
 		ListRecords: func(_ context.Context, _ string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
-			if query.PageSize != 200 {
-				t.Fatalf("page size=%d", query.PageSize)
+			if query.Pagination.PageSize() != 200 {
+				t.Fatalf("page size=%d", query.Pagination.PageSize())
 			}
 			return recordmodel.RecordPageResult{}, nil
 		},

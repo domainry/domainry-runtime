@@ -27,10 +27,10 @@ func (r *deleteRelationRepositoryProbe) ListRecords(_ context.Context, _ string,
 		return recordmodel.RecordPageResult{}, r.err
 	}
 	pages := r.pages[object.Key]
-	if query.Page <= 0 || query.Page > len(pages) {
+	if query.Pagination.Number() <= 0 || query.Pagination.Number() > len(pages) {
 		return recordmodel.RecordPageResult{}, nil
 	}
-	return pages[query.Page-1], nil
+	return pages[query.Pagination.Number()-1], nil
 }
 
 func TestDeleteRelationServiceScansReferencesInStableObjectOrder(t *testing.T) {
@@ -56,7 +56,7 @@ func TestDeleteRelationServiceScansReferencesInStableObjectOrder(t *testing.T) {
 		t.Fatalf("references = %#v", got)
 	}
 	for _, query := range repository.queries {
-		if query.PageSize != 200 || query.Filters["customer"] != "customer-1" {
+		if query.Pagination.PageSize() != 200 || query.Filters["customer"] != "customer-1" {
 			t.Fatalf("reference query = %#v", query)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	identity "github.com/domainry/domainry-identity-sdk"
 	"github.com/domainry/domainry-orm/recordschema"
 	ormschema "github.com/domainry/domainry-orm/schema"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	report "github.com/domainry/domainry-report-sdk/model"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	definition "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -95,7 +96,7 @@ func TestSharedReportSDKNegationAndNullScopesUseActualORMProjection(t *testing.T
 				return p
 			}
 			source, reader := makePrincipal("producer", tc.source), makePrincipal("reader", tc.reader)
-			original, err := adapter.ListReportRecordsForPrincipal(t.Context(), "sale", record.RecordListQuery{Page: 1, PageSize: 10, Sort: []record.RecordSortRule{{Field: "id", Direction: "asc"}}}, source)
+			original, err := adapter.ListReportRecordsForPrincipal(t.Context(), "sale", record.RecordListQuery{Pagination: record.OffsetPage(1, 10), Sort: []record.RecordSortRule{{Field: "id", Direction: "asc"}}}, source)
 			if err != nil {
 				t.Fatal("real source query", err)
 			}
@@ -106,9 +107,17 @@ func TestSharedReportSDKNegationAndNullScopesUseActualORMProjection(t *testing.T
 			if !slices.Equal(ids, tc.ids) || original.Total != len(tc.ids) {
 				t.Fatal("real SQL scope/NULL/tenant semantics", ids, original.Total, tc.ids)
 			}
-			r := report.ReportSchema{ObjectSQLV1: &report.ReportObjectSQLSchema{SQL: `SELECT s.name AS name FROM sale s LIMIT 10`, ResultSchema: []report.ReportResultColumnSchema{{Key: "name", Type: "text", Kind: "dimension"}}}}
+			r := report.ReportSchema{ObjectSQLV1: &querymodel.Schema{SQL: `SELECT s.name AS name FROM sale s LIMIT 10`, ResultSchema: []querymodel.ResultColumn{{Key: "name", Type: "text", Kind: "dimension"}}}}
 			sourceSubject, readerSubject := reportSubjectFromPrincipal(source, "source"), reportSubjectFromPrincipal(reader, "reader")
 			originalBytes, _ := json.Marshal(original)
+			sourceRequest, sourceErr := h.reportSourceVersionRequest(t.Context(), r, RuntimePrincipalFromReportSubject(sourceSubject))
+			readerRequest, readerErr := h.reportSourceVersionRequest(t.Context(), r, RuntimePrincipalFromReportSubject(readerSubject))
+			if sourceErr != nil || readerErr != nil {
+				t.Fatalf("compile shared scopes: source=%v reader=%v", sourceErr, readerErr)
+			}
+			if !sharedRecordProjectionCovered(sourceRequest.Queries["s"], readerRequest.Queries["s"]) {
+				t.Fatalf("shared scope containment failed: source=%#v reader=%#v", sourceRequest.Queries["s"], readerRequest.Queries["s"])
+			}
 			if err := h.AuthorizeSharedReportResultScope(t.Context(), r, sourceSubject, readerSubject); err != nil {
 				t.Fatal("equivalent or broader real SDK reader scope denied original source", err)
 			}
@@ -120,7 +129,7 @@ func TestSharedReportSDKNegationAndNullScopesUseActualORMProjection(t *testing.T
 				t.Fatal("invalid narrower SDK fixture", err)
 			}
 			reader.AccessBundle = &b
-			narrow, err := adapter.ListReportRecordsForPrincipal(t.Context(), "sale", record.RecordListQuery{Page: 1, PageSize: 10}, reader)
+			narrow, err := adapter.ListReportRecordsForPrincipal(t.Context(), "sale", record.RecordListQuery{Pagination: record.OffsetPage(1, 10)}, reader)
 			if err != nil || len(narrow.Items) != 0 || narrow.Total != 0 {
 				t.Fatal("real narrower query did not exclude original rows", narrow, err)
 			}

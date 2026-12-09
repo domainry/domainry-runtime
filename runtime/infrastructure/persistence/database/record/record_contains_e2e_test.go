@@ -64,7 +64,7 @@ func TestRecordContainsFiltersBeforeLimitAndPagesTiedTimesWithinStore(t *testing
 		{Operator: "or", Children: []recordmodel.RecordFilterExpression{{Field: "customer", Operator: "contains", Value: " 50%_off~猫 "}, {Field: "record_id", Operator: "contains", Value: "never-match"}}},
 		{Field: "cast_name", Operator: "contains", Value: "花子"},
 	}
-	query := recordmodel.RecordListQuery{Page: 1, PageSize: 40, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: "store-a",
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 40), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: "store-a",
 		Sort: []recordmodel.RecordSortRule{{Field: "occurred_at", Direction: "desc"}, {Field: "id", Direction: "asc"}}}
 	gotIDs, wantIDs := []string{}, []string{}
 	for _, record := range expected {

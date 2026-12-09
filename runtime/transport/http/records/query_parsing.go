@@ -2,6 +2,7 @@ package records
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,13 +11,19 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 )
 
-func parseListQuery(r *http.Request) recordmodel.RecordListQuery {
+func parseListQuery(r *http.Request) (recordmodel.RecordListQuery, error) {
 	values := r.URL.Query()
+	pageValue, cursorValue := strings.TrimSpace(values.Get("page")), strings.TrimSpace(values.Get("cursor"))
+	if pageValue != "" && cursorValue != "" {
+		return recordmodel.RecordListQuery{}, fmt.Errorf("page and cursor pagination are mutually exclusive")
+	}
+	pagination := recordmodel.OffsetPage(intQuery(pageValue), intQuery(values.Get("page_size")))
+	if cursorValue != "" {
+		pagination = recordmodel.CursorPage(cursorValue, intQuery(values.Get("page_size")), strings.EqualFold(strings.TrimSpace(values.Get("include_total")), "true"))
+	}
 	query := recordmodel.RecordListQuery{
-		Page:     intQuery(values.Get("page")),
-		PageSize: intQuery(values.Get("page_size")),
-		AfterID:  strings.TrimSpace(values.Get("after_id")),
-		Search:   strings.TrimSpace(values.Get("search")),
+		Pagination: pagination,
+		Search:     strings.TrimSpace(values.Get("search")),
 		// search needs the fields it may match; without them the query field
 		// policy sees an empty projection and refuses rather than widening the
 		// listing, so `search` alone was unusable from HTTP. The policy filters
@@ -33,7 +40,7 @@ func parseListQuery(r *http.Request) recordmodel.RecordListQuery {
 	if sortValue := strings.TrimSpace(values.Get("sort")); sortValue != "" {
 		query.Sort = parseSortQuery(sortValue)
 	}
-	return query
+	return query, nil
 }
 
 func recordFallbackLocale(r *http.Request) string {

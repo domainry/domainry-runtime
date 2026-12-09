@@ -28,7 +28,7 @@ func (h *ConversationBusinessHost) queryBusinessRecords(ctx context.Context, q a
 	if q.PageSize == 0 {
 		q.PageSize = 20
 	}
-	if q.Page < 0 || q.Page > 1000000 || q.PageSize < 1 || q.PageSize > 25 || len(q.Filters) > 20 || len(q.Sort) > 5 || len(q.SearchFields)+len(q.OptionalSearchFields) > 10 || q.Page > 1 && q.Cursor == "" || utf8.RuneCountInString(q.Search) > 500 || (strings.TrimSpace(q.Search) == "") != (len(q.SearchFields)+len(q.OptionalSearchFields) == 0) {
+	if q.Page < 0 || q.Page > 1 || q.PageSize < 1 || q.PageSize > 25 || len(q.Filters) > 20 || len(q.Sort) > 5 || len(q.SearchFields)+len(q.OptionalSearchFields) > 10 || q.Cursor != "" && q.Page != 0 || utf8.RuneCountInString(q.Search) > 500 || (strings.TrimSpace(q.Search) == "") != (len(q.SearchFields)+len(q.OptionalSearchFields) == 0) {
 		return out, conversationBusinessError("bad_request")
 	}
 	object, p, err := h.object(ctx, q.ObjectKey, a)
@@ -39,7 +39,7 @@ func (h *ConversationBusinessHost) queryBusinessRecords(ctx context.Context, q a
 	if err != nil {
 		return out, err
 	}
-	query := recordmodel.RecordListQuery{Page: 1, PageSize: q.PageSize, SelectFields: append([]string(nil), fields...), StableNullsLast: true}
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage(q.Cursor, q.PageSize, q.Cursor == ""), SelectFields: append([]string(nil), fields...)}
 	// An empty field list means "all fields" to Runtime. Use the record ID
 	// envelope when the user has no readable business fields.
 	if len(fields) == 0 {
@@ -91,32 +91,11 @@ func (h *ConversationBusinessHost) queryBusinessRecords(ctx context.Context, q a
 		}
 	}
 	query.Sort = append(query.Sort, recordmodel.RecordSortRule{Field: recordmodel.IDField, Direction: "asc"})
-	if q.Cursor != "" {
-		cursor, err := h.decodeCursor(q, a, query.Sort, relationScope)
-		if err != nil {
-			return out, err
-		}
-		seek, err := businessCursorFilter(cursor, query.Sort)
-		if err != nil {
-			return out, err
-		}
-		if query.FilterExpression != nil {
-			query.FilterExpression = businessLogical("and", []recordmodel.RecordFilterExpression{*query.FilterExpression, *seek})
-		} else {
-			query.FilterExpression = seek
-		}
-		query.FilterExpression, err = recordvalidation.RecordNormalizeFilterExpression(object, query.FilterExpression)
-		if err != nil {
-			return out, conversationBusinessError("bad_request")
-		}
-		q.Page = cursor.Page
-		query.SkipTotal = true
-	}
 	page, err := h.records.ListRecords(ctx, object.Key, query, p)
 	if err != nil {
 		return out, conversationBusinessReadError(err)
 	}
-	out.Page, out.PageSize, out.HasNext = q.Page, page.PageSize, page.HasNext
+	out.Page, out.PageSize, out.HasNext = page.Page, page.PageSize, page.HasNext
 	if q.Cursor == "" {
 		total := int64(page.Total)
 		out.Total = &total
@@ -128,12 +107,7 @@ func (h *ConversationBusinessHost) queryBusinessRecords(ctx context.Context, q a
 		}
 		out.Items = append(out.Items, record)
 	}
-	if out.HasNext && len(page.Items) > 0 {
-		out.NextCursor, err = h.encodeCursor(q, a, query.Sort, page.Items[len(page.Items)-1], relationScope)
-		if err != nil {
-			return out, err
-		}
-	}
+	out.NextCursor = page.NextCursor
 	return out, nil
 }
 

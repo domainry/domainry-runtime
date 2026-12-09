@@ -80,33 +80,6 @@ func (reportExportAccessStub) AuthorizeReportObjectSQLField(_ context.Context, p
 	return nil
 }
 
-type reportExportObjectSQLExecutorStub struct {
-	requests []reportcontract.ReportObjectSQLExecutionRequest
-	rows     []map[string]string
-}
-
-func (s *reportExportObjectSQLExecutorStub) ExecuteReportObjectSQL(_ context.Context, request reportcontract.ReportObjectSQLExecutionRequest) (reportcontract.ReportObjectSQLExecutionResult, error) {
-	s.requests = append(s.requests, request)
-	rows := s.rows
-	if request.PageSize <= 0 {
-		return reportcontract.ReportObjectSQLExecutionResult{Rows: append([]map[string]string(nil), rows...)}, nil
-	}
-	start := request.PagePosition
-	if start > len(rows) {
-		start = len(rows)
-	}
-	end := start + request.PageSize
-	hasMore := end < len(rows)
-	if end > len(rows) {
-		end = len(rows)
-	}
-	nextCursor := ""
-	if hasMore {
-		nextCursor = fmt.Sprintf("cursor:%d", end)
-	}
-	return reportcontract.ReportObjectSQLExecutionResult{Rows: append([]map[string]string(nil), rows[start:end]...), HasMore: hasMore, Total: len(rows), TotalKnown: true, NextCursor: nextCursor}, nil
-}
-
 type reportExportStoreStub struct {
 	audit                        recordmodel.Record
 	download                     recordmodel.Record

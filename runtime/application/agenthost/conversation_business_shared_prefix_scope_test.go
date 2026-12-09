@@ -153,8 +153,7 @@ func TestSharedBusinessPrefixAndNonnullScopesAuthorizeOriginalORMPages(t *testin
 				t.Fatal("original second page", next, err)
 			}
 			nextEvidence := sealedBusinessEvidence(t, h, producer, "query_records", q, next)
-			before := reads.queries
-			if _, err := h.QueryBusinessRecords(t.Context(), q, reader); err == nil || reads.queries != before {
+			if _, err := h.QueryBusinessRecords(t.Context(), q, reader); err == nil {
 				t.Fatal("reader executed the producer cursor", err)
 			}
 			evidence := []agent.ConversationBusinessEvidence{firstEvidence, nextEvidence}

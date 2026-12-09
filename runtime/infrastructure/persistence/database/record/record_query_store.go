@@ -1,21 +1,17 @@
 package record
 
 import (
-	"strconv"
-
-	"github.com/domainry/domainry-orm/query"
-	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
-
-	"github.com/domainry/domainry-foundation/apperror"
-
 	"context"
 	"database/sql"
 	"fmt"
-
 	"strings"
 
+	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-orm/query"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
+	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 	querypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/query"
 )
 
@@ -27,6 +23,14 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 	if strings.TrimSpace(queryValue.RootObjectKey) == "" {
 		queryValue.RootObjectKey = object.Key
 	}
+	if queryValue.Pagination.Offset == nil && queryValue.Pagination.Cursor == nil {
+		queryValue.Pagination = recordmodel.OffsetPage(1, 25)
+	}
+	if err := queryValue.Pagination.Validate(); err != nil {
+		return recordmodel.RecordPageResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.record.pagination_invalid", Err: err}
+	}
+	cursorMode := queryValue.Pagination.Mode() == querypagemodel.ModeCursor
+	queryValue.StableNullsLast = cursorMode
 	queryValue.FilterExpression, err = recordvalidation.RecordNormalizeFilterExpression(object, queryValue.FilterExpression)
 	if err != nil {
 		return recordmodel.RecordPageResult{}, fmt.Errorf("normalize record filter: %w", err)
@@ -53,18 +57,28 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 	if queryValue.AuthorizationDiagnostic != nil {
 		return recordmodel.RecordPageResult{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: queryValue.AuthorizationDiagnostic.Code, Params: map[string]string{"object_key": queryValue.AuthorizationDiagnostic.ObjectKey, "detail": queryValue.AuthorizationDiagnostic.Detail}}
 	}
-	queryValue = recordQueryDBValues(s.RuntimeEngine, object, queryValue)
+
+	// Cursor boundaries pass through the same schema validator and database
+	// codecs as ordinary filters, preserving exact decimal and datetime types.
+	cursorQuery := queryValue
+	cursorValues, cursorTotal, cursorPosition, err := decodeRecordQueryCursor(tenantID, object, cursorQuery)
+	if err != nil {
+		return recordmodel.RecordPageResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.record.pagination_cursor_invalid", Err: err}
+	}
+	baseFilter := cloneRecordCursorFilter(queryValue.FilterExpression)
+	countRequested := queryValue.Pagination.Mode() == querypagemodel.ModeOffset || cursorMode && len(cursorValues) == 0 && queryValue.Pagination.WantsTotal()
 	executor := r.queryExecutor(ctx)
 	var readTx *sql.Tx
-	if queryValue.ScopeExpression != nil && querypersistence.ScopeExpressionHasRelation(*queryValue.ScopeExpression) {
-		if actionTx == nil {
-			readTx, err = r.database().BeginTx(ctx, recordScopeReadTxOptions(s.RuntimeEngine))
-			if err != nil {
-				return recordmodel.RecordPageResult{}, fmt.Errorf("begin record scope snapshot: %w", err)
-			}
-			defer readTx.Rollback()
-			executor = readTx
+	needsScopeSnapshot := queryValue.ScopeExpression != nil && querypersistence.ScopeExpressionHasRelation(*queryValue.ScopeExpression)
+	if actionTx == nil && (needsScopeSnapshot || countRequested) {
+		readTx, err = r.database().BeginTx(ctx, recordScopeReadTxOptions(s.RuntimeEngine))
+		if err != nil {
+			return recordmodel.RecordPageResult{}, fmt.Errorf("begin record page snapshot: %w", err)
 		}
+		defer readTx.Rollback()
+		executor = readTx
+	}
+	if needsScopeSnapshot {
 		resolved, resolveErr := querypersistence.ResolveScopeMembership(s, tenantID, *queryValue.ScopeExpression, querypersistence.ScopeMembershipINThreshold, func(statement string, args ...any) ([]string, error) {
 			rows, queryErr := executor.QueryContext(ctx, statement, args...)
 			if queryErr != nil {
@@ -86,45 +100,31 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 		}
 		queryValue.ScopeExpression = &resolved
 	}
+	countQuery := queryValue
+	countQuery.FilterExpression = baseFilter
+	queryValue = recordQueryDBValues(s.RuntimeEngine, object, queryValue)
+	countQuery = recordQueryDBValues(s.RuntimeEngine, object, countQuery)
 	predicate, err := recordLocalizedSearchPredicate(s, tenantID, object, queryValue)
 	if err != nil {
 		return recordmodel.RecordPageResult{}, err
 	}
-	countPredicate := predicate
-	// Record listing is keyset paged. Both refusals below are caller mistakes,
-	// not internal faults: raised as plain errors they were classified
-	// backend.internal, so a caller asking for page 2 without a cursor got a
-	// 500 whose only published detail was {"operation":"list records"} and had
-	// no way to learn that after_id exists. They are client errors with stable
-	// codes and the repair named in params.
-	if afterID := strings.TrimSpace(queryValue.AfterID); afterID != "" {
-		if !recordQueryUsesAscendingIDOrder(queryValue.Sort) {
-			return recordmodel.RecordPageResult{}, &apperror.AppError{
-				Kind: apperror.KindBadRequest,
-				Code: "backend.record.pagination_cursor_sort_invalid",
-				Params: map[string]string{
-					"repair": "send sort=id:asc with after_id, or drop after_id; a keyset cursor is only meaningful in ascending id order",
-				},
-			}
+	if len(cursorValues) > 0 {
+		cursorPredicate, cursorErr := recordQueryCursorPredicate(tenantID, object, queryValue, cursorValues)
+		if cursorErr != nil {
+			return recordmodel.RecordPageResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.record.pagination_cursor_invalid", Err: cursorErr}
 		}
-		physicalID, parseErr := strconv.ParseInt(afterID, 10, 64)
-		if parseErr != nil || physicalID < 1 {
-			return recordmodel.RecordPageResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.record.pagination_cursor_invalid"}
-		}
-		predicate = query.And(predicate, query.GreaterThan("id", physicalID))
+		predicate = query.And(predicate, cursorPredicate)
 	}
-	if queryValue.Page > 1 && strings.TrimSpace(queryValue.AfterID) == "" {
-		return recordmodel.RecordPageResult{}, &apperror.AppError{
-			Kind: apperror.KindBadRequest,
-			Code: "backend.record.pagination_cursor_required",
-			Params: map[string]string{
-				"page":   strconv.Itoa(queryValue.Page),
-				"repair": "read page 1, then send after_id=<next_after_id from that response> with sort=id:asc; record listing is keyset paged and does not accept an offset page number on its own",
-			},
-		}
+	countPredicate, err := recordLocalizedSearchPredicate(s, tenantID, object, countQuery)
+	if err != nil {
+		return recordmodel.RecordPageResult{}, err
 	}
 	var total int
-	if !queryValue.SkipTotal {
+	totalKnown := false
+	if cursorTotal != nil {
+		total, totalKnown = *cursorTotal, true
+	}
+	if countRequested {
 		countSQL, countArgs, buildErr := query.NewTenantSelectBuilder(s.SQLRenderer, object.Key, tenantID).Projections(query.Project(query.CountAll())).Where(countPredicate).Build()
 		if buildErr != nil {
 			return recordmodel.RecordPageResult{}, buildErr
@@ -132,16 +132,27 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 		if err := executor.QueryRowContext(ctx, countSQL, countArgs...).Scan(&total); err != nil {
 			return recordmodel.RecordPageResult{}, fmt.Errorf("count records: %w", err)
 		}
+		totalKnown = true
 	}
-	fetchLimit := queryValue.PageSize
-	if queryValue.SkipTotal || strings.TrimSpace(queryValue.AfterID) != "" {
+
+	pageSize := queryValue.Pagination.PageSize()
+	fetchLimit := pageSize
+	if cursorMode {
 		fetchLimit++
 	}
+	projections := recordListProjections(object.Key, queryValue.SelectFields)
+	cursorColumns := map[string]string(nil)
+	if cursorMode {
+		projections, cursorColumns = recordCursorProjections(tenantID, object, queryValue)
+	}
 	selectBuilder := query.NewTenantSelectBuilder(s.SQLRenderer, object.Key, tenantID).
-		Projections(recordListProjections(object.Key, queryValue.SelectFields)...).
+		Projections(projections...).
 		Where(predicate).
 		OrderBy(recordLocalizedOrders(tenantID, object, queryValue)...).
 		Limit(fetchLimit)
+	if queryValue.Pagination.Offset != nil && queryValue.Pagination.Offset.Page > 1 {
+		selectBuilder.Offset((queryValue.Pagination.Offset.Page - 1) * pageSize)
+	}
 	if lockIntent != recordmodel.RecordQueryLockNone {
 		selectBuilder, err = s.RuntimeEngine.ApplyClaimLock(selectBuilder, lockIntent == recordmodel.RecordQueryLockForUpdateSkipLocked)
 		if err != nil {
@@ -156,55 +167,42 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 	if err != nil {
 		return recordmodel.RecordPageResult{}, fmt.Errorf("list records: %w", err)
 	}
-	var sortFields []string
-	if queryValue.StableNullsLast {
-		for _, rule := range queryValue.Sort {
-			sortFields = append(sortFields, rule.Field)
-		}
-	}
-	records, err := recordsFromRows(s.RuntimeEngine, object, rows, sortFields...)
+	records, err := recordsFromRowsWithCursorColumns(s.RuntimeEngine, object, rows, cursorColumns)
 	if err != nil {
 		_ = rows.Close()
 		return recordmodel.RecordPageResult{}, err
 	}
 	_ = rows.Close()
-	hasNext := len(records) < total
-	if queryValue.SkipTotal || strings.TrimSpace(queryValue.AfterID) != "" {
-		hasNext = len(records) > queryValue.PageSize
+	pageNumber, hasNext := 1, false
+	if queryValue.Pagination.Offset != nil {
+		pageNumber = queryValue.Pagination.Offset.Page
+		hasNext = (pageNumber-1)*pageSize+len(records) < total
+	} else {
+		pageNumber = cursorPosition/pageSize + 1
+		hasNext = len(records) > pageSize
 		if hasNext {
-			records = records[:queryValue.PageSize]
+			records = records[:pageSize]
 		}
 	}
-	// The cursor is the last row of THIS page, so it is read before
-	// localization rewrites values; ids are never localized, but taking it here
-	// keeps it independent of anything that pass may drop.
-	nextAfterID := ""
-	if hasNext && len(records) > 0 && recordQueryUsesAscendingIDOrder(queryValue.Sort) {
-		nextAfterID = strconv.FormatInt(records[len(records)-1].ID, 10)
+	nextCursor := ""
+	if cursorMode && hasNext && len(records) > 0 {
+		var totalPointer *int
+		if totalKnown {
+			totalPointer = &total
+		}
+		nextCursor, err = encodeRecordQueryCursor(tenantID, object, cursorQuery, records[len(records)-1], totalPointer, cursorPosition+len(records))
+		if err != nil {
+			return recordmodel.RecordPageResult{}, fmt.Errorf("encode record page cursor: %w", err)
+		}
 	}
-	records, err = r.applyRecordLocalization(
-		ctx,
-		tenantID,
-		object,
-		records,
-		queryValue.SelectFields,
-		queryValue.Locale,
-		queryValue.FallbackLocale,
-	)
+	records, err = r.applyRecordLocalization(ctx, tenantID, object, records, queryValue.SelectFields, queryValue.Locale, queryValue.FallbackLocale)
 	if err != nil {
 		return recordmodel.RecordPageResult{}, err
 	}
 	if readTx != nil {
 		if err := readTx.Commit(); err != nil {
-			return recordmodel.RecordPageResult{}, fmt.Errorf("commit record scope snapshot: %w", err)
+			return recordmodel.RecordPageResult{}, fmt.Errorf("commit record page snapshot: %w", err)
 		}
 	}
-	return recordmodel.RecordPageResult{Items: records, Page: queryValue.Page, PageSize: queryValue.PageSize, Total: total, HasNext: hasNext, NextAfterID: nextAfterID}, nil
-}
-
-func recordQueryUsesAscendingIDOrder(sortRules []recordmodel.RecordSortRule) bool {
-	if len(sortRules) == 0 {
-		return true
-	}
-	return len(sortRules) == 1 && strings.TrimSpace(sortRules[0].Field) == recordmodel.IDField && !strings.EqualFold(strings.TrimSpace(sortRules[0].Direction), "desc")
+	return recordmodel.RecordPageResult{Items: records, Page: pageNumber, PageSize: pageSize, Total: total, TotalKnown: totalKnown, HasNext: hasNext, NextCursor: nextCursor}, nil
 }

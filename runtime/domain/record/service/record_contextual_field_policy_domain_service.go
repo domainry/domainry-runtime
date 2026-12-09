@@ -207,8 +207,7 @@ func (s *RecordContextualFieldPolicyDomainService) resolvePagePredicateMatches(c
 		if s.dependencies.Repository == nil {
 			return nil, &apperror.AppError{Kind: apperror.KindInternal, Code: "backend.field_policy.repository_unavailable"}
 		}
-		page, err := s.dependencies.Repository.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{
-			Page: 1, PageSize: len(records), AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key,
+		page, err := s.dependencies.Repository.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, len(records)), AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key,
 			ScopeExpression: &expression, Filters: map[string]any{"record_id__in": ids},
 		})
 		if err != nil {
@@ -234,8 +233,7 @@ func (s *RecordContextualFieldPolicyDomainService) matchesSDKPredicate(ctx conte
 	if s.dependencies.Repository == nil {
 		return false, &apperror.AppError{Kind: apperror.KindInternal, Code: "backend.field_policy.repository_unavailable"}
 	}
-	page, err := s.dependencies.Repository.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key,
+	page, err := s.dependencies.Repository.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key,
 		ScopeExpression: &expression, Filters: map[string]any{"record_id__in": []any{record.RecordID}},
 	})
 	if err != nil {

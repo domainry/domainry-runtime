@@ -26,7 +26,7 @@ func (s workflowScheduledReaderEdgeStub) GetWorkflowRecord(context.Context, stri
 }
 
 func (s workflowScheduledReaderEdgeStub) ListWorkflowRecords(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
-	return s.pages[query.Page], s.err
+	return s.pages[query.Pagination.Number()], s.err
 }
 
 func TestWorkflowRecordWorkerCASLookupAndNodeIDHelpers(t *testing.T) {

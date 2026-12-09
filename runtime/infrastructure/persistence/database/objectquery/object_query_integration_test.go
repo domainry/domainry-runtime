@@ -1,12 +1,13 @@
-package report
+package objectquery
 
 import (
 	"path/filepath"
 	"testing"
 	"time"
 
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
@@ -54,8 +55,8 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 	insert("tenant-a", objects["payment"], "p2", map[string]any{"sale_id": "s2", "owner_id": "user-2", "kind": "card", "amount": "15.15"})
 	insert("tenant-a", objects["payment"], "p3", map[string]any{"sale_id": "s2", "owner_id": "user-1", "kind": "cash", "amount": "5.05"})
 
-	executor := NewReportSQLStore(store)
-	executeWithParameters := func(schema reportmodel.ReportObjectSQLSchema, queries map[string]recordmodel.RecordListQuery, parameters map[string]any) []map[string]string {
+	executor := NewSQLStore(store)
+	executeWithParameters := func(schema querymodel.Schema, queries map[string]recordmodel.RecordListQuery, parameters map[string]any) []objectquerycontract.Row {
 		t.Helper()
 		plan, err := reportcontract.CompileReportObjectSQL(schema, objects)
 		if err != nil {
@@ -66,29 +67,29 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 			query.SelectFields = append([]string(nil), source.Fields...)
 			queries[source.Alias] = query
 		}
-		result, err := executor.ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{TenantID: "tenant-a", Plan: plan, Objects: aliasObjects(plan, objects), Queries: queries, Parameters: parameters, Timeout: 2 * time.Second})
+		result, err := executor.ExecuteObjectQuery(t.Context(), objectquerycontract.ExecutionRequest{TenantID: "tenant-a", Plan: plan, Objects: aliasObjects(plan, objects), Queries: queries, Parameters: parameters, Timeout: 2 * time.Second, Pagination: recordmodel.CursorPage("", plan.Limit, false)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return result.Rows
 	}
-	execute := func(schema reportmodel.ReportObjectSQLSchema, queries map[string]recordmodel.RecordListQuery) []map[string]string {
+	execute := func(schema querymodel.Schema, queries map[string]recordmodel.RecordListQuery) []objectquerycontract.Row {
 		return executeWithParameters(schema, queries, map[string]any{})
 	}
 
-	sales := executeWithParameters(reportmodel.ReportObjectSQLSchema{
+	sales := executeWithParameters(querymodel.Schema{
 		SQL:           `SELECT s.employee_id AS employee_id, ROUND(SUM(s.net_total), 2) AS revenue, AVG(s.net_total) AS average_sale, SUM(s.discount_total) AS discounts, SUM(CASE WHEN s.status = :refunded_status THEN s.refund_total ELSE 0 END) AS refunds, FLOOR(COALESCE(SUM(s.units), 0) / NULLIF(COUNT(*), 0)) AS units_per_sale FROM sale s GROUP BY s.employee_id ORDER BY employee_id LIMIT 10`,
 		SourceObjects: []string{"sale"},
-		Parameters:    []reportmodel.ReportObjectSQLParameter{{Key: "refunded_status", Type: "text", Required: true}},
-		ResultSchema:  []reportmodel.ReportResultColumnSchema{{Key: "employee_id", Type: "text", Kind: "dimension"}, {Key: "revenue", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "average_sale", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "discounts", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "refunds", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "units_per_sale", Type: "decimal", Kind: "measure"}},
+		Parameters:    []querymodel.Parameter{{Key: "refunded_status", Type: "text", Required: true}},
+		ResultSchema:  []querymodel.ResultColumn{{Key: "employee_id", Type: "text", Kind: "dimension"}, {Key: "revenue", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "average_sale", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "discounts", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "refunds", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}, {Key: "units_per_sale", Type: "decimal", Kind: "measure"}},
 	}, map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}}, map[string]any{"refunded_status": "refunded"})
 	if len(sales) != 2 || sales[0]["employee_id"] != "e1" || sales[0]["revenue"] != "30.30" || sales[0]["average_sale"] != "15.15" || sales[0]["discounts"] != "1.50" || sales[0]["refunds"] != "5.05" || sales[0]["units_per_sale"] != "1" || sales[1]["revenue"] != "0.10" {
 		t.Fatalf("sales=%#v", sales)
 	}
-	currencyDivision := executeWithParameters(reportmodel.ReportObjectSQLSchema{
+	currencyDivision := executeWithParameters(querymodel.Schema{
 		SQL: `SELECT SUM(s.net_total) / NULLIF(COUNT(*), 0) AS average_ticket, SUM(s.net_total) / NULLIF(:unit_count, 0) AS unit_economics FROM sale s LIMIT 1`, SourceObjects: []string{"sale"},
-		Parameters: []reportmodel.ReportObjectSQLParameter{{Key: "unit_count", Type: "decimal", Required: true}},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{
+		Parameters: []querymodel.Parameter{{Key: "unit_count", Type: "decimal", Required: true}},
+		ResultSchema: []querymodel.ResultColumn{
 			{Key: "average_ticket", Type: "currency", Kind: "measure", Precision: 19, Scale: 2},
 			{Key: "unit_economics", Type: "currency", Kind: "measure", Precision: 19, Scale: 2},
 		},
@@ -97,44 +98,44 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 		t.Fatalf("currency division=%#v", currencyDivision)
 	}
 
-	payments := execute(reportmodel.ReportObjectSQLSchema{
+	payments := execute(querymodel.Schema{
 		SQL: `SELECT p.kind AS payment_kind, SUM(p.amount) AS paid_amount FROM payment p GROUP BY p.kind ORDER BY payment_kind LIMIT 10`, SourceObjects: []string{"payment"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "payment_kind", Type: "text", Kind: "dimension"}, {Key: "paid_amount", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "payment_kind", Type: "text", Kind: "dimension"}, {Key: "paid_amount", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
 	}, map[string]recordmodel.RecordListQuery{"p": {AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: "payment", ScopeExpression: &recordmodel.RecordScopeExpression{Operator: "eq", FieldKey: "owner_id", Values: []string{"user-1"}}}})
 	if len(payments) != 1 || payments[0]["payment_kind"] != "cash" || payments[0]["paid_amount"] != "15.15" {
 		t.Fatalf("payments=%#v", payments)
 	}
 
-	joined := execute(reportmodel.ReportObjectSQLSchema{
+	joined := execute(querymodel.Schema{
 		SQL: `SELECT s.record_id AS sale_id, COALESCE(SUM(p.amount), 0) AS visible_paid FROM sale s LEFT JOIN payment p ON p.sale_id = s.record_id GROUP BY s.record_id ORDER BY sale_id LIMIT 10`, SourceObjects: []string{"sale", "payment"},
-		JoinCardinalities: []reportmodel.ReportObjectSQLCardinality{{Alias: "p", Cardinality: "one_to_many"}},
-		ResultSchema:      []reportmodel.ReportResultColumnSchema{{Key: "sale_id", Type: "text", Kind: "dimension"}, {Key: "visible_paid", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
+		JoinCardinalities: []querymodel.Cardinality{{Alias: "p", Cardinality: "one_to_many"}},
+		ResultSchema:      []querymodel.ResultColumn{{Key: "sale_id", Type: "text", Kind: "dimension"}, {Key: "visible_paid", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
 	}, map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}, "p": {AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: "payment", ScopeExpression: &recordmodel.RecordScopeExpression{Operator: "eq", FieldKey: "owner_id", Values: []string{"user-1"}}}})
 	if len(joined) != 3 || joined[0]["visible_paid"] != "10.10" || joined[1]["visible_paid"] != "5.05" || joined[2]["visible_paid"] != "0.00" {
 		t.Fatalf("left joined=%#v", joined)
 	}
-	zeroDivision := execute(reportmodel.ReportObjectSQLSchema{
+	zeroDivision := execute(querymodel.Schema{
 		SQL: `SELECT s.record_id AS sale_id, s.units / NULLIF(s.units, 0) AS safe_ratio FROM sale s ORDER BY sale_id LIMIT 10`, SourceObjects: []string{"sale"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "sale_id", Type: "text", Kind: "dimension"}, {Key: "safe_ratio", Type: "decimal", Kind: "measure"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "sale_id", Type: "text", Kind: "dimension"}, {Key: "safe_ratio", Type: "decimal", Kind: "measure"}},
 	}, map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}})
-	if len(zeroDivision) != 3 || zeroDivision[0]["safe_ratio"] != "1" || zeroDivision[1]["safe_ratio"] != "" || zeroDivision[2]["safe_ratio"] != "1" {
+	if len(zeroDivision) != 3 || zeroDivision[0]["safe_ratio"] != "1" || zeroDivision[1]["safe_ratio"] != nil || zeroDivision[2]["safe_ratio"] != "1" {
 		t.Fatalf("zero division=%#v", zeroDivision)
 	}
 
-	countSchema := reportmodel.ReportObjectSQLSchema{SQL: `SELECT COUNT(*) AS visible_count FROM sale s LIMIT 1`, SourceObjects: []string{"sale"}, ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "visible_count", Type: "integer", Kind: "measure"}}}
+	countSchema := querymodel.Schema{SQL: `SELECT COUNT(*) AS visible_count FROM sale s LIMIT 1`, SourceObjects: []string{"sale"}, ResultSchema: []querymodel.ResultColumn{{Key: "visible_count", Type: "integer", Kind: "measure"}}}
 	scopes := map[string]struct {
 		query recordmodel.RecordListQuery
-		want  string
+		want  int64
 	}{
 		"owned": {query: recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: "sale", ScopeExpression: &recordmodel.RecordScopeExpression{
 			Operator: "eq", FieldKey: "employee_id", Values: []string{"e1"},
-		}}, want: "2"},
+		}}, want: 2},
 		"organization": {query: recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: "sale", ScopeExpression: &recordmodel.RecordScopeExpression{
 			Operator: "eq", FieldKey: "organization_path", Values: []string{"sales/east"},
-		}}, want: "2"},
+		}}, want: 2},
 		"custom": {query: recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: "sale", ScopeExpression: &recordmodel.RecordScopeExpression{
 			Operator: "eq", FieldKey: "status", Values: []string{"paid"},
-		}}, want: "2"},
+		}}, want: 2},
 	}
 	for name, scope := range scopes {
 		t.Run("scope_"+name, func(t *testing.T) {
@@ -146,9 +147,9 @@ func TestReportObjectSQLExecutesPOSFixtureWithIsolationRLSAndExactMoney(t *testi
 	}
 	injectionSchema := countSchema
 	injectionSchema.SQL = `SELECT COUNT(*) AS visible_count FROM sale s WHERE s.status = :status LIMIT 1`
-	injectionSchema.Parameters = []reportmodel.ReportObjectSQLParameter{{Key: "status", Type: "text", Required: true}}
+	injectionSchema.Parameters = []querymodel.Parameter{{Key: "status", Type: "text", Required: true}}
 	injectionRows := executeWithParameters(injectionSchema, map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}}, map[string]any{"status": `paid' OR 1=1 --`})
-	if len(injectionRows) != 1 || injectionRows[0]["visible_count"] != "0" {
+	if len(injectionRows) != 1 || injectionRows[0]["visible_count"] != int64(0) {
 		t.Fatalf("parameter injection escaped binding: %#v", injectionRows)
 	}
 }
@@ -177,11 +178,11 @@ func TestReportObjectSQLExecutesInexactNumberAndExactPercentAggregatesWithRows(t
 	object := definitionmodel.ObjectSchema{Key: "back_ledger", Fields: []definitionmodel.FieldSchema{
 		{Key: "status", Type: "text"}, {Key: "quantity", Type: "number"}, {Key: "rate_snapshot", Type: "percent", Config: percentConfig},
 	}}
-	schema := reportmodel.ReportObjectSQLSchema{
+	schema := querymodel.Schema{
 		SQL:           `SELECT SUM(COALESCE(b.quantity,0.0)) AS quantity_total, SUM(CASE WHEN b.status = :status THEN b.quantity ELSE 0.0 END) AS posted_quantity, MAX(COALESCE(b.rate_snapshot,0.0)) AS maximum_rate FROM back_ledger b LIMIT 1`,
 		SourceObjects: []string{"back_ledger"},
-		Parameters:    []reportmodel.ReportObjectSQLParameter{{Key: "status", Type: "text", Required: true}},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{
+		Parameters:    []querymodel.Parameter{{Key: "status", Type: "text", Required: true}},
+		ResultSchema: []querymodel.ResultColumn{
 			{Key: "quantity_total", Type: "number", Kind: "measure"},
 			{Key: "posted_quantity", Type: "number", Kind: "measure"},
 			{Key: "maximum_rate", Type: "decimal", Kind: "measure"},
@@ -196,24 +197,24 @@ func TestReportObjectSQLExecutesInexactNumberAndExactPercentAggregatesWithRows(t
 		t.Fatalf("exact percent result schema=%#v", plan.ResultSchema[2])
 	}
 	query := recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, SelectFields: append([]string(nil), plan.Sources[0].Fields...)}
-	result, err := NewReportSQLStore(store).ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{
-		TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"b": object}, Queries: map[string]recordmodel.RecordListQuery{"b": query}, Parameters: map[string]any{"status": "posted"}, Timeout: 2 * time.Second,
+	result, err := NewSQLStore(store).ExecuteObjectQuery(t.Context(), objectquerycontract.ExecutionRequest{
+		TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"b": object}, Queries: map[string]recordmodel.RecordListQuery{"b": query}, Parameters: map[string]any{"status": "posted"}, Timeout: 2 * time.Second, Pagination: recordmodel.CursorPage("", plan.Limit, false),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Rows) != 1 || result.Rows[0]["quantity_total"] != "1.25" || result.Rows[0]["posted_quantity"] != "1.25" || result.Rows[0]["maximum_rate"] != "7.50" {
+	if len(result.Rows) != 1 || result.Rows[0]["quantity_total"] != float64(1.25) || result.Rows[0]["posted_quantity"] != float64(1.25) || result.Rows[0]["maximum_rate"] != "7.50" {
 		t.Fatalf("rows=%#v", result.Rows)
 	}
 	unsafe := schema
-	unsafe.ResultSchema = append([]reportmodel.ReportResultColumnSchema(nil), schema.ResultSchema...)
+	unsafe.ResultSchema = append([]querymodel.ResultColumn(nil), schema.ResultSchema...)
 	unsafe.ResultSchema[0].Type = "decimal"
 	if _, err := reportcontract.CompileReportObjectSQL(unsafe, objects); err == nil {
 		t.Fatal("inexact number aggregate was accepted as exact decimal")
 	}
 }
 
-func aliasObjects(plan reportmodel.ReportObjectSQLPlan, objects map[string]definitionmodel.ObjectSchema) map[string]definitionmodel.ObjectSchema {
+func aliasObjects(plan querymodel.Plan, objects map[string]definitionmodel.ObjectSchema) map[string]definitionmodel.ObjectSchema {
 	result := make(map[string]definitionmodel.ObjectSchema, len(plan.Sources))
 	for _, source := range plan.Sources {
 		result[source.Alias] = objects[source.ObjectKey]

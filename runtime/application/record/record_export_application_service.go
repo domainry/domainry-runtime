@@ -88,8 +88,7 @@ func (s *RecordExportApplicationService) prepareDispatch(ctx context.Context, ob
 
 func (s *RecordExportApplicationService) countPrepared(ctx context.Context, prepared recordExportPrepared) (int, error) {
 	query := prepared.options.Query
-	query.Page, query.PageSize = 1, 1
-	query.SkipTotal, query.AfterID = false, ""
+	query.Pagination = recordmodel.OffsetPage(1, 1)
 	if s.dependencies.NormalizeQuery != nil {
 		query = s.dependencies.NormalizeQuery(prepared.object, query, prepared.principal)
 	}
@@ -322,7 +321,7 @@ func (s *RecordExportApplicationService) relationLabels(ctx context.Context, sou
 		if pageSize > 200 {
 			pageSize = 200
 		}
-		page, err := s.dependencies.ListRecords(ctx, target, recordmodel.RecordListQuery{Page: 1, PageSize: pageSize, Filters: map[string]any{"record_id__in": idValues}}, principal)
+		page, err := s.dependencies.ListRecords(ctx, target, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, pageSize), Filters: map[string]any{"record_id__in": idValues}}, principal)
 		if err != nil {
 			continue
 		}

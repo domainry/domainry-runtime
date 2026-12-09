@@ -15,17 +15,21 @@ import (
 	knowledgecontract "github.com/domainry/domainry-knowledge-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
 	actionapplication "github.com/domainry/domainry-runtime/runtime/application/action"
+	readqueryapplication "github.com/domainry/domainry-runtime/runtime/application/readquery"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	recordmutation "github.com/domainry/domainry-runtime/runtime/application/recordmutation"
 	workflowapplication "github.com/domainry/domainry-runtime/runtime/application/workflow"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
+	readquerymodel "github.com/domainry/domainry-runtime/runtime/domain/readquery/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
 type projectEngine struct {
 	records       *recordapplication.RecordApplicationService
+	readQueries   *readqueryapplication.ApplicationService
 	actions       *actionapplication.ActionApplicationService
 	assurance     *actionapplication.ActionAssuranceApplicationService
 	workflows     *workflowapplication.WorkflowApplicationService
@@ -46,6 +50,7 @@ type KnowledgeLibrarySearchSource interface {
 
 func newProjectEngine(
 	records *recordapplication.RecordApplicationService,
+	readQueries *readqueryapplication.ApplicationService,
 	actions *actionapplication.ActionApplicationService,
 	workflows *workflowapplication.WorkflowApplicationService,
 	assurance *actionapplication.ActionAssuranceApplicationService,
@@ -56,7 +61,7 @@ func newProjectEngine(
 	runtimeID string,
 	principal func(context.Context) (principalmodel.Principal, bool),
 ) runtimeengine.Engine {
-	return &projectEngine{records: records, actions: actions, workflows: workflows, assurance: assurance, accountReads: accountReads, accountWrites: accountWrites, identityUsers: identityUsers, knowledge: knowledge, runtimeID: strings.TrimSpace(runtimeID), principal: principal}
+	return &projectEngine{records: records, readQueries: readQueries, actions: actions, workflows: workflows, assurance: assurance, accountReads: accountReads, accountWrites: accountWrites, identityUsers: identityUsers, knowledge: knowledge, runtimeID: strings.TrimSpace(runtimeID), principal: principal}
 }
 
 func (e *projectEngine) SearchKnowledgeLibrary(ctx context.Context, libraryID, query string) (runtimeengine.KnowledgeSearchResult, error) {
@@ -263,7 +268,7 @@ func (e *projectEngine) ListTaskAssignees(ctx context.Context, query runtimeengi
 		items = append(items, runtimeengine.TaskAssignee{ID: user.UserID, Name: user.Name})
 	}
 	sort.Slice(items, func(left, right int) bool { return items[left].ID < items[right].ID })
-	start := sort.Search(len(items), func(index int) bool { return items[index].ID > strings.TrimSpace(query.AfterID) })
+	start := sort.Search(len(items), func(index int) bool { return items[index].ID > strings.TrimSpace(query.Cursor) })
 	limit := query.Limit
 	if limit <= 0 || limit > 50 {
 		limit = 25
@@ -274,7 +279,7 @@ func (e *projectEngine) ListTaskAssignees(ctx context.Context, query runtimeengi
 	}
 	page := runtimeengine.TaskAssigneePage{Items: items[start:end], Total: len(items)}
 	if end < len(items) {
-		page.NextAfterID = items[end-1].ID
+		page.NextCursor = items[end-1].ID
 	}
 	return page, nil
 }
@@ -323,95 +328,53 @@ func (e *projectEngine) List(ctx context.Context, objectKey string, query runtim
 		return runtimeengine.Page{}, err
 	}
 	objectKey = strings.TrimSpace(objectKey)
-	page := query.Page
-	if page <= 0 {
-		page = 1
+	pagination := query.Pagination
+	if paginationErr := pagination.Validate(); paginationErr != nil {
+		return runtimeengine.Page{}, runtimeengine.NewError(runtimeengine.ErrorBadRequest, "backend.record.pagination_invalid", nil, paginationErr)
 	}
-	pageSize := query.PageSize
-	if pageSize <= 0 {
-		pageSize = 50
+	sorts := make([]recordmodel.RecordSortRule, 0, len(query.Sorts))
+	for _, value := range query.Sorts {
+		sorts = append(sorts, recordmodel.RecordSortRule{Field: strings.TrimSpace(value.Field), Direction: strings.ToLower(strings.TrimSpace(value.Direction))})
 	}
-	sorts := projectRecordCursorSorts(query.Sorts)
 	recordQuery := recordmodel.RecordListQuery{
-		Page: page, PageSize: pageSize, Search: strings.TrimSpace(query.Search), SearchFields: append([]string(nil), query.SearchFields...),
+		Pagination: pagination, Search: strings.TrimSpace(query.Search), SearchFields: append([]string(nil), query.SearchFields...),
 		Filters: cloneAnyMap(query.Filters), Sort: sorts, SelectFields: append([]string(nil), query.SelectFields...),
-	}
-	cursorMode := projectRecordCursorRequired(sorts)
-	var cursor projectRecordCursor
-	if !cursorMode {
-		recordQuery.AfterID = strings.TrimSpace(query.AfterID)
-	} else {
-		// The sort fields are projected only so persistence can retain their
-		// typed NULL-aware values for the next cursor. Public field projection is
-		// restored below before records cross the project boundary.
-		recordQuery.StableNullsLast = true
-		if len(query.SelectFields) > 0 {
-			selected := map[string]bool{}
-			for _, field := range recordQuery.SelectFields {
-				selected[strings.TrimSpace(field)] = true
-			}
-			for _, sortRule := range sorts {
-				if sortRule.Field == recordmodel.IDField {
-					continue
-				}
-				if !selected[sortRule.Field] {
-					recordQuery.SelectFields = append(recordQuery.SelectFields, sortRule.Field)
-					selected[sortRule.Field] = true
-				}
-			}
-		}
-		if rawCursor := strings.TrimSpace(query.AfterID); rawCursor != "" {
-			cursor, err = decodeProjectRecordCursor(rawCursor, e.runtimeID, objectKey, query, principal, sorts)
-			if err != nil {
-				return runtimeengine.Page{}, err
-			}
-			recordQuery.FilterExpression, err = projectRecordCursorFilter(cursor, sorts)
-			if err != nil {
-				return runtimeengine.Page{}, err
-			}
-			recordQuery.Page, recordQuery.SkipTotal = 1, true
-		} else if page > 1 {
-			return runtimeengine.Page{}, projectRecordCursorInvalid(nil)
-		}
 	}
 	result, serviceErr := e.records.ListRecords(ctx, objectKey, recordQuery, principal)
 	if serviceErr != nil {
 		return runtimeengine.Page{}, projectEngineError(serviceErr)
 	}
-	nextAfterID := result.NextAfterID
-	if cursorMode {
-		if cursor.Total > 0 || strings.TrimSpace(query.AfterID) != "" {
-			result.Total = cursor.Total
-		}
-		result.Page = page
-		if strings.TrimSpace(query.AfterID) != "" {
-			result.Page = cursor.Page
-		}
-		nextAfterID = ""
-		if result.HasNext && len(result.Items) > 0 {
-			nextAfterID, err = encodeProjectRecordCursor(e.runtimeID, objectKey, query, principal, sorts, result.Total, result.Page+1, result.Items[len(result.Items)-1])
-			if err != nil {
-				return runtimeengine.Page{}, err
-			}
-		}
-	}
 	items := make([]runtimeengine.Record, 0, len(result.Items))
 	for _, record := range result.Items {
 		item := projectEngineRecord(objectKey, record)
-		if cursorMode && len(query.SelectFields) > 0 {
-			selected := map[string]bool{}
-			for _, field := range query.SelectFields {
-				selected[strings.TrimSpace(field)] = true
-			}
-			for field := range item.Fields {
-				if !selected[field] {
-					delete(item.Fields, field)
-				}
-			}
-		}
 		items = append(items, item)
 	}
-	return runtimeengine.Page{Items: items, Page: result.Page, PageSize: result.PageSize, Total: result.Total, HasNext: result.HasNext, NextAfterID: nextAfterID}, nil
+	pageInfo := querypagemodel.PageInfo{}
+	if pagination.Offset != nil {
+		pageInfo.Offset = &querypagemodel.OffsetPageInfo{Page: result.Page, PageSize: result.PageSize, Total: result.Total, HasNext: result.HasNext}
+	} else {
+		pageInfo.Cursor = &querypagemodel.CursorPageInfo{PageSize: result.PageSize, HasNext: result.HasNext, NextCursor: result.NextCursor}
+		if result.TotalKnown {
+			total := result.Total
+			pageInfo.Cursor.Total = &total
+		}
+	}
+	return runtimeengine.Page{Items: items, PageInfo: pageInfo}, nil
+}
+
+func (e *projectEngine) ExecuteReadQuery(ctx context.Context, key string, request runtimeengine.ReadQueryRequest) (runtimeengine.ReadQueryResult, error) {
+	principal, err := e.requestPrincipal(ctx)
+	if err != nil {
+		return runtimeengine.ReadQueryResult{}, err
+	}
+	if e.readQueries == nil {
+		return runtimeengine.ReadQueryResult{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.read_query.unavailable", nil, nil)
+	}
+	result, executeErr := e.readQueries.Execute(ctx, strings.TrimSpace(key), readquerymodel.Request{Parameters: cloneAnyMap(request.Parameters), Pagination: request.Pagination}, principal)
+	if executeErr != nil {
+		return runtimeengine.ReadQueryResult{}, projectEngineError(executeErr)
+	}
+	return runtimeengine.ReadQueryResult{Rows: result.Rows, PageInfo: result.PageInfo}, nil
 }
 
 func (e *projectEngine) Get(ctx context.Context, objectKey, recordID string) (runtimeengine.Record, error) {
@@ -564,8 +527,8 @@ func (e *projectEngine) DispatchRecordExportIdempotent(ctx context.Context, obje
 		Fields: append([]string(nil), options.Fields...), Reason: strings.TrimSpace(options.Reason), MaskingPolicy: strings.TrimSpace(options.MaskingPolicy),
 		FilterSummary: strings.TrimSpace(options.FilterSummary), AssuranceToken: strings.TrimSpace(options.AssuranceToken),
 		Query: recordmodel.RecordListQuery{
-			Page: options.Query.Page, PageSize: options.Query.PageSize, Search: strings.TrimSpace(options.Query.Search), SearchFields: append([]string(nil), options.Query.SearchFields...),
-			Filters: cloneAnyMap(options.Query.Filters), Sort: sorts, SelectFields: append([]string(nil), options.Query.SelectFields...), AfterID: strings.TrimSpace(options.Query.AfterID),
+			Pagination: options.Query.Pagination, Search: strings.TrimSpace(options.Query.Search), SearchFields: append([]string(nil), options.Query.SearchFields...),
+			Filters: cloneAnyMap(options.Query.Filters), Sort: sorts, SelectFields: append([]string(nil), options.Query.SelectFields...),
 		},
 	}, principal)
 	if serviceErr != nil {

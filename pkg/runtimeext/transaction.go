@@ -7,8 +7,8 @@ import "strings"
 // Action capabilities.
 type Record struct {
 	ID string
-	// Cursor is this row's continuation for id-ascending scans. Echo it as
-	// RecordQuery.AfterID; ID remains the public business identity.
+	// Cursor is retained for generated bindings that annotate the boundary row;
+	// new code should use RecordQueryResult.NextCursor.
 	Cursor    string
 	ObjectKey string
 	Fields    map[string]any
@@ -51,9 +51,9 @@ type RecordQuery struct {
 	Sorts      []Sort
 	Projection []string
 	Limit      int
-	// AfterID echoes a prior Record.Cursor for an id-ascending scan. It is not
-	// a business identity and cannot be constructed from Record.ID.
-	AfterID string
+	// Cursor is Runtime's opaque continuation and is bound to the effective
+	// query and principal. It is never a business record identity.
+	Cursor string
 	// OrganizationUnit is an execution-scoped catalog reference used only by
 	// generated catalog-owned list methods. It is not a business-field filter.
 	OrganizationUnit *OrganizationUnitCatalogItem
@@ -68,7 +68,7 @@ func (q RecordQuery) Valid() bool {
 	}
 	switch q.Operation {
 	case QueryGet, QueryGetForUpdate:
-		return q.OrganizationUnit == nil && strings.TrimSpace(q.RecordID) != "" && len(q.Filters) == 0 && len(q.Sorts) == 0 && len(q.Projection) == 0 && q.Limit == 0 && strings.TrimSpace(q.AfterID) == ""
+		return q.OrganizationUnit == nil && strings.TrimSpace(q.RecordID) != "" && len(q.Filters) == 0 && len(q.Sorts) == 0 && len(q.Projection) == 0 && q.Limit == 0 && strings.TrimSpace(q.Cursor) == ""
 	case QueryList:
 		if strings.TrimSpace(q.RecordID) != "" || recordQueryContainsRuntimeOwnedFilter(q.Filters) {
 			return false
@@ -79,7 +79,7 @@ func (q RecordQuery) Valid() bool {
 		}
 		return true
 	case QueryExists, QueryCount:
-		return q.OrganizationUnit == nil && !recordQueryContainsRuntimeOwnedFilter(q.Filters) && strings.TrimSpace(q.RecordID) == "" && len(q.Sorts) == 0 && len(q.Projection) == 0 && q.Limit == 0 && strings.TrimSpace(q.AfterID) == ""
+		return q.OrganizationUnit == nil && !recordQueryContainsRuntimeOwnedFilter(q.Filters) && strings.TrimSpace(q.RecordID) == "" && len(q.Sorts) == 0 && len(q.Projection) == 0 && q.Limit == 0 && strings.TrimSpace(q.Cursor) == ""
 	default:
 		return false
 	}
@@ -99,9 +99,10 @@ func recordQueryContainsRuntimeOwnedFilter(filters []Filter) bool {
 }
 
 type RecordQueryResult struct {
-	Records []Record
-	Exists  bool
-	Count   int64
+	Records    []Record
+	Exists     bool
+	Count      int64
+	NextCursor string
 }
 
 type MutationOperation string

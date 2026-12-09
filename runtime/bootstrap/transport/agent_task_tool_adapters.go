@@ -75,8 +75,8 @@ func (a agentTaskToolQueryAdapter) expandRelations(ctx context.Context, objectKe
 		items = append(items, map[string]any{"record": record, "relations": related})
 	}
 	result := map[string]any{"items": items, "page": page.Page, "page_size": page.PageSize, "total": page.Total, "has_next": page.HasNext}
-	if page.NextAfterID != "" {
-		result["next_after_id"] = page.NextAfterID
+	if page.NextCursor != "" {
+		result["next_cursor"] = page.NextCursor
 	}
 	return result, nil
 }
@@ -88,23 +88,25 @@ type agentRelationRequest struct {
 }
 
 func decodeAgentRecordQuery(raw map[string]any, scope agentapplication.AgentToolFieldScope) (recordmodel.RecordListQuery, []agentRelationRequest, error) {
-	query := recordmodel.RecordListQuery{Page: agentToolInt(raw["page"], 1), PageSize: agentToolInt(raw["page_size"], 20), Search: strings.TrimSpace(fmt.Sprint(raw["search"])), Filters: agentToolMapValue(raw["filters"])}
-	if value := raw["after_id"]; value != nil {
+	page, pageSize := agentToolInt(raw["page"], 1), agentToolInt(raw["page_size"], 20)
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(page, pageSize), Search: strings.TrimSpace(fmt.Sprint(raw["search"])), Filters: agentToolMapValue(raw["filters"])}
+	if value, cursorMode := raw["cursor"]; cursorMode {
+		if _, pageMode := raw["page"]; pageMode {
+			return query, nil, apperror.New(apperror.KindBadRequest, "agent.tool.query_invalid", nil, nil)
+		}
 		cursor, ok := value.(string)
 		if !ok {
 			return query, nil, apperror.New(apperror.KindBadRequest, "agent.tool.query_invalid", nil, nil)
 		}
-		// The Record service owns cursor validity, ordering and row authorization.
-		// Forward its opaque next_after_id without replacing that policy here.
-		query.AfterID = strings.TrimSpace(cursor)
+		query.Pagination = recordmodel.CursorPage(strings.TrimSpace(cursor), pageSize, false)
 	}
-	if query.Page < 1 {
+	if query.Pagination.Offset != nil && query.Pagination.Offset.Page < 1 {
 		return query, nil, apperror.New(apperror.KindBadRequest, "agent.tool.query_invalid", nil, nil)
 	}
-	if query.PageSize < 1 {
+	if query.Pagination.PageSize() < 1 {
 		return query, nil, apperror.New(apperror.KindBadRequest, "agent.tool.query_invalid", nil, nil)
 	}
-	if query.PageSize > 25 {
+	if query.Pagination.PageSize() > 25 {
 		return query, nil, apperror.New(apperror.KindBadRequest, "agent.tool.query_invalid", nil, nil)
 	}
 	if query.Search == "<nil>" {

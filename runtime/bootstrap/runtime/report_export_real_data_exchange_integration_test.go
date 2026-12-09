@@ -13,6 +13,7 @@ import (
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	dataexchangemodule "github.com/domainry/domainry-data-exchange/module"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	auditcontract "github.com/domainry/domainry-runtime/runtime/application/auditbinding"
@@ -51,9 +52,9 @@ func TestReportExportDeliveryMaterializesSmallResultWithBusinessTTL(t *testing.T
 
 	control := realBindingReportControl()
 	control.DownloadTTLSeconds = int64((15 * 24 * time.Hour) / time.Second)
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	records := &realBindingReportRecords{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -145,9 +146,9 @@ func TestReportExportDurableReceiptWithRealSQLiteDataExchangeBinding(t *testing.
 	openGeneration()
 
 	control := realBindingReportControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	records := &realBindingReportRecords{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",

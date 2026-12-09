@@ -1,4 +1,4 @@
-package report
+package objectquery
 
 import (
 	"database/sql"
@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	_ "github.com/go-sql-driver/mysql"
-
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
 )
 
 func TestReportObjectSQLKeysetGroupedDateBucketRunsOnMySQL(t *testing.T) {
@@ -22,29 +21,29 @@ func TestReportObjectSQLKeysetGroupedDateBucketRunsOnMySQL(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 
-	bucket := reportmodel.ReportObjectSQLExpression{
+	bucket := querymodel.Expression{
 		Kind: "function", Name: "date_bucket", Value: "day", Type: "datetime",
-		Arguments: []reportmodel.ReportObjectSQLExpression{{Kind: "field", Alias: "touch", FieldKey: "occurred_at", Type: "datetime"}},
+		Arguments: []querymodel.Expression{{Kind: "field", Alias: "touch", FieldKey: "occurred_at", Type: "datetime"}},
 	}
-	kind := reportmodel.ReportObjectSQLExpression{Kind: "field", Alias: "touch", FieldKey: "kind", Type: "text"}
-	plan := reportmodel.ReportObjectSQLPlan{
-		Sources: []reportmodel.ReportObjectSQLSource{{Alias: "touch"}},
-		Projections: []reportmodel.ReportObjectSQLProjection{
+	kind := querymodel.Expression{Kind: "field", Alias: "touch", FieldKey: "kind", Type: "text"}
+	plan := querymodel.Plan{
+		Sources: []querymodel.Source{{Alias: "touch"}},
+		Projections: []querymodel.Projection{
 			{Alias: "day_bucket", Expression: bucket},
 			{Alias: "kind", Expression: kind},
-			{Alias: "activity_count", Expression: reportmodel.ReportObjectSQLExpression{Kind: "aggregate", Name: "count", Type: "integer", Arguments: []reportmodel.ReportObjectSQLExpression{{Kind: "field", Alias: "touch", FieldKey: "id", Type: "text"}}}},
+			{Alias: "activity_count", Expression: querymodel.Expression{Kind: "aggregate", Name: "count", Type: "integer", Arguments: []querymodel.Expression{{Kind: "field", Alias: "touch", FieldKey: "id", Type: "text"}}}},
 		},
-		GroupBy: []reportmodel.ReportObjectSQLExpression{bucket, kind},
-		OrderBy: []reportmodel.ReportObjectSQLOrder{
-			{Expression: reportmodel.ReportObjectSQLExpression{Kind: "result", Alias: "day_bucket"}, Direction: "asc"},
-			{Expression: reportmodel.ReportObjectSQLExpression{Kind: "result", Alias: "kind"}, Direction: "asc"},
+		GroupBy: []querymodel.Expression{bucket, kind},
+		OrderBy: []querymodel.Order{
+			{Expression: querymodel.Expression{Kind: "result", Alias: "day_bucket"}, Direction: "asc"},
+			{Expression: querymodel.Expression{Kind: "result", Alias: "kind"}, Direction: "asc"},
 			{Expression: bucket, Direction: "asc"},
 			{Expression: kind, Direction: "asc"},
 		},
 		Limit: 100,
 	}
 	args := []any{}
-	emitter := reportObjectSQLEmitter{dialect: objectSQLGoldenDialect{driver: "mysql"}, profile: reportTestEngineProfile("mysql"), args: &args}
+	emitter := objectQueryEmitter{dialect: objectSQLGoldenDialect{driver: "mysql"}, profile: objectQueryTestEngineProfile("mysql"), args: &args}
 	statement, err := emitter.statementKeysetPage(plan, []string{
 		"`report_object_sql_source_0` AS (SELECT 'touch-1' AS `id`, 1792530000000 AS `occurred_at`, 'meeting' AS `kind` UNION ALL SELECT 'touch-2', 1792533600000, 'meeting')",
 	}, nil, 0, 10)

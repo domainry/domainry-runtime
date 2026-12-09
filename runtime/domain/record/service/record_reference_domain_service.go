@@ -126,8 +126,7 @@ func (s *RecordReferenceDomainService) Related(ctx context.Context, objectKey, r
 		return recordmodel.RecordPageResult{}, err
 	}
 	// accessibleRecord above already requires the same list dependency.
-	return s.dependencies.ListRecords(ctx, related.Key, recordmodel.RecordListQuery{
-		Page: request.Page, PageSize: request.PageSize,
+	return s.dependencies.ListRecords(ctx, related.Key, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(request.Page, request.PageSize),
 		Filters: map[string]any{fieldKey: recordID},
 		Locale:  request.Locale, FallbackLocale: request.FallbackLocale,
 	}, principal)
@@ -139,7 +138,7 @@ func (s *RecordReferenceDomainService) count(ctx context.Context, principal prin
 	}
 	count := 0
 	for page := 1; ; page++ {
-		result, err := s.dependencies.ListRecords(ctx, source.Key, recordmodel.RecordListQuery{Page: page, PageSize: 200, Filters: map[string]any{fieldKey: recordID}}, principal)
+		result, err := s.dependencies.ListRecords(ctx, source.Key, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(page, 200), Filters: map[string]any{fieldKey: recordID}}, principal)
 		if err != nil {
 			return 0, recordInternalError("count relation references", err)
 		}
@@ -154,7 +153,7 @@ func (s *RecordReferenceDomainService) accessibleRecord(ctx context.Context, obj
 	if s.dependencies.ListRecords == nil {
 		return recordmodel.Record{}, false, recordInternalError("resolve accessible record", fmt.Errorf("record list dependency is unavailable"))
 	}
-	page, err := s.dependencies.ListRecords(ctx, object.Key, recordmodel.RecordListQuery{Page: 1, PageSize: 1, Filters: map[string]any{"record_id__in": []any{recordID}}}, principal)
+	page, err := s.dependencies.ListRecords(ctx, object.Key, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), Filters: map[string]any{"record_id__in": []any{recordID}}}, principal)
 	if err != nil {
 		return recordmodel.Record{}, false, err
 	}

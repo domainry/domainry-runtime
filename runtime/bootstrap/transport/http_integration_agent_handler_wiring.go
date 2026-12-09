@@ -501,7 +501,7 @@ func (h runtimeAgentAnalysisHost) ListAnalysisRecords(ctx context.Context, objec
 	if h.records == nil {
 		return agentmodulehost.AnalysisRecordPage{}, apperror.New(apperror.KindUnavailable, "agent.analysis.records_unavailable", nil, nil)
 	}
-	page, err := h.records.ListRecords(ctx, objectKey, recordmodel.RecordListQuery{Page: 1, PageSize: limit, Filters: filters}, runtimeAgentPrincipal(principal))
+	page, err := h.records.ListRecords(ctx, objectKey, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, limit), Filters: filters}, runtimeAgentPrincipal(principal))
 	if err != nil {
 		return agentmodulehost.AnalysisRecordPage{}, err
 	}

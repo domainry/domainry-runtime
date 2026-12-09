@@ -253,7 +253,7 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 		{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}},
 		{columns: []string{"id", "created_at", "updated_at", "status"}, closeErr: errRecordSQL},
 	}})
-	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("close rows error=%v", err)
 	}
 
@@ -262,7 +262,7 @@ func TestListRecordsRejectsInvalidContractsAndPropagatesRelationSnapshotFailures
 		{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}},
 		{columns: []string{"id", "created_at", "updated_at", "status"}},
 	}})
-	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: recordStoreRelationScope()}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("commit relation snapshot error=%v", err)
 	}
 }

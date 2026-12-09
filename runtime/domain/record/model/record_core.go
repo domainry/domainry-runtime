@@ -1,5 +1,7 @@
 package recordmodel
 
+import querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
+
 const IDField = "id"
 
 type Record struct {
@@ -92,8 +94,7 @@ type RecordAuthorizationDiagnostic struct {
 }
 
 type RecordListQuery struct {
-	Page                    int                            `json:"page"`
-	PageSize                int                            `json:"page_size"`
+	Pagination              querypagemodel.Request         `json:"pagination"`
 	Search                  string                         `json:"search,omitempty"`
 	SearchFields            []string                       `json:"search_fields,omitempty"`
 	Filters                 map[string]any                 `json:"filters,omitempty"`
@@ -107,26 +108,31 @@ type RecordListQuery struct {
 	RootObjectKey           string                         `json:"-"`
 	Locale                  string                         `json:"-"`
 	FallbackLocale          string                         `json:"-"`
-	SkipTotal               bool                           `json:"-"`
-	AfterID                 string                         `json:"-"`
 	// StableNullsLast opts a trusted query owner into portable ordering when
 	// that owner supplies a typed keyset predicate through FilterExpression.
 	StableNullsLast bool `json:"-"`
+	// CursorSubject binds a continuation to the current Identity principal and
+	// authorization revision. Persistence still re-applies RLS on every page.
+	CursorSubject string `json:"-"`
 	// OwnerOrganizationScopeID is a Runtime-internal, narrowing predicate.
 	// External record query DTOs and project Handlers cannot populate it.
 	OwnerOrganizationScopeID string `json:"-"`
 }
 
+func OffsetPage(page, pageSize int) querypagemodel.Request {
+	return querypagemodel.Offset(page, pageSize)
+}
+
+func CursorPage(cursor string, pageSize int, includeTotal bool) querypagemodel.Request {
+	return querypagemodel.Cursor(cursor, pageSize, includeTotal)
+}
+
 type RecordPageResult struct {
-	Items    []Record `json:"items"`
-	Page     int      `json:"page"`
-	PageSize int      `json:"page_size"`
-	Total    int      `json:"total"`
-	HasNext  bool     `json:"has_next"`
-	// NextAfterID is the keyset cursor a caller passes back as the after_id
-	// query parameter to read the following page. Record listing is keyset
-	// paged, not offset paged, so a caller that only echoes page=N+1 cannot
-	// advance: it must carry this value forward. Empty when there is no next
-	// page, and omitted from a response that has none.
-	NextAfterID string `json:"next_after_id,omitempty"`
+	Items      []Record `json:"items"`
+	Page       int      `json:"page"`
+	PageSize   int      `json:"page_size"`
+	Total      int      `json:"total"`
+	TotalKnown bool     `json:"total_known"`
+	HasNext    bool     `json:"has_next"`
+	NextCursor string   `json:"next_cursor,omitempty"`
 }

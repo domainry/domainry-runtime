@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	model "github.com/domainry/domainry-report-sdk/model"
 	definition "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principal "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -35,7 +36,7 @@ func (p *resultReadScopeAccess) AuthorizeReportObjectSQLField(context.Context, p
 func TestReportResultReadScopeIncludesHiddenPredicatesButNotExecutionRevision(t *testing.T) {
 	p := &resultReadScopeAccess{objectSQLSourceAccessProbe: objectSQLSourceAccessProbe{objects: map[string]definition.ObjectSchema{"sale": {Key: "sale"}}}, mode: record.RecordQueryAuthorizationUnrestricted}
 	host := NewReportModuleQueryHost(ReportModuleQueryHostDependencies{Access: p})
-	r := model.ReportSchema{ObjectSQLV1: &model.ReportObjectSQLSchema{SQL: `SELECT s.record_id AS id FROM sale s LIMIT 10`, ResultSchema: []model.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}}
+	r := model.ReportSchema{ObjectSQLV1: &querymodel.Schema{SQL: `SELECT s.record_id AS id FROM sale s LIMIT 10`, ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}}}}
 	var subject model.ReportSubject
 	subject.Principal.TenantID = "tenant"
 	subject.Principal.UserID = "user"

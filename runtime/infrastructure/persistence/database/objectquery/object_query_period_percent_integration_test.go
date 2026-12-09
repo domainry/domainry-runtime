@@ -1,15 +1,17 @@
-package report
+package objectquery
 
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/domainry/domainry-orm/recordschema"
 	ormschema "github.com/domainry/domainry-orm/schema"
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
@@ -80,18 +82,23 @@ func TestReportPeriodPercentUsesStoredScaleAndFloorsOnce(t *testing.T) {
 				"period_case_zero":  {"FLOOR(SUM(s.fees) * (CASE WHEN SUM(s.fees) >= 50000 THEN MAX(s.rate) ELSE 0 END))", test.tier},
 			} {
 				t.Run(name, func(t *testing.T) {
-					plan, err := reportcontract.CompileReportObjectSQL(reportmodel.ReportObjectSQLSchema{SQL: "SELECT " + calculation.expression + " AS period_back, MAX(s.rate) AS selected_rate FROM nomination s LIMIT 1"}, objects)
+					plan, err := reportcontract.CompileReportObjectSQL(querymodel.Schema{SQL: "SELECT " + calculation.expression + " AS period_back, MAX(s.rate) AS selected_rate FROM nomination s LIMIT 1"}, objects)
 					if err != nil {
 						t.Fatal(err)
 					}
-					result, err := NewReportSQLStore(store).ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{
+					result, err := NewSQLStore(store).ExecuteObjectQuery(t.Context(), objectquerycontract.ExecutionRequest{
 						TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"s": object}, Timeout: 2 * time.Second,
-						Queries: map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: test.name, SelectFields: plan.Sources[0].Fields}},
+						Queries:    map[string]recordmodel.RecordListQuery{"s": {AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: test.name, SelectFields: plan.Sources[0].Fields}},
+						Pagination: recordmodel.CursorPage("", plan.Limit, false),
 					})
 					if err != nil {
 						t.Fatal(err)
 					}
-					if len(result.Rows) != 1 || result.Rows[0]["period_back"] != calculation.want || result.Rows[0]["selected_rate"] != test.rate {
+					want, parseErr := strconv.ParseInt(calculation.want, 10, 64)
+					if parseErr != nil {
+						t.Fatal(parseErr)
+					}
+					if len(result.Rows) != 1 || result.Rows[0]["period_back"] != want || result.Rows[0]["selected_rate"] != test.rate {
 						t.Fatalf("expected back=%s and original rate=%s in selected store/tenant only, rows=%+v", calculation.want, test.rate, result.Rows)
 					}
 				})

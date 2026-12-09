@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"strconv"
 	"strings"
 	"time"
 
@@ -275,9 +274,9 @@ func (s *RecordSubjectLifecycleApplicationService) subjectFileReferencedOutsideP
 		ignored[mutation.ObjectKey+"\x00"+mutation.RecordID] = mutation.Values
 	}
 	for _, object := range s.objects {
-		after := ""
+		cursor := ""
 		for {
-			page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: recordSubjectPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, AfterID: after, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
+			page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage(cursor, recordSubjectPageSize, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
 			if err != nil {
 				return false, err
 			}
@@ -294,14 +293,10 @@ func (s *RecordSubjectLifecycleApplicationService) subjectFileReferencedOutsideP
 			if !page.HasNext {
 				break
 			}
-			if len(page.Items) == 0 || page.Items[len(page.Items)-1].ID < 1 {
+			if strings.TrimSpace(page.NextCursor) == "" || page.NextCursor == cursor {
 				return false, fmt.Errorf("subject reference scan did not advance")
 			}
-			nextAfterID := strconv.FormatInt(page.Items[len(page.Items)-1].ID, 10)
-			if nextAfterID == after {
-				return false, fmt.Errorf("subject reference scan did not advance")
-			}
-			after = nextAfterID
+			cursor = page.NextCursor
 		}
 	}
 	return false, nil

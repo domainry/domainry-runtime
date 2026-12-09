@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 )
 
@@ -30,7 +30,7 @@ func TestReportEngineObjectsPreservesJoinProofMetadata(t *testing.T) {
 }
 
 func TestRuntimeReportCompilerDiscoversAndCanonicalizesSQLSources(t *testing.T) {
-	schema := reportmodel.ReportObjectSQLSchema{SQL: `SELECT s.record_id AS sale_id, COUNT(DISTINCT p.id) AS payment_count
+	schema := querymodel.Schema{SQL: `SELECT s.record_id AS sale_id, COUNT(DISTINCT p.id) AS payment_count
 FROM sale s LEFT JOIN payment p ON p.sale_id = s.record_id GROUP BY s.record_id`}
 	sources, err := ReportObjectSQLSourceObjects(schema)
 	if err != nil || strings.Join(sources, ",") != "sale,payment" {
@@ -56,9 +56,9 @@ func TestRuntimeReportCompilerRejectsStructuredFieldsInsteadOfCoercingThemToText
 		{Key: "tags", Type: "multi_select"}, {Key: "payload", Type: "json"},
 	}}}
 	for _, field := range []string{"tags", "payload"} {
-		_, err := CompileReportObjectSQL(reportmodel.ReportObjectSQLSchema{SQL: "SELECT i." + field + " AS value FROM item i"}, objects)
-		planErr, ok := err.(*reportmodel.ReportObjectSQLPlanError)
-		if !ok || planErr.Code != "backend.report.object_sql_field_type_unsupported" {
+		_, err := CompileReportObjectSQL(querymodel.Schema{SQL: "SELECT i." + field + " AS value FROM item i"}, objects)
+		planErr, ok := err.(*querymodel.PlanError)
+		if !ok || planErr.Code != "backend.object_query.field_type_unsupported" {
 			t.Fatalf("field=%s err=%#v", field, err)
 		}
 	}

@@ -19,22 +19,22 @@ func TestRecordDataExchangeExportUsesStableIDCursor(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	calls := 0
 	repository := &exportEdgeRepository{list: func(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-		if query.PageSize == 1 && !query.SkipTotal {
+		if query.Pagination.PageSize() == 1 && query.Pagination.WantsTotal() {
 			return recordmodel.RecordPageResult{Total: 201}, nil
 		}
 		calls++
-		if query.Page != 1 || query.PageSize != recordExportBatchSize || !query.SkipTotal || len(query.Sort) != 1 || query.Sort[0].Field != recordmodel.IDField || query.Sort[0].Direction != "asc" {
+		if query.Pagination.PageSize() != recordExportBatchSize || query.Pagination.WantsTotal() || len(query.Sort) != 1 || query.Sort[0].Field != recordmodel.IDField || query.Sort[0].Direction != "asc" {
 			t.Fatalf("query=%#v", query)
 		}
-		if query.AfterID == "" {
+		if query.Pagination.CursorValue() == "" {
 			items := make([]recordmodel.Record, recordExportBatchSize)
 			for index := range items {
 				items[index] = recordmodel.Record{ID: int64(index + 1), RecordID: fmt.Sprintf("customer-%03d", index+1), Data: map[string]any{"name": "Acme"}}
 			}
-			return recordmodel.RecordPageResult{Items: items, HasNext: true}, nil
+			return recordmodel.RecordPageResult{Items: items, HasNext: true, NextCursor: "cursor-200"}, nil
 		}
-		if query.AfterID != "200" {
-			t.Fatalf("after id=%q", query.AfterID)
+		if query.Pagination.CursorValue() != "cursor-200" {
+			t.Fatalf("cursor=%q", query.Pagination.CursorValue())
 		}
 		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{ID: 201, RecordID: "customer-201", Data: map[string]any{"name": "Last"}}}}, nil
 	}}

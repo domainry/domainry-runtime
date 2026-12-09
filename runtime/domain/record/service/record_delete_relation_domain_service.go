@@ -89,9 +89,7 @@ func (s *RecordDeleteRelationDomainService) References(ctx context.Context, tena
 				continue
 			}
 			for pageNumber := 1; ; pageNumber++ {
-				page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{
-					Page:              pageNumber,
-					PageSize:          200,
+				page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(pageNumber, 200),
 					AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 					Filters:           map[string]any{field.Key: targetRecordID},
 				})

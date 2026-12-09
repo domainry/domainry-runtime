@@ -20,9 +20,9 @@ func TestRecordNormalizeListQueryPaginationContract(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			query := RecordNormalizeListQuery(definitionmodel.ObjectSchema{Key: "lead"}, recordmodel.RecordListQuery{Page: test.page, PageSize: test.pageSize})
-			if query.Page != test.wantPage || query.PageSize != test.wantSize {
-				t.Fatalf("pagination=(%d,%d) want=(%d,%d)", query.Page, query.PageSize, test.wantPage, test.wantSize)
+			query := RecordNormalizeListQuery(definitionmodel.ObjectSchema{Key: "lead"}, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(test.page, test.pageSize)})
+			if query.Pagination.Number() != test.wantPage || query.Pagination.PageSize() != test.wantSize {
+				t.Fatalf("pagination=(%d,%d) want=(%d,%d)", query.Pagination.Number(), query.Pagination.PageSize(), test.wantPage, test.wantSize)
 			}
 		})
 	}

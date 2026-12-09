@@ -1,8 +1,6 @@
 package record_test
 
 import (
-	"strconv"
-
 	ormschema "github.com/domainry/domainry-orm/schema"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 
@@ -48,10 +46,8 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 	insertGeneratedScopedRecord(t, store, object, "r10", "Null North", "active", "")
 	orgScope := recordmodel.RecordScopeExpression{Operator: "in", FieldKey: "owner_org_id", Values: []string{"sales", "enterprise"}}
 
-	page, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page:              2,
-		PageSize:          1,
-		AfterID:           "1",
+	firstPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
+		Pagination:        recordmodel.CursorPage("", 1, true),
 		Search:            "North",
 		SearchFields:      []string{"name"},
 		Filters:           map[string]any{"status": "active"},
@@ -59,9 +55,20 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 		AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: &orgScope,
 	})
 	if err != nil {
-		t.Fatalf("list scoped records: %v", err)
+		t.Fatalf("list first scoped page: %v", err)
 	}
-	if page.Page != 2 || page.PageSize != 1 || page.Total != 2 || page.HasNext {
+	page, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
+		Pagination:        recordmodel.CursorPage(firstPage.NextCursor, 1, false),
+		Search:            "North",
+		SearchFields:      []string{"name"},
+		Filters:           map[string]any{"status": "active"},
+		Sort:              []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}},
+		AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: object.Key, ScopeExpression: &orgScope,
+	})
+	if err != nil {
+		t.Fatalf("list second scoped page: %v", err)
+	}
+	if page.PageSize != 1 || page.Total != 2 || page.HasNext {
 		t.Fatalf("expected second page of two scoped matches, got %#v", page)
 	}
 	if len(page.Items) != 1 || page.Items[0].RecordID != "r2" {
@@ -72,9 +79,7 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 	insertGeneratedScopedRecord(t, store, object, "r8", "Special Child North", "active", "special-child")
 	insertGeneratedScopedRecord(t, store, object, "r9", "Special Leak North", "active", "sales-aa")
 	specialScope := recordmodel.RecordScopeExpression{Operator: "in", FieldKey: "owner_org_id", Values: []string{"sales_%", "special-child"}}
-	specialPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page:              1,
-		PageSize:          10,
+	specialPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10),
 		Search:            "Special",
 		SearchFields:      []string{"name"},
 		Filters:           map[string]any{"status": "active"},
@@ -88,37 +93,45 @@ func TestListRecordsComposesStableOrgScopeWithSearchFiltersPaginationAndSorting(
 		t.Fatalf("expected escaped LIKE query to include only exact and child special-character paths, got %#v", specialPage)
 	}
 
-	batchPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{"r1", "r3"}}, Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}},
-	})
+	batchPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{"r1", "r3"}}, Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}}})
 	if err != nil {
 		t.Fatalf("list records by batched IDs: %v", err)
 	}
 	if batchPage.Total != 2 || len(batchPage.Items) != 2 || batchPage.Items[0].RecordID != "r1" || batchPage.Items[1].RecordID != "r3" {
 		t.Fatalf("expected generic id__in batch filter, got %#v", batchPage)
 	}
+	offsetPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
+		Pagination: recordmodel.OffsetPage(2, 2), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}},
+	})
+	if err != nil {
+		t.Fatalf("list numbered offset page: %v", err)
+	}
+	if offsetPage.Page != 2 || offsetPage.PageSize != 2 || offsetPage.Total != 10 || !offsetPage.HasNext || len(offsetPage.Items) != 2 || offsetPage.Items[0].RecordID != "r3" || offsetPage.Items[1].RecordID != "r4" {
+		t.Fatalf("expected stable second numbered page, got %#v", offsetPage)
+	}
 	firstWithoutTotal, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}, SkipTotal: true,
+		Pagination: recordmodel.CursorPage("", 2, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}},
 	})
 	if err != nil || firstWithoutTotal.Total != 0 || !firstWithoutTotal.HasNext || len(firstWithoutTotal.Items) != 2 {
 		t.Fatalf("expected count-free first page with lookahead, got %#v err=%v", firstWithoutTotal, err)
 	}
 	cursorPage, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page: 99, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}, SkipTotal: true, AfterID: strconv.FormatInt(firstWithoutTotal.Items[len(firstWithoutTotal.Items)-1].ID, 10),
+		Pagination: recordmodel.CursorPage(firstWithoutTotal.NextCursor, 2, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}},
 	})
 	if err != nil || len(cursorPage.Items) != 2 || cursorPage.Items[0].RecordID <= firstWithoutTotal.Items[1].RecordID {
 		t.Fatalf("expected keyset page strictly after cursor, got %#v err=%v", cursorPage, err)
 	}
-	if _, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "asc"}}, SkipTotal: true, AfterID: "r1",
-	}); err == nil {
-		t.Fatal("expected non-id keyset sort to be rejected")
-	}
-	lastWithoutTotal, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
-		Page: 5, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}, SkipTotal: true, AfterID: "8",
+	firstByName, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
+		Pagination: recordmodel.CursorPage("", 2, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}},
 	})
-	if err != nil || lastWithoutTotal.Total != 0 || lastWithoutTotal.HasNext || len(lastWithoutTotal.Items) != 2 {
-		t.Fatalf("expected count-free final page, got %#v err=%v", lastWithoutTotal, err)
+	if err != nil || firstByName.NextCursor == "" {
+		t.Fatalf("expected composite name cursor, got %#v err=%v", firstByName, err)
+	}
+	secondByName, err := recordStore(store).ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{
+		Pagination: recordmodel.CursorPage(firstByName.NextCursor, 2, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Sort: []recordmodel.RecordSortRule{{Field: "name", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}},
+	})
+	if err != nil || len(secondByName.Items) != 2 {
+		t.Fatalf("expected composite cursor continuation, got %#v err=%v", secondByName, err)
 	}
 }
 

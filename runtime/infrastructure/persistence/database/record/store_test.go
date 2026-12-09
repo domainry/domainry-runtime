@@ -39,7 +39,7 @@ func TestRecordStoreImplementsContractAndCancelsSQL(t *testing.T) {
 	}
 	expired, expiredCancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer expiredCancel()
-	if _, err := repository.ListRecords(expired, "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := repository.ListRecords(expired, "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected SQL deadline error, got %v", err)
 	}
 	commit := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: recordmodel.Record{RecordID: "record_1", CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-02T00:00:00Z", Data: map[string]any{"status": "approved"}}}

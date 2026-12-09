@@ -7,6 +7,7 @@ import (
 
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	integrationsdk "github.com/domainry/domainry-integration-sdk"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 )
@@ -172,7 +173,7 @@ func TestProjectDefinitionRegistryRejectsInvalidNativePushTarget(t *testing.T) {
 func testReportDefinition(key string) ReportDefinition {
 	return ReportDefinition{Report: reportmodel.ReportSchema{
 		Key: key,
-		ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+		ObjectSQLV1: &querymodel.Schema{
 			SQL: "SELECT customer.name AS name FROM customer AS customer ORDER BY customer.name LIMIT 100",
 		},
 		RequiredPermissions: []string{"report." + key + ".read"},
@@ -221,6 +222,41 @@ func TestProjectDefinitionRegistryFreezesCodeOwnedReports(t *testing.T) {
 	}
 	if err := registry.RegisterProjectExtensions(ProjectExtensions{}); !errors.Is(err, ErrProjectExtensionRegistryFrozen) {
 		t.Fatalf("frozen registration error=%v", err)
+	}
+}
+
+func TestProjectDefinitionRegistryFreezesReadQueriesAndRejectsDuplicates(t *testing.T) {
+	registry := NewProjectExtensionRegistry()
+	definition := ReadQueryDefinition{Key: "customers.by_owner", Query: querymodel.Schema{
+		SQL:          "SELECT c.id AS id FROM customer c WHERE c.owner_user_id = :__subject_user_id ORDER BY c.id LIMIT 50",
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
+	}}
+	if err := registry.RegisterProjectExtensions(ProjectExtensions{Definitions: ProjectDefinitions{ReadQueries: []ReadQueryDefinition{definition}}}); err != nil {
+		t.Fatal(err)
+	}
+	definition.Query.ResultSchema[0].Key = "mutated"
+	registry.Freeze()
+	snapshot := registry.ProjectDefinitions()
+	if len(snapshot.ReadQueries) != 1 || snapshot.ReadQueries[0].Key != "customers.by_owner" || snapshot.ReadQueries[0].Query.ResultSchema[0].Key != "id" {
+		t.Fatalf("read query snapshot=%#v", snapshot.ReadQueries)
+	}
+	snapshot.ReadQueries[0].Query.ResultSchema[0].Key = "escaped"
+	if registry.ProjectDefinitions().ReadQueries[0].Query.ResultSchema[0].Key != "id" {
+		t.Fatal("registry returned a mutable read query snapshot")
+	}
+	identities := registry.ProjectDefinitionIdentities()
+	if len(identities) != 1 || identities[0].Kind != ProjectDefinitionReadQuery || len(identities[0].SHA256) != 64 {
+		t.Fatalf("identities=%#v", identities)
+	}
+
+	duplicate := NewProjectExtensionRegistry()
+	if err := duplicate.RegisterProjectExtensions(ProjectExtensions{Definitions: ProjectDefinitions{ReadQueries: []ReadQueryDefinition{definition, definition}}}); !errors.Is(err, ErrProjectDefinitionDuplicate) {
+		t.Fatalf("duplicate error=%v", err)
+	}
+	missingSQL := definition
+	missingSQL.Query.SQL = ""
+	if err := NewProjectExtensionRegistry().RegisterProjectExtensions(ProjectExtensions{Definitions: ProjectDefinitions{ReadQueries: []ReadQueryDefinition{missingSQL}}}); !errors.Is(err, ErrProjectDefinitionInvalid) {
+		t.Fatalf("missing SQL error=%v", err)
 	}
 }
 

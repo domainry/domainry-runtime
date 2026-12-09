@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -107,9 +106,9 @@ func (s *WorkflowApplicationService) processScheduledWorkflowExecutionsForTarget
 			if !ok {
 				continue
 			}
-			afterID := ""
+			cursor := ""
 			for {
-				result, err := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.TenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 200, SkipTotal: true, AfterID: afterID, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
+				result, err := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.TenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage(cursor, 200, false), Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
 				if err != nil {
 					return processed, internalError("list records for scheduled workflow", err)
 				}
@@ -137,14 +136,10 @@ func (s *WorkflowApplicationService) processScheduledWorkflowExecutionsForTarget
 				if !result.HasNext {
 					break
 				}
-				if len(result.Items) == 0 {
-					return processed, internalError("list records for scheduled workflow", fmt.Errorf("record page returned has_next without records"))
+				if strings.TrimSpace(result.NextCursor) == "" || result.NextCursor == cursor {
+					return processed, internalError("list records for scheduled workflow", fmt.Errorf("record cursor did not advance"))
 				}
-				last := result.Items[len(result.Items)-1]
-				if last.ID < 1 {
-					return processed, internalError("list records for scheduled workflow", fmt.Errorf("record page returned an invalid physical id"))
-				}
-				afterID = strconv.FormatInt(last.ID, 10)
+				cursor = result.NextCursor
 			}
 		}
 	}

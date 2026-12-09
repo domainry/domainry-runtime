@@ -11,6 +11,7 @@ import (
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	integrationsdk "github.com/domainry/domainry-integration-sdk"
 	notificationcontract "github.com/domainry/domainry-notification-sdk/contract"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
 	businesscalendarmodel "github.com/domainry/domainry-runtime/runtime/domain/businesscalendar/model"
@@ -44,6 +45,7 @@ type ProjectExtensions struct {
 // behavior and external module authorization manifests. None of these
 // definitions are accepted from model.json.
 type ProjectDefinitions struct {
+	ReadQueries                   []ReadQueryDefinition
 	Reports                       []ReportDefinition
 	PublicResources               []PublicResourceDefinition
 	Workflows                     []definitionmodel.WorkflowSchema
@@ -65,6 +67,13 @@ type ProjectDefinitions struct {
 	// manifest for independently deployed modules reached through ProjectHTTP.
 	// Runtime reconciles authorization only and never executes these Actions.
 	ExternalAuthorizationActions []actioncontract.ActionDefinition
+}
+
+// ReadQueryDefinition registers one immutable parameterized ObjectQuery.
+// Runtime compiles it against the installed object catalog before serving.
+type ReadQueryDefinition struct {
+	Key   string
+	Query querymodel.Schema
 }
 
 // NotificationNativePushTargetDefinition binds Notification's generic native

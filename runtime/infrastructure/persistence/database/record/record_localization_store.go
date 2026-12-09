@@ -209,37 +209,10 @@ func recordEscapeLikePattern(value string) string {
 }
 
 func recordLocalizedOrders(tenantID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery) []query.Order {
-	localizedSet := map[string]bool{}
-	for _, field := range recordmodel.RecordLocalizedFieldKeys(object) {
-		localizedSet[field] = true
-	}
 	orders := make([]query.Order, 0, len(queryValue.Sort)+1)
 	for _, rule := range queryValue.Sort {
-		physicalField := recordPhysicalField(object.Key, rule.Field)
 		direction := strings.ToUpper(strings.TrimSpace(rule.Direction))
-		if strings.TrimSpace(queryValue.Locale) == "" || !localizedSet[rule.Field] {
-			var order query.Order
-			if direction == "DESC" {
-				order = query.Descending(physicalField)
-			} else {
-				order = query.Ascending(physicalField)
-			}
-			if queryValue.StableNullsLast {
-				order = order.NullsLast()
-			}
-			orders = append(orders, order)
-			continue
-		}
-		values := []query.Expression{}
-		for _, locale := range recordmodel.RecordLocalizationLocales(queryValue.Locale, queryValue.FallbackLocale) {
-			values = append(values, query.ScalarSubquery(recordLocalizedValueTable, query.Column("text_value"), query.And(
-				query.Equal("tenant_id", tenantID), query.Equal("object_key", object.Key),
-				query.EqualExpressions(query.Column("record_id"), query.TableColumn(object.Key, recordBusinessIDColumn(object.Key))),
-				query.Equal("field_key", rule.Field), query.Equal("locale", locale),
-			)))
-		}
-		values = append(values, query.Column(rule.Field))
-		expression := query.Coalesce(values...)
+		expression := recordLocalizedSortExpression(tenantID, object, queryValue, rule.Field)
 		var order query.Order
 		if direction == "DESC" {
 			order = query.DescendingExpression(expression)
@@ -255,6 +228,33 @@ func recordLocalizedOrders(tenantID string, object definitionmodel.ObjectSchema,
 		orders = append(orders, query.Ascending("id"))
 	}
 	return orders
+}
+
+// recordLocalizedSortExpression is the single source of truth for both the
+// SQL ORDER BY term and the hidden cursor projection. A cursor boundary built
+// from the raw field while ORDER BY uses a localized COALESCE value is not the
+// same ordering and will repeat or skip rows on the next page.
+func recordLocalizedSortExpression(tenantID string, object definitionmodel.ObjectSchema, queryValue recordmodel.RecordListQuery, fieldKey string) query.Expression {
+	localized := false
+	for _, field := range recordmodel.RecordLocalizedFieldKeys(object) {
+		if field == fieldKey {
+			localized = true
+			break
+		}
+	}
+	if strings.TrimSpace(queryValue.Locale) == "" || !localized {
+		return query.Column(recordPhysicalField(object.Key, fieldKey))
+	}
+	values := []query.Expression{}
+	for _, locale := range recordmodel.RecordLocalizationLocales(queryValue.Locale, queryValue.FallbackLocale) {
+		values = append(values, query.ScalarSubquery(recordLocalizedValueTable, query.Column("text_value"), query.And(
+			query.Equal("tenant_id", tenantID), query.Equal("object_key", object.Key),
+			query.EqualExpressions(query.Column("record_id"), query.TableColumn(object.Key, recordBusinessIDColumn(object.Key))),
+			query.Equal("field_key", fieldKey), query.Equal("locale", locale),
+		)))
+	}
+	values = append(values, query.Column(fieldKey))
+	return query.Coalesce(values...)
 }
 
 func recordLocalizationProjectionFields(object definitionmodel.ObjectSchema, selectFields []string) []string {

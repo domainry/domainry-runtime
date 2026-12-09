@@ -3,9 +3,10 @@ package automation
 import (
 	"context"
 	"fmt"
-	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	"strings"
 	"time"
+
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 
 	"github.com/domainry/domainry-foundation/apperror"
 	requestcontext "github.com/domainry/domainry-foundation/requestcontext"
@@ -46,7 +47,7 @@ func AutomationFindBeforeCreateReplay(ctx context.Context, rules []automationmod
 		if err != nil {
 			return recordmodel.Record{}, false, err
 		}
-		query := recordmodel.RecordListQuery{Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters}
+		query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 2), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters}
 		if scope != nil {
 			query.AuthorizationMode = recordmodel.RecordQueryAuthorizationPredicate
 			query.RootObjectKey = object.Key

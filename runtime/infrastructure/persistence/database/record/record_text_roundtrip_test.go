@@ -37,7 +37,7 @@ func TestRecordStorePreservesEmptyTextOnRead(t *testing.T) {
 	if !reflect.DeepEqual(got.Data, want) {
 		t.Errorf("GET lost stored text: got %#v want %#v", got.Data, want)
 	}
-	page, err := repository.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	page, err := repository.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("list=%#v err=%v", page, err)
 	}

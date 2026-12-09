@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -184,7 +183,7 @@ type scheduledWorkflowCheckpoint struct {
 	Version     int    `json:"v"`
 	WorkflowKey string `json:"workflow_key,omitempty"`
 	ObjectKey   string `json:"object_key,omitempty"`
-	AfterID     string `json:"after_id,omitempty"`
+	Cursor      string `json:"cursor,omitempty"`
 }
 
 func encodeScheduledWorkflowCheckpoint(value scheduledWorkflowCheckpoint) string {
@@ -246,7 +245,7 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 	sort.Slice(workflows, func(i, j int) bool { return workflows[i].Key < workflows[j].Key })
 	page := workflowmodel.WorkflowScheduledPage{WorkflowProcessResult: workflowmodel.WorkflowProcessResult{Executions: []workflowmodel.WorkflowExecution{}}}
 	resumeReached := checkpoint.WorkflowKey == ""
-	for _, workflow := range workflows {
+	for workflowIndex, workflow := range workflows {
 		if !resumeReached {
 			if workflow.Key != checkpoint.WorkflowKey {
 				continue
@@ -272,7 +271,7 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 		if resolveErr != nil {
 			return workflowmodel.WorkflowScheduledPage{}, resolveErr
 		}
-		for _, objectKey := range objectKeys {
+		for objectIndex, objectKey := range objectKeys {
 			if checkpoint.WorkflowKey == workflow.Key && checkpoint.ObjectKey != "" && objectKey != checkpoint.ObjectKey {
 				continue
 			}
@@ -284,14 +283,14 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 				checkpoint = scheduledWorkflowCheckpoint{}
 				continue
 			}
-			afterID := ""
+			cursor := ""
 			if checkpoint.WorkflowKey == workflow.Key && checkpoint.ObjectKey == objectKey {
-				afterID = checkpoint.AfterID
+				cursor = checkpoint.Cursor
 			}
 			for page.Scanned < limit {
 				remaining := limit - page.Scanned
 				pageSize := min(200, remaining)
-				result, listErr := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.TenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: pageSize, SkipTotal: true, AfterID: afterID, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
+				result, listErr := s.recordReader.ListWorkflowRecords(ctx, scanPrincipal.TenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage(cursor, pageSize, false), Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}}, scanPrincipal)
 				if listErr != nil {
 					return workflowmodel.WorkflowScheduledPage{}, internalError("list records for scheduled workflow", listErr)
 				}
@@ -300,7 +299,6 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 					if record.ID < 1 {
 						return workflowmodel.WorkflowScheduledPage{}, internalError("list records for scheduled workflow", fmt.Errorf("record page returned an invalid physical id"))
 					}
-					afterID = strconv.FormatInt(record.ID, 10)
 					if workflowpolicy.WorkflowConditionMatches(ctx, workflow, record.Data) {
 						payload := workflowPayloadForRecord(objectKey, record)
 						payload["scheduled_at"] = scheduledFor.UTC().Format(time.RFC3339Nano)
@@ -315,13 +313,23 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 						}
 					}
 					if page.Scanned >= limit {
-						page.Checkpoint = encodeScheduledWorkflowCheckpoint(scheduledWorkflowCheckpoint{WorkflowKey: workflow.Key, ObjectKey: objectKey, AfterID: afterID})
+						if result.HasNext {
+							page.Checkpoint = encodeScheduledWorkflowCheckpoint(scheduledWorkflowCheckpoint{WorkflowKey: workflow.Key, ObjectKey: objectKey, Cursor: result.NextCursor})
+						} else if next, found := nextScheduledWorkflowCheckpoint(workflows, workflowIndex, objectKeys, objectIndex); found {
+							page.Checkpoint = encodeScheduledWorkflowCheckpoint(next)
+						} else {
+							page.Complete = true
+						}
 						return page, nil
 					}
 				}
 				if !result.HasNext || len(result.Items) == 0 {
 					break
 				}
+				if strings.TrimSpace(result.NextCursor) == "" || result.NextCursor == cursor {
+					return workflowmodel.WorkflowScheduledPage{}, internalError("list records for scheduled workflow", fmt.Errorf("record cursor did not advance"))
+				}
+				cursor = result.NextCursor
 			}
 			checkpoint = scheduledWorkflowCheckpoint{}
 		}
@@ -331,4 +339,18 @@ func (s *WorkflowApplicationService) ProcessScheduledWorkflowWindowPage(ctx cont
 	}
 	page.Complete = true
 	return page, nil
+}
+
+func nextScheduledWorkflowCheckpoint(workflows []definitionmodel.WorkflowSchema, workflowIndex int, objectKeys []string, objectIndex int) (scheduledWorkflowCheckpoint, bool) {
+	if objectIndex+1 < len(objectKeys) {
+		return scheduledWorkflowCheckpoint{WorkflowKey: workflows[workflowIndex].Key, ObjectKey: objectKeys[objectIndex+1]}, true
+	}
+	for index := workflowIndex + 1; index < len(workflows); index++ {
+		nextObjects := workflowpolicy.WorkflowTriggerObjectKeys(workflows[index])
+		if len(nextObjects) == 0 {
+			return scheduledWorkflowCheckpoint{WorkflowKey: workflows[index].Key}, true
+		}
+		return scheduledWorkflowCheckpoint{WorkflowKey: workflows[index].Key, ObjectKey: nextObjects[0]}, true
+	}
+	return scheduledWorkflowCheckpoint{}, false
 }

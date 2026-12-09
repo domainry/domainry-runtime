@@ -2,9 +2,10 @@ package composition
 
 import (
 	"context"
+	"sync"
+
 	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	publicationrepository "github.com/domainry/domainry-runtime/runtime/domain/publication/repository"
-	"sync"
 
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
@@ -32,6 +33,7 @@ import (
 	dispatchapplication "github.com/domainry/domainry-runtime/runtime/application/dispatch"
 	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	publicationhandoff "github.com/domainry/domainry-runtime/runtime/application/publicationhandoff"
+	readqueryapplication "github.com/domainry/domainry-runtime/runtime/application/readquery"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	recordtimerapplication "github.com/domainry/domainry-runtime/runtime/application/recordtimer"
 	reportexportapplication "github.com/domainry/domainry-runtime/runtime/application/report/export/application"
@@ -46,6 +48,7 @@ import (
 	businesscalendarmodel "github.com/domainry/domainry-runtime/runtime/domain/businesscalendar/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	deploymentrepository "github.com/domainry/domainry-runtime/runtime/domain/deployment/repository"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
@@ -85,7 +88,7 @@ type runtimeAssembly struct {
 	recordRepo                                  recordrepository.RecordRepository
 	dataExchange                                dataexchange.Binding
 	dataExchangeProviders                       *recordapplication.DataExchangeProviders
-	reportObjectSQL                             reportcontract.ReportObjectSQLExecutor
+	objectQueries                               objectquerycontract.Executor
 	reportSnapshotSources                       reportcontract.ReportSnapshotSourceVersionReader
 	reportExportPrepareReceipts                 reportcontract.ReportExportPrepareReceiptStore
 	auditRepo                                   auditrepository.AuditRepository
@@ -100,7 +103,8 @@ type runtimeAssembly struct {
 	*recordservice.RecordValidationDomainService
 	recordStateMachineEffects *recordapplication.RecordStateMachineEffectApplicationService
 	*actionapplication.ActionPreconditionApplicationService
-	recordApplicationService *recordapplication.RecordApplicationService
+	recordApplicationService    *recordapplication.RecordApplicationService
+	readQueryApplicationService *readqueryapplication.ApplicationService
 	*recordservice.RecordDomainService
 	recordRuntimeState
 	*actionruntime.ActionExecutionRuntime

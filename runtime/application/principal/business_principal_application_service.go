@@ -3,9 +3,10 @@ package principal
 import (
 	"context"
 	"fmt"
-	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	"sort"
 	"strings"
+
+	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/idempotency"
@@ -53,7 +54,7 @@ func (s *BusinessPrincipalApplicationService) ResolveBusinessPrincipal(ctx conte
 		if !ok {
 			return principalmodel.Principal{}, businessPrincipalError(apperror.KindInternal, "backend.identity.business_profile_contract_invalid", fmt.Errorf("unknown profile object %q", extension.ObjectKey))
 		}
-		page, err := s.dependencies.Records.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 2, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{extension.IdentityRelationField: principal.UserID}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
+		page, err := s.dependencies.Records.ListRecords(ctx, principal.TenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 2), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{extension.IdentityRelationField: principal.UserID}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
 		if err != nil {
 			return principalmodel.Principal{}, businessPrincipalError(apperror.KindInternal, "backend.identity.business_profile_resolution_failed", err)
 		}

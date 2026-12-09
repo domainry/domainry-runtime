@@ -41,7 +41,7 @@ func TestRecordStoreTenantIsolationContract(t *testing.T) {
 	}
 
 	for _, tenantID := range []string{tenantA, tenantB} {
-		page, err := repository.ListRecords(t.Context(), tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+		page, err := repository.ListRecords(t.Context(), tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 		if err != nil || page.Total != 1 || len(page.Items) != 1 {
 			t.Fatalf("tenant %s list leaked or lost records: page=%+v err=%v", tenantID, page, err)
 		}

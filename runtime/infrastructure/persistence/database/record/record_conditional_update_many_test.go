@@ -37,8 +37,7 @@ func TestConditionalUpdateManyUsesOneLockedSelectAndOneUpdate(t *testing.T) {
 		{Field: "clock_out", Operator: "is_null"},
 	}}
 	ctx := WithActionExecutionTransaction(t.Context(), store.database())
-	page, err := store.ListRecords(ctx, "tenant-a", object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 2, SkipTotal: true, FilterExpression: filter,
+	page, err := store.ListRecords(ctx, "tenant-a", object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", 2, false), FilterExpression: filter,
 		Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}}, LockIntent: recordmodel.RecordQueryLockForUpdate,
 		AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, OwnerOrganizationScopeID: "store-a",
 	})

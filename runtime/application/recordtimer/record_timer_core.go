@@ -141,7 +141,7 @@ func (s *RecordTimerApplicationService) CancelRecordTimers(ctx context.Context, 
 	}
 	cancelled := 0
 	for {
-		page, listErr := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 500, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters, Sort: []recordmodel.RecordSortRule{{Field: "due_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}}})
+		page, listErr := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 500), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters, Sort: []recordmodel.RecordSortRule{{Field: "due_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}}})
 		if listErr != nil {
 			return cancelled, recordTimerInternalError("list record timers to cancel", listErr)
 		}

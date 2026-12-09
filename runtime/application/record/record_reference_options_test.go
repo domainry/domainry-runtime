@@ -28,8 +28,8 @@ func (r *referenceOptionRepository) ListRecords(_ context.Context, tenantID stri
 	}
 	return recordmodel.RecordPageResult{
 		Items:    []recordmodel.Record{{RecordID: "customer-1", Data: map[string]any{"name": "Acme"}}},
-		Page:     query.Page,
-		PageSize: query.PageSize,
+		Page:     query.Pagination.Number(),
+		PageSize: query.Pagination.PageSize(),
 		Total:    2,
 		HasNext:  true,
 	}, nil
@@ -89,7 +89,7 @@ func TestReferenceOptionsReturnsStableAuthorizedIDNameProjection(t *testing.T) {
 	if !reflect.DeepEqual(page.Items, []RecordReferenceOption{{ID: "customer-1", Name: "Acme"}}) || !page.HasMore {
 		t.Fatalf("page=%#v", page)
 	}
-	if repository.query.Page != 2 || repository.query.PageSize != recordReferenceMaximumLimit || repository.query.Search != "Ac%_~" {
+	if repository.query.Pagination.Number() != 2 || repository.query.Pagination.PageSize() != recordReferenceMaximumLimit || repository.query.Search != "Ac%_~" {
 		t.Fatalf("pagination/search query=%#v", repository.query)
 	}
 	if !reflect.DeepEqual(repository.query.SearchFields, []string{"name"}) || !reflect.DeepEqual(repository.query.SelectFields, []string{"name"}) {

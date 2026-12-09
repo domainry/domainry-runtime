@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
+	"github.com/domainry/domainry-foundation/apperror"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -152,15 +153,15 @@ func TestRecordStoreSQLFailureAndProjectionEdges(t *testing.T) {
 	}
 
 	store := scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{err: errRecordSQL}}})
-	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 0, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
-		t.Fatalf("count error=%v", err)
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(0, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); apperror.CodeOf(err) != "backend.record.pagination_invalid" {
+		t.Fatalf("invalid offset page error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}, {err: errRecordSQL}}})
-	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("list error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{columns: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, {columns: []string{"id"}, nextErr: errRecordSQL}}})
-	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
+	if _, err := store.ListRecords(t.Context(), "tenant", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, errRecordSQL) {
 		t.Fatalf("list terminal error=%v", err)
 	}
 	store = scriptedRecordStore(t, &recordSQLState{querySteps: []recordSQLQueryStep{{err: errRecordSQL}}})

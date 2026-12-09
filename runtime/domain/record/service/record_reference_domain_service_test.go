@@ -28,7 +28,7 @@ func (r *referenceRepositoryProbe) GetRecord(_ context.Context, _ string, object
 }
 
 func (r *referenceRepositoryProbe) ListRecords(_ context.Context, _ string, object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	return r.pages[object.Key][query.Page], nil
+	return r.pages[object.Key][query.Pagination.Number()], nil
 }
 
 func scopedReferenceList(repository recordrepository.RecordRepository, allow func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool) func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error) {
@@ -146,7 +146,7 @@ func TestReferenceServiceOwnsRelatedRecordQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Items) != 1 || listedObject != "line_item" || listedQuery.Page != 2 || listedQuery.PageSize != 25 || listedQuery.Filters["order_id"] != "o1" {
+	if len(page.Items) != 1 || listedObject != "line_item" || listedQuery.Pagination.Number() != 2 || listedQuery.Pagination.PageSize() != 25 || listedQuery.Filters["order_id"] != "o1" {
 		t.Fatalf("page=%#v object=%q query=%#v", page, listedObject, listedQuery)
 	}
 }

@@ -61,6 +61,10 @@ func sharedRecordProjectionCovered(source, reader record.RecordListQuery) bool {
 	source.ScopeExpression, reader.ScopeExpression = nil, nil
 	source.AuthorizationDiagnostic, reader.AuthorizationDiagnostic = nil, nil
 	source.OwnerOrganizationScopeID, reader.OwnerOrganizationScopeID = "", ""
+	// CursorSubject binds an opaque continuation token to one caller. Source
+	// version requests are offset pages, so it changes neither selected rows nor
+	// projection and must not make two equivalent authorization scopes differ.
+	source.CursorSubject, reader.CursorSubject = "", ""
 	return reflect.DeepEqual(source, reader)
 }
 

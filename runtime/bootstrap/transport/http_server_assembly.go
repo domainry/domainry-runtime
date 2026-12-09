@@ -3,13 +3,14 @@ package transport
 import (
 	"context"
 
+	"time"
+
 	agentsdk "github.com/domainry/domainry-agent-sdk"
 	agentpersistence "github.com/domainry/domainry-agent-sdk/persistence"
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	"github.com/domainry/domainry-foundation/logging"
 	"github.com/domainry/domainry-foundation/modulehttp"
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
-	"time"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	identityprincipal "github.com/domainry/domainry-identity-sdk/authorization/principal"
@@ -218,6 +219,7 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		}
 		engine := newProjectEngine(
 			recordApplication,
+			records.Applications().ReadQueries,
 			records.Applications().Actions,
 			records.Applications().Workflows,
 			projectActionAssuranceApplication(dependencies, records.Applications().Actions),

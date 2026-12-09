@@ -3,7 +3,6 @@ package record
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -23,8 +22,7 @@ func (s *RecordExportApplicationService) projectExportPage(ctx context.Context, 
 		return recordExportProjectedPage{}, err
 	}
 	queryOptions := prepared.options.Query
-	queryOptions.Page, queryOptions.PageSize = 1, recordExportBatchSize
-	queryOptions.SkipTotal, queryOptions.AfterID = true, strings.TrimSpace(cursor)
+	queryOptions.Pagination = recordmodel.CursorPage(strings.TrimSpace(cursor), recordExportBatchSize, false)
 	// Export iteration has one canonical order. This makes the cursor stable and
 	// prevents deep OFFSET pagination while preserving all filter/search scope.
 	queryOptions.Sort = []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}
@@ -80,12 +78,8 @@ func (s *RecordExportApplicationService) projectExportPage(ctx context.Context, 
 		}
 		rows = append(rows, row)
 	}
-	next := ""
-	if page.HasNext {
-		if len(page.Items) == 0 || page.Items[len(page.Items)-1].ID < 1 {
-			return recordExportProjectedPage{}, recordExportInternalError("advance export cursor", fmt.Errorf("record page returned an invalid physical id"))
-		}
-		next = strconv.FormatInt(page.Items[len(page.Items)-1].ID, 10)
+	if page.HasNext && strings.TrimSpace(page.NextCursor) == "" {
+		return recordExportProjectedPage{}, recordExportInternalError("advance export cursor", fmt.Errorf("record page returned no continuation"))
 	}
-	return recordExportProjectedPage{columns: recordExportHeader(prepared.fields), rows: rows, hasNext: page.HasNext, next: next}, nil
+	return recordExportProjectedPage{columns: recordExportHeader(prepared.fields), rows: rows, hasNext: page.HasNext, next: page.NextCursor}, nil
 }

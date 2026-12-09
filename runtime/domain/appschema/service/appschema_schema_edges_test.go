@@ -11,6 +11,7 @@ import (
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
 	agentsdk "github.com/domainry/domainry-agent-sdk"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -77,8 +78,8 @@ func TestSnapshotVisibilityFiltersObjectsActionsReportsAndAgentRegistry(t *testi
 			{ObjectKey: "customer", ActionKey: "customer.reject"},
 		},
 		Reports: []reportmodel.ReportSchema{
-			{Key: "customer_report", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{SQL: "SELECT source.id AS id FROM customer source LIMIT 1", SourceObjects: []string{"customer"}, ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}},
-			{Key: "invoice_report", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{SQL: "SELECT source.id AS id FROM invoice source LIMIT 1", SourceObjects: []string{"invoice"}, ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}},
+			{Key: "customer_report", ObjectSQLV1: &querymodel.Schema{SQL: "SELECT source.id AS id FROM customer source LIMIT 1", SourceObjects: []string{"customer"}, ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}}}},
+			{Key: "invoice_report", ObjectSQLV1: &querymodel.Schema{SQL: "SELECT source.id AS id FROM invoice source LIMIT 1", SourceObjects: []string{"invoice"}, ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}}}},
 			{Key: "permission_report", RequiredPermissions: []string{"report.read"}},
 			{Key: "forbidden_report", RequiredPermissions: []string{"report.manage"}},
 			{Key: "global_report"},

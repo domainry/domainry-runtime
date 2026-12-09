@@ -9,7 +9,7 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-func TestRuntimeConsumesDomainryModulesByImmutableVersion(t *testing.T) {
+func TestRuntimeConsumesImmutablePublishedVersions(t *testing.T) {
 	path := filepath.Join(runtimeRoot(t), "..", "go.mod")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -21,7 +21,7 @@ func TestRuntimeConsumesDomainryModulesByImmutableVersion(t *testing.T) {
 	}
 	for _, replacement := range parsed.Replace {
 		if strings.HasPrefix(replacement.Old.Path, "github.com/domainry/") {
-			t.Errorf("Domainry module %s uses replace instead of a release tag", replacement.Old.Path)
+			t.Errorf("Domainry module %s must use an immutable published version", replacement.Old.Path)
 		}
 	}
 	for _, requirement := range parsed.Require {

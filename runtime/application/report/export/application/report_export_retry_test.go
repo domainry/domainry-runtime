@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -46,9 +47,9 @@ func (p *retryExchange) Job(_ context.Context, request dataexchange.JobRequest) 
 func TestReportExportRetryCreatesOneFreshAttemptAndPreservesFailedJob(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	definition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	definition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	records := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved"}}}
 	exchange := &retryExchange{jobs: map[string]dataexchange.Job{}, keys: map[string]string{}}

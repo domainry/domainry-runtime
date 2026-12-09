@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 
 	lifecyclecontract "github.com/domainry/domainry-lifecycle-sdk/contract"
@@ -191,9 +190,9 @@ func (s *RecordSubjectLifecycleApplicationService) subjectRecords(ctx context.Co
 			return nil
 		}
 		visited[key] = true
-		afterID := ""
+		cursor := ""
 		for {
-			page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: recordSubjectPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, AfterID: afterID, Filters: map[string]any{fieldKey: subjectValue}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
+			page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage(cursor, recordSubjectPageSize, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{fieldKey: subjectValue}, Sort: []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}}})
 			if err != nil {
 				return err
 			}
@@ -209,14 +208,10 @@ func (s *RecordSubjectLifecycleApplicationService) subjectRecords(ctx context.Co
 			if !page.HasNext {
 				break
 			}
-			if len(page.Items) == 0 || page.Items[len(page.Items)-1].ID < 1 {
+			if strings.TrimSpace(page.NextCursor) == "" || page.NextCursor == cursor {
 				return fmt.Errorf("subject record cursor did not advance")
 			}
-			nextAfterID := strconv.FormatInt(page.Items[len(page.Items)-1].ID, 10)
-			if nextAfterID == afterID {
-				return fmt.Errorf("subject record cursor did not advance")
-			}
-			afterID = nextAfterID
+			cursor = page.NextCursor
 		}
 		return nil
 	}

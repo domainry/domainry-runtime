@@ -7,21 +7,27 @@ import (
 	"testing"
 )
 
-func TestRecordPersistenceForbidsOffsetPagination(t *testing.T) {
+func TestRecordPersistenceOwnsBothExplicitPaginationModes(t *testing.T) {
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("resolve record pagination source")
 	}
-	raw, err := os.ReadFile(strings.TrimSuffix(source, "record_pagination_boundary_test.go") + "record_store.go")
+	raw, err := os.ReadFile(strings.TrimSuffix(source, "record_pagination_boundary_test.go") + "record_query_store.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(strings.ToUpper(string(raw)), " OFFSET ") {
-		t.Fatal("tenant record persistence must use an ID cursor instead of OFFSET")
+	text := string(raw)
+	for _, required := range []string{"ModeOffset", "ModeCursor", ".Offset("} {
+		if !strings.Contains(text, required) {
+			t.Fatalf("record persistence lost %s pagination ownership", required)
+		}
+	}
+	if strings.Contains(text, "AfterID") {
+		t.Fatal("record persistence still exposes the id-only cursor contract")
 	}
 }
 
-func TestActionRecordQueryContractUsesStableIDCursor(t *testing.T) {
+func TestActionRecordQueryUsesOpaqueCursorContract(t *testing.T) {
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("resolve record pagination source")
@@ -33,11 +39,8 @@ func TestActionRecordQueryContractUsesStableIDCursor(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := string(raw)
-		if strings.Contains(text, "Offset") || strings.Contains(text, ".Offset") {
-			t.Errorf("Action record query must not expose offset pagination: %s", relative)
-		}
-		if !strings.Contains(text, "AfterID") {
-			t.Errorf("Action record query lost required stable ID cursor: %s", relative)
+		if !strings.Contains(text, "Cursor") || strings.Contains(text, "AfterID") {
+			t.Errorf("Action query does not use the opaque cursor contract: %s", relative)
 		}
 	}
 }

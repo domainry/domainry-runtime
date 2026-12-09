@@ -21,6 +21,14 @@ type recordRows interface {
 }
 
 func recordsFromRows(profile persistencedriver.EngineProfile, object definitionmodel.ObjectSchema, rows recordRows, sortFields ...string) ([]recordmodel.Record, error) {
+	cursorColumns := make(map[string]string, len(sortFields))
+	for _, field := range sortFields {
+		cursorColumns[field] = field
+	}
+	return recordsFromRowsWithCursorColumns(profile, object, rows, cursorColumns)
+}
+
+func recordsFromRowsWithCursorColumns(profile persistencedriver.EngineProfile, object definitionmodel.ObjectSchema, rows recordRows, cursorColumns map[string]string) ([]recordmodel.Record, error) {
 	columns, err := rows.Columns()
 	if err != nil {
 		return nil, fmt.Errorf("inspect rows: %w", err)
@@ -41,31 +49,28 @@ func recordsFromRows(profile persistencedriver.EngineProfile, object definitionm
 		}
 		record := recordmodel.Record{Data: map[string]any{}}
 		for i, column := range columns {
-			value := normalizeDBValue(profile, fields[column], values[i])
-			for _, key := range sortFields {
-				if column == key {
-					if record.QuerySortValues == nil {
-						record.QuerySortValues = map[string]any{}
-					}
-					// Cursor ordering follows SQL NULL semantics. A nullable
-					// datetime is intentionally rendered as "" in the public
-					// record shape, so using the rendered value here would turn a
-					// NULL keyset boundary into a non-NULL empty-string boundary
-					// and make the next page match the first page again.
-					if values[i] == nil {
-						record.QuerySortValues[key] = nil
-					} else {
-						if key == recordmodel.IDField {
-							physicalID, parseErr := recordIDValue(value)
-							if parseErr != nil {
-								return nil, fmt.Errorf("decode %s id cursor: %w", object.Key, parseErr)
-							}
-							record.QuerySortValues[key] = physicalID
-						} else {
-							record.QuerySortValues[key] = value
-						}
-					}
+			cursorField, isCursorColumn := cursorColumns[column]
+			field := fields[column]
+			if isCursorColumn {
+				field = fields[cursorField]
+			}
+			value := normalizeDBValue(profile, field, values[i])
+			if isCursorColumn {
+				if record.QuerySortValues == nil {
+					record.QuerySortValues = map[string]any{}
 				}
+				if values[i] == nil {
+					record.QuerySortValues[cursorField] = nil
+				} else if cursorField == recordmodel.IDField {
+					physicalID, parseErr := recordIDValue(value)
+					if parseErr != nil {
+						return nil, fmt.Errorf("decode %s id cursor: %w", object.Key, parseErr)
+					}
+					record.QuerySortValues[cursorField] = physicalID
+				} else {
+					record.QuerySortValues[cursorField] = value
+				}
+				continue
 			}
 			switch column {
 			case "id":

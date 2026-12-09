@@ -1,6 +1,7 @@
 package validation
 
 import (
+	querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 
 	"encoding/json"
@@ -12,14 +13,29 @@ import (
 )
 
 func RecordNormalizeListQuery(object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) recordmodel.RecordListQuery {
-	if query.Page <= 0 {
-		query.Page = 1
-	}
-	if query.PageSize <= 0 {
-		query.PageSize = 25
-	}
-	if query.PageSize > 200 {
-		query.PageSize = 200
+	if query.Pagination.Offset == nil && query.Pagination.Cursor == nil {
+		query.Pagination = querypagemodel.Offset(1, 25)
+	} else if query.Pagination.Offset != nil {
+		page, size := query.Pagination.Offset.Page, query.Pagination.Offset.PageSize
+		if page < 1 {
+			page = 1
+		}
+		if size < 1 {
+			size = 25
+		}
+		if size > 200 {
+			size = 200
+		}
+		query.Pagination = querypagemodel.Offset(page, size)
+	} else {
+		size := query.Pagination.Cursor.PageSize
+		if size < 1 {
+			size = 25
+		}
+		if size > 200 {
+			size = 200
+		}
+		query.Pagination = querypagemodel.Cursor(query.Pagination.Cursor.Value, size, query.Pagination.Cursor.IncludeTotal)
 	}
 	query.SearchFields = allowedFieldKeys(object, query.SearchFields)
 	if strings.TrimSpace(query.Search) != "" && len(query.SearchFields) == 0 {

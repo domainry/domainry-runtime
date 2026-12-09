@@ -1,22 +1,22 @@
-package report
+package objectquery
 
 import (
 	"reflect"
 	"strings"
 	"testing"
 
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 )
 
 func TestReportContainsUsesORMEscapingAndExistingParameterOffsets(t *testing.T) {
-	expression := reportmodel.ReportObjectSQLExpression{Kind: "function", Name: "contains", Type: "boolean", Arguments: []reportmodel.ReportObjectSQLExpression{
+	expression := querymodel.Expression{Kind: "function", Name: "contains", Type: "boolean", Arguments: []querymodel.Expression{
 		{Kind: "field", Alias: "v", FieldKey: "customer", Type: "text"}, {Kind: "parameter", Name: "keyword", Type: "text"},
 	}}
 	for _, driver := range []string{"sqlite", "postgres", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
 			dialect := objectSQLGoldenDialect{driver: driver}
 			args := []any{"tenant-a", "store-a"}
-			emitter := reportObjectSQLEmitter{dialect: dialect, profile: reportTestEngineProfile(driver), args: &args, parameters: map[string]any{"keyword": " 50%_off~猫 ' "}}
+			emitter := objectQueryEmitter{dialect: dialect, profile: objectQueryTestEngineProfile(driver), args: &args, parameters: map[string]any{"keyword": " 50%_off~猫 ' "}}
 			sql, err := emitter.expression(expression)
 			want := "(" + dialect.Identifier("v") + "." + dialect.Identifier("customer") + " LIKE " + dialect.Placeholder(3) + " ESCAPE '~')"
 			if err != nil || sql != want || !reflect.DeepEqual(args, []any{"tenant-a", "store-a", "% 50~%~_off~~猫 ' %"}) {
@@ -36,7 +36,7 @@ func TestReportContainsUsesORMEscapingAndExistingParameterOffsets(t *testing.T) 
 			}
 		})
 	}
-	for _, arguments := range [][]reportmodel.ReportObjectSQLExpression{
+	for _, arguments := range [][]querymodel.Expression{
 		nil, expression.Arguments[:1],
 		{{Kind: "literal", Type: "text"}, expression.Arguments[1]},
 		{expression.Arguments[0], {Kind: "field", Type: "text"}},
@@ -44,7 +44,7 @@ func TestReportContainsUsesORMEscapingAndExistingParameterOffsets(t *testing.T) 
 	} {
 		invalid := expression
 		invalid.Arguments = arguments
-		emitter := reportObjectSQLEmitter{}
+		emitter := objectQueryEmitter{}
 		if _, err := emitter.expression(invalid); err == nil {
 			t.Fatalf("invalid bound expression accepted: %+v", invalid)
 		}

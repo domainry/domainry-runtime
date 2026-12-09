@@ -282,7 +282,7 @@ func TestRecordsQueryReferenceAndImportPreviewHandlers(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	handler.listRecords(w, recordsRequest("GET", "/records?page=2&page_size=4&search=+Ada+&sort=-name&locale=zh-CN&fallback_locale=en-US", "", map[string]string{"objectKey": " customer "}))
-	if w.Code != http.StatusOK || *serviceErr != nil || repository.lastQuery.Page != 2 || repository.lastQuery.PageSize != 4 || repository.lastQuery.Search != "Ada" || repository.lastQuery.Locale != "zh-CN" || repository.lastQuery.FallbackLocale != "en-US" {
+	if w.Code != http.StatusOK || *serviceErr != nil || repository.lastQuery.Pagination.Number() != 2 || repository.lastQuery.Pagination.PageSize() != 4 || repository.lastQuery.Search != "Ada" || repository.lastQuery.Locale != "zh-CN" || repository.lastQuery.FallbackLocale != "en-US" {
 		t.Fatalf("list status=%d err=%v query=%#v", w.Code, *serviceErr, repository.lastQuery)
 	}
 

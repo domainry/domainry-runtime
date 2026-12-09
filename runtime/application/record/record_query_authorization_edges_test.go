@@ -2,8 +2,9 @@ package record
 
 import (
 	"context"
-	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	"testing"
+
+	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 
@@ -110,7 +111,7 @@ func TestRecordQueryEntrypointsDelegateForAuthorizedTenant(t *testing.T) {
 	if page, err := service.ListRecords(t.Context(), customer.Key, recordmodel.RecordListQuery{}, principal); err != nil || len(page.Items) != 1 {
 		t.Fatalf("page=%#v err=%v", page, err)
 	}
-	if query := service.NormalizeListQuery(customer, recordmodel.RecordListQuery{Page: -1}, principal); query.Page != 1 {
+	if query := service.NormalizeListQuery(customer, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(-1, 0)}, principal); query.Pagination.Number() != 1 {
 		t.Fatalf("normalized query=%#v", query)
 	}
 	if record, err := service.GetRecord(t.Context(), customer.Key, "customer-1", principal); err != nil || record.RecordID != "customer-1" {

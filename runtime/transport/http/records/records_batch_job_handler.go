@@ -66,8 +66,13 @@ func (h *RecordsHandler) dispatchExport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	query := r.URL.Query()
+	listQuery, parseErr := parseListQuery(r)
+	if parseErr != nil {
+		h.writeError(w, r, http.StatusBadRequest, "backend.record.pagination_invalid")
+		return
+	}
 	dispatch, err := h.queries.DispatchExportIdempotent(r.Context(), strings.TrimSpace(r.PathValue("objectKey")), key, recordapplication.RecordExportOptions{
-		Fields: splitQueryCSV(query.Get("fields")), Reason: query.Get("reason"), MaskingPolicy: query.Get("masking_policy"), FilterSummary: query.Get("filter_summary"), Query: parseListQuery(r), AssuranceToken: r.Header.Get("X-Assurance-Token"),
+		Fields: splitQueryCSV(query.Get("fields")), Reason: query.Get("reason"), MaskingPolicy: query.Get("masking_policy"), FilterSummary: query.Get("filter_summary"), Query: listQuery, AssuranceToken: r.Header.Get("X-Assurance-Token"),
 	}, h.principal(r))
 	if err != nil {
 		setBatchCapacityRetryAfter(w, err)

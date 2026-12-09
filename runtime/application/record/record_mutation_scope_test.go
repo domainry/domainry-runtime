@@ -63,7 +63,7 @@ func TestRecordMutationTargetLoaderTreatsClientIDAsScopedCandidate(t *testing.T)
 	if repository.getCalls != 0 || !ok || len(ids) != 1 || ids[0] != "candidate" {
 		t.Fatalf("client ID bypassed scoped list query: query=%#v get_calls=%d", repository.listQuery, repository.getCalls)
 	}
-	if repository.listQuery.AuthorizationMode != recordmodel.RecordQueryAuthorizationPredicate || repository.listQuery.RootObjectKey != "order" || repository.listQuery.ScopeExpression != scope || !repository.listQuery.SkipTotal {
+	if repository.listQuery.AuthorizationMode != recordmodel.RecordQueryAuthorizationPredicate || repository.listQuery.RootObjectKey != "order" || repository.listQuery.ScopeExpression != scope || repository.listQuery.Pagination.WantsTotal() {
 		t.Fatalf("candidate lookup omitted authorization scope: %#v", repository.listQuery)
 	}
 }

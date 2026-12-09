@@ -33,8 +33,7 @@ func TestRecordCursorPreservesNullDatetimeBoundaryAcrossPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	query := recordmodel.RecordListQuery{
-		Page: 1, PageSize: 2, SkipTotal: true, StableNullsLast: true,
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", 2, false),
 		AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 		Filters:           map[string]any{"status": "open"},
 		Sort:              []recordmodel.RecordSortRule{{Field: "due_at", Direction: "asc"}, {Field: "id", Direction: "asc"}},
@@ -50,10 +49,7 @@ func TestRecordCursorPreservesNullDatetimeBoundaryAcrossPages(t *testing.T) {
 	if value, present := last.QuerySortValues["due_at"]; !present || value != nil {
 		t.Fatalf("NULL due_at cursor value=%#v present=%v", value, present)
 	}
-	query.FilterExpression = &recordmodel.RecordFilterExpression{Operator: "and", Children: []recordmodel.RecordFilterExpression{
-		{Operator: "is_null", Field: "due_at"},
-		{Operator: "gt", Field: "id", Value: last.ID},
-	}}
+	query.Pagination = recordmodel.CursorPage(first.NextCursor, 2, false)
 	second, err := repository.ListRecords(t.Context(), "tenant-a", object, query)
 	if err != nil {
 		t.Fatal(err)

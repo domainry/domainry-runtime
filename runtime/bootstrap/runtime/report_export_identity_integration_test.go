@@ -24,6 +24,7 @@ import (
 	identitymodule "github.com/domainry/domainry-identity/module"
 	metadatamodule "github.com/domainry/domainry-metadata/module"
 	"github.com/domainry/domainry-orm/query"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	reportexportapplication "github.com/domainry/domainry-runtime/runtime/application/report/export/application"
@@ -189,7 +190,7 @@ func TestReportExportRealIdentityRecoveryRetryDownloadAndRevocation(t *testing.T
 	}
 	t.Cleanup(func() { _ = binding.Close(context.Background()) })
 	control := realBindingReportControl()
-	definition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"}, ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}}
+	definition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"}, ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}}}}
 	records := &realBindingReportRecords{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved"}}}
 	owner := &realBindingReportExports{definition: reportmodel.ReportExportDefinition{Report: definition, Control: control}}
 	service := reportexportapplication.NewReportExportApplicationService(reportexportapplication.ReportExportApplicationDependencies{Records: records, Audit: realBindingReportAudit{}, DataExchange: binding, DataExchangeProviders: providers, PrepareReceipts: reportpersistence.NewReportExportPrepareReceiptStore(store)})

@@ -18,7 +18,7 @@ type pipelineRepositoryProbe struct {
 }
 
 func (r *pipelineRepositoryProbe) ListRecords(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-	return recordmodel.RecordPageResult{Items: append([]recordmodel.Record(nil), r.stages...), Page: query.Page, PageSize: query.PageSize, Total: len(r.stages)}, nil
+	return recordmodel.RecordPageResult{Items: append([]recordmodel.Record(nil), r.stages...), Page: query.Pagination.Number(), PageSize: query.Pagination.PageSize(), Total: len(r.stages)}, nil
 }
 
 func (r *pipelineRepositoryProbe) GetRecord(_ context.Context, _ string, _ definitionmodel.ObjectSchema, recordID string) (recordmodel.Record, bool, error) {

@@ -14,6 +14,7 @@ import (
 	deployment "github.com/domainry/domainry-runtime/runtime/application/deployment"
 	dispatchapplication "github.com/domainry/domainry-runtime/runtime/application/dispatch"
 	publicationhandoff "github.com/domainry/domainry-runtime/runtime/application/publicationhandoff"
+	readqueryapplication "github.com/domainry/domainry-runtime/runtime/application/readquery"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	recordtimerapplication "github.com/domainry/domainry-runtime/runtime/application/recordtimer"
 	uploadapplication "github.com/domainry/domainry-runtime/runtime/application/upload"
@@ -56,6 +57,7 @@ type RuntimeApplications struct {
 	AgentAuthorization *agentapplication.AgentAuthorizationApplicationService
 	AgentTaskDispatch  *agentapplication.AgentTaskDispatchApplicationService
 	Records            *recordapplication.RecordApplicationService
+	ReadQueries        *readqueryapplication.ApplicationService
 	Workflows          *workflowapplication.WorkflowApplicationService
 	ApplicationSchema  *appschemaapplication.ApplicationSchemaApplicationService
 	Automations        *automationapplication.AutomationApplicationService
@@ -88,6 +90,7 @@ func (s *runtimeAssembly) Applications() RuntimeApplications {
 		AgentAuthorization: s.agentAuthorizationService,
 		AgentTaskDispatch:  s.agentTaskDispatchService,
 		Records:            s.recordApplicationService,
+		ReadQueries:        s.readQueryApplicationService,
 		Workflows:          s.workflowApplicationService,
 		ApplicationSchema:  s.applicationSchemaService,
 		Automations:        s.automationApplicationService,

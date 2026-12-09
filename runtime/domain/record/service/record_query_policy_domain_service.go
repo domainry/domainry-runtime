@@ -84,6 +84,7 @@ func (s *RecordQueryPolicyDomainService) NormalizeListQuery(object definitionmod
 // isolation.
 func (s *RecordQueryPolicyDomainService) NormalizeListQueryForAction(object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, principal principalmodel.Principal, action string) recordmodel.RecordListQuery {
 	query = recordvalidation.RecordNormalizeListQuery(object, query)
+	query.CursorSubject = strings.Join([]string{principal.TenantID, principal.UserID, principal.RoleKey, principal.EffectiveAuthorizationRevision()}, "\x00")
 	action = normalizeSDKScopeAction(action)
 	if expression, err, handled := RecordCompileSDKDataScopeExpression(object, s.objects(), principal, action); handled {
 		if err != nil {

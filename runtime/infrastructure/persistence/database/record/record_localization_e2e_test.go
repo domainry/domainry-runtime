@@ -47,7 +47,7 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 	create("tenant-a", "p2", "P-2", "Default tablet", recordmodel.RecordTranslations{"en-US": {"name": "Tablet"}, "zh-CN": {"name": "平板电脑"}})
 	create("tenant-b", "p1-b", "P-1", "Private phone", recordmodel.RecordTranslations{"zh-CN": {"name": "其他租户商品"}})
 
-	queryValue := recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Search: "苹果", SearchFields: []string{"name"}, Locale: "zh-CN", FallbackLocale: "en-US"}
+	queryValue := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Search: "苹果", SearchFields: []string{"name"}, Locale: "zh-CN", FallbackLocale: "en-US"}
 	page, err := repository.ListRecords(t.Context(), "tenant-a", object, queryValue)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != "p1" || page.Items[0].Data["name"] != "苹果手机" {
 		t.Fatalf("localized search page=%+v err=%v", page, err)
@@ -71,6 +71,18 @@ func TestRecordLocalizationCreateSearchSortFallbackAndDelete(t *testing.T) {
 	}
 	if page.Items[0].Data["sku"] != "P-2" {
 		t.Fatalf("stable field changed during localization: %+v", page.Items[0].Data)
+	}
+	cursorQuery := queryValue
+	cursorQuery.Pagination = recordmodel.CursorPage("", 1, true)
+	cursorQuery.Sort = []recordmodel.RecordSortRule{{Field: "name", Direction: "desc"}, {Field: "id", Direction: "asc"}}
+	firstCursorPage, err := repository.ListRecords(t.Context(), "tenant-a", object, cursorQuery)
+	if err != nil || firstCursorPage.Page != 1 || firstCursorPage.Total != 2 || !firstCursorPage.TotalKnown || !firstCursorPage.HasNext || firstCursorPage.Items[0].RecordID != "p2" {
+		t.Fatalf("localized first cursor page=%+v err=%v", firstCursorPage, err)
+	}
+	cursorQuery.Pagination = recordmodel.CursorPage(firstCursorPage.NextCursor, 1, false)
+	secondCursorPage, err := repository.ListRecords(t.Context(), "tenant-a", object, cursorQuery)
+	if err != nil || secondCursorPage.Page != 2 || secondCursorPage.Total != 2 || !secondCursorPage.TotalKnown || secondCursorPage.HasNext || secondCursorPage.Items[0].RecordID != "p1" || secondCursorPage.Items[0].Data["name"] != "IPhone" {
+		t.Fatalf("localized cursor continuation=%+v err=%v", secondCursorPage, err)
 	}
 
 	fallback, found, err := repository.GetRecordLocalized(t.Context(), "tenant-a", object, "p1", "ja-JP", "en-US")

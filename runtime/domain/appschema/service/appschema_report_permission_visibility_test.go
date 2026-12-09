@@ -5,6 +5,7 @@ import (
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -17,7 +18,7 @@ func TestSnapshotReportPermissionAndObjectVisibilityIntersection(t *testing.T) {
 	report := func(key string, permissions []string) reportmodel.ReportSchema {
 		return reportmodel.ReportSchema{
 			Key:                 key,
-			ObjectSQLV1:         &reportmodel.ReportObjectSQLSchema{SQL: "SELECT COUNT(*) AS record_count FROM order_line source LIMIT 1"},
+			ObjectSQLV1:         &querymodel.Schema{SQL: "SELECT COUNT(*) AS record_count FROM order_line source LIMIT 1"},
 			RequiredPermissions: permissions,
 		}
 	}
@@ -27,7 +28,7 @@ func TestSnapshotReportPermissionAndObjectVisibilityIntersection(t *testing.T) {
 			report("order_line_permission", []string{"order_line.read"}),
 			report("finance_permission", []string{"finance.read"}),
 			report("object_visibility", nil),
-			{Key: "invalid", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{SQL: "not sql"}, RequiredPermissions: []string{"order_line.read"}},
+			{Key: "invalid", ObjectSQLV1: &querymodel.Schema{SQL: "not sql"}, RequiredPermissions: []string{"order_line.read"}},
 			{Key: "global"},
 		},
 	}

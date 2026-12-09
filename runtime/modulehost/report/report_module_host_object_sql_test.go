@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -37,7 +38,7 @@ func TestReportModuleHostDiscoversAndAuthorizesSQLOwnedSources(t *testing.T) {
 		}}},
 	}}
 	host := NewReportModuleQueryHost(ReportModuleQueryHostDependencies{Access: access})
-	report := reportmodel.ReportSchema{ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	report := reportmodel.ReportSchema{ObjectSQLV1: &querymodel.Schema{
 		SQL: `SELECT s.id AS sale_id FROM sale s LEFT JOIN payment p ON p.sale_id = s.id`,
 	}}
 	sources, err := host.ResolveReportObjectSQLSources(t.Context(), report, reportmodel.ReportSubject{})

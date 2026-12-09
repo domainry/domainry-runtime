@@ -2,9 +2,10 @@ package record_test
 
 import (
 	"context"
-	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	"strings"
 	"testing"
+
+	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	ormschema "github.com/domainry/domainry-orm/schema"
@@ -44,6 +45,7 @@ func TestRelationAwareRLSEndToEndUsesDatabaseForListTotalDetailAndReverseExisten
 	insertRelationRLSRecord(t, repository, objects[0], "ledger-1", map[string]any{"account_id": "account-1", "status": "posted", "description": "member one"})
 	insertRelationRLSRecord(t, repository, objects[0], "ledger-2", map[string]any{"account_id": "account-2", "status": "posted", "description": "member two"})
 	insertRelationRLSRecord(t, repository, objects[0], "ledger-3", map[string]any{"account_id": "account-1", "status": "voided", "description": "excluded"})
+	insertRelationRLSRecord(t, repository, objects[0], "ledger-4", map[string]any{"account_id": "account-1", "status": "settled", "description": "second allowed"})
 	insertRelationRLSRecord(t, repository, objects[4], "package-1", map[string]any{"member_id": "member-1", "coach_id": "coach-1"})
 	insertRelationRLSRecord(t, repository, objects[4], "package-2", map[string]any{"member_id": "member-2", "coach_id": "coach-2"})
 	insertRelationRLSRecord(t, repository, objects[6], "student-1", map[string]any{"name": "Student One"})
@@ -122,12 +124,22 @@ func TestRelationAwareRLSEndToEndUsesDatabaseForListTotalDetailAndReverseExisten
 	}
 	policy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{Objects: func() []definitionmodel.ObjectSchema { return objects }})
 	reader := recordservice.NewRecordReadDomainService(recordservice.RecordReadDependencies{Repository: repository, Policy: policy})
-	page, err := reader.ListRecords(t.Context(), "ledger", recordmodel.RecordListQuery{Page: 1, PageSize: 1, Search: "member", Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}}}, memberPrincipal)
+	page, err := reader.ListRecords(t.Context(), "ledger", recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), Search: "member", Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}}}, memberPrincipal)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != "ledger-1" || page.HasNext {
 		t.Fatalf("member list/page total leaked scope: %#v", page)
+	}
+	cursorQuery := recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", 1, true), Sort: []recordmodel.RecordSortRule{{Field: "id", Direction: "asc"}}}
+	firstCursorPage, err := reader.ListRecords(t.Context(), "ledger", cursorQuery, memberPrincipal)
+	if err != nil || firstCursorPage.Page != 1 || firstCursorPage.Total != 2 || !firstCursorPage.TotalKnown || !firstCursorPage.HasNext || firstCursorPage.NextCursor == "" || len(firstCursorPage.Items) != 1 || firstCursorPage.Items[0].RecordID != "ledger-1" {
+		t.Fatalf("relation RLS first cursor page=%#v err=%v", firstCursorPage, err)
+	}
+	cursorQuery.Pagination = recordmodel.CursorPage(firstCursorPage.NextCursor, 1, false)
+	secondCursorPage, err := reader.ListRecords(t.Context(), "ledger", cursorQuery, memberPrincipal)
+	if err != nil || secondCursorPage.Page != 2 || secondCursorPage.Total != 2 || !secondCursorPage.TotalKnown || secondCursorPage.HasNext || secondCursorPage.NextCursor != "" || len(secondCursorPage.Items) != 1 || secondCursorPage.Items[0].RecordID != "ledger-4" {
+		t.Fatalf("relation RLS continuation page=%#v err=%v", secondCursorPage, err)
 	}
 	if record, err := reader.GetRecord(t.Context(), "ledger", "ledger-1", memberPrincipal); err != nil || record.RecordID != "ledger-1" {
 		t.Fatalf("allowed detail=%#v err=%v", record, err)
@@ -179,7 +191,7 @@ func TestRelationAwareRLSEndToEndUsesDatabaseForListTotalDetailAndReverseExisten
 		ListRecords:    reader.ListRecords,
 	})
 	csv := dispatchDirectRecordExport(t, exporter, "ledger", memberPrincipal)
-	if !strings.Contains(string(csv), "ledger-1") || strings.Contains(string(csv), "ledger-2") || strings.Contains(string(csv), "ledger-3") {
+	if !strings.Contains(string(csv), "ledger-1") || !strings.Contains(string(csv), "ledger-4") || strings.Contains(string(csv), "ledger-2") || strings.Contains(string(csv), "ledger-3") {
 		t.Fatalf("export did not preserve database RLS: csv=%s", csv)
 	}
 	assertRelationScopeAcrossReadAndExport(t, reader, exporter, memberPrincipal, "card", "card-1", "card-2")
@@ -187,21 +199,21 @@ func TestRelationAwareRLSEndToEndUsesDatabaseForListTotalDetailAndReverseExisten
 
 	coachPredicate := &accessfixture.PredicateFixture{Operator: "eq", Path: []accessfixture.RelationSegmentFixture{{Direction: "reverse", RelationFieldKey: "member_id", TargetObjectKey: "package"}}, FieldKey: "coach_id", ValueSource: "actor_claim", ClaimKey: "business_profile_id"}
 	coachPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary"}, ActiveBusinessProfile: &profilebindingmodel.Reference{RecordID: "coach-1"}}, accessfixture.Bundle{Key: "coach", Permissions: []string{"member.read"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "member", Read: true, Predicate: coachPredicate}}})
-	page, err = reader.ListRecords(t.Context(), "member", recordmodel.RecordListQuery{Page: 1, PageSize: 20}, coachPrincipal)
+	page, err = reader.ListRecords(t.Context(), "member", recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20)}, coachPrincipal)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != "member-1" {
 		t.Fatalf("reverse existence scope page=%#v err=%v", page, err)
 	}
 
 	missingProfile := memberPrincipal
 	missingProfile.ActiveBusinessProfile = nil
-	page, err = reader.ListRecords(t.Context(), "ledger", recordmodel.RecordListQuery{Page: 1, PageSize: 20}, missingProfile)
+	page, err = reader.ListRecords(t.Context(), "ledger", recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20)}, missingProfile)
 	if err != nil || page.Total != 0 || len(page.Items) != 0 {
 		t.Fatalf("missing server-resolved profile must deny all: page=%#v err=%v", page, err)
 	}
 
 	studentPredicate := &accessfixture.PredicateFixture{Operator: "eq", Path: []accessfixture.RelationSegmentFixture{{Direction: "forward", RelationFieldKey: "package_id", TargetObjectKey: "training_package"}, {Direction: "forward", RelationFieldKey: "student_id", TargetObjectKey: "student"}}, FieldKey: "id", ValueSource: "actor_claim", ClaimKey: "business_profile_id"}
 	studentPrincipal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-primary"}, ActiveBusinessProfile: &profilebindingmodel.Reference{RecordID: "student-1"}}, accessfixture.Bundle{Key: "student", Permissions: []string{"training_session.read", "training_session.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "training_session", Read: true, Predicate: studentPredicate}}})
-	page, err = reader.ListRecords(t.Context(), "training_session", recordmodel.RecordListQuery{Page: 1, PageSize: 20}, studentPrincipal)
+	page, err = reader.ListRecords(t.Context(), "training_session", recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20)}, studentPrincipal)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != "training-session-1" {
 		t.Fatalf("session-package-student list scope mismatch: page=%#v err=%v", page, err)
 	}
@@ -238,7 +250,7 @@ func sqliteExplainQueryPlan(t *testing.T, store *RuntimeStore, query string, arg
 
 func assertRelationScopeAcrossReadAndExport(t *testing.T, reader *recordservice.RecordReadDomainService, exporter *recordapplication.RecordExportApplicationService, principal principalmodel.Principal, objectKey, allowedID, deniedID string) {
 	t.Helper()
-	page, err := reader.ListRecords(t.Context(), objectKey, recordmodel.RecordListQuery{Page: 1, PageSize: 20}, principal)
+	page, err := reader.ListRecords(t.Context(), objectKey, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20)}, principal)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].RecordID != allowedID {
 		t.Fatalf("%s list scope mismatch: page=%#v err=%v", objectKey, page, err)
 	}

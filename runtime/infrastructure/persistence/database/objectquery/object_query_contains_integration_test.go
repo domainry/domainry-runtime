@@ -1,4 +1,4 @@
-package report
+package objectquery
 
 import (
 	"fmt"
@@ -8,12 +8,12 @@ import (
 
 	"github.com/domainry/domainry-orm/recordschema"
 	ormschema "github.com/domainry/domainry-orm/schema"
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
-	reportquery "github.com/domainry/domainry-report-sdk/query"
-	reportobjectsql "github.com/domainry/domainry-report-sdk/query/objectsql"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
+	queryengine "github.com/domainry/domainry-query-sdk/query"
+	queryobjectsql "github.com/domainry/domainry-query-sdk/query/objectsql"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	recordpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
@@ -45,7 +45,7 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 		t.Fatal(err)
 	}
 	object := definitionmodel.ObjectSchema{Key: "voucher", Fields: []definitionmodel.FieldSchema{{Key: "customer", Type: "text"}, {Key: "cast_names", Type: "long_text"}, {Key: "amount", Type: "integer"}}}
-	objects := map[string]reportquery.Object{"voucher": {Key: "voucher", Fields: []reportquery.Field{{Key: "customer", Type: "text"}, {Key: "cast_names", Type: "long_text"}, {Key: "amount", Type: "integer"}}}}
+	objects := map[string]queryengine.Object{"voucher": {Key: "voucher", Fields: []queryengine.Field{{Key: "customer", Type: "text"}, {Key: "cast_names", Type: "long_text"}, {Key: "amount", Type: "integer"}}}}
 	records := recordpersistence.NewRecordStore(store)
 	insert := func(tenant, owner, id string, customer any, cast string, amount int64) {
 		t.Helper()
@@ -65,24 +65,25 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 	insert("tenant-a", "store-a", "wrong-cast", "guest 50%_off~猫 end", "大阪", 99999)
 	insert("tenant-a", "store-a", "null-customer", nil, "東京 花子", 99999)
 	insert("tenant-a", "store-a", "quoted-literal", "' OR 1=1 --", "東京 花子", 42)
-	executor := NewReportSQLStore(store)
-	execute := func(predicate string, parameters map[string]any, mode recordmodel.RecordQueryAuthorizationMode) map[string]string {
+	executor := NewSQLStore(store)
+	execute := func(predicate string, parameters map[string]any, mode recordmodel.RecordQueryAuthorizationMode) objectquerycontract.Row {
 		t.Helper()
-		schema := reportmodel.ReportObjectSQLSchema{
+		schema := querymodel.Schema{
 			SQL:        "SELECT COUNT(v.id) AS record_count, COALESCE(SUM(v.amount), 0) AS amount FROM voucher v WHERE " + predicate + " LIMIT 1",
-			Parameters: []reportmodel.ReportObjectSQLParameter{{Key: "keyword", Type: "text"}, {Key: "cast_keyword", Type: "text"}},
+			Parameters: []querymodel.Parameter{{Key: "keyword", Type: "text"}, {Key: "cast_keyword", Type: "text"}},
 		}
-		canonical, plan, err := reportobjectsql.CanonicalReportObjectSQL(schema, objects)
+		canonical, plan, err := queryobjectsql.Canonical(schema, objects)
 		if err != nil {
 			t.Fatal(err)
 		}
-		normalized, err := reportobjectsql.NormalizeParameters(canonical.Parameters, parameters)
+		normalized, err := queryobjectsql.NormalizeParameters(canonical.Parameters, parameters)
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := executor.ExecuteReportObjectSQL(t.Context(), reportcontract.ReportObjectSQLExecutionRequest{
+		result, err := executor.ExecuteObjectQuery(t.Context(), objectquerycontract.ExecutionRequest{
 			TenantID: "tenant-a", Plan: plan, Objects: map[string]definitionmodel.ObjectSchema{"v": object}, Parameters: normalized, Timeout: 2 * time.Second,
-			Queries: map[string]recordmodel.RecordListQuery{"v": {AuthorizationMode: mode, OwnerOrganizationScopeID: "store-a", SelectFields: plan.Sources[0].Fields}},
+			Queries:    map[string]recordmodel.RecordListQuery{"v": {AuthorizationMode: mode, OwnerOrganizationScopeID: "store-a", SelectFields: plan.Sources[0].Fields}},
+			Pagination: recordmodel.CursorPage("", plan.Limit, false),
 		})
 		if err != nil || len(result.Rows) != 1 {
 			t.Fatalf("result=%+v error=%v", result, err)
@@ -92,24 +93,24 @@ func TestReportContainsAggregatesCompleteMatchingScopeWithLiteralSearch(t *testi
 	predicate := "CONTAINS(v.customer, :keyword) AND CONTAINS(v.cast_names, :cast_keyword)"
 	for _, keyword := range []string{" 50%_off~猫 ", "%_"} {
 		row := execute(predicate, map[string]any{"keyword": keyword, "cast_keyword": "花子"}, recordmodel.RecordQueryAuthorizationUnrestricted)
-		if row["record_count"] != "105" || row["amount"] != "5565" {
+		if row["record_count"] != int64(105) || row["amount"] != int64(5565) {
 			t.Fatalf("literal=%q row=%+v", keyword, row)
 		}
 	}
 	row := execute(predicate, map[string]any{"keyword": "' OR 1=1 --", "cast_keyword": "花子"}, recordmodel.RecordQueryAuthorizationUnrestricted)
-	if row["record_count"] != "1" || row["amount"] != "42" {
+	if row["record_count"] != int64(1) || row["amount"] != int64(42) {
 		t.Fatalf("quoted literal row=%+v", row)
 	}
 	row = execute("NOT CONTAINS(v.customer, :keyword)", nil, recordmodel.RecordQueryAuthorizationUnrestricted)
-	if row["record_count"] != "0" || row["amount"] != "0" {
+	if row["record_count"] != int64(0) || row["amount"] != int64(0) {
 		t.Fatalf("NOT NULL semantics=%+v", row)
 	}
 	row = execute(predicate, map[string]any{"keyword": "", "cast_keyword": "花子"}, recordmodel.RecordQueryAuthorizationUnrestricted)
-	if row["record_count"] != "266" {
+	if row["record_count"] != int64(266) {
 		t.Fatalf("empty literal should match non-null fields only: %+v", row)
 	}
 	row = execute(predicate, map[string]any{"keyword": "", "cast_keyword": "花子"}, recordmodel.RecordQueryAuthorizationDeny)
-	if row["record_count"] != "0" || row["amount"] != "0" {
+	if row["record_count"] != int64(0) || row["amount"] != int64(0) {
 		t.Fatalf("denied aggregate=%+v", row)
 	}
 }

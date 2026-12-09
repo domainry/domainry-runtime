@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+
+	querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
 )
 
 type Record struct {
@@ -28,29 +30,42 @@ type Sort struct {
 	Direction string
 }
 
+// Pagination is the shared explicit pagination union. Callers must choose
+// either OffsetPage or CursorPage; an empty or mixed request is invalid.
+type Pagination = querypagemodel.Request
+
+type PageInfo = querypagemodel.PageInfo
+
+func OffsetPage(page, pageSize int) Pagination {
+	return querypagemodel.Offset(page, pageSize)
+}
+
+func CursorPage(cursor string, pageSize int, includeTotal bool) Pagination {
+	return querypagemodel.Cursor(cursor, pageSize, includeTotal)
+}
+
 type Query struct {
-	Page         int
-	PageSize     int
+	Pagination   Pagination
 	Search       string
 	SearchFields []string
 	Filters      map[string]any
 	Sorts        []Sort
 	SelectFields []string
-	// AfterID is the continuation returned in Page.NextAfterID. The historical
-	// name describes the id-only fast path; for any other stable sort Runtime
-	// returns an opaque, query- and principal-bound keyset cursor here.
-	AfterID string
 }
 
 type Page struct {
 	Items    []Record
-	Page     int
-	PageSize int
-	Total    int
-	HasNext  bool
-	// NextAfterID is an opaque continuation unless the effective order is only
-	// id ascending. Callers must echo it unchanged as Query.AfterID.
-	NextAfterID string
+	PageInfo PageInfo
+}
+
+type ReadQueryRequest struct {
+	Parameters map[string]any
+	Pagination Pagination
+}
+
+type ReadQueryResult struct {
+	Rows     []map[string]any
+	PageInfo PageInfo
 }
 
 type ActionRequest struct {
@@ -113,6 +128,7 @@ type ActionAssuranceGrant struct {
 // Runtime's existing governed BusinessHandler transaction and capability model.
 type Engine interface {
 	List(context.Context, string, Query) (Page, error)
+	ExecuteReadQuery(context.Context, string, ReadQueryRequest) (ReadQueryResult, error)
 	Get(context.Context, string, string) (Record, error)
 	Create(context.Context, string, any) (Record, error)
 	Update(context.Context, string, string, any) (Record, error)
@@ -295,15 +311,15 @@ type TaskAssignee struct {
 }
 
 type TaskAssigneeQuery struct {
-	Search  string
-	AfterID string
-	Limit   int
+	Search string
+	Cursor string
+	Limit  int
 }
 
 type TaskAssigneePage struct {
-	Items       []TaskAssignee `json:"items"`
-	Total       int            `json:"total"`
-	NextAfterID string         `json:"next_cursor,omitempty"`
+	Items      []TaskAssignee `json:"items"`
+	Total      int            `json:"total"`
+	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
 // HTTPFactory receives the authenticated Runtime Engine and returns the

@@ -113,7 +113,7 @@ func TestHandlerDescriptorRequiresStableIdentityAndContracts(t *testing.T) {
 }
 
 func TestRuntimeextContractIdentityIsCurrent(t *testing.T) {
-	if ContractVersion != "runtimeext-v67" {
+	if ContractVersion != "runtimeext-v68" {
 		t.Fatalf("contract version = %q", ContractVersion)
 	}
 	if got := ComputedContractSHA256(); got != ContractSHA256 {
@@ -648,7 +648,7 @@ func TestPublicExecutionValuesValidateClosedOperations(t *testing.T) {
 	if (RecordQuery{Operation: QueryGet, ObjectKey: "member", RecordID: "member-1", Projection: []string{"name"}}).Valid() {
 		t.Fatal("get query must not silently ignore projection")
 	}
-	if !(RecordQuery{Operation: QueryList, ObjectKey: "member", Limit: 10, AfterID: "member-10"}).Valid() {
+	if !(RecordQuery{Operation: QueryList, ObjectKey: "member", Limit: 10, Cursor: "opaque-10"}).Valid() {
 		t.Fatal("list query with stable id cursor must be valid")
 	}
 	if (RecordQuery{Operation: QueryCount, ObjectKey: "member", Projection: []string{"name"}}).Valid() {

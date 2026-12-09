@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	model "github.com/domainry/domainry-report-sdk/model"
 	definition "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principal "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -20,7 +21,7 @@ type sharedResultScopeAccess struct {
 func (p *sharedResultScopeAccess) NormalizeReportListQuery(_ context.Context, _ definition.ObjectSchema, q record.RecordListQuery, a principal.Principal) record.RecordListQuery {
 	s := p.queries[a.UserID]
 	q.AuthorizationMode, q.ScopeExpression, q.OwnerOrganizationScopeID = s.AuthorizationMode, s.ScopeExpression, s.OwnerOrganizationScopeID
-	q.Locale, q.AfterID = s.Locale, s.AfterID
+	q.Locale, q.Pagination = s.Locale, s.Pagination
 	return q
 }
 func (p *sharedResultScopeAccess) AuthorizeReportObjectSQLField(_ context.Context, a principal.Principal, _ definition.ObjectSchema, _ string) error {
@@ -33,7 +34,7 @@ func TestSharedReportSourceScopeCoversOriginalRowsWithActualReaderFields(t *test
 	owner := &record.RecordScopeExpression{Operator: "eq", FieldKey: "owner_user_id", Values: []string{"producer"}}
 	p := &sharedResultScopeAccess{objectSQLSourceAccessProbe: objectSQLSourceAccessProbe{objects: map[string]definition.ObjectSchema{"sale": {Key: "sale"}}}, queries: map[string]record.RecordListQuery{"producer": {AuthorizationMode: record.RecordQueryAuthorizationPredicate, ScopeExpression: owner}, "reader": {AuthorizationMode: record.RecordQueryAuthorizationUnrestricted}}}
 	h := NewReportModuleQueryHost(ReportModuleQueryHostDependencies{Access: p})
-	r := model.ReportSchema{ObjectSQLV1: &model.ReportObjectSQLSchema{SQL: `SELECT s.record_id AS id FROM sale s LIMIT 10`, ResultSchema: []model.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}}}}
+	r := model.ReportSchema{ObjectSQLV1: &querymodel.Schema{SQL: `SELECT s.record_id AS id FROM sale s LIMIT 10`, ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}}}}
 	var source, reader model.ReportSubject
 	source.Principal.Known, reader.Principal.Known = true, true
 	source.Principal.TenantID, reader.Principal.TenantID = "tenant", "tenant"
@@ -51,7 +52,7 @@ func TestSharedReportSourceScopeCoversOriginalRowsWithActualReaderFields(t *test
 		t.Fatal("reader field denial ignored")
 	}
 	p.deniedUser = ""
-	p.queries["reader"] = record.RecordListQuery{AuthorizationMode: record.RecordQueryAuthorizationUnrestricted, AfterID: "private-hidden-cursor"}
+	p.queries["reader"] = record.RecordListQuery{AuthorizationMode: record.RecordQueryAuthorizationUnrestricted, Pagination: record.CursorPage("private-hidden-cursor", 25, false)}
 	if err := h.AuthorizeSharedReportResultScope(t.Context(), r, source, reader); err == nil {
 		t.Fatal("query field excluded from JSON escaped comparison")
 	}

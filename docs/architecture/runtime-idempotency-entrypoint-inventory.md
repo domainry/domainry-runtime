@@ -60,7 +60,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `workflows` | `POST /workflow/tasks/{taskID}/reject` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/tasks/{taskID}/return` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 
-## Application mutation commands (134)
+## Application mutation commands (135)
 
 | Owner | Entrypoint | Decision | Key/source | Source |
 |---|---|---|---|---|
@@ -120,6 +120,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `pipeline` | `Execute` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/pipeline/pipeline_transition_application_service.go` |
 | `principal` | `ResolveBusinessPrincipal` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/principal/business_principal_application_service.go` |
 | `publicationhandoff` | `UpdatePublicationStatus` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/publicationhandoff/publication_handoff_application_service.go` |
+| `readquery` | `Execute` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/readquery/read_query_application_service.go` |
 | `record` | `Apply` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_application_service.go` |
 | `record` | `ApplyIdempotent` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_application_service.go` |
 | `record` | `ApplyImport` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/record/record_import_facade.go` |

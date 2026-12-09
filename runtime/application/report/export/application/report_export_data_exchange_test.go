@@ -15,6 +15,7 @@ import (
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	"github.com/domainry/domainry-foundation/apperror"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
@@ -143,9 +144,9 @@ func (*reportDataExchangeBindingProbe) Close(context.Context) error { return nil
 func TestConcurrentReportExportPrepareClaimsBeforeMutableProbe(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -197,9 +198,9 @@ func TestConcurrentReportExportPrepareClaimsBeforeMutableProbe(t *testing.T) {
 func TestConcurrentReportExportPrepareDifferentCallerHasStableAuditLoser(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -254,9 +255,9 @@ func TestReportExportWorkerCompletionMayWinBeforeSubmitReceiptCompletion(t *test
 	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -306,9 +307,9 @@ func TestReportExportWorkerCompletionMayWinBeforeSubmitReceiptCompletion(t *test
 func TestReportExportRetryAfterUncertainSubmitUsesFrozenPayloadWithoutProbe(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -353,9 +354,9 @@ func TestReportExportRetryAfterUncertainSubmitUsesFrozenPayloadWithoutProbe(t *t
 func TestReportExportTerminalSubmitConflictReplaysStableTypedFailure(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -399,9 +400,9 @@ func TestReportExportTerminalSubmitConflictReplaysStableTypedFailure(t *testing.
 func TestReportExportFreshFailureReleasesReceiptAfterRequestCancellation(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	requestContext, cancel := context.WithCancel(t.Context())
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
@@ -461,9 +462,9 @@ func TestReportExportBusinessKeySeparatesCallerReceiptFromBusinessIdentity(t *te
 
 func TestReportExportPrepareRejectsTerminalAuditWithoutReplayReceipt(t *testing.T) {
 	principal := reportPrincipal()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	for _, terminalStatus := range []string{"downloaded", "denied", "expired"} {
 		t.Run(terminalStatus, func(t *testing.T) {
@@ -522,9 +523,9 @@ func TestReportExportPrepareDownloadReplayLifecycle(t *testing.T) {
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
 	control.RecordMapping.AuditPreparedStatuses = append(control.RecordMapping.AuditPreparedStatuses, control.RecordMapping.AuditDownloadedStatus)
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -658,9 +659,9 @@ func TestReportExportLegacyCollapsedCompletionWritesMetadataAndReplaysSafely(t *
 	if control.RecordMapping.AuditPreparedStatus != "completed" || control.RecordMapping.AuditDownloadedStatus != "completed" {
 		t.Fatalf("test requires legacy collapsed lifecycle mapping: %+v", control.RecordMapping)
 	}
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved", "row_count": 0, "filters_hash": "pending",
@@ -726,9 +727,9 @@ func TestReportExportDistinctDownloadedStatusRejectsFailedBindingRetry(t *testin
 	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
 	principal := reportPrincipal()
 	control := reportExportLifecycleControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	store := &reportExportStoreStub{audit: recordmodel.Record{RecordID: "audit-1", Data: map[string]any{
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
@@ -784,9 +785,9 @@ func TestReportDataExchangeProviderPagesAndFinalizesBusinessProjection(t *testin
 		"report_key": "revenue", "requested_by_identity_user_id": principal.UserID, "status": "approved",
 	}}}
 	control := reportExportEdgeControl()
-	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	reportDefinition := reportmodel.ReportSchema{Key: "revenue", ObjectSQLV1: &querymodel.Schema{
 		SQL: "SELECT c.id AS id FROM customer c ORDER BY c.id LIMIT 2000", SourceObjects: []string{"customer"},
-		ResultSchema: []reportmodel.ReportResultColumnSchema{{Key: "id", Type: "text", Kind: "dimension"}},
+		ResultSchema: []querymodel.ResultColumn{{Key: "id", Type: "text", Kind: "dimension"}},
 	}}
 	exchange := &reportDataExchangeBindingProbe{}
 	providers := recordapplication.NewDataExchangeProviders(func(context.Context, string, string) principalmodel.Principal { return principal })

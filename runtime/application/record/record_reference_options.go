@@ -71,8 +71,7 @@ func (s *RecordApplicationService) ReferenceOptions(ctx context.Context, sourceO
 	if strings.TrimSpace(request.Query) != "" && len(searchFields) == 0 {
 		searchFields = []string{"id"}
 	}
-	query := recordmodel.RecordListQuery{
-		Page: pageNumber, PageSize: limit, Search: strings.TrimSpace(request.Query), SearchFields: searchFields,
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(pageNumber, limit), Search: strings.TrimSpace(request.Query), SearchFields: searchFields,
 		SelectFields: recordReferenceProjectionFields(displayFields), Locale: request.Locale, FallbackLocale: request.FallbackLocale,
 	}
 	if len(searchFields) > 0 && searchFields[0] != "id" {

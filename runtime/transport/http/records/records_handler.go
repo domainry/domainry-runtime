@@ -61,7 +61,12 @@ func (h *RecordsHandler) UseQueries(queries *recordapplication.RecordApplication
 }
 
 func (h *RecordsHandler) listRecords(w http.ResponseWriter, r *http.Request) {
-	page, err := h.queries.ListRecords(r.Context(), strings.TrimSpace(r.PathValue("objectKey")), parseListQuery(r), h.principal(r))
+	query, err := parseListQuery(r)
+	if err != nil {
+		h.writeError(w, r, http.StatusBadRequest, "backend.record.pagination_invalid")
+		return
+	}
+	page, err := h.queries.ListRecords(r.Context(), strings.TrimSpace(r.PathValue("objectKey")), query, h.principal(r))
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return

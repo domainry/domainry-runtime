@@ -37,7 +37,7 @@ func newRuntimeServicesState(ctx context.Context, definitions runtimeext.Project
 		recordRepo:                          deps.Records,
 		dataExchange:                        deps.DataExchange,
 		dataExchangeProviders:               dataExchangeProviders,
-		reportObjectSQL:                     deps.ReportObjectSQL,
+		objectQueries:                       deps.ObjectQueries,
 		reportSnapshotSources:               deps.ReportSnapshotSources,
 		reportExportPrepareReceipts:         deps.ReportExportPrepareReceipts,
 		auditRepo:                           deps.Audit,

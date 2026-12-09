@@ -1,20 +1,20 @@
-package report
+package objectquery
 
 import (
 	"fmt"
 
 	"github.com/domainry/domainry-orm/query"
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	querypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/query"
 )
 
 // Only qualified columns are rendered through this adapter; table resolution
 // remains in the existing Runtime-owned, authorization-scoped report sources.
-type reportPredicateRenderer struct{ reportObjectSQLDialect }
+type reportPredicateRenderer struct{ objectQueryDialect }
 
 func (r reportPredicateRenderer) Table(name string) string { return r.Identifier(name) }
 
-func (e *reportObjectSQLEmitter) containsExpression(expression reportmodel.ReportObjectSQLExpression) (string, error) {
+func (e *objectQueryEmitter) containsExpression(expression querymodel.Expression) (string, error) {
 	if len(expression.Arguments) != 2 {
 		return "", fmt.Errorf("invalid bound report contains expression")
 	}

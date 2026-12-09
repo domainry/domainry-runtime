@@ -61,7 +61,7 @@ func TestNotificationNativePushTargetResolverReadsLatestActiveProviderToken(t *t
 		t.Fatalf("tenant=%q object=%q", probe.tenantID, probe.object.Key)
 	}
 	wantFilters := map[string]any{"recipient_user": "user-a", "platform": "android", "status": "active"}
-	if !reflect.DeepEqual(probe.query.Filters, wantFilters) || probe.query.AuthorizationMode != recordmodel.RecordQueryAuthorizationUnrestricted || !probe.query.SkipTotal {
+	if !reflect.DeepEqual(probe.query.Filters, wantFilters) || probe.query.AuthorizationMode != recordmodel.RecordQueryAuthorizationUnrestricted || probe.query.Pagination.WantsTotal() {
 		t.Fatalf("query=%#v", probe.query)
 	}
 	if len(probe.query.Sort) != 2 || probe.query.Sort[0].Field != "updated_at" || probe.query.Sort[0].Direction != "desc" || probe.query.Sort[1].Field != recordmodel.IDField {

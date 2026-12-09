@@ -29,7 +29,7 @@ func TestConditionalUpdateManyIsOneSetCallWithoutPerRecordLookupOrMutation(t *te
 			ObjectForKey: func(key string) (definitionmodel.ObjectSchema, bool) { return object, key == object.Key },
 			ListRecords: func(ctx context.Context, objectKey string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 				listCalls++
-				if objectKey != "shift" || query.LockIntent != recordmodel.RecordQueryLockForUpdate || query.PageSize != 2 || !query.SkipTotal || query.FilterExpression == nil {
+				if objectKey != "shift" || query.LockIntent != recordmodel.RecordQueryLockForUpdate || query.Pagination.PageSize() != 2 || query.Pagination.WantsTotal() || query.FilterExpression == nil {
 					t.Fatalf("set query=%+v", query)
 				}
 				if ctx.Value(actionUnitOfWorkTransactionContextKey{}) != true {

@@ -3,6 +3,7 @@ package testkit
 import (
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
@@ -31,6 +32,7 @@ type RuntimeServicesConfig struct {
 	Dictionaries                []appschemamodel.DictionarySchema
 	Integrations                connectormodel.IntegrationSchema
 	Reports                     []reportmodel.ReportSchema
+	ReadQueries                 []runtimeext.ReadQueryDefinition
 	Skills                      []agentsdk.SkillSchema
 	Agents                      []agentsdk.AgentSchema
 	IdentityProfileExtensions   []profilebindingmodel.Binding

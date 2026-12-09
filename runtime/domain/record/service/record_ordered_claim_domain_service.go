@@ -49,7 +49,7 @@ func RecordClaimFirstEligible(ctx context.Context, repository recordrepository.R
 		return recordmodel.Record{}, false, fmt.Errorf("ordered claim eligible statuses are empty")
 	}
 	query := request.Query
-	query.Page, query.PageSize = 1, 1
+	query.Pagination = recordmodel.CursorPage("", 1, false)
 	query.AuthorizationMode = recordmodel.RecordQueryAuthorizationUnrestricted
 	if query.Filters == nil {
 		query.Filters = map[string]any{}

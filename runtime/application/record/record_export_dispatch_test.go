@@ -16,7 +16,7 @@ import (
 func recordExportDispatchService(total int) (*RecordDataExchangeApplicationService, *recordDataExchangeBindingProbe) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
 	repository := &exportEdgeRepository{list: func(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery) (recordmodel.RecordPageResult, error) {
-		if query.PageSize == 1 && !query.SkipTotal {
+		if query.Pagination.PageSize() == 1 && query.Pagination.WantsTotal() {
 			return recordmodel.RecordPageResult{Total: total}, nil
 		}
 		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1", Data: map[string]any{"name": "Acme"}}}}, nil

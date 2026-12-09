@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
 	"github.com/domainry/domainry-foundation/idempotency"
@@ -499,9 +500,7 @@ func TestBusinessActionExecutionTransactionOwnsLockingReadAndFinalCommit(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := records.ListRecords(transaction.Context(t.Context()), "tenant-a", object, recordmodel.RecordListQuery{
-		Page: 1, PageSize: 1, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{"record-1"}}, LockIntent: recordmodel.RecordQueryLockForUpdate,
-	})
+	page, err := records.ListRecords(transaction.Context(t.Context()), "tenant-a", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: map[string]any{"record_id__in": []any{"record-1"}}, LockIntent: recordmodel.RecordQueryLockForUpdate})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Data["status"] != "pending" {
 		_ = transaction.RollBack(t.Context())
 		t.Fatalf("locking page=%+v error=%v", page, err)

@@ -10,9 +10,12 @@ import (
 	"sort"
 
 	"github.com/domainry/domainry-orm/query"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	model "github.com/domainry/domainry-report-sdk/model"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
+	objectquerypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/objectquery"
 )
 
 // ReadReportAnalysisSourceVersion streams the full, scoped input projection
@@ -38,10 +41,10 @@ func (s *ReportSQLStore) ReadReportAnalysisSourceVersion(ctx context.Context, re
 		object, scope := request.Objects[alias], request.Queries[alias]
 		scope.SelectFields = append([]string{}, scope.SelectFields...)
 		sort.Strings(scope.SelectFields)
-		columns := reportStoreSourceColumns(scope.SelectFields)
-		source := model.ReportObjectSQLSource{Alias: alias, ObjectKey: object.Key, Fields: columns}
+		columns := objectquerypersistence.SourceColumns(scope.SelectFields)
+		source := querymodel.Source{Alias: alias, ObjectKey: object.Key, Fields: columns}
 		queries := map[string]recordmodel.RecordListQuery{alias: scope}
-		builder, err := s.reportObjectSQLSourceSelect(ctx, tx, reportcontract.ReportObjectSQLExecutionRequest{TenantID: request.TenantID, Objects: request.Objects, Queries: queries}, source)
+		builder, err := s.queries.SourceSelect(ctx, tx, objectquerycontract.ExecutionRequest{TenantID: request.TenantID, Objects: request.Objects, Queries: queries}, source)
 		if err != nil {
 			return model.ReportSnapshotSourceVersion{}, err
 		}

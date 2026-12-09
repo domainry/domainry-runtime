@@ -19,6 +19,7 @@ import (
 	appschemapersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/appschema"
 	automationpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/automation"
 	deploymentpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/deployment"
+	objectquerypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/objectquery"
 	publicationhandoffpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicationhandoff"
 	recordpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
 	reportpersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/report"
@@ -47,7 +48,7 @@ func NewRuntimeServices(ctx context.Context, config RuntimeServicesConfig) *comp
 		Objects: config.Objects, IdentityProfiles: config.IdentityProfileExtensions,
 	}
 	definitions := runtimeext.ProjectDefinitions{
-		Workflows: config.Workflows, AutomationRules: config.AutomationRules,
+		ReadQueries: config.ReadQueries, Workflows: config.Workflows, AutomationRules: config.AutomationRules,
 		AgentSkills: config.Skills, Agents: config.Agents,
 	}
 	for _, report := range config.Reports {
@@ -129,7 +130,7 @@ func focusedPersistenceDependencies(ctx context.Context, config RuntimeServicesC
 	}
 	return composition.RuntimeServicesDependencies{
 		Records: records, RecordExecutions: records,
-		ReportObjectSQL:                     reportSQL,
+		ObjectQueries:                       objectquerypersistence.NewSQLStore(config.Store),
 		ReportSnapshotSources:               reportSQL,
 		ReportSnapshotNotificationCommitter: reportnotification.NewReportSnapshotNotificationCommitter(config.Store, reportBinding.Snapshots()),
 		ReportNotificationCompiler:          compileTestkitReportNotification,

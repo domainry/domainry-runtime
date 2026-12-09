@@ -55,6 +55,10 @@ func productionSQLHasUnqualifiedRelation(raw []byte, pattern *regexp.Regexp) boo
 	source := strings.NewReplacer(
 		"ON DUPLICATE KEY UPDATE", "ON DUPLICATE KEY UPSERT",
 		"DO UPDATE SET", "DO UPSERT SET",
+		// ObjectQuery source relations are named CTEs, not physical tables.
+		// Preserve plain Identifier quoting for them while the inventory keeps
+		// requiring TableIdentifier for database-owned relations.
+		"Identifier(objectQueryCTE(", "CTEIdentifier(",
 	).Replace(string(raw))
 	return pattern.MatchString(source)
 }

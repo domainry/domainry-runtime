@@ -269,13 +269,13 @@ func (p dataExchangeExportProvider) ReadExportPage(ctx context.Context, r dataex
 			return dataexchange.ExportPage{}, err
 		}
 	}
-	page, err := exporter.projectExportPage(ctx, prepared, cursor.AfterID)
+	page, err := exporter.projectExportPage(ctx, prepared, cursor.Cursor)
 	if err != nil {
 		return dataexchange.ExportPage{}, err
 	}
 	next := ""
 	if page.hasNext {
-		next = encodeRecordExportCursor(recordExportCursor{AfterID: page.next, Total: total})
+		next = encodeRecordExportCursor(recordExportCursor{Cursor: page.next, Total: total})
 	}
 	return dataexchange.ExportPage{Columns: page.columns, Rows: page.rows, NextCursor: next, Total: total}, nil
 }
@@ -305,8 +305,8 @@ func (p dataExchangeExportProvider) CompleteExport(ctx context.Context, completi
 }
 
 type recordExportCursor struct {
-	AfterID string `json:"after_id"`
-	Total   int    `json:"total"`
+	Cursor string `json:"cursor"`
+	Total  int    `json:"total"`
 }
 
 func encodeRecordExportCursor(cursor recordExportCursor) string {
@@ -328,7 +328,7 @@ func decodeRecordExportCursor(cursor string) (recordExportCursor, error) {
 		return recordExportCursor{}, fmt.Errorf("invalid Record export cursor")
 	}
 	var decoded recordExportCursor
-	if err := json.Unmarshal(value, &decoded); err != nil || strings.TrimSpace(decoded.AfterID) == "" || decoded.Total < 0 {
+	if err := json.Unmarshal(value, &decoded); err != nil || strings.TrimSpace(decoded.Cursor) == "" || decoded.Total < 0 {
 		return recordExportCursor{}, fmt.Errorf("invalid Record export cursor")
 	}
 	return decoded, nil

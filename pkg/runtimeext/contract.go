@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	ContractVersion = "runtimeext-v67"
-	ContractSHA256  = "35a767ae3d032a360719c71ee4c510ef9fde2cfba54b62f45f20e1d51b55aca8"
+	ContractVersion = "runtimeext-v68"
+	ContractSHA256  = "4b49fe4fac3fa694ab12d6ac5c7a1b08e9a935bd49959246961c12b3aff68137"
 )
 
 const contractDefinitionV67 = `runtimeext-v67

@@ -48,8 +48,7 @@ func (e *businessActionExecution) ConditionalUpdateMany(ctx context.Context, req
 		return runtimeext.ConditionalUpdateManyResult{}, err
 	}
 	readPrincipal := actionReadEffectAuthorizationPrincipal(e.invocation.Principal, e.action.EffectSet, e.action, request.ObjectKey, e.dependencies.ObjectForKey)
-	page, err := e.dependencies.ListRecords(txCtx, request.ObjectKey, recordmodel.RecordListQuery{
-		Page: 1, PageSize: request.ExpectedCount, SkipTotal: true,
+	page, err := e.dependencies.ListRecords(txCtx, request.ObjectKey, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", request.ExpectedCount, false),
 		FilterExpression:         filterExpression,
 		Sort:                     []recordmodel.RecordSortRule{{Field: recordmodel.IDField, Direction: "asc"}},
 		LockIntent:               recordmodel.RecordQueryLockForUpdate,

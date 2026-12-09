@@ -3,9 +3,11 @@ package report
 import (
 	"context"
 	"database/sql"
+
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
+	objectquerypersistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/objectquery"
 )
 
 var _ reportcontract.ReportSnapshotSourceVersionReader = (*ReportSQLStore)(nil)
@@ -13,10 +15,11 @@ var _ reportcontract.ReportSnapshotSourceVersionReader = (*ReportSQLStore)(nil)
 type ReportSQLStore struct {
 	store   *database.RuntimeStore
 	beginTx func(context.Context, *sql.TxOptions) (*sql.Tx, error)
+	queries *objectquerypersistence.SQLStore
 }
 
 func NewReportSQLStore(store *database.RuntimeStore) *ReportSQLStore {
-	result := &ReportSQLStore{store: store}
+	result := &ReportSQLStore{store: store, queries: objectquerypersistence.NewSQLStore(store)}
 	if store != nil && store.DB() != nil {
 		result.beginTx = store.DB().BeginTx
 	}

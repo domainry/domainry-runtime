@@ -34,8 +34,9 @@ require (
 	github.com/domainry/domainry-monitoring-sdk v0.2.10
 	github.com/domainry/domainry-notification v0.1.51
 	github.com/domainry/domainry-notification-sdk v0.1.29
-	github.com/domainry/domainry-report v0.1.52
-	github.com/domainry/domainry-report-sdk v0.1.33
+	github.com/domainry/domainry-query-sdk v0.1.0
+	github.com/domainry/domainry-report v0.1.53
+	github.com/domainry/domainry-report-sdk v0.1.34
 	github.com/domainry/domainry-scheduler v0.1.59
 	github.com/domainry/domainry-scheduler-sdk v0.1.33
 	github.com/gin-gonic/gin v1.12.0
@@ -113,7 +114,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/domainry/domainry-orm v0.1.37
+	github.com/domainry/domainry-orm v0.1.38
 	github.com/domainry/domainry-tools v0.1.39
 	github.com/domainry/domainry-tools-sdk v0.1.32
 	github.com/dustin/go-humanize v1.0.1 // indirect

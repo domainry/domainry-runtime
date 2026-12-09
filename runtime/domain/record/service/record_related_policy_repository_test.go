@@ -29,7 +29,7 @@ func (r *relatedPolicyRepositoryProbe) ListRecords(_ context.Context, _ string, 
 	if r.err != nil {
 		return recordmodel.RecordPageResult{}, r.err
 	}
-	return r.pages[query.Page], nil
+	return r.pages[query.Pagination.Number()], nil
 }
 
 func (r *relatedPolicyRepositoryProbe) GetRecord(context.Context, string, definitionmodel.ObjectSchema, string) (recordmodel.Record, bool, error) {
@@ -120,7 +120,7 @@ func TestRelatedPolicyValidatorFindsTimeOverlapAcrossPages(t *testing.T) {
 
 	err := validator.ValidateTimeOverlapPolicies(t.Context(), object, data, "booking-1", "update", principalmodel.Principal{})
 	assertRecordAppError(t, err, apperror.KindConflict, "backend.booking.room_busy", map[string]string{"policy": "room_schedule", "conflicting_record_id": "booking-2"})
-	if len(repository.queries) != 2 || repository.queries[0].Page != 1 || repository.queries[1].Page != 2 {
+	if len(repository.queries) != 2 || repository.queries[0].Pagination.Number() != 1 || repository.queries[1].Pagination.Number() != 2 {
 		t.Fatalf("overlap queries = %#v", repository.queries)
 	}
 

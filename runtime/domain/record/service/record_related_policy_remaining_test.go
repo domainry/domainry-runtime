@@ -131,7 +131,7 @@ func TestValidateBlockingRecordPoliciesBranches(t *testing.T) {
 	if err := validator.ValidateBlockingRecordPolicies(t.Context(), definitionmodel.ObjectSchema{Validations: []definitionmodel.ValidationSchema{policy}}, nil, "delete", principal); err != nil {
 		t.Fatalf("non-blocking pages rejected: %v", err)
 	}
-	if len(repository.queries) < 2 || repository.queries[len(repository.queries)-1].Page != 2 {
+	if len(repository.queries) < 2 || repository.queries[len(repository.queries)-1].Pagination.Number() != 2 {
 		t.Fatalf("blocking pagination = %#v", repository.queries)
 	}
 }

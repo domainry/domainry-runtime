@@ -69,7 +69,7 @@ func TestReportObjectSQLSourcesUseStructuredTenantBuilders(t *testing.T) {
 	if !ok {
 		t.Fatal("resolve persistence boundary path")
 	}
-	path := filepath.Join(filepath.Dir(source), "report", "report_object_sql_execution.go")
+	path := filepath.Join(filepath.Dir(source), "objectquery", "object_query_execution.go")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

@@ -412,14 +412,17 @@ func (e *businessActionExecution) QueryRecords(ctx context.Context, query runtim
 			}
 			projection = append(projection, field)
 		}
-		page, err := e.dependencies.ListRecords(ctx, query.ObjectKey, recordmodel.RecordListQuery{
-			Page: 1, PageSize: pageSize, AfterID: strings.TrimSpace(query.AfterID), FilterExpression: filterExpression,
+		pagination := recordmodel.CursorPage(strings.TrimSpace(query.Cursor), pageSize, false)
+		if query.Operation == runtimeext.QueryCount {
+			pagination = recordmodel.OffsetPage(1, pageSize)
+		}
+		page, err := e.dependencies.ListRecords(ctx, query.ObjectKey, recordmodel.RecordListQuery{Pagination: pagination, FilterExpression: filterExpression,
 			Sort: sorts, SelectFields: projection, OwnerOrganizationScopeID: ownerOrganizationID,
 		}, authorizationPrincipal)
 		if err != nil {
 			return runtimeext.RecordQueryResult{}, err
 		}
-		result := runtimeext.RecordQueryResult{Exists: len(page.Items) > 0, Count: int64(page.Total)}
+		result := runtimeext.RecordQueryResult{Exists: len(page.Items) > 0, Count: int64(page.Total), NextCursor: page.NextCursor}
 		if query.Operation == runtimeext.QueryList {
 			result.Records = make([]runtimeext.Record, 0, len(page.Items))
 			for _, record := range page.Items {

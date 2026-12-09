@@ -61,7 +61,7 @@ func (s *RecordUniquenessValidator) ValidateUnique(ctx context.Context, tenantID
 		if !complete {
 			continue
 		}
-		page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
+		page, err := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
 		if err != nil {
 			return recordInternalError("check unique combination", err)
 		}
@@ -97,7 +97,7 @@ func (s *RecordUniquenessValidator) ValidateUnique(ctx context.Context, tenantID
 				filters[key] = value
 			}
 			filters[policy.ConditionField] = conditionValue
-			page, listErr := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
+			page, listErr := s.repository.ListRecords(ctx, tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted, Filters: filters})
 			if listErr != nil {
 				return recordInternalError("check conditional unique combination", listErr)
 			}

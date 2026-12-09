@@ -69,10 +69,8 @@ func (s *RecordReadDomainService) IdentityProfileReferences(ctx context.Context,
 	}
 	references := []RecordIdentityProfileReference{}
 	for _, extension := range s.identityProfileExtensions() {
-		page, err := s.listRecords(ctx, extension.ObjectKey, recordmodel.RecordListQuery{
-			Page:     1,
-			PageSize: 1,
-			Filters:  map[string]any{extension.IdentityRelationField: userID},
+		page, err := s.listRecords(ctx, extension.ObjectKey, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1),
+			Filters: map[string]any{extension.IdentityRelationField: userID},
 		}, principal, true, false)
 		if err != nil {
 			return nil, err
@@ -194,7 +192,7 @@ func (s *RecordReadDomainService) getRecord(ctx context.Context, objectKey, reco
 	if err := s.policy.EnsureReportSnapshotAccess(object, "read", principal); err != nil {
 		return recordmodel.Record{}, err
 	}
-	query := s.policy.NormalizeListQuery(object, recordmodel.RecordListQuery{Page: 1, PageSize: 1, Filters: map[string]any{"record_id__in": []any{recordID}}, LockIntent: lockIntent}, principal)
+	query := s.policy.NormalizeListQuery(object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), Filters: map[string]any{"record_id__in": []any{recordID}}, LockIntent: lockIntent}, principal)
 	page, err := s.repository.ListRecords(ctx, principal.TenantID, object, query)
 	if err != nil {
 		return recordmodel.Record{}, recordInternalError("get record", err)

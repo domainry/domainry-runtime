@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,10 +28,10 @@ func (r *scheduledKeysetReader) GetWorkflowRecord(context.Context, string, defin
 func (r *scheduledKeysetReader) ListWorkflowRecords(_ context.Context, _ string, _ definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 	r.queries = append(r.queries, query)
 	start := 0
-	if query.AfterID != "" {
-		physicalID, err := strconv.ParseInt(query.AfterID, 10, 64)
+	if query.Pagination.CursorValue() != "" {
+		physicalID, err := strconv.ParseInt(strings.TrimPrefix(query.Pagination.CursorValue(), "cursor-"), 10, 64)
 		if err != nil {
-			return recordmodel.RecordPageResult{}, fmt.Errorf("invalid physical cursor %q: %w", query.AfterID, err)
+			return recordmodel.RecordPageResult{}, fmt.Errorf("invalid cursor %q: %w", query.Pagination.CursorValue(), err)
 		}
 		start, _ = slices.BinarySearchFunc(r.records, physicalID, func(record recordmodel.Record, id int64) int {
 			switch {
@@ -46,8 +47,12 @@ func (r *scheduledKeysetReader) ListWorkflowRecords(_ context.Context, _ string,
 			start++
 		}
 	}
-	end := min(len(r.records), start+query.PageSize)
-	return recordmodel.RecordPageResult{Items: append([]recordmodel.Record(nil), r.records[start:end]...), HasNext: end < len(r.records)}, nil
+	end := min(len(r.records), start+query.Pagination.PageSize())
+	hasNext, next := end < len(r.records), ""
+	if hasNext {
+		next = fmt.Sprintf("cursor-%d", r.records[end-1].ID)
+	}
+	return recordmodel.RecordPageResult{Items: append([]recordmodel.Record(nil), r.records[start:end]...), HasNext: hasNext, NextCursor: next}, nil
 }
 
 func TestScheduledWorkflowWindowPageTraversesThousandsWithBoundedCheckpoint(t *testing.T) {
@@ -101,12 +106,12 @@ func TestScheduledWorkflowWindowPageTraversesThousandsWithBoundedCheckpoint(t *t
 		t.Fatalf("counts=%v seen=%d checkpoint=%q", counts, len(seen), checkpoint)
 	}
 	for _, query := range reader.queries {
-		if query.PageSize < 1 || query.PageSize > 200 || len(query.Sort) != 1 || query.Sort[0].Field != "id" || query.Sort[0].Direction != "asc" {
+		if query.Pagination.PageSize() < 1 || query.Pagination.PageSize() > 200 || len(query.Sort) != 1 || query.Sort[0].Field != "id" || query.Sort[0].Direction != "asc" {
 			t.Fatalf("unbounded or unstable query: %+v", query)
 		}
 	}
-	if len(reader.queries) < 2 || reader.queries[1].AfterID != "200" {
-		t.Fatalf("second page must use physical id cursor, queries=%+v", reader.queries)
+	if len(reader.queries) < 2 || reader.queries[1].Pagination.CursorValue() != "cursor-200" {
+		t.Fatalf("second page must use opaque cursor, queries=%+v", reader.queries)
 	}
 }
 
@@ -137,7 +142,7 @@ func TestScheduledWorkflowWindowPageCrashReplayIsDeduplicatedBeforeCheckpointRes
 		return map[string]definitionmodel.ObjectSchema{"candidate": {Key: "candidate"}}
 	}
 	first, err := service.ProcessScheduledWorkflowWindowPage(t.Context(), "scheduled:activate", now, 1, "", principal)
-	if err != nil || first.Processed != 1 || first.Checkpoint == "" || len(worker.inserted) != 1 {
+	if err != nil || first.Processed != 1 || !first.Complete || first.Checkpoint != "" || len(worker.inserted) != 1 {
 		t.Fatalf("first=%+v inserted=%d err=%v", first, len(worker.inserted), err)
 	}
 	executionID := worker.inserted[0].ExecutionID
@@ -145,14 +150,10 @@ func TestScheduledWorkflowWindowPageCrashReplayIsDeduplicatedBeforeCheckpointRes
 		OperationID: "receipt-1", TenantID: principal.TenantID, WorkflowKey: workflow.Key, ExecutionID: executionID,
 	}}
 	replayed, err := service.ProcessScheduledWorkflowWindowPage(t.Context(), "scheduled:activate", now, 1, "", principal)
-	if err != nil || replayed.Processed != 0 || replayed.Checkpoint != first.Checkpoint || len(worker.inserted) != 1 {
+	if err != nil || replayed.Processed != 0 || !replayed.Complete || replayed.Checkpoint != "" || len(worker.inserted) != 1 {
 		t.Fatalf("replayed=%+v inserted=%d err=%v", replayed, len(worker.inserted), err)
 	}
 	if len(worker.claimRequests) != 2 || worker.claimRequests[0].RequestFingerprint != worker.claimRequests[1].RequestFingerprint {
 		t.Fatalf("crash replay fingerprints=%+v", worker.claimRequests)
-	}
-	resumed, err := service.ProcessScheduledWorkflowWindowPage(t.Context(), "scheduled:activate", now, 1, first.Checkpoint, principal)
-	if err != nil || !resumed.Complete || resumed.Scanned != 0 || resumed.Checkpoint != "" {
-		t.Fatalf("resumed=%+v err=%v", resumed, err)
 	}
 }

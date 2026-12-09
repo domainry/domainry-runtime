@@ -27,7 +27,7 @@ func TestRecordCompatibilityAPIsRejectCancelledContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := repository.ListRecords(ctx, "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 10, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, context.Canceled) {
+	if _, err := repository.ListRecords(ctx, "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 10), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("ListRecords error = %v", err)
 	}
 	if _, err := repository.UniqueExists(ctx, "tenant-primary", object.Key, "name", "", "never"); !errors.Is(err, context.Canceled) {

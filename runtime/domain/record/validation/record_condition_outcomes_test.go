@@ -1,10 +1,11 @@
 package validation
 
 import (
-	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 	"math"
 	"testing"
 	"time"
+
+	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -82,7 +83,7 @@ func TestRecordNormalizeConditionOutcomes(t *testing.T) {
 
 func TestRecordQueryConditionOutcomes(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "order", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}, {Key: "amount", Type: "number"}}}
-	query := recordmodel.RecordListQuery{Page: 2, PageSize: 10, SearchFields: []string{"name"}, Sort: []recordmodel.RecordSortRule{{Field: "name"}}, Filters: map[string]any{"name": nil, "record_id__in": []any{}, "amount__lte": "10", "fixed": true}}
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(2, 10), SearchFields: []string{"name"}, Sort: []recordmodel.RecordSortRule{{Field: "name"}}, Filters: map[string]any{"name": nil, "record_id__in": []any{}, "amount__lte": "10", "fixed": true}}
 	_ = RecordNormalizeListQuery(object, query)
 	_ = normalizeListFilters(object, map[string]any{"bad": true, "broken": true})
 	_ = normalizedListFilterValues(definitionmodel.FieldSchema{}, []any{"", nil, "x"}, true)

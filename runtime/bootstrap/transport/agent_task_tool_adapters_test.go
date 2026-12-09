@@ -39,30 +39,30 @@ func TestAgentQueryForwardsCursorWithoutChangingRecordAuthorization(t *testing.T
 	calls := 0
 	adapter := agentTaskToolQueryAdapter{records: agentCursorRecordService{list: func(_ context.Context, object string, query recordmodel.RecordListQuery, actor principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 		calls++
-		if object != "evidence" || !reflect.DeepEqual(actor, principal) || !reflect.DeepEqual(query.Filters, filters) || !reflect.DeepEqual(query.SelectFields, []string{"status"}) || query.AuthorizationMode != "" || query.ScopeExpression != nil || query.OwnerOrganizationScopeID != "" || query.PageSize != 1 || len(query.Sort) != 1 || query.Sort[0] != (recordmodel.RecordSortRule{Field: "id", Direction: "asc"}) {
+		if object != "evidence" || !reflect.DeepEqual(actor, principal) || !reflect.DeepEqual(query.Filters, filters) || !reflect.DeepEqual(query.SelectFields, []string{"status"}) || query.AuthorizationMode != "" || query.ScopeExpression != nil || query.OwnerOrganizationScopeID != "" || query.Pagination.PageSize() != 1 || len(query.Sort) != 1 || query.Sort[0] != (recordmodel.RecordSortRule{Field: "id", Direction: "asc"}) {
 			t.Fatalf("record query lost its principal, scope or filters: query=%#v actor=%#v", query, actor)
 		}
-		if calls == 1 && query.AfterID != "" || calls == 2 && query.AfterID != "41" {
-			t.Fatalf("call %d cursor=%q", calls, query.AfterID)
+		if calls == 1 && query.Pagination.CursorValue() != "" || calls == 2 && query.Pagination.CursorValue() != "opaque-41" {
+			t.Fatalf("call %d cursor=%q", calls, query.Pagination.CursorValue())
 		}
 		next := ""
 		if calls == 1 {
-			next = "41"
+			next = "opaque-41"
 		}
-		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "row", Data: map[string]any{"status": "succeeded", "private": "hidden"}}}, PageSize: 1, HasNext: calls == 1, NextAfterID: next}, nil
+		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "row", Data: map[string]any{"status": "succeeded", "private": "hidden"}}}, PageSize: 1, HasNext: calls == 1, NextCursor: next}, nil
 	}}}
-	raw := map[string]any{"page_size": 1, "filters": filters, "sort": []any{map[string]any{"field": "id", "direction": "asc"}}, "select_fields": []any{"private"}, "authorization_mode": "unrestricted", "owner_organization_scope_id": "another-org"}
+	raw := map[string]any{"cursor": "", "page_size": 1, "filters": filters, "sort": []any{map[string]any{"field": "id", "direction": "asc"}}, "select_fields": []any{"private"}, "authorization_mode": "unrestricted", "owner_organization_scope_id": "another-org"}
 	first, err := adapter.QueryAgentRecords(t.Context(), "evidence", raw, scope, principal)
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := first.(recordmodel.RecordPageResult)
-	if !page.HasNext || page.NextAfterID != "41" || len(page.Items[0].Data) != 1 {
+	if !page.HasNext || page.NextCursor != "opaque-41" || len(page.Items[0].Data) != 1 {
 		t.Fatalf("first page=%#v", page)
 	}
-	raw["after_id"] = page.NextAfterID
+	raw["cursor"] = page.NextCursor
 	last, err := adapter.QueryAgentRecords(t.Context(), "evidence", raw, scope, principal)
-	if err != nil || last.(recordmodel.RecordPageResult).HasNext || last.(recordmodel.RecordPageResult).NextAfterID != "" || calls != 2 {
+	if err != nil || last.(recordmodel.RecordPageResult).HasNext || last.(recordmodel.RecordPageResult).NextCursor != "" || calls != 2 {
 		t.Fatalf("last page=%#v calls=%d err=%v", last, calls, err)
 	}
 }
@@ -73,25 +73,25 @@ func TestAgentQueryRejectsNonStringCursorsBeforeRecordAccess(t *testing.T) {
 			t.Fatal("malformed cursor reached Record service")
 			return recordmodel.RecordPageResult{}, nil
 		}}}
-		if _, err := adapter.QueryAgentRecords(t.Context(), "evidence", map[string]any{"after_id": value}, agentapplication.AgentToolFieldScope{}, principalmodel.Principal{}); apperror.CodeOf(err) != "agent.tool.query_invalid" {
+		if _, err := adapter.QueryAgentRecords(t.Context(), "evidence", map[string]any{"cursor": value}, agentapplication.AgentToolFieldScope{}, principalmodel.Principal{}); apperror.CodeOf(err) != "agent.tool.query_invalid" {
 			t.Fatalf("cursor type %T err=%v", value, err)
 		}
 	}
 	for _, code := range []string{"backend.record.pagination_cursor_invalid", "backend.record.pagination_cursor_sort_invalid", "backend.role.permission_denied"} {
 		want := apperror.New(apperror.KindForbidden, code, nil, nil)
 		adapter := agentTaskToolQueryAdapter{records: agentTaskRecordStub{err: want}}
-		if _, err := adapter.QueryAgentRecords(t.Context(), "evidence", map[string]any{"after_id": "42"}, agentapplication.AgentToolFieldScope{}, principalmodel.Principal{}); err != want {
+		if _, err := adapter.QueryAgentRecords(t.Context(), "evidence", map[string]any{"cursor": "opaque"}, agentapplication.AgentToolFieldScope{}, principalmodel.Principal{}); err != want {
 			t.Fatalf("Record service refusal changed: %v", err)
 		}
 	}
 }
 
 func TestAgentQueryRetainsCursorWhenExpandingRelations(t *testing.T) {
-	page := recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1", Data: map[string]any{"name": "Ada", "secret": "hidden"}}}, HasNext: true, NextAfterID: "42"}
+	page := recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1", Data: map[string]any{"name": "Ada", "secret": "hidden"}}}, HasNext: true, NextCursor: "opaque-42"}
 	adapter := agentTaskToolQueryAdapter{records: agentTaskRecordStub{page: page}}
 	scope := agentapplication.AgentToolFieldScope{VisibleFields: map[string][]string{"customer": {"name"}, "order": {"number"}}}
 	result, err := adapter.QueryAgentRecords(t.Context(), "customer", map[string]any{"relations": []any{map[string]any{"object_key": "order", "limit": 1}}}, scope, principalmodel.Principal{})
-	if err != nil || result.(map[string]any)["next_after_id"] != "42" {
+	if err != nil || result.(map[string]any)["next_cursor"] != "opaque-42" {
 		t.Fatalf("relation expansion lost root cursor: result=%#v err=%v", result, err)
 	}
 }
@@ -103,7 +103,7 @@ func TestDecodeAgentRecordQueryBoundsSortAndRelations(t *testing.T) {
 		"sort":      []any{map[string]any{"field": "name", "direction": "DESC"}},
 		"relations": []any{map[string]any{"object_key": "order", "field_key": "customer_id", "limit": 10}},
 	}, scope)
-	if err != nil || query.Page != 2 || query.PageSize != 25 || query.Search != "Ada" || len(query.Sort) != 1 || query.Sort[0].Direction != "desc" || len(relations) != 1 || relations[0].ObjectKey != "order" {
+	if err != nil || query.Pagination.Number() != 2 || query.Pagination.PageSize() != 25 || query.Search != "Ada" || len(query.Sort) != 1 || query.Sort[0].Direction != "desc" || len(relations) != 1 || relations[0].ObjectKey != "order" {
 		t.Fatalf("query=%#v relations=%#v err=%v", query, relations, err)
 	}
 

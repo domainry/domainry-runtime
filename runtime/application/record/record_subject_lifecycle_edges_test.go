@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	"reflect"
 	"strings"
 	"testing"
+
+	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	lifecyclecontract "github.com/domainry/domainry-lifecycle-sdk/contract"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -40,10 +41,14 @@ func (r *subjectLifecycleRepository) ListRecords(_ context.Context, _ string, _ 
 	}
 	r.pages++
 	r.queries = append(r.queries, query)
-	if query.Page > 1 || query.AfterID != "" {
+	if query.Pagination.CursorValue() != "" {
 		return recordmodel.RecordPageResult{}, nil
 	}
-	return recordmodel.RecordPageResult{Items: append([]recordmodel.Record(nil), r.records...), HasNext: r.hasNext}, nil
+	next := ""
+	if r.hasNext {
+		next = "cursor-41"
+	}
+	return recordmodel.RecordPageResult{Items: append([]recordmodel.Record(nil), r.records...), HasNext: r.hasNext, NextCursor: next}, nil
 }
 
 func (r *subjectLifecycleRepository) UpdateRecord(_ context.Context, _ string, _ definitionmodel.ObjectSchema, record recordmodel.Record) error {
@@ -188,8 +193,8 @@ func TestRecordSubjectEmptyObjectsPaginationAndEraseValueEdges(t *testing.T) {
 	if _, err := service.PreviewSubject(t.Context(), "tenant-a", "user-1"); err != nil || repository.pages != 2 {
 		t.Fatalf("paginated preview pages=%d err=%v", repository.pages, err)
 	}
-	if len(repository.queries) != 2 || repository.queries[1].AfterID != "41" {
-		t.Fatalf("subject scan must use physical id cursor, queries=%+v", repository.queries)
+	if len(repository.queries) != 2 || repository.queries[1].Pagination.CursorValue() != "cursor-41" {
+		t.Fatalf("subject scan must use opaque cursor, queries=%+v", repository.queries)
 	}
 
 }

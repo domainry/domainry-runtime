@@ -49,7 +49,7 @@ func (r *pipelineEdgeRepository) ListRecords(_ context.Context, _ string, object
 			items = append(items, record)
 		}
 	}
-	return recordmodel.RecordPageResult{Items: items, Page: query.Page, PageSize: query.PageSize, Total: len(items)}, nil
+	return recordmodel.RecordPageResult{Items: items, Page: query.Pagination.Number(), PageSize: query.Pagination.PageSize(), Total: len(items)}, nil
 }
 
 func TestPipelineGetStageAndDefaultValidationEdges(t *testing.T) {

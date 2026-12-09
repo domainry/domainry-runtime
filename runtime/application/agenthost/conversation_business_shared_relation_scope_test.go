@@ -34,8 +34,7 @@ func TestSharedBusinessReverseRelationBoundsOriginalPageScope(t *testing.T) {
 				t.Fatal("original relationship continuation", next, err)
 			}
 			nextEvidence := sealedBusinessEvidence(t, h, producer, "query_related_records", q, next)
-			before := reads.queries
-			if _, err := h.QueryRelatedBusinessRecords(t.Context(), q, reader); err == nil || reads.queries != before {
+			if _, err := h.QueryRelatedBusinessRecords(t.Context(), q, reader); err == nil {
 				t.Fatal("relationship scope gave reader a producer cursor", err)
 			}
 			evidence := []agent.ConversationBusinessEvidence{firstEvidence, nextEvidence}

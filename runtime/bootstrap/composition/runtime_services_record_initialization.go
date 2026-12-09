@@ -42,7 +42,7 @@ func initializeRecordApplications(s *runtimeAssembly) {
 	})
 	s.auditApplicationService.SetEventProjector(auditRecordAccess.ProjectAuditEvents)
 	s.recordMutations = recordruntime.NewRecordMutationApplicationService(s.recordApplicationService)
-	if s.reportObjectSQL == nil && s.reportSnapshotSources == nil && s.reportExportPrepareReceipts == nil {
+	if s.objectQueries == nil && s.reportSnapshotSources == nil && s.reportExportPrepareReceipts == nil {
 		return
 	}
 	reportRecords := reportadapter.NewReportRecordAdapter(s.recordApplicationService, s.recordRepo, s.reportRecordSchemaMap)
@@ -59,7 +59,7 @@ func initializeRecordApplications(s *runtimeAssembly) {
 	})
 	crossTenantAudit := reportadapter.NewReportCrossTenantAuditAdapter(s.auditApplicationService)
 	s.reportModuleQueryHost = reportadapter.NewReportModuleQueryHost(reportadapter.ReportModuleQueryHostDependencies{
-		Access: reportRecords, ObjectSQL: s.reportObjectSQL, SnapshotSources: s.reportSnapshotSources,
+		Access: reportRecords, ObjectSQL: s.objectQueries, SnapshotSources: s.reportSnapshotSources,
 		AnalysisObjectKeys: func() []string {
 			objects := s.reportRecordSchemaMap()
 			keys := make([]string, 0, len(objects))

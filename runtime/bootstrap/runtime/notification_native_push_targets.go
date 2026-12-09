@@ -108,8 +108,7 @@ func (r *notificationNativePushTargetResolver) FindNativePushToken(ctx context.C
 	}
 	for _, binding := range r.bindings {
 		definition := binding.definition
-		page, err := r.records.ListRecords(ctx, tenantID, binding.object, recordmodel.RecordListQuery{
-			Page: 1, PageSize: nativePushTargetPageSize, SkipTotal: true, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
+		page, err := r.records.ListRecords(ctx, tenantID, binding.object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", nativePushTargetPageSize, false), AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
 			Filters:      map[string]any{definition.RecipientUserField: userID, definition.PlatformField: platform, definition.StatusField: definition.ActiveStatus},
 			Sort:         []recordmodel.RecordSortRule{{Field: definition.UpdatedAtField, Direction: "desc"}, {Field: recordmodel.IDField, Direction: "desc"}},
 			SelectFields: []string{definition.TokenField, definition.PlatformField, definition.StatusField, definition.UpdatedAtField},

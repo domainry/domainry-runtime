@@ -36,13 +36,9 @@ func resolveRecordMutationScope(resolve RecordMutationScopeResolver, principal p
 
 func recordRepositoryMutationTargetLoader(repository recordrepository.RecordRepository) RecordMutationTargetLoader {
 	return func(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, candidateID string, scope *recordmodel.RecordScopeExpression) (recordmodel.Record, bool, error) {
-		query := recordmodel.RecordListQuery{
-			Page:              1,
-			PageSize:          1,
-			SkipTotal:         true,
+		query := recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", 1, false),
 			Filters:           map[string]any{"record_id__in": []any{candidateID}},
 			AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
-			AfterID:           "",
 			LockIntent:        recordmodel.RecordQueryLockNone,
 		}
 		if scope != nil {

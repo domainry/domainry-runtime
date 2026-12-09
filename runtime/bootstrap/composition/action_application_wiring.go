@@ -231,8 +231,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				if _, err := records.RecordQueryPolicyDomainService.ObjectForAction(invocation.Principal, object.Key, operation); err != nil {
 					return "", err
 				}
-				query := records.RecordQueryPolicyDomainService.NormalizeListQueryForAction(object, recordmodel.RecordListQuery{
-					Page: 1, PageSize: 1, Filters: map[string]any{"record_id__in": []any{strings.TrimSpace(invocation.RecordID)}},
+				query := records.RecordQueryPolicyDomainService.NormalizeListQueryForAction(object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), Filters: map[string]any{"record_id__in": []any{strings.TrimSpace(invocation.RecordID)}},
 					LockIntent: recordmodel.RecordQueryLockForUpdate,
 				}, invocation.Principal, operation)
 				page, err := records.recordRepo.ListRecords(ctx, invocation.Principal.TenantID, object, query)

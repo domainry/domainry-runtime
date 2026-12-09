@@ -2,12 +2,14 @@ package integrationtest
 
 import (
 	"fmt"
-	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	"path/filepath"
 	"testing"
 	"time"
 
+	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
+
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
 	"github.com/shopspring/decimal"
@@ -56,7 +58,7 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 		}
 		previousHash = fmt.Sprint(record.Data["entry_hash"])
 	}
-	page, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 20, Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	page, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20), Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,10 +68,10 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 	}
 	gymLedgerP6AssertBalances(t, full, map[string]string{"bonus": "20.00", "cashflow": "90.00", "principal": "70.00", "refund": "10.00"})
 	role := accessfixture.Bundle{Key: "finance", Permissions: []string{"report.summary.get", "gym_financial_ledger.read"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: object.Key, Scope: "all", Read: true}}}
-	report := reportmodel.ReportSchema{Key: "gym_ledger_reconciliation", RequiredPermissions: []string{"gym_financial_ledger.read"}, ObjectSQLV1: &reportmodel.ReportObjectSQLSchema{
+	report := reportmodel.ReportSchema{Key: "gym_ledger_reconciliation", RequiredPermissions: []string{"gym_financial_ledger.read"}, ObjectSQLV1: &querymodel.Schema{
 		SQL:           "SELECT ledger.balance_bucket AS bucket, ledger.direction AS direction, COUNT(ledger.id) AS entries, SUM(ledger.amount) AS amount FROM gym_financial_ledger ledger GROUP BY ledger.balance_bucket, ledger.direction ORDER BY ledger.balance_bucket, ledger.direction LIMIT 100",
 		SourceObjects: []string{object.Key},
-		ResultSchema:  []reportmodel.ReportResultColumnSchema{{Key: "bucket", Type: "text", Kind: "dimension"}, {Key: "direction", Type: "text", Kind: "dimension"}, {Key: "entries", Type: "integer", Kind: "measure"}, {Key: "amount", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
+		ResultSchema:  []querymodel.ResultColumn{{Key: "bucket", Type: "text", Kind: "dimension"}, {Key: "direction", Type: "text", Kind: "dimension"}, {Key: "entries", Type: "integer", Kind: "measure"}, {Key: "amount", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
 	}}
 	services := runtimetestkit.NewRuntimeServices(t.Context(), runtimetestkit.RuntimeServicesConfig{ProjectKey: "gym-ledger-report-p7", SchemaVersion: "1", Name: "Gym Ledger Report P7", Objects: []definitionmodel.ObjectSchema{object}, Reports: []reportmodel.ReportSchema{report}, Integrations: connectormodel.IntegrationSchema{}, Store: store})
 	summary, err := integrationReportSummary(t.Context(), services, report.Key, "realtime", accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "finance", TenantID: "tenant-primary"}}, role))
@@ -103,7 +105,7 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE gym_financial_ledger SET source_reference = ? WHERE tenant_id = ? AND gym_financial_ledger_id = ?`, "tampered-source", "tenant-primary", "ledger-4"); err != nil {
 		t.Fatal(err)
 	}
-	tampered, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Page: 1, PageSize: 20, Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
+	tampered, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20), Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil {
 		t.Fatal(err)
 	}

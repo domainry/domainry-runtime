@@ -1,4 +1,4 @@
-package report
+package objectquery
 
 import (
 	"fmt"
@@ -9,26 +9,28 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	reportmodel "github.com/domainry/domainry-report-sdk/model"
+	querymodel "github.com/domainry/domainry-query-sdk/model"
 	persistencedriver "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/driver"
 )
 
-type reportObjectSQLDialect interface {
+type objectQueryDialect interface {
 	Identifier(string) string
 	Placeholder(int) string
 }
 
-type reportObjectSQLEmitter struct {
-	dialect    reportObjectSQLDialect
+type objectQueryEmitter struct {
+	dialect    objectQueryDialect
 	profile    persistencedriver.EngineProfile
 	parameters map[string]any
 	args       *[]any
+	sourceCTEs map[string]string
 }
 
-func (e *reportObjectSQLEmitter) statement(plan reportmodel.ReportObjectSQLPlan, ctes []string) (string, error) {
+func (e *objectQueryEmitter) statement(plan querymodel.Plan, ctes []string) (string, error) {
 	if len(plan.Sources) == 0 || len(ctes) != len(plan.Sources) {
-		return "", fmt.Errorf("invalid report object SQL sources")
+		return "", fmt.Errorf("invalid object query sources")
 	}
+	e.bindSources(plan)
 	selectParts := make([]string, 0, len(plan.Projections))
 	for _, projection := range plan.Projections {
 		expression, err := e.expression(projection.Expression)
@@ -37,10 +39,13 @@ func (e *reportObjectSQLEmitter) statement(plan reportmodel.ReportObjectSQLPlan,
 		}
 		selectParts = append(selectParts, expression+" AS "+e.dialect.Identifier(projection.Alias))
 	}
-	from := e.dialect.Identifier(reportObjectSQLCTE(0)) + " " + e.dialect.Identifier(plan.Sources[0].Alias)
+	from := e.cteIdentifier(objectQueryCTE(0)) + " " + e.dialect.Identifier(plan.Sources[0].Alias)
 	for index, source := range plan.Sources[1:] {
+		if source.JoinType == "exists" {
+			continue
+		}
 		if source.On == nil {
-			return "", fmt.Errorf("missing report object SQL join condition")
+			return "", fmt.Errorf("missing object query join condition")
 		}
 		on, err := e.expression(*source.On)
 		if err != nil {
@@ -50,7 +55,7 @@ func (e *reportObjectSQLEmitter) statement(plan reportmodel.ReportObjectSQLPlan,
 		if source.JoinType == "left" {
 			keyword = " LEFT JOIN "
 		}
-		from += keyword + e.dialect.Identifier(reportObjectSQLCTE(index+1)) + " " + e.dialect.Identifier(source.Alias) + " ON " + on
+		from += keyword + e.cteIdentifier(objectQueryCTE(index+1)) + " " + e.dialect.Identifier(source.Alias) + " ON " + on
 	}
 	statement := "WITH " + strings.Join(ctes, ", ") + " SELECT " + strings.Join(selectParts, ", ") + " FROM " + from
 	if plan.Where != nil {
@@ -93,7 +98,7 @@ func (e *reportObjectSQLEmitter) statement(plan reportmodel.ReportObjectSQLPlan,
 	return statement, nil
 }
 
-func (e *reportObjectSQLEmitter) expression(expression reportmodel.ReportObjectSQLExpression) (string, error) {
+func (e *objectQueryEmitter) expression(expression querymodel.Expression) (string, error) {
 	switch expression.Kind {
 	case "field":
 		reference := e.dialect.Identifier(expression.Alias) + "." + e.dialect.Identifier(expression.FieldKey)
@@ -106,30 +111,35 @@ func (e *reportObjectSQLEmitter) expression(expression reportmodel.ReportObjectS
 	case "parameter":
 		value, exists := e.parameters[expression.Name]
 		if !exists {
-			return "", fmt.Errorf("missing bound report parameter %s", expression.Name)
+			return "", fmt.Errorf("missing bound object query parameter %s", expression.Name)
 		}
-		if expression.Type == "datetime" && value != nil {
-			instant, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(fmt.Sprint(value)))
-			if err != nil {
-				return "", fmt.Errorf("invalid datetime report parameter %s: %w", expression.Name, err)
+		return e.bindParameter(expression, value)
+	case "in":
+		if len(expression.Arguments) != 2 || !expression.Arguments[1].List {
+			return "", fmt.Errorf("invalid object query IN expression")
+		}
+		left, err := e.expression(expression.Arguments[0])
+		if err != nil {
+			return "", err
+		}
+		values, err := objectQueryListParameter(e.parameters[expression.Arguments[1].Name])
+		if err != nil {
+			return "", err
+		}
+		if len(values) == 0 {
+			if expression.Operator == "not in" {
+				return "(1 = 1)", nil
 			}
-			// Runtime persists both record metadata and datetime fields as Unix
-			// milliseconds. Comparing them with RFC3339 text excludes valid rows.
-			value = instant.UTC().UnixMilli()
+			return "(1 = 0)", nil
 		}
-		if e.profile.OrderedDecimalTextStorage() && expression.Type == "currency" && value != nil {
-			parsed, err := decimal.NewFromString(strings.TrimSpace(fmt.Sprint(value)))
+		placeholders := make([]string, len(values))
+		for index, value := range values {
+			placeholders[index], err = e.bindParameter(expression.Arguments[1], value)
 			if err != nil {
 				return "", err
 			}
-			minor := parsed.Shift(int32(expression.Scale)).BigInt()
-			if !minor.IsInt64() {
-				return "", fmt.Errorf("currency parameter exceeds SQLite exact range")
-			}
-			value = minor.Int64()
 		}
-		*e.args = append(*e.args, value)
-		return e.dialect.Placeholder(len(*e.args)), nil
+		return "(" + left + " " + strings.ToUpper(expression.Operator) + " (" + strings.Join(placeholders, ", ") + "))", nil
 	case "literal":
 		if expression.Type == "currency" && e.profile.OrderedDecimalTextStorage() {
 			parsed, err := decimal.NewFromString(expression.Value)
@@ -194,6 +204,19 @@ func (e *reportObjectSQLEmitter) expression(expression reportmodel.ReportObjectS
 			return "", err
 		}
 		return "(NOT " + value + ")", nil
+	case "exists":
+		if len(expression.Arguments) != 1 || strings.TrimSpace(expression.Alias) == "" {
+			return "", fmt.Errorf("invalid object query EXISTS expression")
+		}
+		cte := e.sourceCTEs[expression.Alias]
+		if cte == "" {
+			return "", fmt.Errorf("object query EXISTS source %q is unavailable", expression.Alias)
+		}
+		predicate, err := e.expression(expression.Arguments[0])
+		if err != nil {
+			return "", err
+		}
+		return "EXISTS (SELECT 1 FROM " + e.cteIdentifier(cte) + " " + e.dialect.Identifier(expression.Alias) + " WHERE " + predicate + ")", nil
 	case "case":
 		return e.caseExpression(expression)
 	case "function":
@@ -201,11 +224,59 @@ func (e *reportObjectSQLEmitter) expression(expression reportmodel.ReportObjectS
 	case "aggregate":
 		return e.aggregateExpression(expression)
 	default:
-		return "", fmt.Errorf("unsupported bound report expression %q", expression.Kind)
+		return "", fmt.Errorf("unsupported bound object query expression %q", expression.Kind)
 	}
 }
 
-func (e *reportObjectSQLEmitter) binaryArguments(expression reportmodel.ReportObjectSQLExpression) (string, string, error) {
+// cteIdentifier marks a generated, statement-local relation name. Physical
+// object tables are resolved by the source builder and must use TableIdentifier.
+func (e objectQueryEmitter) cteIdentifier(value string) string {
+	return e.dialect.Identifier(value)
+}
+
+func (e *objectQueryEmitter) bindSources(plan querymodel.Plan) {
+	e.sourceCTEs = make(map[string]string, len(plan.Sources))
+	for index, source := range plan.Sources {
+		e.sourceCTEs[source.Alias] = objectQueryCTE(index)
+	}
+}
+
+func (e *objectQueryEmitter) bindParameter(expression querymodel.Expression, value any) (string, error) {
+	if expression.Type == "datetime" && value != nil {
+		instant, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(fmt.Sprint(value)))
+		if err != nil {
+			return "", fmt.Errorf("invalid datetime object query parameter %s: %w", expression.Name, err)
+		}
+		// Runtime persists both record metadata and datetime fields as Unix
+		// milliseconds. Comparing them with RFC3339 text excludes valid rows.
+		value = instant.UTC().UnixMilli()
+	}
+	if e.profile.OrderedDecimalTextStorage() && expression.Type == "currency" && value != nil {
+		parsed, err := decimal.NewFromString(strings.TrimSpace(fmt.Sprint(value)))
+		if err != nil {
+			return "", err
+		}
+		minor := parsed.Shift(int32(expression.Scale)).BigInt()
+		if !minor.IsInt64() {
+			return "", fmt.Errorf("currency parameter exceeds SQLite exact range")
+		}
+		value = minor.Int64()
+	}
+	*e.args = append(*e.args, value)
+	return e.dialect.Placeholder(len(*e.args)), nil
+}
+
+func objectQueryListParameter(value any) ([]any, error) {
+	if value == nil {
+		return nil, nil
+	}
+	if values, ok := value.([]any); ok {
+		return values, nil
+	}
+	return nil, fmt.Errorf("object query list parameter is not normalized")
+}
+
+func (e *objectQueryEmitter) binaryArguments(expression querymodel.Expression) (string, string, error) {
 	if len(expression.Arguments) != 2 {
 		return "", "", fmt.Errorf("invalid binary expression")
 	}
@@ -220,7 +291,7 @@ func (e *reportObjectSQLEmitter) binaryArguments(expression reportmodel.ReportOb
 	return left, right, nil
 }
 
-func (e *reportObjectSQLEmitter) caseExpression(expression reportmodel.ReportObjectSQLExpression) (string, error) {
+func (e *objectQueryEmitter) caseExpression(expression querymodel.Expression) (string, error) {
 	var result strings.Builder
 	result.WriteString("CASE")
 	for _, when := range expression.Whens {
@@ -249,7 +320,7 @@ func (e *reportObjectSQLEmitter) caseExpression(expression reportmodel.ReportObj
 	return result.String(), nil
 }
 
-func (e *reportObjectSQLEmitter) functionExpression(expression reportmodel.ReportObjectSQLExpression) (string, error) {
+func (e *objectQueryEmitter) functionExpression(expression querymodel.Expression) (string, error) {
 	if expression.Name == "date_bucket" {
 		return e.dateBucket(expression)
 	}
@@ -278,7 +349,7 @@ func (e *reportObjectSQLEmitter) functionExpression(expression reportmodel.Repor
 			}
 			scale, err := strconv.Atoi(expression.Arguments[1].Value)
 			if err != nil || scale != expression.Scale {
-				return "", fmt.Errorf("backend.report.object_sql_sqlite_currency_round_unsupported")
+				return "", fmt.Errorf("backend.object_query.sqlite_currency_round_unsupported")
 			}
 			return arguments[0], nil
 		case "floor":
@@ -290,7 +361,7 @@ func (e *reportObjectSQLEmitter) functionExpression(expression reportmodel.Repor
 	return strings.ToUpper(expression.Name) + "(" + strings.Join(arguments, ", ") + ")", nil
 }
 
-func (e *reportObjectSQLEmitter) aggregateExpression(expression reportmodel.ReportObjectSQLExpression) (string, error) {
+func (e *objectQueryEmitter) aggregateExpression(expression querymodel.Expression) (string, error) {
 	arguments := make([]string, len(expression.Arguments))
 	for index, argument := range expression.Arguments {
 		value, err := e.expression(argument)
@@ -321,7 +392,7 @@ func (e *reportObjectSQLEmitter) aggregateExpression(expression reportmodel.Repo
 	return strings.ToUpper(expression.Name) + "(" + prefix + strings.Join(arguments, ", ") + ")", nil
 }
 
-func (e *reportObjectSQLEmitter) dateBucket(expression reportmodel.ReportObjectSQLExpression) (string, error) {
+func (e *objectQueryEmitter) dateBucket(expression querymodel.Expression) (string, error) {
 	value, err := e.expression(expression.Arguments[0])
 	if err != nil {
 		return "", err

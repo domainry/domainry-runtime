@@ -3,6 +3,7 @@ package composition
 import (
 	"context"
 	"fmt"
+
 	publicationrepository "github.com/domainry/domainry-runtime/runtime/domain/publication/repository"
 
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
@@ -32,6 +33,7 @@ import (
 	automationrepository "github.com/domainry/domainry-runtime/runtime/domain/automation/repository"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	deploymentrepository "github.com/domainry/domainry-runtime/runtime/domain/deployment/repository"
+	objectquerycontract "github.com/domainry/domainry-runtime/runtime/domain/objectquery/contract"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
 	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
@@ -100,7 +102,7 @@ type RuntimeServicesDependencies struct {
 	ActionProjectRevision               string
 	ActionMetadataRevision              string
 	Records                             recordrepository.RecordRepository
-	ReportObjectSQL                     reportcontract.ReportObjectSQLExecutor
+	ObjectQueries                       objectquerycontract.Executor
 	ReportSnapshotSources               reportcontract.ReportSnapshotSourceVersionReader
 	ReportAnalysisTables                reportmodulehost.AnalysisTableSource
 	ReportExportPrepareReceipts         reportcontract.ReportExportPrepareReceiptStore
@@ -251,6 +253,7 @@ func newRuntimeServicesAssembly(ctx context.Context, config RuntimeServicesConfi
 		services.dataExchangeProviders.Freeze()
 	}
 	services.applyProjectMetadata(model, config.Actions, definitions, config.Integrations)
+	initializeReadQueries(services, definitions.ReadQueries)
 	services.targetExecutionService.UseAgentTargetRuntime(scheduledAgentTargetRuntimeAdapter{runtime: services, principals: services.identityPrincipals, tasks: services.agentScheduledTasks})
 	services.targetExecutionService.UseNotificationTargetRuntime(scheduledNotificationTargetRuntimeAdapter{runtime: services, principals: services.identityPrincipals, publish: services.notificationEventPublisher})
 	initializeActionsAndPublication(ctx, services, deps, queryPolicy)

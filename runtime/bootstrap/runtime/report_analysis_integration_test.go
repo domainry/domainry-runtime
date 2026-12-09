@@ -21,6 +21,7 @@ import (
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
+	objectquerystore "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/objectquery"
 	recordstore "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
 	reportstore "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/report"
 	reportadapter "github.com/domainry/domainry-runtime/runtime/modulehost/report"
@@ -77,7 +78,7 @@ func TestReportAnalysisRealOwnerFullSQLiteAggregationAndCurrentPermissions(t *te
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}}, bundle)
 	sqlStore := reportstore.NewReportSQLStore(store)
 	host := reportadapter.NewReportModuleQueryHost(reportadapter.ReportModuleQueryHostDependencies{
-		Access: access, ObjectSQL: sqlStore, SnapshotSources: sqlStore, AnalysisObjectKeys: func() []string { return []string{object.Key} },
+		Access: access, ObjectSQL: objectquerystore.NewSQLStore(store), SnapshotSources: sqlStore, AnalysisObjectKeys: func() []string { return []string{object.Key} },
 		ResolveSubject: func(context.Context, model.ReportAuthority) (principalmodel.Principal, error) { return principal, nil },
 	})
 	open := func() reportsdk.Analyses {

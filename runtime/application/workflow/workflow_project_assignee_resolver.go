@@ -143,7 +143,7 @@ func (c *projectAssigneeResolverCapabilities) ListRecords(ctx context.Context, r
 	if !exists {
 		return nil, runtimeext.ErrAssigneeResolverGrantDenied
 	}
-	page, err := c.dependencies.RecordReader.ListWorkflowRecords(ctx, c.tenantID, object, recordmodel.RecordListQuery{Page: 1, PageSize: request.Limit, SkipTotal: true, Filters: filters, SelectFields: append([]string(nil), capability.Fields...)}, c.principal)
+	page, err := c.dependencies.RecordReader.ListWorkflowRecords(ctx, c.tenantID, object, recordmodel.RecordListQuery{Pagination: recordmodel.CursorPage("", request.Limit, false), Filters: filters, SelectFields: append([]string(nil), capability.Fields...)}, c.principal)
 	if err != nil {
 		return nil, err
 	}

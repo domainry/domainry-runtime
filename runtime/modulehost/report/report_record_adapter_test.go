@@ -3,8 +3,9 @@ package reportmodulehost
 import (
 	"context"
 	"errors"
-	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 	"testing"
+
+	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 
@@ -70,7 +71,7 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 		t.Fatalf("object=%#v err=%v", resolved, err)
 	}
 	query := adapter.NormalizeReportListQuery(t.Context(), object, recordmodel.RecordListQuery{}, principal)
-	if query.Page <= 0 || query.PageSize <= 0 {
+	if query.Pagination.Number() <= 0 || query.Pagination.PageSize() <= 0 {
 		t.Fatalf("query=%#v", query)
 	}
 	if !adapter.CanAccessReportRecord(t.Context(), principal, object, repository.page.Items[0]) {
