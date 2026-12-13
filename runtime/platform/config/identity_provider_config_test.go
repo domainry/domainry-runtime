@@ -7,6 +7,7 @@ import (
 
 func TestRuntimeValidatesOnlyIdentityApplicationScope(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
+	t.Setenv("EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID", "tenant-a")
 	t.Setenv("IDENTITY_TENANT_ID", "tenant-a")
 	t.Setenv("IDENTITY_AUDIENCE", "runtime-app")
 	cfg := FromEnv()
@@ -28,6 +29,11 @@ func TestRuntimeValidatesOnlyIdentityApplicationScope(t *testing.T) {
 	reserved.IdentityTenantID = "default"
 	if err := reserved.Validate(); err == nil || !strings.Contains(err.Error(), "IDENTITY_TENANT_ID") {
 		t.Fatalf("reserved tenant error=%v", err)
+	}
+	reserved = cfg
+	reserved.ExternalIdentityInstallationTenantID = "default"
+	if err := reserved.Validate(); err == nil || !strings.Contains(err.Error(), "EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID") {
+		t.Fatalf("reserved installation tenant error=%v", err)
 	}
 	withoutAudience := cfg
 	withoutAudience.IdentityAudience = ""

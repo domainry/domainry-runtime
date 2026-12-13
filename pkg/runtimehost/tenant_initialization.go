@@ -51,7 +51,14 @@ func newProjectTenantManager(ctx context.Context, cfg config.Config, factory ide
 		return nil, err
 	}
 	if _, external := factory.(identitysdk.ExternalDatabaseFactory); external && !found {
-		installation, err = tenantprovision.InitializeExternalInstallation(ctx, database, cfg.IdentityTenantID)
+		installationTenantID := strings.TrimSpace(cfg.ExternalIdentityInstallationTenantID)
+		if installationTenantID == "" {
+			installationTenantID = strings.TrimSpace(cfg.IdentityTenantID)
+		}
+		if installationTenantID == "" {
+			return nil, fmt.Errorf("EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID is required when external Identity is installation-global")
+		}
+		installation, err = tenantprovision.InitializeExternalInstallation(ctx, database, installationTenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -464,12 +471,14 @@ func (manager *projectTenantManager) installationTenantCanonicalCode(ctx context
 
 func resolveInstallationConfig(cfg config.Config, installation tenantprovision.Installation) (config.Config, error) {
 	expected := map[string]string{
-		"IDENTITY_TENANT_ID":     installation.TenantID,
-		"NOTIFICATION_TENANT_ID": installation.TenantID,
+		"EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID": installation.TenantID,
+		"IDENTITY_TENANT_ID":                       installation.TenantID,
+		"NOTIFICATION_TENANT_ID":                   installation.TenantID,
 	}
 	configured := map[string]string{
-		"IDENTITY_TENANT_ID":     cfg.IdentityTenantID,
-		"NOTIFICATION_TENANT_ID": cfg.NotificationTenantID,
+		"EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID": cfg.ExternalIdentityInstallationTenantID,
+		"IDENTITY_TENANT_ID":                       cfg.IdentityTenantID,
+		"NOTIFICATION_TENANT_ID":                   cfg.NotificationTenantID,
 	}
 	for name, actual := range configured {
 		if actual = strings.TrimSpace(actual); actual != "" && actual != expected[name] {

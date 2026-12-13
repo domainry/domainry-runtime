@@ -171,6 +171,7 @@ type Config struct {
 	RuntimeAllowDevIdentityHeaders                  bool
 	AuditExportTokenKey                             string
 	IdentityRedirectURLs                            []string
+	ExternalIdentityInstallationTenantID            string
 	IdentityTenantID                                string
 	IdentityAudience                                string
 	NotificationTenantID                            string
@@ -365,6 +366,7 @@ func FromEnv() Config {
 		RuntimeAllowDevIdentityHeaders:                  boolEnv("RUNTIME_ALLOW_DEV_IDENTITY_HEADERS", false),
 		AuditExportTokenKey:                             env("AUDIT_EXPORT_TOKEN_KEY", DevAuditExportTokenKey),
 		IdentityRedirectURLs:                            csvEnv("IDENTITY_REDIRECT_URLS", []string{"http://localhost:3100/auth/callback"}),
+		ExternalIdentityInstallationTenantID:            strings.TrimSpace(os.Getenv("EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID")),
 		IdentityTenantID:                                strings.TrimSpace(os.Getenv("IDENTITY_TENANT_ID")),
 		IdentityAudience:                                env("IDENTITY_AUDIENCE", "domainry-runtime"),
 		NotificationTenantID:                            strings.TrimSpace(os.Getenv("NOTIFICATION_TENANT_ID")),

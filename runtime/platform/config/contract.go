@@ -334,8 +334,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("NOTIFICATION_APPLICATION_KEY is required")
 	}
 	for name, value := range map[string]string{
-		"IDENTITY_TENANT_ID":     c.IdentityTenantID,
-		"NOTIFICATION_TENANT_ID": c.NotificationTenantID,
+		"EXTERNAL_IDENTITY_INSTALLATION_TENANT_ID": c.ExternalIdentityInstallationTenantID,
+		"IDENTITY_TENANT_ID":                       c.IdentityTenantID,
+		"NOTIFICATION_TENANT_ID":                   c.NotificationTenantID,
 	} {
 		if strings.EqualFold(strings.TrimSpace(value), "default") {
 			return fmt.Errorf("%s cannot use the reserved default tenant", name)
