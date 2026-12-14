@@ -140,8 +140,10 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit workflow decision: %w", err)
 	}
-	recordpersistence.NewRecordStore(r.store).PublishCommittedOutboxWakeups(ctx, tenantID, commit.RecordMutations)
-	recordpersistence.NewRecordStore(r.store).PublishCommittedNotificationWakeups(ctx, tenantID, commit.RecordMutations)
+	records := recordpersistence.NewRecordStore(r.store)
+	records.PublishCommittedOutboxWakeups(ctx, tenantID, commit.RecordMutations)
+	records.PublishCommittedNotificationWakeups(ctx, tenantID, commit.RecordMutations)
+	records.PublishCommittedRecordTimerWakeups(tenantID, commit.RecordMutations)
 	notifications := notificationpersistence.NewInboxEventWriter(r.store)
 	for _, event := range commit.NotificationEvents {
 		event.TenantID = tenantID

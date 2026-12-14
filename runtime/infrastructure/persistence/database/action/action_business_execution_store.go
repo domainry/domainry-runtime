@@ -305,6 +305,7 @@ func (t *actionExecutionTransaction) Commit(ctx context.Context, commits []trans
 	t.done = true
 	recordStore.PublishCommittedOutboxWakeups(ctx, completion.Execution.TenantID, commits)
 	recordStore.PublishCommittedNotificationWakeups(ctx, completion.Execution.TenantID, commits)
+	recordStore.PublishCommittedRecordTimerWakeups(completion.Execution.TenantID, commits)
 	return t.owner.findExecutionByID(ctx, completion.OperationID)
 }
 

@@ -239,6 +239,9 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 	} else {
 		invocation = assured
 	}
+	if source == actionmodel.ActionSourceRecordTimer && entry.Owner == ActionOwnerBusinessHandler && entry.HandlerBinding.Descriptor.RecordTimerReplaySafe {
+		invocation.PreventExecutionReclaim = false
+	}
 	invocationID := invocation.IdempotencyKey
 	result = actionmodel.ActionInvocationResult{
 		InvocationID: invocationID, Status: "running", Source: invocation.Source, AuditEvent: action.AuditEvent,

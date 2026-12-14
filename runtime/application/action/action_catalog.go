@@ -227,6 +227,10 @@ func validatePublishedActionContract(entry ActionCatalogEntry) error {
 	if entry.Owner != ActionOwnerBusinessHandler {
 		return nil
 	}
+	if entry.HandlerBinding.Descriptor.RecordTimerReplaySafe &&
+		(definition.Kind != runtimeext.HandlerKindRecordOperation || definition.PermissionGrantMode != runtimeext.PermissionGrantInternal) {
+		return fmt.Errorf("published action %s must be an internal record operation to allow timer retries", definition.Key)
+	}
 	for _, field := range fields {
 		if field.catalog == "" {
 			return fmt.Errorf("published action %s requires %s", definition.Key, field.name)

@@ -163,6 +163,10 @@ type HandlerDescriptor struct {
 	OrganizationUnitCatalog  *OrganizationUnitCatalogCapability
 	TenantIdentityUsage      *TenantIdentityUsageCapability
 	Workflows                []WorkflowGrant
+	// RecordTimerReplaySafe opts an internal record operation into reclaiming its
+	// Action receipt on a timer retry. All effects must tolerate repetition, even
+	// after a process stops partway through the Handler.
+	RecordTimerReplaySafe bool `json:"RecordTimerReplaySafe,omitempty"`
 }
 
 func (d HandlerDescriptor) Validate() error {
@@ -187,6 +191,9 @@ func (d HandlerDescriptor) Validate() error {
 	switch strings.TrimSpace(d.PermissionGrantMode) {
 	case "", PermissionGrantDirect, PermissionGrantBundled, PermissionGrantInternal:
 	default:
+		return ErrHandlerCapabilityInvalid
+	}
+	if d.RecordTimerReplaySafe && (strings.TrimSpace(d.Kind) != HandlerKindRecordOperation || strings.TrimSpace(d.PermissionGrantMode) != PermissionGrantInternal) {
 		return ErrHandlerCapabilityInvalid
 	}
 	objects := map[string]bool{}
@@ -216,6 +223,9 @@ func (d HandlerDescriptor) Validate() error {
 	connectors := map[string]bool{}
 	connections := map[string]string{}
 	for _, capability := range d.ConnectorCapabilities {
+		if d.RecordTimerReplaySafe && capability.Mode == ConnectorModeCall && capability.Effect != ConnectorEffectRead {
+			return ErrHandlerCapabilityInvalid
+		}
 		connectorKey := strings.TrimSpace(capability.ConnectorKey)
 		connectionKey := strings.TrimSpace(capability.ConnectionKey)
 		operationKey := strings.TrimSpace(capability.OperationKey)

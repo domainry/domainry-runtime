@@ -146,7 +146,7 @@ func (s *RecordTimerApplicationService) processDueRecordTimers(ctx context.Conte
 	if err != nil {
 		return 0, 0, err
 	}
-	processed, attempted := 0, len(leases)
+	processed, settled := 0, 0
 	var firstErr error
 	principal := recordTimerWorkerPrincipal()
 	principal.TenantID = tenantID
@@ -156,8 +156,9 @@ func (s *RecordTimerApplicationService) processDueRecordTimers(ctx context.Conte
 			if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 				executionErr := recordTimerError(apperror.KindBadRequest, "backend.record_timer.payload_invalid", err)
 				if failErr := s.FailRecordTimer(ctx, tenantID, lease, executionErr, now, scope); failErr != nil {
-					return processed, attempted, failErr
+					return processed, settled, failErr
 				}
+				settled++
 				if firstErr == nil {
 					firstErr = executionErr
 				}
@@ -173,8 +174,9 @@ func (s *RecordTimerApplicationService) processDueRecordTimers(ctx context.Conte
 		}
 		if err := s.runtime.ExecuteRecordTimer(ctx, execution, principal); err != nil {
 			if failErr := s.FailRecordTimer(ctx, tenantID, lease, err, now, scope); failErr != nil {
-				return processed, attempted, failErr
+				return processed, settled, failErr
 			}
+			settled++
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -187,39 +189,46 @@ func (s *RecordTimerApplicationService) processDueRecordTimers(ctx context.Conte
 			continue
 		}
 		processed++
+		settled++
 	}
-	return processed, attempted, firstErr
+	return processed, settled, firstErr
 }
 
-func (s *RecordTimerApplicationService) ProcessDueForAllTenants(ctx context.Context, now time.Time, limit int, scope principalmodel.SystemScope) (int, error) {
+type RecordTimerBatchResult struct {
+	Processed int
+	Settled   int // Successful execution, scheduled retry, or terminal failure committed to storage.
+}
+
+func (s *RecordTimerApplicationService) ProcessDueForAllTenants(ctx context.Context, now time.Time, limit int, scope principalmodel.SystemScope) (RecordTimerBatchResult, error) {
+	var result RecordTimerBatchResult
 	if _, err := principalmodel.NewSystemCommandScope(scope); err != nil {
-		return 0, recordTimerError(apperror.KindForbidden, "backend.system_scope_required", err)
+		return result, recordTimerError(apperror.KindForbidden, "backend.system_scope_required", err)
 	}
 	if now.IsZero() {
 		now = s.worker.Clock.Now()
 	}
 	repository, ok := s.repository.(recordtimercontract.RecordTimerTenantRepository)
 	if !ok {
-		return 0, recordTimerError(apperror.KindInternal, "backend.record_timer.tenant_repository_unavailable", nil)
+		return result, recordTimerError(apperror.KindInternal, "backend.record_timer.tenant_repository_unavailable", nil)
 	}
 	object, err := s.objectForPrincipal(ctx, recordTimerWorkerPrincipal(), "record_timer")
 	if err != nil {
-		return 0, err
+		return result, err
 	}
 	tenants, err := repository.ListDueRecordTimerTenants(ctx, object, now)
 	if err != nil {
-		return 0, recordTimerInternalError("list record timer tenants", err)
+		return result, recordTimerInternalError("list record timer tenants", err)
 	}
 	limit = recordTimerLimit(limit)
 	if len(tenants) == 0 {
-		return 0, nil
+		return result, nil
 	}
 	s.recordTimerCursorMu.Lock()
 	start := s.recordTimerCursor % len(tenants)
 	s.recordTimerCursor = (s.recordTimerCursor + 1) % len(tenants)
 	s.recordTimerCursorMu.Unlock()
 	ordered := append(append([]string(nil), tenants[start:]...), tenants[:start]...)
-	base, extra, processed := limit/len(ordered), limit%len(ordered), 0
+	base, extra := limit/len(ordered), limit%len(ordered)
 	var firstErr error
 	for index, tenantID := range ordered {
 		quota := base
@@ -229,11 +238,12 @@ func (s *RecordTimerApplicationService) ProcessDueForAllTenants(ctx context.Cont
 		if quota == 0 {
 			continue
 		}
-		count, _, processErr := s.processDueRecordTimers(ctx, tenantID, now, quota, scope)
+		processed, settled, processErr := s.processDueRecordTimers(ctx, tenantID, now, quota, scope)
 		if processErr != nil && firstErr == nil {
 			firstErr = processErr
 		}
-		processed += count
+		result.Processed += processed
+		result.Settled += settled
 	}
-	return processed, firstErr
+	return result, firstErr
 }

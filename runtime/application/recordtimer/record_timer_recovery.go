@@ -16,7 +16,29 @@ func (s *RecordTimerApplicationService) InspectFailure(ctx context.Context, id s
 	if err := recordTimerAuthorizeRecoveryRead(principal); err != nil {
 		return recordmodel.Record{}, err
 	}
-	return s.failedRecordTimer(ctx, strings.TrimSpace(id), principal)
+	record, err := s.recordTimerForRecovery(ctx, strings.TrimSpace(id), principal)
+	if err != nil || recordTimerString(record, "status") == "failed" {
+		return record, err
+	}
+
+	// A retry changes the timer's state. Its persisted failure event keeps
+	// the dead-letter item inspectable while recovery runs and after it finishes.
+	eventObject, err := s.recordTimerEventObject(ctx)
+	if err != nil {
+		return recordmodel.Record{}, err
+	}
+	events, err := s.repository.ListRecords(ctx, principal.TenantID, eventObject, recordmodel.RecordListQuery{
+		Pagination:        recordmodel.OffsetPage(1, 1),
+		AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted,
+		Filters:           map[string]any{"record_timer_id": record.RecordID, "event_type": "failed"},
+	})
+	if err != nil {
+		return recordmodel.Record{}, recordTimerInternalError("get record timer failure evidence", err)
+	}
+	if len(events.Items) == 0 {
+		return recordmodel.Record{}, recordTimerError(apperror.KindConflict, "backend.record_timer.not_failed", nil)
+	}
+	return record, nil
 }
 
 func (s *RecordTimerApplicationService) RetryFailure(ctx context.Context, id, reason string, principal principalmodel.Principal) (recordmodel.Record, error) {
@@ -27,7 +49,7 @@ func (s *RecordTimerApplicationService) ResolveFailure(ctx context.Context, id, 
 	return s.transitionRecordTimerFailure(ctx, id, reason, "resolved", "cancelled", principal)
 }
 
-func (s *RecordTimerApplicationService) failedRecordTimer(ctx context.Context, id string, principal principalmodel.Principal) (recordmodel.Record, error) {
+func (s *RecordTimerApplicationService) recordTimerForRecovery(ctx context.Context, id string, principal principalmodel.Principal) (recordmodel.Record, error) {
 	if s == nil || s.repository == nil {
 		return recordmodel.Record{}, recordTimerError(apperror.KindUnavailable, "backend.record_timer.repository_unavailable", nil)
 	}
@@ -42,9 +64,6 @@ func (s *RecordTimerApplicationService) failedRecordTimer(ctx context.Context, i
 	if !found {
 		return recordmodel.Record{}, recordTimerError(apperror.KindNotFound, "backend.record_timer.not_found", nil, "record_timer_id", id)
 	}
-	if strings.TrimSpace(recordTimerString(record, "status")) != "failed" {
-		return recordmodel.Record{}, recordTimerError(apperror.KindConflict, "backend.record_timer.not_failed", nil)
-	}
 	return record, nil
 }
 
@@ -55,9 +74,12 @@ func (s *RecordTimerApplicationService) transitionRecordTimerFailure(ctx context
 	if err := recordTimerAuthorizeRecoveryWrite(principal); err != nil {
 		return recordmodel.Record{}, err
 	}
-	record, err := s.failedRecordTimer(ctx, strings.TrimSpace(id), principal)
+	record, err := s.recordTimerForRecovery(ctx, strings.TrimSpace(id), principal)
 	if err != nil {
 		return recordmodel.Record{}, err
+	}
+	if recordTimerString(record, "status") != "failed" {
+		return recordmodel.Record{}, recordTimerError(apperror.KindConflict, "backend.record_timer.not_failed", nil)
 	}
 	object, err := s.objectForPrincipal(ctx, recordTimerWorkerPrincipal(), "record_timer")
 	if err != nil {

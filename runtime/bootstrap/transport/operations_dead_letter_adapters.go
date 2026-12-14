@@ -59,10 +59,15 @@ func (o recordTimerDeadLetterOwner) Act(ctx context.Context, id, action, reason,
 
 func recordTimerDeadLetterItem(record recordmodel.Record) operationsapplication.OperationsDeadLetterItem {
 	data := record.Data
+	status := valueString(data, "status")
+	actions := []string{}
+	if status == "failed" {
+		actions = []string{"resolve", "retry", "ack"}
+	}
 	return operationsapplication.OperationsDeadLetterItem{
-		Owner: "record_timer", ID: record.RecordID, ResourceType: "record_timer", Status: strings.TrimSpace(valueString(data, "status")),
+		Owner: "record_timer", ID: record.RecordID, ResourceType: "record_timer", Status: status,
 		FailureCode: valueString(data, "last_error"), BusinessKey: strings.Trim(strings.Join([]string{valueString(data, "object_key"), valueString(data, "record_id"), valueString(data, "purpose")}, ":"), ":"),
-		EvidenceRef: "record_timer_event:" + record.RecordID, AllowedActions: []string{"resolve", "retry", "ack"},
+		EvidenceRef: "record_timer_event:" + record.RecordID, AllowedActions: actions,
 		Details: map[string]any{"operation_id": valueString(data, "operation_id"), "target_type": valueString(data, "target_type"), "target_key": valueString(data, "target_key"), "attempt": data["attempt"], "max_attempts": data["max_attempts"], "fencing_token": data["fencing_token"]}, UpdatedAt: record.UpdatedAt,
 	}
 }

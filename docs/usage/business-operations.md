@@ -69,6 +69,12 @@ The Handler reads the routed record under lock, compares `expected_version`, ver
 
 Grant the exact `account.activate` permission to allowed Roles. The Operation’s data scope controls its generated Object access; Object CRUD permissions do not imply the named command.
 
+An internal `record_operation` queued by `RunBusinessJob` can set `HandlerDescriptor.RecordTimerReplaySafe` when every effect can run again after a partial attempt. A retry uses the same target and idempotency key. The Action lease and fencing token govern who may complete the receipt. A completed receipt replays its result. Use a durable intent for external writes. Replay-safe timers reject synchronous Connector write and reserve calls.
+
+An operator can inspect a timer with a durable failure event after retrying or resolving it. Repeating a successful dead-letter command with the same idempotency key returns the original receipt and the timer's current state. Recovery actions are available while the timer is failed.
+
+When a transaction commits a timer that is already due, Runtime signals its local record timer worker. The worker claims the timer from storage. Periodic scans recover future timers, work committed by other processes and missed signals. A persisted failure or scheduled retry counts as worker progress, so the worker checks other due timers at its active interval. Each timer retains its own retry schedule.
+
 ## Boundaries
 
 Waiting, approval tasks, recurrence, analytical reports, notification policy, and provider protocol belong to their own owners. If the required typed capability is absent, implement the smallest source-owned contract extension and its Deck schema, semantic validation, lowering/codegen, generated authority, and acceptance tests; do not weaken or abandon the business command.

@@ -112,8 +112,30 @@ func TestHandlerDescriptorRequiresStableIdentityAndContracts(t *testing.T) {
 	}
 }
 
+func TestRecordTimerReplaySafetyRequiresAnInternalRecordOperation(t *testing.T) {
+	descriptor := validTestBusinessHandler("job.cleanup").Descriptor()
+	descriptor.RecordTimerReplaySafe = true
+	descriptor.Kind = HandlerKindRecordOperation
+	descriptor.PermissionGrantMode = PermissionGrantInternal
+	if err := descriptor.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	public := descriptor
+	public.PermissionGrantMode = PermissionGrantDirect
+	object := descriptor
+	object.Kind = HandlerKindObjectOperation
+	connector := descriptor
+	connector.ConnectorCapabilities = append([]ActionConnectorCapability(nil), descriptor.ConnectorCapabilities...)
+	connector.ConnectorCapabilities[0].Mode = ConnectorModeCall
+	for _, invalid := range []HandlerDescriptor{public, object, connector} {
+		if err := invalid.Validate(); !errors.Is(err, ErrHandlerCapabilityInvalid) {
+			t.Fatalf("invalid timer replay declaration: %v", err)
+		}
+	}
+}
+
 func TestRuntimeextContractIdentityIsCurrent(t *testing.T) {
-	if ContractVersion != "runtimeext-v68" {
+	if ContractVersion != "runtimeext-v69" {
 		t.Fatalf("contract version = %q", ContractVersion)
 	}
 	if got := ComputedContractSHA256(); got != ContractSHA256 {

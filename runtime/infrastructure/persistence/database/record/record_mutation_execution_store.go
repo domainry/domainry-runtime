@@ -157,6 +157,7 @@ func (r RecordStore) CommitRecordMutationExecution(ctx context.Context, commit t
 	if err := tx.Commit(); err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
+	r.PublishCommittedRecordTimerWakeups(tenantID, []transactionmodel.RecordMutationCommit{commit})
 	return r.findRecordMutationExecutionByID(ctx, tenantID, completion.OperationID)
 }
 
@@ -198,6 +199,7 @@ func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, com
 	if err := tx.Commit(); err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
+	r.PublishCommittedRecordTimerWakeups(tenantID, commits)
 	return r.findRecordMutationExecutionByID(ctx, tenantID, completion.OperationID)
 }
 

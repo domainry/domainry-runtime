@@ -54,6 +54,7 @@ func (r RecordStore) CommitRecordMutationBatch(ctx context.Context, tenantID str
 	if !transactioncontract.ActiveTransaction(ctx) {
 		r.PublishCommittedOutboxWakeups(ctx, tenantID, commits)
 		r.PublishCommittedNotificationWakeups(ctx, tenantID, commits)
+		r.PublishCommittedRecordTimerWakeups(tenantID, commits)
 	}
 	return nil
 }
@@ -292,7 +293,7 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 			return err
 		}
 	}
-	return nil
+	return r.registerRecordTimerWakeup(ctx, tenantID, commit)
 }
 
 func (r RecordStore) applyConditionalUpdateManyTx(ctx context.Context, tx TransactionExecutor, tenantID string, commit transactionmodel.RecordMutationCommit) error {

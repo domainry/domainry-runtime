@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	ContractVersion = "runtimeext-v68"
-	ContractSHA256  = "4b49fe4fac3fa694ab12d6ac5c7a1b08e9a935bd49959246961c12b3aff68137"
+	ContractVersion = "runtimeext-v69"
+	ContractSHA256  = "36f6b5c7c6cc45e9d695d262d07b21f9857bbda8bb2ee6a78b720ddf7fd2a47f"
 )
 
 const contractDefinitionV67 = `runtimeext-v67
@@ -19,6 +19,7 @@ CapabilityFactory[Capabilities](ActionExecution)(Capabilities,error)
 NewTypedBusinessHandler(HandlerDescriptor,CapabilityFactory,Handler)(BusinessHandler,error)
 HandlerDescriptor.PermissionGrantMode=direct|bundled|internal
 HandlerDescriptor.AuditPolicy=always|mutations_only
+HandlerDescriptor.RecordTimerReplaySafe=internal_record_operation|source_record_timer_only|no_synchronous_connector_effects|same_fenced_action_receipt
 ActionAuditPolicy=always|mutations_only
 BusinessHandler.Descriptor()HandlerDescriptor
 BusinessHandler.Invoke(context.Context,ActionExecution,json.RawMessage)(json.RawMessage,error)

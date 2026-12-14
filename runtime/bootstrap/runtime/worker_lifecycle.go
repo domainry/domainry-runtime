@@ -9,6 +9,7 @@ import (
 	workflowapplication "github.com/domainry/domainry-runtime/runtime/application/workflow"
 	composition "github.com/domainry/domainry-runtime/runtime/bootstrap/composition"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordtimermodel "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 )
@@ -65,7 +66,8 @@ func (a *Runtime) startRecordTimerWorker(ctx context.Context) {
 	if !config.Enabled {
 		return
 	}
-	a.startControlledWorker(ctx, "record_timer", func(workerCtx context.Context) <-chan struct{} {
+	wakeups := a.store.WorkerWakeups().Subscribe(recordtimermodel.ObjectKey, 1)
+	a.startControlledWorker(ctx, recordtimermodel.ObjectKey, func(workerCtx context.Context) <-chan struct{} {
 		interval := config.PollInterval
 		if interval <= 0 {
 			interval = time.Second
@@ -78,15 +80,15 @@ func (a *Runtime) startRecordTimerWorker(ctx context.Context) {
 		if batch <= 0 {
 			batch = 25
 		}
-		return workerplatform.StartAdaptiveLoop(workerCtx, runtimeWorkerIdentity("record_timer"), interval, maxInterval, func(tickCtx context.Context) (workerplatform.TickResult, error) {
+		return workerplatform.StartWakeableAdaptiveLoop(workerCtx, runtimeWorkerIdentity(recordtimermodel.ObjectKey), interval, maxInterval, wakeups, func(tickCtx context.Context) (workerplatform.TickResult, error) {
 			return runControlledRuntimeWorkerTick(tickCtx, a.worker.Control, func(operationCtx context.Context) (workerplatform.TickResult, error) {
-				processed, err := service.ProcessDueForAllTenants(
+				result, err := service.ProcessDueForAllTenants(
 					operationCtx,
 					time.Time{},
 					batch,
 					principalmodel.NewSystemScope(principalmodel.SystemScopeRuntimeGlobal, "process due record timers"),
 				)
-				return workerplatform.TickResult{Worked: processed > 0, ProcessedCount: processed}, err
+				return workerplatform.TickResult{Worked: result.Settled > 0, ProcessedCount: result.Processed}, err
 			})
 		})
 	})

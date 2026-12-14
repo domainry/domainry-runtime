@@ -7,6 +7,8 @@ import (
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
+const ObjectKey = "record_timer"
+
 // Schedule is the canonical request for one record-scoped delayed execution.
 type Schedule struct {
 	TimerKey                    string
