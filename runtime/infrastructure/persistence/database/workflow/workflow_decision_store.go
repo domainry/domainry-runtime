@@ -142,7 +142,10 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 	}
 	records := recordpersistence.NewRecordStore(r.store)
 	records.PublishCommittedOutboxWakeups(ctx, tenantID, commit.RecordMutations)
-	records.PublishCommittedWorkflowWakeups(tenantID, commit.RecordMutations)
+	// Workflow decisions already wake the in-process continuation service from
+	// the workflow application dependency. Publishing the same locators through
+	// the record worker broker here races that wake and can run one continuation
+	// twice while its action idempotency lease is still active.
 	records.PublishCommittedNotificationWakeups(ctx, tenantID, commit.RecordMutations)
 	records.PublishCommittedRecordTimerWakeups(tenantID, commit.RecordMutations)
 	notifications := notificationpersistence.NewInboxEventWriter(r.store)
