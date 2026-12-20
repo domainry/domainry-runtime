@@ -147,7 +147,7 @@ func (r RecordStore) PublishCommittedOutboxWakeups(_ context.Context, tenantID s
 func (r RecordStore) PublishCommittedWorkflowWakeups(tenantID string, commits []transactionmodel.RecordMutationCommit) {
 	for _, commit := range commits {
 		for _, intent := range commit.WorkflowIntents {
-			if strings.TrimSpace(intent.ExecutionID) == "" {
+			if !workflowContinuationWakeup(intent) {
 				continue
 			}
 			r.store.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{
@@ -155,7 +155,7 @@ func (r RecordStore) PublishCommittedWorkflowWakeups(tenantID string, commits []
 			})
 		}
 		for _, start := range commit.WorkflowStarts {
-			if strings.TrimSpace(start.Intent.ExecutionID) == "" {
+			if !workflowContinuationWakeup(start.Intent) {
 				continue
 			}
 			r.store.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{
@@ -163,6 +163,24 @@ func (r RecordStore) PublishCommittedWorkflowWakeups(tenantID string, commits []
 			})
 		}
 	}
+}
+
+// Initial record-triggered workflow intents are executed synchronously by the
+// record/action application services after their transaction commits. Only a
+// workflow execution carrying explicit continuation state belongs to this
+// worker wakeup channel. Publishing initial intents here would race that
+// synchronous path and make the same Action claim its idempotency lease twice.
+func workflowContinuationWakeup(intent workflowmodel.WorkflowExecution) bool {
+	if strings.TrimSpace(intent.ExecutionID) == "" || intent.Result == nil {
+		return false
+	}
+	if value, ok := intent.Result["transactional_continuation"].(bool); ok && value {
+		return true
+	}
+	if value, ok := intent.Result["resume_explicit"].(bool); ok && value {
+		return true
+	}
+	return strings.TrimSpace(intent.Trigger) == "agent_task_terminal"
 }
 
 func (r RecordStore) PublishCommittedNotificationWakeups(ctx context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) {

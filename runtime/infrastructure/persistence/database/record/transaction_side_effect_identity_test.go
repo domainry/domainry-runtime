@@ -93,7 +93,7 @@ func TestTransactionalSideEffectsRequireStableIdentity(t *testing.T) {
 	}
 }
 
-func TestPublishCommittedWorkflowWakeupsForIntentsAndStarts(t *testing.T) {
+func TestPublishCommittedWorkflowWakeupsOnlyForDurableContinuations(t *testing.T) {
 	store, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "workflow-wakeup.db")})
 	if err != nil {
 		t.Fatal(err)
@@ -102,8 +102,11 @@ func TestPublishCommittedWorkflowWakeupsForIntentsAndStarts(t *testing.T) {
 	repository := NewRecordStore(store)
 	wakeups := store.WorkerWakeups().Subscribe("workflow_continuation", 2)
 	repository.PublishCommittedWorkflowWakeups("tenant-a", []transactionmodel.RecordMutationCommit{
-		{WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "intent-1"}}},
-		{WorkflowStarts: []transactionmodel.WorkflowStartCommit{{Intent: workflowmodel.WorkflowExecution{ExecutionID: "start-1"}}}},
+		{WorkflowIntents: []workflowmodel.WorkflowExecution{
+			{ExecutionID: "initial-1"},
+			{ExecutionID: "continuation-1", Result: map[string]any{"transactional_continuation": true}},
+		}},
+		{WorkflowStarts: []transactionmodel.WorkflowStartCommit{{Intent: workflowmodel.WorkflowExecution{ExecutionID: "continuation-2", Trigger: "agent_task_terminal", Result: map[string]any{"resume_explicit": true}}}}},
 	})
 	seen := map[string]bool{}
 	for range 2 {
@@ -117,7 +120,7 @@ func TestPublishCommittedWorkflowWakeupsForIntentsAndStarts(t *testing.T) {
 			t.Fatal("committed workflow intent did not wake")
 		}
 	}
-	if !seen["intent-1"] || !seen["start-1"] {
+	if !seen["continuation-1"] || !seen["continuation-2"] || seen["initial-1"] {
 		t.Fatalf("workflow wakeups=%v", seen)
 	}
 }
