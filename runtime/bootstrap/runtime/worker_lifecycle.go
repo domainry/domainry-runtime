@@ -179,6 +179,23 @@ func (a *Runtime) StartWorkflowWorker(ctx context.Context) {
 		return
 	}
 	a.startControlledWorker(ctx, "workflow", func(workerCtx context.Context) <-chan struct{} {
+		committed := a.store.WorkerWakeups().Subscribe("workflow_continuation", 256)
+		workflows := a.records.Applications().Workflows
+		go func() {
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case locator, ok := <-committed:
+					if !ok {
+						return
+					}
+					workflowapplication.WakeWorkflowContinuation(workflows, workflowapplication.WorkflowContinuationLocator{
+						TenantID: locator.TenantID, ExecutionID: locator.TaskID,
+					})
+				}
+			}
+		}()
 		return startWorkflowContinuationWorkerLoop(
 			workerCtx,
 			a.cfg.EffectiveWorkerPollInterval(),
@@ -200,8 +217,8 @@ func startWorkflowContinuationWorkerLoop(
 	process func(context.Context, int, principalmodel.Principal) (workflowmodel.WorkflowProcessResult, error),
 	processExact func(context.Context, workflowapplication.WorkflowContinuationLocator, principalmodel.Principal) (workflowmodel.WorkflowProcessResult, error),
 ) <-chan struct{} {
-	if interval < 30*time.Second {
-		interval = 30 * time.Second
+	if interval <= 0 {
+		interval = time.Second
 	}
 	if batchSize <= 0 {
 		batchSize = 25

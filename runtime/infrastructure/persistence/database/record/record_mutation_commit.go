@@ -53,6 +53,7 @@ func (r RecordStore) CommitRecordMutationBatch(ctx context.Context, tenantID str
 	}
 	if !transactioncontract.ActiveTransaction(ctx) {
 		r.PublishCommittedOutboxWakeups(ctx, tenantID, commits)
+		r.PublishCommittedWorkflowWakeups(tenantID, commits)
 		r.PublishCommittedNotificationWakeups(ctx, tenantID, commits)
 		r.PublishCommittedRecordTimerWakeups(tenantID, commits)
 	}

@@ -8,6 +8,7 @@ import (
 
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
 	transactioncontract "github.com/domainry/domainry-runtime/runtime/domain/transaction/contract"
+	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
@@ -89,5 +90,34 @@ func TestTransactionalSideEffectsRequireStableIdentity(t *testing.T) {
 		}
 	default:
 		t.Fatal("committed transactional outbox did not wake")
+	}
+}
+
+func TestPublishCommittedWorkflowWakeupsForIntentsAndStarts(t *testing.T) {
+	store, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "workflow-wakeup.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	repository := NewRecordStore(store)
+	wakeups := store.WorkerWakeups().Subscribe("workflow_continuation", 2)
+	repository.PublishCommittedWorkflowWakeups("tenant-a", []transactionmodel.RecordMutationCommit{
+		{WorkflowIntents: []workflowmodel.WorkflowExecution{{ExecutionID: "intent-1"}}},
+		{WorkflowStarts: []transactionmodel.WorkflowStartCommit{{Intent: workflowmodel.WorkflowExecution{ExecutionID: "start-1"}}}},
+	})
+	seen := map[string]bool{}
+	for range 2 {
+		select {
+		case locator := <-wakeups:
+			if locator.QueueKind != "workflow_continuation" || locator.TenantID != "tenant-a" {
+				t.Fatalf("workflow wake locator=%#v", locator)
+			}
+			seen[locator.TaskID] = true
+		default:
+			t.Fatal("committed workflow intent did not wake")
+		}
+	}
+	if !seen["intent-1"] || !seen["start-1"] {
+		t.Fatalf("workflow wakeups=%v", seen)
 	}
 }

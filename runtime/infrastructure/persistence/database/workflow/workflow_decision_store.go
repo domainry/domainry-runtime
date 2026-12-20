@@ -142,6 +142,7 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 	}
 	records := recordpersistence.NewRecordStore(r.store)
 	records.PublishCommittedOutboxWakeups(ctx, tenantID, commit.RecordMutations)
+	records.PublishCommittedWorkflowWakeups(tenantID, commit.RecordMutations)
 	records.PublishCommittedNotificationWakeups(ctx, tenantID, commit.RecordMutations)
 	records.PublishCommittedRecordTimerWakeups(tenantID, commit.RecordMutations)
 	notifications := notificationpersistence.NewInboxEventWriter(r.store)

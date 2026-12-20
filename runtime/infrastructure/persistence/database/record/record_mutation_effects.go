@@ -140,6 +140,31 @@ func (r RecordStore) PublishCommittedOutboxWakeups(_ context.Context, tenantID s
 	}
 }
 
+// PublishCommittedWorkflowWakeups forwards every workflow intent that became
+// visible at a transaction commit to the in-process continuation worker. The
+// database recovery scan remains the durable fallback when a process misses
+// the bounded wakeup channel.
+func (r RecordStore) PublishCommittedWorkflowWakeups(tenantID string, commits []transactionmodel.RecordMutationCommit) {
+	for _, commit := range commits {
+		for _, intent := range commit.WorkflowIntents {
+			if strings.TrimSpace(intent.ExecutionID) == "" {
+				continue
+			}
+			r.store.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{
+				QueueKind: "workflow_continuation", TenantID: tenantID, TaskID: intent.ExecutionID,
+			})
+		}
+		for _, start := range commit.WorkflowStarts {
+			if strings.TrimSpace(start.Intent.ExecutionID) == "" {
+				continue
+			}
+			r.store.WorkerWakeups().Publish(workerplatform.DurableTaskLocator{
+				QueueKind: "workflow_continuation", TenantID: tenantID, TaskID: start.Intent.ExecutionID,
+			})
+		}
+	}
+}
+
 func (r RecordStore) PublishCommittedNotificationWakeups(ctx context.Context, tenantID string, commits []transactionmodel.RecordMutationCommit) {
 	notifications := notificationpersistence.NewInboxEventWriter(r.store)
 	for _, commit := range commits {
