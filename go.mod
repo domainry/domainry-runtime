@@ -16,14 +16,14 @@ require (
 	github.com/domainry/domainry-agent-sdk v0.1.93
 	github.com/domainry/domainry-audit v0.1.55
 	github.com/domainry/domainry-audit-sdk v0.1.27
-	github.com/domainry/domainry-connector-sdk v0.1.30
+	github.com/domainry/domainry-connector-sdk v0.1.31
 	github.com/domainry/domainry-data-exchange v0.3.49
 	github.com/domainry/domainry-data-exchange-sdk v0.3.26
 	github.com/domainry/domainry-delivery-sdk v0.1.40
 	github.com/domainry/domainry-foundation v0.2.42
 	github.com/domainry/domainry-identity v0.2.137-rc.1
 	github.com/domainry/domainry-identity-sdk v0.1.67
-	github.com/domainry/domainry-integration v0.1.77
+	github.com/domainry/domainry-integration v0.1.78
 	github.com/domainry/domainry-integration-sdk v0.1.38
 	github.com/domainry/domainry-knowledge v0.1.129
 	github.com/domainry/domainry-knowledge-sdk v0.1.51
