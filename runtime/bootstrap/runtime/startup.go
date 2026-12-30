@@ -157,16 +157,28 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		}
 	}
 	integrationTriggers := &runtimeIntegrationTriggerRelay{}
-	integrationOwner, err := openRuntimeIntegration(ctx, integrationsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}, integrationFactory, runtimeIntegrationModuleHost{store: store, providers: connectorProviders, triggers: integrationTriggers})
+	usage, usageErr := ProjectConnectorUsage(projectExtensions)
+	mustCompleteRuntimeStartup(usageErr)
+	usageHash, usageErr := connectorUsageSHA256(usage)
+	mustCompleteRuntimeStartup(usageErr)
+	integrationOwner, err := openRuntimeIntegration(ctx, integrationsdk.ApplicationRef{RuntimeID: cfg.RuntimeInstanceID}, integrationFactory, runtimeIntegrationModuleHost{usageHash: usageHash, environment: cfg.Environment, tenantID: cfg.IdentityTenantID, store: store, providers: connectorProviders, triggers: integrationTriggers})
 	mustCompleteRuntimeStartup(err)
 	mustCompleteRuntimeStartup(bindIdentitySecurityChallengeDelivery(identityBinding, integrationOwner.Operations))
-	projectIntegrations, err := projectIntegrationSchema(ctx, integrationOwner.Catalog, projectDefinitions.IntegrationMappings)
+
+	projectIntegrations, err := projectIntegrationSchema(ctx, integrationOwner.Catalog, projectDefinitions.IntegrationMappings, usage, strings.EqualFold(strings.TrimSpace(cfg.Environment), "production"))
 	mustCompleteRuntimeStartup(err)
 	if reportBinding != nil {
 		mustCompleteRuntimeStartup(SynchronizeReportDefinitions(ctx, reportBinding, startupOptions.ProjectModel.ProjectKey, startupOptions.ProjectModel.ContentHash, projectDefinitions.Reports))
 	}
 	metadataStore, err := initializeRuntimeProjectModel(ctx, store, projectModel)
 	mustCompleteRuntimeStartup(err)
+	if integrationOwner.Binding != nil {
+		scope := principalmodel.NewSystemScope(principalmodel.SystemScopeInstallation, "bind Runtime publication delivery")
+		digest, err := integrationBoundaryDigest(integrationOwner.Binding.Descriptor(), cfg.RuntimeInstanceID, cfg.IdentityTenantID, projectModel.ProjectKey, cfg.Environment)
+		mustCompleteRuntimeStartup(err)
+		mustCompleteRuntimeStartup(metadataStore.PinIntegrationBoundary(ctx, scope, digest))
+	}
+
 	mustCompleteRuntimeStartup(generateDevelopmentData(ctx, cfg, store, projectModel, startupOptions.DevelopmentData))
 	artifactContent := blobstore.LifecycleContentStore{Blobs: startupOptions.BlobStore}
 	auditBinding, err := foundationModules.Audit.OpenModule(ctx, auditsdk.ApplicationRef{InstallationID: projectModel.ProjectKey}, runtimeauditmodule.NewHost(store, artifactContent, artifactContent))

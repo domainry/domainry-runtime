@@ -15,6 +15,7 @@ func EnsureApplicationSchemaFor(ctx context.Context, s Store, _ bool) error {
 			physicalAutoIncrementID(s.Driver()),
 			"state_key " + s.ApplicationSchemaIDColumnType() + " NOT NULL",
 			"schema_version " + s.ApplicationSchemaIDColumnType() + " NOT NULL DEFAULT ''",
+			"integration_boundary_hash " + s.ApplicationSchemaIDColumnType() + " NOT NULL DEFAULT ''",
 			"model_hash " + s.ApplicationSchemaIDColumnType() + " NOT NULL DEFAULT ''",
 			"catalog_hash " + s.ApplicationSchemaIDColumnType() + " NOT NULL DEFAULT ''",
 			"project_key " + s.ApplicationSchemaIDColumnType() + " NOT NULL DEFAULT ''",

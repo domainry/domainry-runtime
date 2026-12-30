@@ -114,7 +114,11 @@ func (a *projectFrontendAssets) wrap(next http.Handler, hasProjectHTTP bool) htt
 			return
 		}
 		if acceptsHTML(request.Header.Get("Accept")) {
-			serveProjectFrontendAsset(writer, request, "index.html", a.files["index.html"])
+			entry := "index.html"
+			if len(a.files["admin/index.html"]) > 0 && (path == "admin" || strings.HasPrefix(path, "admin/")) {
+				entry = "admin/index.html"
+			}
+			serveProjectFrontendAsset(writer, request, entry, a.files[entry])
 			return
 		}
 		next.ServeHTTP(writer, request)

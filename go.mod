@@ -23,8 +23,8 @@ require (
 	github.com/domainry/domainry-foundation v0.2.42
 	github.com/domainry/domainry-identity v0.2.136
 	github.com/domainry/domainry-identity-sdk v0.1.67
-	github.com/domainry/domainry-integration v0.1.76
-	github.com/domainry/domainry-integration-sdk v0.1.37
+	github.com/domainry/domainry-integration v0.1.77
+	github.com/domainry/domainry-integration-sdk v0.1.38
 	github.com/domainry/domainry-knowledge v0.1.129
 	github.com/domainry/domainry-knowledge-sdk v0.1.51
 	github.com/domainry/domainry-lifecycle v0.1.52

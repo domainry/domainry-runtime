@@ -37,11 +37,20 @@ func TestProjectModelInitializationAppliesIncrementalSourceAndPreservesRecords(t
 	if err := store.InitializeProjectModel(t.Context(), metadataTestInstallationScope(), model); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.PinIntegrationBoundary(t.Context(), metadataTestInstallationScope(), strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
 	if matched, err := store.ProjectModelMatches(t.Context(), metadataTestInstallationScope(), model); err != nil || !matched {
 		t.Fatalf("matched=%t err=%v", matched, err)
 	}
 	if err := store.InitializeProjectModel(t.Context(), metadataTestInstallationScope(), model); err != nil {
 		t.Fatalf("same model restart failed: %v", err)
+	}
+	if err := store.PinIntegrationBoundary(t.Context(), metadataTestInstallationScope(), strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PinIntegrationBoundary(t.Context(), metadataTestInstallationScope(), strings.Repeat("b", 64)); err == nil {
+		t.Fatal("changed delivery boundary")
 	}
 	var states int
 	if err := store.database().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+store.store.TableIdentifier("_project_model_state")+" WHERE "+store.store.Identifier("state_key")+" = "+store.store.Placeholder(1), "current").Scan(&states); err != nil {

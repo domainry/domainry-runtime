@@ -127,11 +127,21 @@ func openIntegrationBinding(ctx context.Context, application integrationsdk.Appl
 	}
 }
 
+// Integration obtains these values from Runtime's resolved installation,
+// independently of the Integration operator's development settings.
+func (h runtimeIntegrationModuleHost) DevelopmentCaptureScope() (environment, tenantID string) {
+	return h.environment, h.tenantID
+}
+
+func (h runtimeIntegrationModuleHost) DevelopmentUsageSHA256() string { return h.usageHash }
+
 type runtimeIntegrationModuleHost struct {
-	store     *persistence.RuntimeStore
-	providers *connector.Registry
-	triggers  integrationsdk.TriggerSink
-	wakeups   *integrationQueueWakeups
+	usageHash             string
+	environment, tenantID string
+	store                 *persistence.RuntimeStore
+	providers             *connector.Registry
+	triggers              integrationsdk.TriggerSink
+	wakeups               *integrationQueueWakeups
 }
 
 func (h runtimeIntegrationModuleHost) EventWorkNotifier() integrationmodulehost.EventWorkNotifier {

@@ -17,6 +17,9 @@ func RunCommand(arguments []string, stdout io.Writer, stderr io.Writer, options 
 	if len(arguments) == 1 && arguments[0] == coderuntime.WorkerArgument {
 		return coderuntime.RunWorker(os.Stdin, stdout, stderr)
 	}
+	if len(arguments) == 2 && arguments[0] == "check" && arguments[1] == "--connector-usage" {
+		return writeConnectorUsage(options, stdout, stderr)
+	}
 	if len(arguments) > 0 && arguments[0] == "check" {
 		return runCheckCommand(
 			arguments[1:],
@@ -69,9 +72,9 @@ func runCheckCommand(
 	flags.SetOutput(stderr)
 	modelOnly := flags.Bool("model-only", false, "validate only backend/model.json before code-owned definitions exist")
 	writeUsage := func(output io.Writer) {
-		_, _ = fmt.Fprintln(output, "Usage: domainry-runtime check [--model-only]")
+		_, _ = fmt.Fprintln(output, "Usage: domainry-runtime check [--model-only | --connector-usage]")
 		_, _ = fmt.Fprintln(output)
-		_, _ = fmt.Fprintln(output, "Validates the project model and, by default, code-owned definitions without starting Runtime.")
+		_, _ = fmt.Fprintln(output, "Validates the project model and, by default, code-owned definitions without starting Runtime. Use --connector-usage to export only declared connector dependencies.")
 	}
 	flags.Usage = func() { writeUsage(stderr) }
 	if len(arguments) == 1 && (arguments[0] == "-h" || arguments[0] == "--help") {

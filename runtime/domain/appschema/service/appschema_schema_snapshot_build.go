@@ -19,7 +19,17 @@ func SchemaSnapshotHash(snapshot appschemamodel.ApplicationSchemaSnapshot) strin
 }
 
 func CloneIntegrationSchema(value connectormodel.IntegrationSchema) connectormodel.IntegrationSchema {
+	var usage *connectormodel.ProjectConnectorUsage
+	if value.ProjectUsage != nil {
+		copy := *value.ProjectUsage
+		copy.Connections = append([]connectormodel.ConnectionUse{}, copy.Connections...)
+		copy.Operations = append([]connectormodel.OperationUse{}, copy.Operations...)
+		copy.Events = append([]connectormodel.EventUse{}, copy.Events...)
+		usage = &copy
+	}
 	return connectormodel.IntegrationSchema{
+		BindingIssues: append([]connectormodel.ConnectorBindingIssue(nil), value.BindingIssues...),
+		ProjectUsage:  usage,
 		Connectors:    append([]connectormodel.ConnectorSchema(nil), value.Connectors...),
 		Connections:   append([]connectormodel.ConnectionSchema(nil), value.Connections...),
 		EventMappings: append([]connectormodel.IntegrationEventMappingSchema(nil), value.EventMappings...),

@@ -47,9 +47,11 @@ func TestSQLiteCompositionSchemasMatchExactSourceOwnedSnapshotsAndBudgets(t *tes
 		minimum     int
 		maximum     int
 	}{
-		{minimalComposition, 30, 45},
-		{fullNoAgentComposition, 70, 90},
-		{fullAgentComposition, 180, 190},
+		// The owner lists below must match every physical table. Full builds
+		// include the Integration execution boundary and local scenario state.
+		{minimalComposition, 52, 52},
+		{fullNoAgentComposition, 98, 98},
+		{fullAgentComposition, 195, 195},
 	}
 	for _, test := range tests {
 		t.Run(string(test.composition), func(t *testing.T) {
@@ -235,7 +237,7 @@ func expectedCompositionTables(t *testing.T, composition schemaComposition) []st
 
 func TestCompositionSnapshotCountsRemainStable(t *testing.T) {
 	for composition, want := range map[schemaComposition]int{
-		minimalComposition: 45, fullNoAgentComposition: 89, fullAgentComposition: 183,
+		minimalComposition: 52, fullNoAgentComposition: 98, fullAgentComposition: 195,
 	} {
 		if got := len(expectedCompositionTables(t, composition)); got != want {
 			t.Fatalf("%s target table count=%d want=%d", composition, got, want)

@@ -50,7 +50,7 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{
 		"--prompt-file", prompt, "--workdir", workspace, "--session-id", sessionID,
-		"--model", "fixture", "--protocol", "chat_completions", "--base-url", server.URL + "/openai/v1/",
+		"--model", "fixture", "--protocol", "chat_completions", "--chat-max-output-tokens-field", "max_tokens", "--base-url", server.URL + "/openai/v1/",
 		"--timeout", "10s", "--max-output-tokens", "4096",
 	}, &stdout, &stderr, func(name string) string {
 		if name == modelAPIKeyEnvironment {

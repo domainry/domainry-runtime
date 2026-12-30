@@ -221,7 +221,18 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 	if err := validateActionTargetOrganizationInvocation(action, invocation); err != nil {
 		return s.failPreClaim(ctx, action, invocation, err)
 	}
-	if err := s.dependencies.Authorization.Validate(invocation.Principal, action); err != nil {
+	// Integration grants the exact catalog Action, whose domain prefix
+	// can differ from its record object. Scope the derived object verb
+	// to this check only. Never derive from an unverified name or caller.
+	checkPrincipal := invocation.Principal
+	if source == actionmodel.ActionSourceIntegration && entry.Owner == ActionOwnerBusinessHandler &&
+		checkPrincipal.AccessBundle == nil && checkPrincipal.SystemScope.Valid() && ActionAllowed(checkPrincipal, action) {
+		resource, verb := definitionmodel.ActionPermissionSubject(action)
+		if resource != action.ObjectKey && verb != "" {
+			checkPrincipal = ActionPersistencePrincipal(checkPrincipal, action, verb)
+		}
+	}
+	if err := s.dependencies.Authorization.Validate(checkPrincipal, action); err != nil {
 		return s.failPreClaim(ctx, action, invocation, err)
 	}
 	payload, err := ActionNormalizePayload(action, invocation.Input)

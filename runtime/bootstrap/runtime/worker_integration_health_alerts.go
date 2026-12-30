@@ -16,7 +16,6 @@ import (
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	notificationcontract "github.com/domainry/domainry-notification-sdk/contract"
 	deploymentapplication "github.com/domainry/domainry-runtime/runtime/application/deployment"
-	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
 )
 
 const integrationHealthAlertGroupPrefix = "installation.integration.health."
@@ -63,7 +62,7 @@ func (a *Runtime) runIntegrationHealthAlertTick(ctx context.Context, monitor int
 	if err != nil {
 		return fmt.Errorf("parse Integration health observed_at: %w", err)
 	}
-	recipients, err := installationAdministratorRecipients(ctx, a.identityProjection, a.cfg.IdentityTenantID, observedAt)
+	recipients, err := installationAdministratorRecipients(ctx, a.identityProjection, a.cfg.IdentityTenantID, a.projectModel.InitialTenantAdministratorRole, observedAt)
 	if err != nil {
 		return err
 	}
@@ -80,9 +79,10 @@ func (a *Runtime) integrationHealthAlertPolicy() deploymentapplication.Integrati
 	}
 }
 
-func installationAdministratorRecipients(ctx context.Context, projection identitysdk.Projection, tenantID string, observedAt time.Time) ([]string, error) {
+func installationAdministratorRecipients(ctx context.Context, projection identitysdk.Projection, tenantID, administratorRole string, observedAt time.Time) ([]string, error) {
 	tenantID = strings.TrimSpace(tenantID)
-	if projection == nil || tenantID == "" {
+	administratorRole = strings.TrimSpace(administratorRole)
+	if projection == nil || tenantID == "" || administratorRole == "" {
 		return nil, fmt.Errorf("installation administrator projection scope is required")
 	}
 	scoped := requestcontext.WithTenantID(ctx, tenantID)
@@ -92,7 +92,7 @@ func installationAdministratorRecipients(ctx context.Context, projection identit
 	}
 	roleIDs := map[string]bool{}
 	for _, role := range roles {
-		if strings.TrimSpace(role.Key) == projectmodel.InstallationAdministratorRoleKey && strings.EqualFold(strings.TrimSpace(role.Status), identitysdk.UserStatusActive) {
+		if strings.TrimSpace(role.Key) == administratorRole && strings.EqualFold(strings.TrimSpace(role.Status), identitysdk.UserStatusActive) {
 			roleIDs[strings.TrimSpace(role.RoleID)] = true
 		}
 	}

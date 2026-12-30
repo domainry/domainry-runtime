@@ -20,6 +20,10 @@ import (
 )
 
 func SnapshotForPrincipal(snapshot appschemamodel.ApplicationSchemaSnapshot, principal principalmodel.Principal) appschemamodel.ApplicationSchemaSnapshot {
+	if (snapshot.Integrations.ProjectUsage != nil || len(snapshot.Integrations.BindingIssues) > 0) && !mayViewProjectUsage(principal) {
+		snapshot.Integrations.ProjectUsage = nil
+		snapshot.Integrations.BindingIssues = nil
+	}
 	if !principal.Known {
 		snapshot.Reports = nil
 		snapshot.AgentServicePrincipals = nil
@@ -341,4 +345,14 @@ func splitPermission(value string) (string, string) {
 		return "", strings.TrimSpace(value)
 	}
 	return strings.TrimSpace(parts[len(parts)-2]), strings.TrimSpace(parts[len(parts)-1])
+}
+
+// This is an application-wide declaration set, so a partial connection
+// listing must never disclose it. Apply the same all-data check as Integration.
+func mayViewProjectUsage(principal principalmodel.Principal) bool {
+	if !principal.Known || principal.AccessBundle == nil || !principal.HasPermission("integration.connectors.list") {
+		return false
+	}
+	filter, err := identityevaluator.CompileRecordFilter(*principal.AccessBundle, "integration.connectors", "list", principal.AuthorizationEvaluationTime())
+	return err == nil && filter.Unrestricted && len(filter.Deny) == 0
 }

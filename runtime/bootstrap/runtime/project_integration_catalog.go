@@ -13,9 +13,9 @@ import (
 // with the project's frozen code-owned event mappings for transient Runtime
 // validation and application-schema discovery. It is never persisted as a
 // project model or manifest.
-func projectIntegrationSchema(ctx context.Context, catalog integrationsdk.Catalog, mappings []integrationsdk.EventMappingRequirement) (appschemamodel.IntegrationSchema, error) {
+func projectIntegrationSchema(ctx context.Context, catalog integrationsdk.Catalog, mappings []integrationsdk.EventMappingRequirement, usage appschemamodel.ProjectConnectorUsage, production bool) (appschemamodel.IntegrationSchema, error) {
 	if catalog == nil {
-		if len(mappings) == 0 {
+		if len(mappings) == 0 && (!production || len(usage.Operations)+len(usage.Events) == 0) {
 			return appschemamodel.IntegrationSchema{}, nil
 		}
 		return appschemamodel.IntegrationSchema{}, fmt.Errorf("Integration Catalog is required")
@@ -24,7 +24,15 @@ func projectIntegrationSchema(ctx context.Context, catalog integrationsdk.Catalo
 	if err != nil {
 		return appschemamodel.IntegrationSchema{}, fmt.Errorf("list Integration connector definitions: %w", err)
 	}
-	result := appschemamodel.IntegrationSchema{EventMappings: integrationMappingProjections(mappings)}
+	issues, err := connectorBindingIssues(usage, definitions)
+	if err != nil {
+		return appschemamodel.IntegrationSchema{}, err
+	}
+	if production && len(issues) > 0 {
+		first := issues[0]
+		return appschemamodel.IntegrationSchema{}, fmt.Errorf("production Integration connection %q %s %q: %s (%d binding issues)", first.Connection, first.Kind, first.Name, first.Reason, len(issues))
+	}
+	result := appschemamodel.IntegrationSchema{ProjectUsage: &usage, BindingIssues: issues, EventMappings: integrationMappingProjections(mappings)}
 	for _, definition := range definitions {
 		if len(definition.Definition) == 0 || string(definition.Definition) == "null" {
 			continue

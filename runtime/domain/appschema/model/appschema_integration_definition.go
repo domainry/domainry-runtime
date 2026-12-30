@@ -72,6 +72,8 @@ type IntegrationEventMappingSchema struct {
 }
 
 type IntegrationSchema struct {
+	BindingIssues []ConnectorBindingIssue         `json:"binding_issues,omitempty"`
+	ProjectUsage  *ProjectConnectorUsage          `json:"project_usage,omitempty"`
 	Connectors    []ConnectorSchema               `json:"connectors,omitempty"`
 	Connections   []ConnectionSchema              `json:"connections,omitempty"`
 	EventMappings []IntegrationEventMappingSchema `json:"event_mappings,omitempty"`

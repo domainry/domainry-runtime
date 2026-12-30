@@ -96,7 +96,7 @@ func (s integrationHealthIdentityProjectionStub) ListUserRoleAssignments(context
 func TestInstallationAdministratorRecipientsUseOnlyActiveRoleAssignmentsAndUsers(t *testing.T) {
 	expired := "2026-09-29T02:00:00Z"
 	projection := integrationHealthIdentityProjectionStub{
-		roles: []identitysdk.Role{{RoleID: "role-admin", Key: "tenant_admin", Status: "active"}, {RoleID: "role-tenant", Key: "ordinary", Status: "active"}},
+		roles: []identitysdk.Role{{RoleID: "role-admin", Key: "lab_admin", Status: "active"}, {RoleID: "role-tenant", Key: "ordinary", Status: "active"}},
 		users: []identitysdk.User{{UserID: "admin-b", Status: "active"}, {UserID: "admin-a", Status: "active"}, {UserID: "disabled", Status: "disabled"}, {UserID: "ordinary", Status: "active"}, {UserID: "expired", Status: "active"}},
 		assignments: []identitysdk.UserRoleAssignment{
 			{UserID: "admin-b", RoleID: "role-admin", Status: "active"}, {UserID: "admin-a", RoleID: "role-admin", Status: "active"},
@@ -104,7 +104,7 @@ func TestInstallationAdministratorRecipientsUseOnlyActiveRoleAssignmentsAndUsers
 			{UserID: "expired", RoleID: "role-admin", Status: "active", ExpiresAt: &expired},
 		},
 	}
-	recipients, err := installationAdministratorRecipients(t.Context(), projection, "tenant-1", time.Date(2026, 9, 29, 2, 10, 0, 0, time.UTC))
+	recipients, err := installationAdministratorRecipients(t.Context(), projection, "tenant-1", "lab_admin", time.Date(2026, 9, 29, 2, 10, 0, 0, time.UTC))
 	if err != nil || len(recipients) != 2 || recipients[0] != "admin-a" || recipients[1] != "admin-b" {
 		t.Fatalf("recipients=%v err=%v", recipients, err)
 	}

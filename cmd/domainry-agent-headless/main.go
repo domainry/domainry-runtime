@@ -30,6 +30,7 @@ const (
 )
 
 type config struct {
+	chatMaxOutputTokensField                                                                                string
 	promptFile, workdir, sessionID, model, provider, protocol, baseURL, reasoningEffort                     string
 	timeout                                                                                                 time.Duration
 	contextTokens, maxOutputTokens, maxSteps, maxToolCalls, maxInputBytes, maxOutputBytes, maxArgumentBytes int
@@ -88,7 +89,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	}
 	model, err := agentmodule.NewConversationModel(agentmodule.ConversationModelConfig{
 		Provider: cfg.provider, Protocol: cfg.protocol, URL: modelURL, APIKey: credential, Model: cfg.model,
-		ContextTokenLimit: cfg.contextTokens, MaxOutputTokens: cfg.maxOutputTokens,
+		ChatMaxOutputTokensField: cfg.chatMaxOutputTokensField, ContextTokenLimit: cfg.contextTokens, MaxOutputTokens: cfg.maxOutputTokens,
 		StructuredOutput: true, ReasoningEfforts: efforts, DefaultReasoningEffort: cfg.reasoningEffort, Client: client,
 	})
 	if err != nil {
@@ -156,6 +157,7 @@ func parseConfig(args []string, stderr io.Writer) (config, string) {
 	flags.StringVar(&cfg.provider, "provider", "gateway", "gateway or compatible")
 	flags.StringVar(&cfg.protocol, "protocol", "responses", "responses, messages, or chat_completions")
 	flags.StringVar(&cfg.baseURL, "base-url", "", "model service origin")
+	flags.StringVar(&cfg.chatMaxOutputTokensField, "chat-max-output-tokens-field", "", "chat gateway token field: max_tokens or max_completion_tokens")
 	flags.StringVar(&cfg.reasoningEffort, "reasoning-effort", "", "frozen reasoning effort")
 	flags.DurationVar(&cfg.timeout, "timeout", 30*time.Minute, "task timeout")
 	flags.IntVar(&cfg.contextTokens, "context-tokens", 200_000, "model context limit")
