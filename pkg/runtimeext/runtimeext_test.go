@@ -100,10 +100,20 @@ func TestHandlerDescriptorRequiresStableIdentityAndContracts(t *testing.T) {
 	if err := invalidConnector.Validate(); !errors.Is(err, ErrHandlerCapabilityInvalid) {
 		t.Fatalf("invalid Connector capability error = %v", err)
 	}
-	conflictingConnections := validTestBusinessHandler("group_class.book_class").Descriptor()
-	conflictingConnections.ConnectorCapabilities = append(conflictingConnections.ConnectorCapabilities, ActionConnectorCapability{ConnectorKey: "email", ConnectionKey: "secondary", OperationKey: "cancel", ContractSHA256: strings.Repeat("d", 64), Mode: ConnectorModeEnqueue, Effect: ConnectorEffectWrite})
-	if err := conflictingConnections.Validate(); !errors.Is(err, ErrHandlerCapabilityInvalid) {
-		t.Fatalf("conflicting Connector Connection error = %v", err)
+	multi := validTestBusinessHandler("group_class.book_class").Descriptor()
+	grant := multi.ConnectorCapabilities[0]
+	grant.ConnectionKey = "secondary"
+	multi.ConnectorCapabilities = append(multi.ConnectorCapabilities, grant)
+	if err := multi.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	multi.ConnectorCapabilities = append(multi.ConnectorCapabilities, grant)
+	if !errors.Is(multi.Validate(), ErrHandlerCapabilityInvalid) {
+		t.Fatal("duplicate grant accepted")
+	}
+	multi.ConnectorCapabilities[2].ConnectorKey = "other"
+	if !errors.Is(multi.Validate(), ErrHandlerCapabilityInvalid) {
+		t.Fatal("connection aliased across connectors")
 	}
 	synchronousWrite := validTestBusinessHandler("group_class.book_class").Descriptor()
 	synchronousWrite.ConnectorCapabilities[0].Mode = ConnectorModeCall

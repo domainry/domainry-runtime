@@ -229,13 +229,13 @@ func (d HandlerDescriptor) Validate() error {
 		connectorKey := strings.TrimSpace(capability.ConnectorKey)
 		connectionKey := strings.TrimSpace(capability.ConnectionKey)
 		operationKey := strings.TrimSpace(capability.OperationKey)
-		identity := connectorKey + "\x00" + operationKey
-		registeredConnection, connectorSeen := connections[connectorKey]
-		if !capability.Valid() || connectors[identity] || (connectorSeen && registeredConnection != connectionKey) {
+		identity := connectorKey + "\x00" + connectionKey + "\x00" + operationKey
+		registeredConnector, connectionSeen := connections[connectionKey]
+		if !capability.Valid() || connectors[identity] || (connectionSeen && registeredConnector != connectorKey) {
 			return ErrHandlerCapabilityInvalid
 		}
 		connectors[identity] = true
-		connections[connectorKey] = connectionKey
+		connections[connectionKey] = connectorKey
 	}
 	files := map[string]bool{}
 	for _, raw := range d.FileCapabilities {
