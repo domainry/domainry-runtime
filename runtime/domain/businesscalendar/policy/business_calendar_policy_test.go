@@ -126,3 +126,27 @@ func TestBusinessCalendarExhaustsClosedFutureAndMinimumDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkingDatesUsesCivilSchedule(t *testing.T) {
+	c := testCalendar()
+	dates, err := WorkingDates(t.Context(), c, "2026-10-01", "2026-10-06")
+	if err != nil || len(dates) != 2 || dates[0] != "2026-10-03" || dates[1] != "2026-10-06" {
+		t.Fatal(dates, err)
+	}
+	c.Timezone = "America/New_York"
+	c.WeeklyWorkingIntervals = []businesscalendarmodel.BusinessCalendarWeeklySchedule{{Weekday: "sunday", Intervals: []businesscalendarmodel.BusinessCalendarTimeInterval{{Start: "00:00", End: "24:00"}}}}
+	for _, day := range []string{"2026-03-08", "2026-11-01"} {
+		dates, err := WorkingDates(t.Context(), c, day, day)
+		if err != nil || len(dates) != 1 || dates[0] != day {
+			t.Fatal(dates, err)
+		}
+	}
+	if _, err = WorkingDates(t.Context(), c, "2026-12-31", "2027-01-01"); err == nil {
+		t.Fatal("annual calendar used across years")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err = WorkingDates(ctx, c, "2026-10-01", "2026-10-06"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

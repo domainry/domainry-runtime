@@ -298,3 +298,35 @@ func localDayStart(value time.Time, location *time.Location) time.Time {
 	local := value.In(location)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
 }
+
+// WorkingDates enumerates inclusive local civil dates that have working time.
+// Unlike a duration, a short or long day at a DST boundary still counts once.
+func WorkingDates(ctx context.Context, value businesscalendarmodel.BusinessCalendarSchema, start, end string) ([]string, error) {
+	value = Normalize(value)
+	if err := Validate(value); err != nil {
+		return nil, err
+	}
+	first, e1 := time.Parse(time.DateOnly, start)
+	last, e2 := time.Parse(time.DateOnly, end)
+	if e1 != nil || e2 != nil || last.Before(first) || last.Year() != first.Year() {
+		return nil, validationError(CodeDateInvalid, "date_range")
+	}
+	loc, err := time.LoadLocation(value.Timezone)
+	if err != nil {
+		return nil, err
+	}
+	dates := []string{}
+	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		day := time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, loc)
+		if day.Format(time.DateOnly) != d.Format(time.DateOnly) {
+			continue
+		}
+		if len(workingWindows(value, day, loc)) > 0 {
+			dates = append(dates, d.Format(time.DateOnly))
+		}
+	}
+	return dates, nil
+}
