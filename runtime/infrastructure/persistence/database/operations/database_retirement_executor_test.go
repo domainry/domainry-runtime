@@ -207,7 +207,8 @@ func TestDatabaseRetirementWriteProtectionAndQuarantineAcrossExternalDialects(t 
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer store.Close()
+			t.Cleanup(func() { _ = store.Close() })
+			auditmodulefixture.Bind(t, t.Context(), store)
 			name := fmt.Sprintf("retirement_guard_%d", time.Now().UnixNano())
 			schema := store.DatabaseSchema()
 			object := operationsmodel.DatabaseObjectIdentity{Engine: test.name, Database: "runtime", Schema: schema, Kind: "table", Name: name}
@@ -250,6 +251,9 @@ func TestDatabaseRetirementWriteProtectionAndQuarantineAcrossExternalDialects(t 
 			result, err := executor.ExecuteDatabaseRetirement(t.Context(), quarantined, plan)
 			if err != nil || result.Dirty || result.ExecutedStatements != 1 {
 				t.Fatalf("typed destructive execution result=%+v err=%v", result, err)
+			}
+			if err := executor.VerifyDatabaseRetirementCompletionAudit(t.Context(), quarantined, result.AuditEventID); err != nil {
+				t.Fatalf("verify external database retirement audit: %v", err)
 			}
 			inventory, err := datamigration.Inspect(t.Context(), store.DB(), datamigrationEngineForTest(test.name), schema)
 			if err != nil {
