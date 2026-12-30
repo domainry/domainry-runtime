@@ -54,6 +54,7 @@ type IntegrationEventMappingSchema struct {
 	ObjectKeyPath     string                                   `json:"object_key_path,omitempty"`
 	RecordID          string                                   `json:"record_id,omitempty"`
 	RecordIDPath      string                                   `json:"record_id_path,omitempty"`
+	ResourceKind      string                                   `json:"resource_kind,omitempty"`
 	ActionKey         string                                   `json:"action_key,omitempty"`
 	ActionKeyPath     string                                   `json:"action_key_path,omitempty"`
 	ActionInput       map[string]string                        `json:"action_input,omitempty"`

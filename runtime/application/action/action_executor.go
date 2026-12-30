@@ -289,6 +289,7 @@ type businessActionExecution struct {
 	setCommits                     []transactionmodel.RecordMutationCommit
 	businessJobCommits             []transactionmodel.RecordMutationCommit
 	intents                        []runtimeext.DurableIntent
+	resourceLinks                  []stagedLink
 	notifications                  []notificationmodel.NotificationEvent
 	mutatedRecords                 map[string]recordmodel.Record
 	observedRecords                map[string]recordmodel.Record

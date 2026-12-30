@@ -144,6 +144,9 @@ func (e *businessActionExecution) canonicalCommits() ([]transactionmodel.RecordM
 		return nil, apperror.New(apperror.KindBadRequest, "backend.business_job.requires_business_mutation", nil, nil)
 	}
 	commits = append(commits, e.businessJobCommits...)
+	if err := e.appendResourceLinks(commits); err != nil {
+		return nil, err
+	}
 	for index, intent := range e.intents {
 		dedupKey := strings.TrimSpace(intent.IdempotencyKey)
 		if dedupKey == "" {

@@ -64,7 +64,7 @@ func integrationMappingProjections(values []integrationsdk.EventMappingRequireme
 		}
 		result = append(result, appschemamodel.IntegrationEventMappingSchema{
 			Key: value.Key, Provider: value.Provider, EventType: value.EventType, CommandPrefix: value.CommandPrefix, TargetType: value.TargetType,
-			WorkflowKey: value.WorkflowKey, AutomationRuleKey: value.AutomationRuleKey, ObjectKey: value.ObjectKey, ObjectKeyPath: value.ObjectKeyPath, RecordID: value.RecordID, RecordIDPath: value.RecordIDPath,
+			WorkflowKey: value.WorkflowKey, AutomationRuleKey: value.AutomationRuleKey, ObjectKey: value.ObjectKey, ObjectKeyPath: value.ObjectKeyPath, RecordID: value.RecordID, RecordIDPath: value.RecordIDPath, ResourceKind: value.ResourceKind,
 			ActionKey: value.ActionKey, ActionKeyPath: value.ActionKeyPath, ActionInput: value.ActionInput, WorkflowInput: value.WorkflowInput,
 			AutomationInput: value.AutomationInput,
 			AgentID:         value.AgentID, ConversationID: value.ConversationID, AgentTaskMode: value.AgentTaskMode, RelatedTaskID: value.RelatedTaskID,
