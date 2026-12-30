@@ -100,8 +100,11 @@ github.com/domainry/domainry-audit-sdk v0.1.27 h1:kavB/kkvgxXP2jjU7H6YYy1E0Z6QGb
 github.com/domainry/domainry-audit-sdk v0.1.27/go.mod h1:1ArhEoA2GnHhoe8L22yQN5y8YN7qqlgr7IckvljdC2c=
 github.com/domainry/domainry-connector-sdk v0.1.31 h1:AcbNQKebuBY4/ad1yVupwGaVz8hT8TqDh4tnOQXL7f8=
 github.com/domainry/domainry-connector-sdk v0.1.31/go.mod h1:qz3/kdeEmMnQwqa27sAUSQzFkV8SeoxUV5nJqvUMWGw=
+github.com/domainry/domainry-connector-sdk v0.1.32 h1:PTjLh3oV3G9gYHBLfOEN9UgGMvqUlQCkAaFtzVm/xao=
+github.com/domainry/domainry-connector-sdk v0.1.32/go.mod h1:qz3/kdeEmMnQwqa27sAUSQzFkV8SeoxUV5nJqvUMWGw=
 github.com/domainry/domainry-connectors v0.1.40 h1:ZT/9g7dzTPbgZLTR/v/2Iv6nFtMxMt17QrHD7e3EhE0=
 github.com/domainry/domainry-connectors v0.1.40/go.mod h1:RFD4Lljkw1ecrPKabw1eGtTejDExG1XxunzYrOe1C5s=
+github.com/domainry/domainry-connectors v0.1.45 h1:DGjtC3+SLVmBLsvgFRfapgk5/SDykY5KaHwG1+437iY=
 github.com/domainry/domainry-data-exchange v0.3.49 h1:HdNRJhzVY3PcXlNZez+Sv4QN4wcSYMENlQ10Oj1PVGk=
 github.com/domainry/domainry-data-exchange v0.3.49/go.mod h1:BSqQ69RJ8YYz0p9pLxO+AxASXujTKSkMH0jtSAG4MwQ=
 github.com/domainry/domainry-data-exchange-sdk v0.3.26 h1:uC+ryLdm6WVWP06Zt7nKkAN4fmhPfvKu+yop79V1fk8=
@@ -116,6 +119,8 @@ github.com/domainry/domainry-identity-sdk v0.1.67 h1:EN3a4p3pnVYKrOlt8h7UiXb5Aw3
 github.com/domainry/domainry-identity-sdk v0.1.67/go.mod h1:OTR+hxmEv4hkDPbNz1NBRpk5Ylx0Dpz3VstuLkmT/dU=
 github.com/domainry/domainry-integration v0.1.79 h1:f5ioxrydvR7cEqhuyNm5nmAPfXNMYT+nPg9GHi+D/r4=
 github.com/domainry/domainry-integration v0.1.79/go.mod h1:rYZO30KxMiPkYBX+WunxJnNTAK8eFTuKATuj0f8nHBY=
+github.com/domainry/domainry-integration v0.1.83 h1:/my0sflCFlDULA9H+7wmCjyhXDtYgCVA345CHNEjvAg=
+github.com/domainry/domainry-integration v0.1.83/go.mod h1:JGqPnnG6qGPhlnWKesHbIGHZUrl3ZIJDTVhOvC2fKWM=
 github.com/domainry/domainry-integration-sdk v0.1.39 h1:X+z1gWtzCXv6kXL8S1R99w6SKXMPu4aKcnPtVxESROQ=
 github.com/domainry/domainry-integration-sdk v0.1.39/go.mod h1:BZuDW6e+Xsw9SXCoDP6Jf7E//cEFsOs0wUmcdW698Rk=
 github.com/domainry/domainry-knowledge v0.1.129 h1:f4RuZOE2yMA6h+DMWXvzGLjNIu3slalf3oJ529OVi+M=
