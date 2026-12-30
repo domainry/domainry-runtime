@@ -344,6 +344,10 @@ func (s *RuntimeStore) readMigrationDir(path string) ([]os.DirEntry, error) {
 	if s.migrationReadDir != nil {
 		return s.migrationReadDir(path)
 	}
+	// Windows may report a missing search path for a regular file.
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		return nil, fmt.Errorf("migration path %q is not a directory", path)
+	}
 	return os.ReadDir(path)
 }
 

@@ -94,8 +94,8 @@ github.com/domainry/domainry-agent v0.1.164 h1:6dApaASJ4oih23qjdRg7zeJo8VL0DzSmv
 github.com/domainry/domainry-agent v0.1.164/go.mod h1:pg+16ljlvDZswn0jtMuGchuF23la+fJQeXe08dmya7w=
 github.com/domainry/domainry-agent-sdk v0.1.93 h1:Qn3lE73wJ1vcwFa1jYTTvrjrfelVe422HCZUGkEGVoE=
 github.com/domainry/domainry-agent-sdk v0.1.93/go.mod h1:iBBw0tQPj1s4XqMx+R9C7R2iIF1fQo86ofoNoVtBvcU=
-github.com/domainry/domainry-audit v0.1.54 h1:ZDGdjjSYQ3G3Yl63jOinFhlXRxW+3q+sPR3xyyob8R0=
-github.com/domainry/domainry-audit v0.1.54/go.mod h1:nrPeNi/KX+wcqvO8a9mUEqOqDzKraPjKrn74+oxAqes=
+github.com/domainry/domainry-audit v0.1.55 h1:L5jMp7xQJKCQxDCY02DS5qNoDIOfERe+jbu/5dAZ21E=
+github.com/domainry/domainry-audit v0.1.55/go.mod h1:nrPeNi/KX+wcqvO8a9mUEqOqDzKraPjKrn74+oxAqes=
 github.com/domainry/domainry-audit-sdk v0.1.27 h1:kavB/kkvgxXP2jjU7H6YYy1E0Z6QGb0dTmBb8USGmxw=
 github.com/domainry/domainry-audit-sdk v0.1.27/go.mod h1:1ArhEoA2GnHhoe8L22yQN5y8YN7qqlgr7IckvljdC2c=
 github.com/domainry/domainry-connector-sdk v0.1.30 h1:v7IYhRIeWqqLVI35qvAlUyU17Qw4/EXCaIKsy1QDNfU=
@@ -110,8 +110,8 @@ github.com/domainry/domainry-delivery-sdk v0.1.40 h1:Ocq3LQ27R08DePoq5g90bdFMZ/a
 github.com/domainry/domainry-delivery-sdk v0.1.40/go.mod h1:wwdYuDKtGPEn8k+I3lj0ollcJpC8Nvi4Fhh+62RFFsc=
 github.com/domainry/domainry-foundation v0.2.42 h1:hT41Im3UE1r8fAdDIcXjTeqNv+OE9hLDIcZlD/K2hkk=
 github.com/domainry/domainry-foundation v0.2.42/go.mod h1:bCbrdbJXdUajFikHBusyXbAFmyw6o1da23iZYyqUilo=
-github.com/domainry/domainry-identity v0.2.136 h1:PTLpxDR7sTvnpwOxcQDMkvokR7rdkGb5UTdKI5E8Hlw=
-github.com/domainry/domainry-identity v0.2.136/go.mod h1:t9rqNGerD5nnIn+xOuVL2HAwLEGOMotarIw+4e5URds=
+github.com/domainry/domainry-identity v0.2.137-rc.1 h1:QsF8dQHC6cFWmDDCiBk5YzY/DiflchtXkPfvPGNUgG0=
+github.com/domainry/domainry-identity v0.2.137-rc.1/go.mod h1:t9rqNGerD5nnIn+xOuVL2HAwLEGOMotarIw+4e5URds=
 github.com/domainry/domainry-identity-sdk v0.1.67 h1:EN3a4p3pnVYKrOlt8h7UiXb5Aw39hkRNXElpmU7qFpA=
 github.com/domainry/domainry-identity-sdk v0.1.67/go.mod h1:OTR+hxmEv4hkDPbNz1NBRpk5Ylx0Dpz3VstuLkmT/dU=
 github.com/domainry/domainry-integration v0.1.77 h1:kEAxQijBriase9aoQFu89Eys9Tu6LnlRUQtLN22vb34=

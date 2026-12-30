@@ -9,12 +9,22 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 )
 
 func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
+	arguments := `{"argv":["/bin/sh","-c","printf 'package main\\n' > main.go"]}`
+	if runtime.GOOS == "windows" {
+		shell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		raw, err := json.Marshal(map[string][]string{"argv": {shell, "-NoProfile", "-NonInteractive", "-Command", "[IO.File]::WriteAllText((Join-Path $PWD 'main.go'), 'package main' + [char]10)"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		arguments = string(raw)
+	}
 	const credential = "headless-test-secret"
 	const sessionID = "platform-session-001"
 	var requests atomic.Int32
@@ -29,7 +39,7 @@ func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 		writer.Header().Set("Content-Type", "text/event-stream")
 		if requests.Load() == 1 {
 			writeSSE(writer,
-				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "write-main", "type": "function", "function": map[string]any{"name": "coding_process_run", "arguments": `{"argv":["/bin/sh","-c","printf 'package main\\n' > main.go"]}`}}}}, "finish_reason": ""}}},
+				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"index": 0, "id": "write-main", "type": "function", "function": map[string]any{"name": "coding_process_run", "arguments": arguments}}}}, "finish_reason": ""}}},
 				map[string]any{"model": "fixture", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}}},
 				map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 4}},
 			)

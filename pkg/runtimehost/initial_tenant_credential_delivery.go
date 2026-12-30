@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/privatefile"
 )
 
 type initialTenantCredentialFileDelivery struct{ path string }
@@ -35,7 +37,7 @@ func NewInitialTenantCredentialFileDelivery(path string) (InitialTenantCredentia
 	if err != nil {
 		return nil, fmt.Errorf("inspect initial Tenant credential directory: %w", err)
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !privatefile.PrivateDirectory(directory, info) {
 		return nil, fmt.Errorf("initial Tenant credential directory must be a private, non-symlink directory")
 	}
 	if _, err := os.Lstat(absolute); err == nil {
@@ -65,7 +67,7 @@ func (delivery *initialTenantCredentialFileDelivery) DeliverInitialTenantCredent
 		return InitialTenantCredentialDeliveryAcknowledgment{}, err
 	}
 	directory := filepath.Dir(delivery.path)
-	temporary, err := os.CreateTemp(directory, ".initial-tenant-credential-*")
+	temporary, err := privatefile.CreateTemp(directory, ".initial-tenant-credential-*")
 	if err != nil {
 		return InitialTenantCredentialDeliveryAcknowledgment{}, fmt.Errorf("create initial Tenant credential temporary file: %w", err)
 	}

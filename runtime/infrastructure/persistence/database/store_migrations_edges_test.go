@@ -244,7 +244,7 @@ func TestSQLiteMigrationLockShortCircuitSuccessAndTimeout(t *testing.T) {
 		t.Fatalf("contended lock error=%v", err)
 	}
 	lock.Release()
-	if _, err := profile.AcquireMigrationLock(t.Context(), nil, renderer, persistencedriver.MigrationLockOptions{DatabasePath: filepath.Join("/dev/null", "runtime.db")}); err == nil {
+	if _, err := profile.AcquireMigrationLock(t.Context(), nil, renderer, persistencedriver.MigrationLockOptions{DatabasePath: filepath.Join(writeMigrationEdgeFile(t, "blocked", "file"), "runtime.db")}); err == nil {
 		t.Fatal("invalid lock directory accepted")
 	}
 	openFailurePath := filepath.Join(t.TempDir(), "runtime.db")
@@ -334,7 +334,7 @@ func TestMigrationBackupDiscoveryAndFailureEdges(t *testing.T) {
 func TestApplyMigrationsOrchestrationErrorEdges(t *testing.T) {
 	t.Run("lock", func(t *testing.T) {
 		store := openMigrationEdgeStore(t)
-		err := store.applyMigrations(t.Context(), config.Config{DBPath: filepath.Join("/dev/null", "runtime.db")})
+		err := store.applyMigrations(t.Context(), config.Config{DBPath: filepath.Join(writeMigrationEdgeFile(t, "blocked", "file"), "runtime.db")})
 		if err == nil {
 			t.Fatal("invalid lock directory accepted")
 		}

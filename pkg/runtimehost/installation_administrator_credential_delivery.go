@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/privatefile"
 )
 
 type installationAdministratorCredentialFileDelivery struct{ path string }
@@ -26,7 +28,7 @@ func NewInstallationAdministratorCredentialFileDelivery(path string) (Installati
 	if err != nil {
 		return nil, fmt.Errorf("inspect installation administrator credential directory: %w", err)
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !privatefile.PrivateDirectory(directory, info) {
 		return nil, fmt.Errorf("installation administrator credential directory must be a private, non-symlink directory")
 	}
 	if _, err := os.Lstat(absolute); err == nil {
@@ -54,7 +56,7 @@ func (delivery *installationAdministratorCredentialFileDelivery) DeliverInstalla
 		return InstallationAdministratorCredentialDeliveryAcknowledgment{}, err
 	}
 	directory := filepath.Dir(delivery.path)
-	temporary, err := os.CreateTemp(directory, ".installation-administrator-credential-*")
+	temporary, err := privatefile.CreateTemp(directory, ".installation-administrator-credential-*")
 	if err != nil {
 		return InstallationAdministratorCredentialDeliveryAcknowledgment{}, fmt.Errorf("create installation administrator credential temporary file: %w", err)
 	}

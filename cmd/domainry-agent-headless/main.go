@@ -69,7 +69,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		return writeFailure(stdout, "prompt_unavailable")
 	}
 	coding, err := codingruntime.New(codingruntime.Options{
-		WorkspaceRoot: cfg.workdir, Shell: "/bin/sh", IsolationMode: codingruntime.IsolationModeOuterSandbox,
+		WorkspaceRoot: cfg.workdir, IsolationMode: codingruntime.IsolationModeOuterSandbox,
 	})
 	if err != nil {
 		return writeFailure(stdout, "coding_runtime_unavailable")

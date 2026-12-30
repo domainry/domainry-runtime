@@ -14,6 +14,8 @@ import (
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/timevalue"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/privatefile"
 )
 
 func TestFileCheckpointIsAtomicPrivateAndResumable(t *testing.T) {
@@ -27,7 +29,7 @@ func TestFileCheckpointIsAtomicPrivateAndResumable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if !privatefile.PrivateFile(path, info) {
 		t.Fatalf("checkpoint mode = %o", info.Mode().Perm())
 	}
 	got, err := store.Load(t.Context())

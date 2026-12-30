@@ -3,12 +3,13 @@ package runtimehost
 import (
 	"context"
 	"errors"
-	"os"
 	"time"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	runtimetestkit "github.com/domainry/domainry-runtime/runtime/bootstrap/testkit"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
+
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/privatefile"
 )
 
 type identityFactoryStub struct {
@@ -54,7 +55,7 @@ func privateTempDir(t interface {
 }) string {
 	t.Helper()
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0o700); err != nil {
+	if err := privatefile.RestrictDirectory(directory); err != nil {
 		t.Fatal(err)
 	}
 	return directory

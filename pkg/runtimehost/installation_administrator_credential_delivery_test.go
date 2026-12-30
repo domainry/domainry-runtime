@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/privatefile"
 )
 
 func TestInstallationAdministratorCredentialFileDeliveryIsPrivateAndCreateOnly(t *testing.T) {
@@ -23,7 +25,7 @@ func TestInstallationAdministratorCredentialFileDeliveryIsPrivateAndCreateOnly(t
 		t.Fatalf("ack=%+v error=%v", acknowledgment, err)
 	}
 	info, err := os.Lstat(path)
-	if err != nil || info.Mode().Perm() != 0o600 || info.Mode()&os.ModeSymlink != 0 {
+	if err != nil || !privatefile.PrivateFile(path, info) || info.Mode()&os.ModeSymlink != 0 {
 		t.Fatalf("credential file mode=%v error=%v", info.Mode(), err)
 	}
 	raw, err := os.ReadFile(path)

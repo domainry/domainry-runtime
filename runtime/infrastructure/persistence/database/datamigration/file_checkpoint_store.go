@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/timevalue"
+
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/privatefile"
 )
 
 type checkpointTemporaryFile interface {
@@ -68,7 +70,7 @@ func (s FileCheckpointStore) Save(ctx context.Context, checkpoint Checkpoint) er
 	createTemp := s.createTemp
 	if createTemp == nil {
 		createTemp = func(directory, pattern string) (checkpointTemporaryFile, error) {
-			return os.CreateTemp(directory, pattern)
+			return privatefile.CreateTemp(directory, pattern)
 		}
 	}
 	temporary, err := createTemp(filepath.Dir(path), ".runtime-data-migration-*.tmp")

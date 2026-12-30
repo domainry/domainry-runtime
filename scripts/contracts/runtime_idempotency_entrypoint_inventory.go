@@ -59,7 +59,7 @@ func discoverHTTPMutations() []inventoryEntry {
 		for _, match := range mutationRoute.FindAllStringSubmatch(string(raw), -1) {
 			routePath := strings.TrimPrefix(match[1], match[2]+" ")
 			decision, keySource := classifyHTTP(match[2], routePath)
-			entries = append(entries, inventoryEntry{kind: "http", owner: inventoryHTTPRouteOwner(owner, routePath), entrypoint: match[1], source: path, decision: decision, keySource: keySource})
+			entries = append(entries, inventoryEntry{kind: "http", owner: inventoryHTTPRouteOwner(owner, routePath), entrypoint: match[1], source: filepath.ToSlash(path), decision: decision, keySource: keySource})
 		}
 		return nil
 	})
@@ -131,7 +131,7 @@ func discoverApplicationCommands() []inventoryEntry {
 				continue
 			}
 			decision, keySource := classifyApplicationCommand(owner, method.Name.Name)
-			entries = append(entries, inventoryEntry{kind: "application", owner: owner, entrypoint: method.Name.Name, source: path, decision: decision, keySource: keySource})
+			entries = append(entries, inventoryEntry{kind: "application", owner: owner, entrypoint: method.Name.Name, source: filepath.ToSlash(path), decision: decision, keySource: keySource})
 		}
 		return nil
 	})

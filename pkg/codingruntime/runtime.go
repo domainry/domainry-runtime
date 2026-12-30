@@ -138,6 +138,9 @@ func New(options Options) (*Runtime, error) {
 	shell := strings.TrimSpace(options.Shell)
 	if shell == "" {
 		shell = "/bin/sh"
+		if runtime.GOOS == "windows" {
+			shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+		}
 	}
 	if !filepath.IsAbs(shell) {
 		root.Close()

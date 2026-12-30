@@ -95,6 +95,10 @@ func TestRuntimeStopWorkersHasBoundedTimeout(t *testing.T) {
 	}
 }
 
+type advancingShutdownClock struct{ now time.Time }
+
+func (c *advancingShutdownClock) Now() time.Time { c.now = c.now.Add(time.Millisecond); return c.now }
+
 func TestRuntimeStopWorkersRejectsAlreadyExpiredDeadline(t *testing.T) {
 	done := make(chan struct{})
 	close(done)
@@ -102,7 +106,9 @@ func TestRuntimeStopWorkersRejectsAlreadyExpiredDeadline(t *testing.T) {
 	for index := range workerDone {
 		workerDone[index] = done
 	}
-	runtime := &Runtime{workerDone: workerDone}
+	worker := workerplatform.NormalizeDependencies(workerplatform.Dependencies{})
+	worker.Clock = &advancingShutdownClock{}
+	runtime := &Runtime{workerDone: workerDone, worker: worker}
 	if err := runtime.stopWorkers(time.Nanosecond); err == nil {
 		t.Fatal("expired shutdown deadline must fail")
 	}
