@@ -15,11 +15,30 @@ import (
 	"testing"
 )
 
+func TestHeadlessWriteChild(t *testing.T) {
+	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "--" || os.Args[len(os.Args)-1] != "write-main" {
+		return
+	}
+	f, err := os.OpenFile("main.go", os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("package main\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunExecutesHeadlessAgentAndPreservesPlatformSession(t *testing.T) {
 	arguments := `{"argv":["/bin/sh","-c","printf 'package main\\n' > main.go"]}`
 	if runtime.GOOS == "windows" {
-		shell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		raw, err := json.Marshal(map[string][]string{"argv": {shell, "-NoProfile", "-NonInteractive", "-Command", "[IO.File]::WriteAllText((Join-Path $PWD 'main.go'), 'package main' + [char]10)"}})
+		// Execute this test binary as a child so that the model's tool call
+		// writes exact LF bytes without depending on a PowerShell installation.
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(map[string][]string{"argv": {exe, "-test.run=^TestHeadlessWriteChild$", "--", "write-main"}})
 		if err != nil {
 			t.Fatal(err)
 		}

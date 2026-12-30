@@ -192,7 +192,10 @@ func TestOuterSandboxMustBeExplicitAndRunsInsideWorkspace(t *testing.T) {
 	}
 	processID := resultObject(t, started)["process_id"].(string)
 	output := waitOutput(t, runtime, scope, "coding_process_read", "process_id", processID)
-	if !strings.Contains(output, root) || !strings.Contains(output, "outer-ok") {
+	dir, ok := strings.CutSuffix(strings.TrimSpace(output), "outer-ok")
+	actual, statErr := os.Stat(strings.TrimSpace(dir))
+	expected, rootErr := os.Stat(root)
+	if !ok || statErr != nil || rootErr != nil || !os.SameFile(actual, expected) {
 		t.Fatalf("outer sandbox command did not use the workspace: %q", output)
 	}
 }
