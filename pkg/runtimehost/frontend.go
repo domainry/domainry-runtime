@@ -227,13 +227,13 @@ func acceptsHTML(accept string) bool {
 
 func serveProjectFrontendAsset(writer http.ResponseWriter, request *http.Request, name string, content []byte) {
 	contentType := mime.TypeByExtension(filepath.Ext(name))
-	if contentType == "" && name == "index.html" {
+	if contentType == "" && filepath.Ext(name) == ".html" {
 		contentType = "text/html; charset=utf-8"
 	}
 	if contentType != "" {
 		writer.Header().Set("Content-Type", contentType)
 	}
-	if name == "index.html" {
+	if filepath.Ext(name) == ".html" {
 		writer.Header().Set("Cache-Control", "no-cache")
 	} else {
 		writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
