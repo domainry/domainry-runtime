@@ -41,6 +41,20 @@ const (
 	fullAgentComposition   schemaComposition = "full_agent"
 )
 
+// Integration v0.1.83 adds one owner-managed callback link ledger. Keep
+// every existing table budget exact and account for this table separately.
+func integrationLinkTables(t *testing.T, profile schemaComposition, tables []string) int {
+	t.Helper()
+	present := slices.Contains(tables, "_integration_resource_links")
+	if present != (profile != minimalComposition) {
+		t.Fatalf("%s: unexpected Integration link ledger presence %t", profile, present)
+	}
+	if present {
+		return 1
+	}
+	return 0
+}
+
 func TestSQLiteCompositionSchemasMatchExactSourceOwnedSnapshotsAndBudgets(t *testing.T) {
 	tests := []struct {
 		composition schemaComposition
@@ -61,8 +75,9 @@ func TestSQLiteCompositionSchemasMatchExactSourceOwnedSnapshotsAndBudgets(t *tes
 			if !slices.Equal(actual, expected) {
 				t.Fatalf("%s physical schema drift\nactual=%v\nexpected=%v", test.composition, actual, expected)
 			}
-			if len(actual) < test.minimum || len(actual) > test.maximum {
-				t.Fatalf("%s physical table count=%d outside budget %d-%d", test.composition, len(actual), test.minimum, test.maximum)
+			links := integrationLinkTables(t, test.composition, actual)
+			if len(actual) < test.minimum+links || len(actual) > test.maximum+links {
+				t.Fatalf("%s physical table count=%d outside budget %d-%d", test.composition, len(actual), test.minimum+links, test.maximum+links)
 			}
 		})
 	}
@@ -239,7 +254,9 @@ func TestCompositionSnapshotCountsRemainStable(t *testing.T) {
 	for composition, want := range map[schemaComposition]int{
 		minimalComposition: 52, fullNoAgentComposition: 98, fullAgentComposition: 195,
 	} {
-		if got := len(expectedCompositionTables(t, composition)); got != want {
+		tables := expectedCompositionTables(t, composition)
+		want += integrationLinkTables(t, composition, tables)
+		if got := len(tables); got != want {
 			t.Fatalf("%s target table count=%d want=%d", composition, got, want)
 		}
 	}

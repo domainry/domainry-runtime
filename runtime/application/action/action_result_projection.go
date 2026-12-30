@@ -54,11 +54,23 @@ func actionReceiptResult(result actionmodel.ActionInvocationResult) (any, error)
 }
 
 func (s *ActionApplicationService) failOwnedInvocation(ctx context.Context, unitOfWork *actionUnitOfWork, result actionmodel.ActionInvocationResult, invocationErr error, audits []auditmodel.AuditEvent) (actionmodel.ActionInvocationResult, error) {
+	unknownCommit := mutation.IsTransactionCommitUnknown(invocationErr)
+	refs := unitOfWork.reconciliationRefs()
+	if refs != "" {
+		if result.AuditEvidence == nil {
+			result.AuditEvidence = map[string]string{}
+		}
+		result.AuditEvidence["reconcile_external"] = refs
+		invocationErr = apperror.New(apperror.KindConflict, "backend.action.external_reconciliation_required", invocationErr, nil)
+	}
 	failed, normalized := failInvocation(result, invocationErr)
-	if unitOfWork == nil || mutation.IsTransactionCommitUnknown(invocationErr) {
+	if unitOfWork == nil || unknownCommit {
 		return failed, normalized
 	}
 	if err := unitOfWork.fail(ctx, failed, normalized, audits); err != nil {
+		if refs != "" {
+			return failed, normalized
+		}
 		return failInvocation(result, err)
 	}
 	return failed, normalized

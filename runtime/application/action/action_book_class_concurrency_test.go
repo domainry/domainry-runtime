@@ -31,6 +31,7 @@ import (
 
 type concurrentBookClassHandler struct {
 	descriptor runtimeext.HandlerDescriptor
+	external   *atomic.Int64
 }
 
 func (h concurrentBookClassHandler) Descriptor() runtimeext.HandlerDescriptor {
@@ -38,6 +39,15 @@ func (h concurrentBookClassHandler) Descriptor() runtimeext.HandlerDescriptor {
 }
 
 func (h concurrentBookClassHandler) Invoke(ctx context.Context, execution runtimeext.ActionExecution, _ json.RawMessage) (json.RawMessage, error) {
+	if h.external != nil {
+		lease, err := execution.AcquireSynchronousConnectorCall(h.descriptor.ConnectorCapabilities[1])
+		if err != nil {
+			return nil, err
+		}
+		h.external.Add(1)
+		lease.(interface{ RecordExternalSuccess(string) }).RecordExternalSuccess("provider-receipt")
+		lease.Release()
+	}
 	locked, err := execution.QueryRecords(ctx, runtimeext.RecordQuery{
 		Operation: runtimeext.QueryGetForUpdate, ObjectKey: "concurrent_group_class", RecordID: "class-1",
 	})
@@ -82,6 +92,16 @@ func (h concurrentBookClassHandler) Invoke(ctx context.Context, execution runtim
 }
 
 func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNotDuplicateFacts(t *testing.T) {
+	runBookingTransaction(t, false, nil)
+}
+func TestIntegrationCreateWithoutRecordReplaysOnceSQLite(t *testing.T) {
+	runBookingTransaction(t, true, nil)
+}
+func TestExternalWriteRollbackAndReplaySQLite(t *testing.T) {
+	runBookingTransaction(t, false, new(atomic.Int64))
+}
+func runBookingTransaction(t *testing.T, inbound bool, external *atomic.Int64) {
+	t.Helper()
 	store, err := persistence.OpenContext(t.Context(), config.Config{
 		DatabaseDriver: "sqlite",
 		DBPath:         filepath.Join(t.TempDir(), "book-class-concurrency.db"),
@@ -149,6 +169,13 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 		},
 		connectorGrant,
 	)}
+	if external != nil {
+		grant := connectorGrant
+		grant.Mode = runtimeext.ConnectorModeCall
+		grant.OperationKey = "reserve"
+		handler.descriptor.ConnectorCapabilities = append(handler.descriptor.ConnectorCapabilities, grant)
+		handler.external = external
+	}
 	registry := runtimeext.NewProjectExtensionRegistry()
 	if err := registry.RegisterBusinessHandler(handler); err != nil {
 		t.Fatal(err)
@@ -278,6 +305,44 @@ func TestBookClassHundredConcurrentRequestsDoNotOversellAndIdempotentRetryDoesNo
 		}},
 	})
 
+	if external != nil {
+		req := actionmodel.ActionInvocation{ActionKey: action.Key, ObjectKey: action.ObjectKey, IdempotencyKey: "rollback-replay", Principal: actionTestPrincipal(action.Key), PreventExecutionReclaim: true}
+		first, err := service.Invoke(actionmodel.WithAcceptanceFailurePoint(t.Context(), actionmodel.AcceptanceFailureBeforeCommit), actionmodel.ActionSourceHTTP, req)
+		if err == nil || first.Retryable || first.AuditEvidence["reconcile_external"] != "provider-receipt" {
+			t.Fatal(first, err)
+		}
+		_, err = service.Invoke(t.Context(), actionmodel.ActionSourceHTTP, req)
+		if err == nil || external.Load() != 1 {
+			t.Fatal("unsafe replay", external.Load(), err)
+		}
+		for _, table := range []string{"concurrent_class_booking", "_publication_outbox"} {
+			var n int
+			if err := store.DB().QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 0 {
+				t.Fatal(table, n, err)
+			}
+		}
+		return
+	}
+	if inbound {
+		principal := actionTestPrincipal(action.Key)
+		principal.UserID = "integration:worker"
+		request := actionmodel.ActionInvocation{ActionKey: action.Key, ObjectKey: action.ObjectKey, IdempotencyKey: "event-1:mapping-1", Principal: principal}
+		first, err := service.Invoke(t.Context(), actionmodel.ActionSourceIntegration, request)
+		if err != nil || first.Object == nil || first.Object.Output["booking_id"] == nil {
+			t.Fatalf("create: %+v %v", first, err)
+		}
+		second, err := service.Invoke(t.Context(), actionmodel.ActionSourceIntegration, request)
+		if err != nil || second.Object == nil || second.Object.Output["booking_id"] != first.Object.Output["booking_id"] || second.Object.Message != "backend.action.idempotent_replay" {
+			t.Fatalf("replay: %+v %v", second, err)
+		}
+		for _, table := range []string{"concurrent_class_booking", "_publication_outbox"} {
+			var n int
+			if err := store.DB().QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 1 {
+				t.Fatal(table, n, err)
+			}
+		}
+		return
+	}
 	type outcome struct {
 		index     int
 		key       string

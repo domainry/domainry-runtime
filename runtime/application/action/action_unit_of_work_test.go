@@ -1055,3 +1055,25 @@ func newActionTestUnitOfWork() *actionUnitOfWork {
 		phases:  newActionExecutionPhaseMachine(),
 	}
 }
+
+func TestExternalSuccessThenLocalFailure(t *testing.T) {
+	store := &actionUnitOfWorkStoreProbe{}
+	u := &actionUnitOfWork{manager: NewActionUnitOfWorkManager(actionruntime.NewActionExecutionRuntime(store)), claim: actionmodel.ActionExecutionClaimResult{Execution: actionmodel.ActionBusinessExecution{OperationID: "exec"}}, phases: newActionExecutionPhaseMachine()}
+	for i := 0; i < 2; i++ {
+		lease, err := u.acquireSynchronousConnectorCall()
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := lease.(*actionSynchronousConnectorCallLease)
+		l.RecordExternalSuccess(l.ConnectorRequestID())
+		lease.Release()
+	}
+	if _, err := u.beginWriting(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	u.rollBack(t.Context())
+	result, err := new(ActionApplicationService).failOwnedInvocation(t.Context(), u, actionmodel.ActionInvocationResult{}, errors.New("local failure"), nil)
+	if err == nil || result.Retryable || result.AuditEvidence["reconcile_external"] != "exec:connector:1,exec:connector:2" || store.rollbackCalls != 1 || len(store.directCompletions) != 1 || store.directCompletions[0].Retryable {
+		t.Fatal(result, err, store)
+	}
+}

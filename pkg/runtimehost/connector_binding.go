@@ -246,6 +246,11 @@ func (gateway integrationRuntimeConnectorGateway) Call(ctx context.Context, exec
 	if err != nil {
 		return ConnectorCallResult{}, err
 	}
+	if persistence == integrationsdk.ProviderCallPersistenceSensitive {
+		if receipt, ok := lease.(interface{ RecordExternalSuccess(string) }); ok {
+			receipt.RecordExternalSuccess(requestID)
+		}
+	}
 	return ConnectorCallResult{Payload: append(json.RawMessage(nil), result.Response...)}, nil
 }
 
@@ -328,6 +333,9 @@ func (gateway integrationRuntimeConnectorGateway) WriteConnectionAccount(ctx con
 	})
 	if err != nil {
 		return ConnectionAccountWriteResult{}, err
+	}
+	if receipt, ok := lease.(interface{ RecordExternalSuccess(string) }); ok {
+		receipt.RecordExternalSuccess(result.InvocationID)
 	}
 	return ConnectionAccountWriteResult{
 		InvocationID: result.InvocationID, Status: result.Status, RecordedAt: result.RecordedAt,

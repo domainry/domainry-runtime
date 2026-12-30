@@ -36,6 +36,7 @@ type actionUnitOfWork struct {
 	transaction                     actioncontract.ActionExecutionTransaction
 	activeSynchronousConnectorCalls int
 	synchronousConnectorCallsIssued int
+	externalReceipts                []string
 }
 
 type actionSynchronousConnectorCallLease struct {
@@ -300,4 +301,23 @@ func (m *ActionUnitOfWorkManager) executionRuntime() *actionruntime.ActionExecut
 		return nil
 	}
 	return m.executions
+}
+
+// The host records only owner-generated identifiers, never payloads or secrets.
+func (l *actionSynchronousConnectorCallLease) RecordExternalSuccess(ref string) {
+	u := l.unitOfWork
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if ref == "" {
+		ref = l.requestID
+	}
+	u.externalReceipts = append(u.externalReceipts, ref)
+}
+func (u *actionUnitOfWork) reconciliationRefs() string {
+	if u == nil {
+		return ""
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return strings.Join(u.externalReceipts, ",")
 }
