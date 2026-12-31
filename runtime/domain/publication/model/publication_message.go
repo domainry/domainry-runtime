@@ -56,3 +56,14 @@ type Handoff struct {
 	CreatedAt     string `json:"created_at,omitempty"`
 	UpdatedAt     string `json:"updated_at,omitempty"`
 }
+
+// InvocationOrigin contains only the caller-authorized source of a delivery.
+type InvocationOrigin struct {
+	InvocationID  string `json:"invocation_id"`
+	ExecutionID   string `json:"execution_id"`
+	ActionKey     string `json:"action_key"`
+	ObjectKey     string `json:"object_key"`
+	RecordID      string `json:"record_id"`
+	ConnectionKey string `json:"connection_key"`
+	Operation     string `json:"operation"`
+}

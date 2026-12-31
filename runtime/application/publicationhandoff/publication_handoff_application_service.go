@@ -35,18 +35,24 @@ type Locator struct {
 }
 
 type PublicationHandoffApplicationService struct {
-	repository publicationrepository.Repository
-	workerRepo publicationrepository.WorkerRepository
-	delivery   integrationsdk.Delivery
-	worker     workerplatform.Dependencies
-	wakeups    <-chan workerplatform.DurableTaskLocator
-	publish    func(workerplatform.DurableTaskLocator)
-	prepare    PayloadPreparer
+	executions  ExecutionReader
+	records     RecordReader
+	invocations InvocationReader
+	repository  publicationrepository.Repository
+	workerRepo  publicationrepository.WorkerRepository
+	delivery    integrationsdk.Delivery
+	worker      workerplatform.Dependencies
+	wakeups     <-chan workerplatform.DurableTaskLocator
+	publish     func(workerplatform.DurableTaskLocator)
+	prepare     PayloadPreparer
 }
 
 type PayloadPreparer func(context.Context, publicationmodel.Message, map[string]any) (map[string]any, error)
 
 type Dependencies struct {
+	Executions       ExecutionReader
+	Records          RecordReader
+	Invocations      InvocationReader
 	Repository       publicationrepository.Repository
 	WorkerRepository publicationrepository.WorkerRepository
 	Delivery         integrationsdk.Delivery
@@ -83,7 +89,7 @@ func (s *PublicationHandoffApplicationService) Accept(ctx context.Context, reque
 
 func NewPublicationHandoffApplicationService(deps Dependencies) *PublicationHandoffApplicationService {
 	wakeups, publish := wakeupBinding(deps.Wakeups)
-	return &PublicationHandoffApplicationService{repository: deps.Repository, workerRepo: deps.WorkerRepository, delivery: deps.Delivery, worker: workerplatform.NormalizeDependencies(deps.Worker), wakeups: wakeups, publish: publish, prepare: deps.PreparePayload}
+	return &PublicationHandoffApplicationService{executions: deps.Executions, records: deps.Records, invocations: deps.Invocations, repository: deps.Repository, workerRepo: deps.WorkerRepository, delivery: deps.Delivery, worker: workerplatform.NormalizeDependencies(deps.Worker), wakeups: wakeups, publish: publish, prepare: deps.PreparePayload}
 }
 
 // ValidateActionDurableIntent validates only Runtime-owned envelope facts.

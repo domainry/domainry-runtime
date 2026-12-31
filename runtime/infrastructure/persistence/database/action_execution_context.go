@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"database/sql"
+
+	metadatamodulehost "github.com/domainry/domainry-metadata-sdk/modulehost"
 )
 
 type actionExecutionTransactionContextKey struct{}
@@ -23,6 +25,10 @@ func WithActionExecutionTransaction(
 	if ctx == nil || executor == nil {
 		return ctx
 	}
+	// Record validation reads tenant automation definitions via Metadata.
+	// Reuse the Action's connection: a writer waiting for another pool slot
+	// can otherwise block behind transactions waiting for its SQLite lock.
+	ctx = metadatamodulehost.WithExecutor(ctx, executor)
 	return context.WithValue(ctx, actionExecutionTransactionContextKey{}, executor)
 }
 

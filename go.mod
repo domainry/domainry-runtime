@@ -16,14 +16,14 @@ require (
 	github.com/domainry/domainry-agent-sdk v0.1.93
 	github.com/domainry/domainry-audit v0.1.55
 	github.com/domainry/domainry-audit-sdk v0.1.27
-	github.com/domainry/domainry-connector-sdk v0.1.34
+	github.com/domainry/domainry-connector-sdk v0.1.35
 	github.com/domainry/domainry-data-exchange v0.3.49
 	github.com/domainry/domainry-data-exchange-sdk v0.3.26
 	github.com/domainry/domainry-delivery-sdk v0.1.40
 	github.com/domainry/domainry-foundation v0.2.42
 	github.com/domainry/domainry-identity v0.2.137-rc.1
 	github.com/domainry/domainry-identity-sdk v0.1.67
-	github.com/domainry/domainry-integration v0.1.91
+	github.com/domainry/domainry-integration v0.1.92
 	github.com/domainry/domainry-integration-sdk v0.1.39
 	github.com/domainry/domainry-knowledge v0.1.129
 	github.com/domainry/domainry-knowledge-sdk v0.1.51
@@ -46,12 +46,12 @@ require (
 	github.com/redis/go-redis/v9 v9.22.0
 	github.com/shopspring/decimal v1.4.0
 	github.com/yuin/gopher-lua v1.1.1
-	go.opentelemetry.io/otel v1.45.0
-	go.opentelemetry.io/otel/sdk v1.45.0
-	go.opentelemetry.io/otel/trace v1.45.0
+	go.opentelemetry.io/otel v1.47.0
+	go.opentelemetry.io/otel/sdk v1.47.0
+	go.opentelemetry.io/otel/trace v1.47.0
 	go.uber.org/zap v1.27.1
-	golang.org/x/mod v0.40.0
-	golang.org/x/text v0.41.0
+	golang.org/x/mod v0.42.0
+	golang.org/x/text v0.44.0
 	modernc.org/sqlite v1.57.0
 	vitess.io/vitess v0.23.3
 )
@@ -106,6 +106,7 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.1 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.5.0 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.uber.org/atomic v1.11.0 // indirect
 	golang.org/x/arch v0.22.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
@@ -137,13 +138,13 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.45.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.45.0 // indirect
-	go.opentelemetry.io/otel/metric v1.45.0 // indirect
+	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/crypto v0.55.0 // indirect
-	golang.org/x/net v0.58.0 // indirect
-	golang.org/x/sync v0.22.0 // indirect
-	golang.org/x/sys v0.47.0
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/grpc v1.83.2 // indirect

@@ -577,6 +577,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			ApplicationSchema:                   appschemapersistence.NewApplicationSchemaStore(store),
 			MetadataDefinitions:                 store.Metadata().Definitions(),
 			MetadataLocalization:                store.Metadata().Localization(),
+			InvocationExecutions:                operationspersistence.NewOperationsStore(store),
 			IntegrationPublication:              publicationhandoffpersistence.NewPublicationStore(store),
 			IntegrationPublicationWorker:        publicationhandoffpersistence.NewWorkerStore(store),
 			WorkerWakeups:                       store.WorkerWakeups(),

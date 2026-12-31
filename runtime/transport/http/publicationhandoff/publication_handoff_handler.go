@@ -9,6 +9,7 @@ import (
 )
 
 type IntentReader interface {
+	InvocationOrigin(context.Context, string, principalmodel.Principal) (publicationmodel.InvocationOrigin, error)
 	GetBusinessPublicationHandoff(context.Context, string, principalmodel.Principal) (publicationmodel.Handoff, error)
 }
 

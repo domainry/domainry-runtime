@@ -41,44 +41,43 @@ const (
 	fullAgentComposition   schemaComposition = "full_agent"
 )
 
-// Integration v0.1.83 adds one owner-managed callback link ledger. Keep
-// every existing table budget exact and account for this table separately.
-func integrationLinkTables(t *testing.T, profile schemaComposition, tables []string) int {
+// Exact totals include business number sequences in all profiles. Both full
+// profiles also include ledger heads and the Integration callback link table.
+var compositionSnapshots = []struct {
+	profile schemaComposition
+	count   int
+}{
+	{minimalComposition, 53},
+	{fullNoAgentComposition, 101},
+	{fullAgentComposition, 198},
+}
+
+func requireCompositionBudget(t *testing.T, profile schemaComposition, tables []string, want int) {
 	t.Helper()
-	present := slices.Contains(tables, "_integration_resource_links")
-	if present != (profile != minimalComposition) {
-		t.Fatalf("%s: unexpected Integration link ledger presence %t", profile, present)
+	for table, required := range map[string]bool{
+		runtimeschema.BusinessNumberSequencesTable: true,
+		runtimeschema.LedgerHeadsTable:             profile != minimalComposition,
+		"_integration_resource_links":              profile != minimalComposition,
+	} {
+		if slices.Contains(tables, table) != required {
+			t.Fatalf("%s: expected %s present=%t", profile, table, required)
+		}
 	}
-	if present {
-		return 1
+	if len(tables) != want {
+		t.Fatalf("%s table count=%d want=%d", profile, len(tables), want)
 	}
-	return 0
 }
 
 func TestSQLiteCompositionSchemasMatchExactSourceOwnedSnapshotsAndBudgets(t *testing.T) {
-	tests := []struct {
-		composition schemaComposition
-		minimum     int
-		maximum     int
-	}{
-		// The owner lists below must match every physical table. Full builds
-		// include the Integration execution boundary and local scenario state.
-		{minimalComposition, 53, 53},
-		{fullNoAgentComposition, 101, 101},
-		{fullAgentComposition, 198, 198},
-	}
-	for _, test := range tests {
-		t.Run(string(test.composition), func(t *testing.T) {
-			store := openCompositionSchemaStore(t, test.composition)
+	for _, snapshot := range compositionSnapshots {
+		t.Run(string(snapshot.profile), func(t *testing.T) {
+			store := openCompositionSchemaStore(t, snapshot.profile)
 			actual := physicalSQLiteTables(t, store)
-			expected := expectedCompositionTables(t, test.composition)
+			expected := expectedCompositionTables(t, snapshot.profile)
 			if !slices.Equal(actual, expected) {
-				t.Fatalf("%s physical schema drift\nactual=%v\nexpected=%v", test.composition, actual, expected)
+				t.Fatalf("%s physical schema drift\nactual=%v\nexpected=%v", snapshot.profile, actual, expected)
 			}
-			links := integrationLinkTables(t, test.composition, actual)
-			if len(actual) < test.minimum+links || len(actual) > test.maximum+links {
-				t.Fatalf("%s physical table count=%d outside budget %d-%d", test.composition, len(actual), test.minimum+links, test.maximum+links)
-			}
+			requireCompositionBudget(t, snapshot.profile, actual, snapshot.count)
 		})
 	}
 }
@@ -251,14 +250,9 @@ func expectedCompositionTables(t *testing.T, composition schemaComposition) []st
 }
 
 func TestCompositionSnapshotCountsRemainStable(t *testing.T) {
-	for composition, want := range map[schemaComposition]int{
-		minimalComposition: 53, fullNoAgentComposition: 101, fullAgentComposition: 198,
-	} {
-		tables := expectedCompositionTables(t, composition)
-		want += integrationLinkTables(t, composition, tables)
-		if got := len(tables); got != want {
-			t.Fatalf("%s target table count=%d want=%d", composition, got, want)
-		}
+	for _, snapshot := range compositionSnapshots {
+		tables := expectedCompositionTables(t, snapshot.profile)
+		requireCompositionBudget(t, snapshot.profile, tables, snapshot.count)
 	}
 }
 

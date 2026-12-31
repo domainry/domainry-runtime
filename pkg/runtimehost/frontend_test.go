@@ -96,6 +96,16 @@ func TestPackagedFrontendServesHTMLNavigationAndAssetsWithoutOwningAPIRoutes(t *
 		forwardedPath = request.URL.Path
 		writer.WriteHeader(http.StatusTeapot)
 	}), true)
+	for path, want := range map[string]string{
+		"/api/publication-handoffs/intinv_x?by=invocation": "/publication-handoffs/intinv_x?by=invocation",
+		"/api/publication-handoffs-history/items":          "/api/publication-handoffs-history/items",
+	} {
+		wrapped := assets.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { forwardedPath = r.URL.RequestURI() }), true)
+		wrapped.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+		if forwardedPath != want {
+			t.Fatalf("%s routed to %s, want %s", path, forwardedPath, want)
+		}
+	}
 	projectRecordAPI := httptest.NewRecorder()
 	projectRecordHandler.ServeHTTP(projectRecordAPI, httptest.NewRequest(http.MethodGet, "/api/records/orders", nil))
 	if projectRecordAPI.Code != http.StatusTeapot || forwardedPath != "/api/records/orders" {

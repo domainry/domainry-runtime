@@ -199,6 +199,7 @@ func runtimeOwnedFrontendAPIPath(path string, hasProjectHTTP bool) (string, bool
 		"/notification",
 		"/operations",
 		"/organization",
+		"/publication-handoffs",
 		"/records",
 		"/report",
 		"/scheduler",

@@ -139,6 +139,6 @@ func initializeActionsAndPublication(ctx context.Context, s *runtimeAssembly, de
 	})
 	s.runtimeStatusService = deployment.NewDeploymentRuntimeStatusApplicationServiceWithWorker(s, s.schedulerDefinitionSource, deps.RuntimeStatus, deps.Records, s.auditApplicationService, deps.WorkflowWorker, nil, s.workerDependencies)
 	s.workflowProcesses = assembleWorkflowProcessEngine(s)
-	integrationsService := publicationHandoffApplication(s)
+	integrationsService := publicationHandoffApplication(s, deps.InvocationExecutions)
 	s.publicationHandoffService = integrationsService
 }

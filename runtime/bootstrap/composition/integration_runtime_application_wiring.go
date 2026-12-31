@@ -56,11 +56,12 @@ func (d runtimePublicationDelivery) Query(ctx context.Context, invocationID stri
 	return d.external.Query(ctx, invocationID)
 }
 
-func publicationHandoffApplication(records *runtimeAssembly) *publicationhandoff.PublicationHandoffApplicationService {
+func publicationHandoffApplication(records *runtimeAssembly, executions publicationhandoff.ExecutionReader) *publicationhandoff.PublicationHandoffApplicationService {
 	if records == nil {
 		return publicationhandoff.NewPublicationHandoffApplicationService(publicationhandoff.Dependencies{})
 	}
 	return publicationhandoff.NewPublicationHandoffApplicationService(publicationhandoff.Dependencies{
+		Executions: executions, Records: records.recordApplicationService, Invocations: records.integrationOwnerOperations,
 		Repository:       records.publicationRepository,
 		WorkerRepository: records.integrationPublicationWorkerRepo,
 		Delivery:         runtimePublicationDelivery{external: records.integrationOwnerDelivery, records: records},

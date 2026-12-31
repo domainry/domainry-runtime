@@ -114,6 +114,7 @@ type RuntimeServicesDependencies struct {
 	Audit                               auditrepository.AuditRepository
 	AuditApplication                    *auditapplication.AuditApplicationService
 	AuditExportTokenKey                 []byte
+	InvocationExecutions                publicationhandoff.ExecutionReader
 	IntegrationPublication              publicationrepository.Repository
 	IntegrationPublicationWorker        publicationrepository.WorkerRepository
 	IntegrationOwnerDelivery            integrationsdk.Delivery
