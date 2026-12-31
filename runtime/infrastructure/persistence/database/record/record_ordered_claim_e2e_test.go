@@ -26,11 +26,30 @@ func TestGenericOrderedClaimUsesPrioritySequenceCreatedAtAndAtomicCAS(t *testing
 			t.Fatal(err)
 		}
 	}
-	request := recordservice.RecordOrderedClaimRequest{TenantID: "tenant-primary", Object: object, StatusField: "status", EligibleStatuses: []string{"ready"}, ClaimedStatus: "claimed", Now: now}
+	request := recordservice.RecordOrderedClaimRequest{Query: recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}, TenantID: "tenant-primary", Object: object, StatusField: "status", EligibleStatuses: []string{"ready"}, ClaimedStatus: "claimed", Now: now}
 	for _, expected := range []string{"high-first", "high-second", "low"} {
 		claimed, ok, err := recordservice.RecordClaimFirstEligible(t.Context(), repository, request)
 		if err != nil || !ok || claimed.RecordID != expected {
 			t.Fatalf("ordered claim got=%#v ok=%v err=%v want=%s", claimed, ok, err, expected)
+		}
+	}
+
+	// Equal ranks use creation time, then the monotonic database id.
+	// Deliberately reverse the lexical order of the business identifiers.
+	for i, id := range []string{"late", "early-z", "early-a"} {
+		at := now
+		if i == 0 {
+			at = at.Add(time.Millisecond)
+		}
+		stamp := at.Format(time.RFC3339Nano)
+		if err := repository.InsertRecord(t.Context(), "tenant-primary", object, recordmodel.Record{RecordID: id, CreatedAt: stamp, UpdatedAt: stamp, Data: map[string]any{"status": "ready", "priority": 2, "sequence": 3}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"early-z", "early-a", "late"} {
+		got, ok, err := recordservice.RecordClaimFirstEligible(t.Context(), repository, request)
+		if err != nil || !ok || got.RecordID != id {
+			t.Fatalf("tie: got %s want %s, %v", got.RecordID, id, err)
 		}
 	}
 
@@ -43,7 +62,7 @@ func TestGenericOrderedClaimUsesPrioritySequenceCreatedAtAndAtomicCAS(t *testing
 		wait.Add(1)
 		go func(worker int) {
 			defer wait.Done()
-			candidate, ok, err := recordservice.RecordClaimFirstEligible(t.Context(), repository, recordservice.RecordOrderedClaimRequest{TenantID: "tenant-primary", Object: object, StatusField: "status", EligibleStatuses: []string{"ready"}, ClaimedStatus: "claimed", ClaimPatch: map[string]any{"claimed_by": recordClaimIndex(worker)}, Now: now})
+			candidate, ok, err := recordservice.RecordClaimFirstEligible(t.Context(), repository, recordservice.RecordOrderedClaimRequest{Query: recordmodel.RecordListQuery{AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted}, TenantID: "tenant-primary", Object: object, StatusField: "status", EligibleStatuses: []string{"ready"}, ClaimedStatus: "claimed", ClaimPatch: map[string]any{"claimed_by": recordClaimIndex(worker)}, Now: now})
 			if err != nil {
 				t.Errorf("worker %d: %v", worker, err)
 				return

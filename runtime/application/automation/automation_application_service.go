@@ -1,43 +1,33 @@
 package automation
 
-import actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
-
-import automationruntime "github.com/domainry/domainry-runtime/runtime/domain/automation/runtime"
-
 import (
-	integrationsdk "github.com/domainry/domainry-integration-sdk"
-	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
-	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
-	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
-	publicationrepository "github.com/domainry/domainry-runtime/runtime/domain/publication/repository"
-	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
-	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
-
-	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-
-	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-
 	"context"
+	"strings"
+	"time"
 
+	apperror "github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/entityid"
+	workerplatform "github.com/domainry/domainry-foundation/worker"
+	integrationsdk "github.com/domainry/domainry-integration-sdk"
+	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
+	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
+	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
+	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	automationcontract "github.com/domainry/domainry-runtime/runtime/domain/automation/contract"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
 	automationprojection "github.com/domainry/domainry-runtime/runtime/domain/automation/projection"
 	automationrepository "github.com/domainry/domainry-runtime/runtime/domain/automation/repository"
-
-	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
-
-	"strings"
-	"time"
-
-	"github.com/domainry/domainry-foundation/entityid"
-
-	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
-	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
-
-	apperror "github.com/domainry/domainry-foundation/apperror"
-	workerplatform "github.com/domainry/domainry-foundation/worker"
+	automationruntime "github.com/domainry/domainry-runtime/runtime/domain/automation/runtime"
 	automationbusiness "github.com/domainry/domainry-runtime/runtime/domain/automation/service"
 	capability "github.com/domainry/domainry-runtime/runtime/domain/capability/contract"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
+	publicationrepository "github.com/domainry/domainry-runtime/runtime/domain/publication/repository"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
+	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
+	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
+	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 )
 
 type AutomationConnectorCatalog interface {
@@ -49,6 +39,7 @@ type AutomationWorkflowRunner interface {
 }
 
 type AutomationApplicationDependencies struct {
+	Object                func(string) definitionmodel.ObjectSchema
 	Rules                 automationcontract.AutomationRuleRegistry
 	Definitions           automationcontract.AutomationRuleDefinitionStore
 	Connectors            AutomationConnectorCatalog
@@ -81,6 +72,7 @@ type AutomationExecutionNotificationCommitter interface {
 // history, execution catalog, validation, simulation and dispatch policy remain in
 // domain/automation.
 type AutomationApplicationService struct {
+	object              func(string) definitionmodel.ObjectSchema
 	rules               automationcontract.AutomationRuleRegistry
 	connectors          AutomationConnectorCatalog
 	recordRepo          recordrepository.RecordRepository
@@ -102,9 +94,12 @@ type AutomationApplicationService struct {
 }
 
 func NewAutomationApplicationService(dependencies AutomationApplicationDependencies) *AutomationApplicationService {
+	if dependencies.Object == nil {
+		dependencies.Object = func(key string) definitionmodel.ObjectSchema { return definitionmodel.ObjectSchema{Key: key} }
+	}
 	dependencies.Worker = workerplatform.NormalizeDependencies(dependencies.Worker)
 	service := &AutomationApplicationService{
-		rules: dependencies.Rules, connectors: dependencies.Connectors,
+		object: dependencies.Object, rules: dependencies.Rules, connectors: dependencies.Connectors,
 		recordRepo: dependencies.RecordRepository, workerRepo: dependencies.WorkerStore, executionRepo: dependencies.ExecutionRepository,
 		deliveryRepo: dependencies.DeliveryRepository,
 		audit:        dependencies.Audit, principal: dependencies.Principal, schema: dependencies.Schema,
@@ -162,7 +157,8 @@ func (s *AutomationApplicationService) RunBefore(ctx context.Context, objectKey,
 		return nil, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
 	traces, err := NewAutomationBeforeApplicationService(BeforeServiceDependencies{
-		Rules: automationRuleSliceRegistry{rules: rules},
+		Object: s.object,
+		Rules:  automationRuleSliceRegistry{rules: rules},
 		ExecuteRule: func(execCtx context.Context, rule automationmodel.AutomationRuleSchema, input, before, candidate map[string]any, recordID string, principal principalmodel.Principal) (automationprojection.AutomationRuleTrace, error) {
 			started := time.Now()
 			trace, executeErr := executeBeforeRule(execCtx, rule, input, before, candidate, principal)
@@ -198,7 +194,7 @@ func (s *AutomationApplicationService) RunBefore(ctx context.Context, objectKey,
 }
 
 func (s *AutomationApplicationService) matchingRules(objectKey, phase, operation string, before, candidate map[string]any) []automationmodel.AutomationRuleSchema {
-	return automationbusiness.MatchingRules(s.rules.List(), objectKey, phase, operation, before, candidate)
+	return automationbusiness.MatchingRules(s.rules.List(), s.object(objectKey), phase, operation, before, candidate)
 }
 
 func (s *AutomationApplicationService) FindBeforeCreateReplay(ctx context.Context, object definitionmodel.ObjectSchema, input map[string]any, principal principalmodel.Principal) (recordmodel.Record, bool, error) {
@@ -220,7 +216,7 @@ func (s *AutomationApplicationService) AfterOutbox(ctx context.Context, objectKe
 	if err != nil {
 		return nil, managementError(apperror.KindInternal, "backend.automation.definition_read_failed", err)
 	}
-	return AutomationAfterOutbox(rules, objectKey, operation, before, record, principal, automationTenantID(principal)), nil
+	return AutomationAfterOutbox(rules, s.object(objectKey), operation, before, record, principal, automationTenantID(principal)), nil
 }
 
 // RunWebhookAutomation executes one Integration-verified event against the

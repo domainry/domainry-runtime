@@ -12,7 +12,7 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
+
 	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
@@ -45,63 +45,6 @@ func recordLocalizationAuditMetadata(metadata map[string]any, values []recordmod
 	result["localized_locales"] = localeKeys
 	result["localized_value_count"] = len(values)
 	return result
-}
-
-func (s *RecordApplicationService) GetRecordLocalized(ctx context.Context, objectKey, recordID, locale, fallbackLocale string, principal principalmodel.Principal) (recordmodel.Record, error) {
-	record, err := s.GetRecord(ctx, objectKey, recordID, principal)
-	if err != nil || strings.TrimSpace(locale) == "" {
-		return record, err
-	}
-	object, err := s.queryPolicy.ObjectForAction(principal, objectKey, "read")
-	if err != nil {
-		return recordmodel.Record{}, err
-	}
-	localizedFields := recordmodel.RecordLocalizedFieldKeys(object)
-	if len(localizedFields) == 0 {
-		return record, nil
-	}
-	repository, ok := s.RecordDomainService.Repository().(recordrepository.RecordLocalizationRepository)
-	if !ok {
-		return recordmodel.Record{}, apperror.New(apperror.KindInternal, "backend.record.localization_store_unavailable", nil, nil)
-	}
-	fields := []string{}
-	for _, field := range localizedFields {
-		if _, readable := record.Data[field]; readable {
-			fields = append(fields, field)
-		}
-	}
-	values, err := repository.ListRecordLocalizedValues(
-		ctx,
-		principal.TenantID,
-		object,
-		[]string{record.RecordID},
-		fields,
-		recordmodel.RecordLocalizationLocales(locale, fallbackLocale),
-	)
-	if err != nil {
-		return recordmodel.Record{}, apperror.New(apperror.KindInternal, "backend.record.localization_lookup_failed", err, nil)
-	}
-	lookup := map[string]string{}
-	for _, value := range values {
-		lookup[value.FieldKey+"\x00"+value.Locale] = value.TextValue
-	}
-	resolution := &recordmodel.RecordLocalizationResolution{RequestedLocale: locale, FallbackLocale: fallbackLocale, FieldSources: map[string]string{}}
-	for _, field := range fields {
-		resolution.FieldSources[field] = "base"
-		if value, exists := lookup[field+"\x00"+locale]; exists {
-			record.Data[field] = value
-			resolution.FieldSources[field] = locale
-			continue
-		}
-		if fallbackLocale != "" && fallbackLocale != locale {
-			if value, exists := lookup[field+"\x00"+fallbackLocale]; exists {
-				record.Data[field] = value
-				resolution.FieldSources[field] = fallbackLocale
-			}
-		}
-	}
-	record.Localization = resolution
-	return record, nil
 }
 
 func (s *RecordApplicationService) NormalizeListQuery(object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, principal principalmodel.Principal) recordmodel.RecordListQuery {
@@ -253,10 +196,14 @@ func (s *RecordApplicationService) ListRecords(ctx context.Context, objectKey st
 }
 
 func (s *RecordApplicationService) GetRecord(ctx context.Context, objectKey, recordID string, principal principalmodel.Principal) (recordmodel.Record, error) {
+	return s.GetRecordLocalized(ctx, objectKey, recordID, "", "", principal)
+}
+
+func (s *RecordApplicationService) GetRecordLocalized(ctx context.Context, objectKey, recordID, locale, fallback string, principal principalmodel.Principal) (recordmodel.Record, error) {
 	if err := recordAuthorizeQuery(principal); err != nil {
 		return recordmodel.Record{}, err
 	}
-	record, err := s.RecordDomainService.GetRecord(ctx, objectKey, recordID, principal)
+	record, err := s.RecordDomainService.GetRecordLocalized(ctx, objectKey, recordID, locale, fallback, principal)
 	if err != nil {
 		return recordmodel.Record{}, err
 	}

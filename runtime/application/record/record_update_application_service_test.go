@@ -153,11 +153,11 @@ func TestUpdateServiceOwnsCompleteUpdateTransaction(t *testing.T) {
 			beforeOperations = append(beforeOperations, operation)
 			return nil
 		},
-		ValidateRelations: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
+		PlanRelations: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
 			relationCount++
-			return nil
+			return nil, nil
 		},
-		ValidatePolicies: func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+		ValidatePolicies: func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 			return nil
 		},
 		ApplySelfEffects: func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {

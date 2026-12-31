@@ -143,11 +143,11 @@ func TestCreateDependencyFailuresStopBeforeCommit(t *testing.T) {
 					return nil
 				}
 			case "relations":
-				dependencies.ValidateRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
-					return failure
+				dependencies.PlanRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
+					return nil, failure
 				}
 			case "policies":
-				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 					return failure
 				}
 			case "unique":

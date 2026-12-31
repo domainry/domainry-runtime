@@ -144,8 +144,39 @@ func TestRecordTimerReplaySafetyRequiresAnInternalRecordOperation(t *testing.T) 
 	}
 }
 
+func TestBusinessNumberCapabilityIsBoundToWritableObjectAction(t *testing.T) {
+	descriptor := validTestBusinessHandler("purchase.submit").Descriptor()
+	descriptor.ObjectKey = "purchase"
+	descriptor.ObjectCapabilities = []ActionObjectCapability{{ObjectKey: "purchase", Operations: []string{ObjectCapabilityCreate}}}
+	descriptor.BusinessNumber = &BusinessNumberCapability{Prefix: "PO", Period: BusinessNumberPeriodDay, Width: 6}
+	if err := descriptor.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []HandlerDescriptor{
+		func() HandlerDescriptor {
+			value := descriptor
+			value.BusinessNumber = &BusinessNumberCapability{Prefix: "", Period: BusinessNumberPeriodDay, Width: 6}
+			return value
+		}(),
+		func() HandlerDescriptor {
+			value := descriptor
+			value.BusinessNumber = &BusinessNumberCapability{Prefix: "PO", Period: "quarter", Width: 6}
+			return value
+		}(),
+		func() HandlerDescriptor {
+			value := descriptor
+			value.ObjectCapabilities = []ActionObjectCapability{{ObjectKey: "purchase", Operations: []string{ObjectCapabilityGet}}}
+			return value
+		}(),
+	} {
+		if err := invalid.Validate(); err == nil {
+			t.Fatal("invalid business number capability was accepted")
+		}
+	}
+}
+
 func TestRuntimeextContractIdentityIsCurrent(t *testing.T) {
-	if ContractVersion != "runtimeext-v69" {
+	if ContractVersion != "runtimeext-v77" {
 		t.Fatalf("contract version = %q", ContractVersion)
 	}
 	if got := ComputedContractSHA256(); got != ContractSHA256 {

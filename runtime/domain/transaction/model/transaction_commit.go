@@ -12,6 +12,7 @@ import (
 )
 
 type RecordMutationCommit struct {
+	RelatedVersions     []recordmodel.RelatedTargetVersion         `json:"-"`
 	Operation           string                                     `json:"operation"`
 	Object              definitionmodel.ObjectSchema               `json:"object"`
 	Record              recordmodel.Record                         `json:"record"`
@@ -38,6 +39,15 @@ type RecordMutationCommit struct {
 	SetOwnerOrganizationScope string                              `json:"-"`
 	SetExactCoverageField     string                              `json:"set_exact_coverage_field,omitempty"`
 	SetExactCoverageValues    []any                               `json:"set_exact_coverage_values,omitempty"`
+}
+
+// AuditActorID identifies the initiating actor for transaction-wide guards.
+// Secondary evidence can name different subjects and cannot replace it.
+func (c *RecordMutationCommit) AuditActorID() string {
+	if c.Audit == nil {
+		return ""
+	}
+	return c.Audit.ActorID
 }
 
 // WorkflowStartCommit is one Workflow start staged by an Action. The process

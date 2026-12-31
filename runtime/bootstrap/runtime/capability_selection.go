@@ -9,6 +9,7 @@ import (
 	notificationsdk "github.com/domainry/domainry-notification-sdk"
 	reportsdk "github.com/domainry/domainry-report-sdk"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
@@ -16,7 +17,7 @@ import (
 
 func ProjectSchemaCapabilities(model projectmodel.RuntimeModel, extensions *runtimeext.ProjectExtensionRegistry) persistence.RuntimeSchemaCapabilities {
 	if extensions == nil {
-		return persistence.RuntimeSchemaCapabilities{}
+		return persistence.RuntimeSchemaCapabilities{Ledger: projectUsesLedger(model)}
 	}
 	return projectSchemaCapabilities(model, extensions.ProjectDefinitions(), extensions.BusinessHandlerDescriptors())
 }
@@ -38,6 +39,7 @@ func (runtime *Runtime) effectiveSchemaCapabilities() persistence.RuntimeSchemaC
 func projectSchemaCapabilities(model projectmodel.RuntimeModel, definitions runtimeext.ProjectDefinitions, handlers []runtimeext.HandlerDescriptor) persistence.RuntimeSchemaCapabilities {
 	uploads := projectUsesUploads(model, definitions, handlers)
 	return persistence.RuntimeSchemaCapabilities{
+		Ledger:     projectUsesLedger(model),
 		Workflow:   len(definitions.Workflows) != 0,
 		Automation: len(definitions.AutomationRules) != 0,
 		Uploads:    uploads,
@@ -203,4 +205,22 @@ func projectDefinitionsUseAgent(definitions runtimeext.ProjectDefinitions) bool 
 		}
 	}
 	return false
+}
+
+func projectUsesLedger(model projectmodel.RuntimeModel) bool {
+	for _, object := range model.Objects {
+		if object.LedgerPolicy != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func validateLedgerSigningKey(model projectmodel.RuntimeModel, key string) error {
+	for _, object := range model.Objects {
+		if p := object.LedgerPolicy; p != nil && p.Signature == definitionmodel.ObjectLedgerSignatureHMACSHA256 && len(strings.TrimSpace(key)) < 32 {
+			return fmt.Errorf("ledger %q requires at least 32 bytes in RUNTIME_LEDGER_SIGNING_KEY", object.Key)
+		}
+	}
+	return nil
 }

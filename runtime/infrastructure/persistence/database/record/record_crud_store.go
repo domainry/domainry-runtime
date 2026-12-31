@@ -43,6 +43,14 @@ func (r RecordStore) InsertRecord(ctx context.Context, tenantID string, object d
 	if err != nil {
 		return err
 	}
+	if err := validateDirectWrite(object, record, "create"); err != nil {
+		return err
+	}
+	return r.insertRecord(ctx, tenantID, object, record)
+}
+
+func (r RecordStore) insertRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, record recordmodel.Record) error {
+	var err error
 	s := r.store
 	columns := []string{recordBusinessIDColumn(object.Key), "created_at", "updated_at"}
 	values := []any{record.RecordID, recordTimestampDBValue(s.RuntimeEngine, record.CreatedAt), recordTimestampDBValue(s.RuntimeEngine, record.UpdatedAt)}
@@ -84,6 +92,9 @@ func (r RecordStore) UpdateRecord(ctx context.Context, tenantID string, object d
 	if err != nil {
 		return err
 	}
+	if err := validateDirectWrite(object, record, "update"); err != nil {
+		return err
+	}
 	s := r.store
 	builder := query.NewTenantUpdateBuilder(s.SQLRenderer, object.Key, tenantID).Set("updated_at", recordTimestampDBValue(s.RuntimeEngine, record.UpdatedAt))
 	if err := applyRecordUpdateBuilder(builder, record, record.Deleted); err != nil {
@@ -116,6 +127,9 @@ func (r RecordStore) UpdateRecord(ctx context.Context, tenantID string, object d
 func (r RecordStore) UpdateRecordWhere(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, record recordmodel.Record, conditions map[string]any) (bool, error) {
 	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
+		return false, err
+	}
+	if err := validateDirectWrite(object, record, "update"); err != nil {
 		return false, err
 	}
 	s := r.store
@@ -158,6 +172,9 @@ func (r RecordStore) UpdateRecordWhere(ctx context.Context, tenantID string, obj
 func (r RecordStore) DeleteRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, recordID string) error {
 	tenantID, err := requireRecordTenantID(tenantID)
 	if err != nil {
+		return err
+	}
+	if err := validateDirectWrite(object, recordmodel.Record{}, "delete"); err != nil {
 		return err
 	}
 	s := r.store

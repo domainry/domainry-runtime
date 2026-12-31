@@ -57,6 +57,10 @@ func (s *RecordDomainService) ListRecordsForAction(ctx context.Context, objectKe
 	return s.reader.ListRecordsForAction(ctx, objectKey, query, principal)
 }
 
+func (s *RecordDomainService) GetRecordLocalized(ctx context.Context, objectKey, recordID, locale, fallback string, principal principalmodel.Principal) (recordmodel.Record, error) {
+	return s.reader.getRecordWithLocale(ctx, objectKey, recordID, principal, recordmodel.RecordQueryLockNone, true, locale, fallback)
+}
+
 func (s *RecordDomainService) GetRecord(ctx context.Context, objectKey, recordID string, principal principalmodel.Principal) (recordmodel.Record, error) {
 	return s.reader.GetRecord(ctx, objectKey, recordID, principal)
 }

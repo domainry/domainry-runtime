@@ -309,7 +309,10 @@ func TestBusinessHandlerExecutorReloadsResultWithPublishedReadEffectAuthority(t 
 
 func TestBusinessActionQueryEdges(t *testing.T) {
 	readAction := definitionmodel.ActionSchema{EffectSet: &definitionmodel.ActionEffectSet{Read: []definitionmodel.ActionObjectEffect{{ObjectKey: "booking"}}}}
-	execution := &businessActionExecution{action: readAction, unitOfWork: newActionTestUnitOfWork()}
+	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "booking", Operations: []string{"get", "get_for_update", "list", "exists", "count"}}},
+		action:       readAction, unitOfWork: newActionTestUnitOfWork(),
+	}
 	if _, err := execution.QueryRecords(t.Context(), runtimeext.RecordQuery{}); apperror.CodeOf(err) != "backend.action.query_invalid" {
 		t.Fatalf("invalid query error=%v", err)
 	}

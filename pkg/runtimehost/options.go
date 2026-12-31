@@ -76,6 +76,12 @@ type Options struct {
 	// KnowledgeFactory selects the source-owned Knowledge Module. Knowledge is
 	// a Runtime sibling of Agent; Agent never owns or opens this module.
 	KnowledgeFactory knowledgemodulehost.Factory
+	// Knowledge is a project-owned, already-scoped retrieval port. It is used
+	// only when KnowledgeFactory is nil, which lets a project consume a remote
+	// Knowledge service without installing the embedded Knowledge module.
+	// Runtime still applies the active Runtime and tenant authority before this
+	// port is exposed to Agent tools.
+	Knowledge knowledgecontract.Knowledge
 	// KnowledgeOptionsFactory assembles deployment-selected storage and provider
 	// ports after Runtime has resolved its durable Runtime and Tenant IDs.
 	// Runtime supplies Identity and record authorization ports itself.

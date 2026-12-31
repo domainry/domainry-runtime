@@ -88,7 +88,7 @@ func TestObjectValidationRuleVariants(t *testing.T) {
 }
 
 func TestValidateDataControlFlow(t *testing.T) {
-	object := definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text", Required: true, Config: map[string]any{"min_length": 2}}}}
+	object := definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text", Required: true, Validation: definitionmodel.FieldValidation{MinLength: 2}}}}
 	assertValidationCode(t, RecordValidateDataWithPrev(object, map[string]any{"unknown": "x"}, nil, false), "backend.validation.unknown_field")
 	assertValidationCode(t, RecordValidateDataWithPrev(object, map[string]any{"name": 1}, nil, false), "backend.validation.string")
 	assertValidationCode(t, RecordValidateDataWithPrev(object, map[string]any{"name": "x"}, nil, false), "backend.validation.min_length")

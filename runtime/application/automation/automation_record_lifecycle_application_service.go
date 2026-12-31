@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
-
 	"github.com/domainry/domainry-foundation/apperror"
 	requestcontext "github.com/domainry/domainry-foundation/requestcontext"
 	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
@@ -18,12 +16,13 @@ import (
 	automationdomain "github.com/domainry/domainry-runtime/runtime/domain/automation/service"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func AutomationFindBeforeCreateReplay(ctx context.Context, rules []automationmodel.AutomationRuleSchema, repository automationcontract.AutomationRecordReader, object definitionmodel.ObjectSchema, input map[string]any, principal principalmodel.Principal, resolveScope func(principalmodel.Principal, definitionmodel.ObjectSchema, string) (*recordmodel.RecordScopeExpression, error), canAccess func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool) (recordmodel.Record, bool, error) {
-	for _, rule := range automationdomain.MatchingRules(rules, object.Key, "before", "create", nil, input) {
+	for _, rule := range automationdomain.MatchingRules(rules, object, "before", "create", nil, input) {
 		if len(rule.Execution.IdempotencyKeys) == 0 {
 			continue
 		}
@@ -72,8 +71,9 @@ func AutomationFindBeforeCreateReplay(ctx context.Context, rules []automationmod
 	return recordmodel.Record{}, false, nil
 }
 
-func AutomationAfterOutbox(rules []automationmodel.AutomationRuleSchema, objectKey, operation string, before map[string]any, record recordmodel.Record, principal principalmodel.Principal, tenantID string) []publicationmodel.Message {
-	matched := automationdomain.MatchingRules(rules, objectKey, "after", operation, before, record.Data)
+func AutomationAfterOutbox(rules []automationmodel.AutomationRuleSchema, object definitionmodel.ObjectSchema, operation string, before map[string]any, record recordmodel.Record, principal principalmodel.Principal, tenantID string) []publicationmodel.Message {
+	objectKey := object.Key
+	matched := automationdomain.MatchingRules(rules, object, "after", operation, before, record.Data)
 	messages := make([]publicationmodel.Message, 0, len(matched))
 	for _, rule := range matched {
 		recordVersion := automationdomain.MutationVersion(before, record)

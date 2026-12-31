@@ -63,9 +63,9 @@ func TestSQLiteCompositionSchemasMatchExactSourceOwnedSnapshotsAndBudgets(t *tes
 	}{
 		// The owner lists below must match every physical table. Full builds
 		// include the Integration execution boundary and local scenario state.
-		{minimalComposition, 52, 52},
-		{fullNoAgentComposition, 98, 98},
-		{fullAgentComposition, 195, 195},
+		{minimalComposition, 53, 53},
+		{fullNoAgentComposition, 101, 101},
+		{fullAgentComposition, 198, 198},
 	}
 	for _, test := range tests {
 		t.Run(string(test.composition), func(t *testing.T) {
@@ -228,7 +228,7 @@ func expectedCompositionTables(t *testing.T, composition schemaComposition) []st
 		}
 		if composition == minimalComposition {
 			switch table.Name {
-			case "_automation_runs", "_release_cohorts", "_release_instances", "_workflow_executions", "_workflow_node_instances", "_workflow_process_events", "_workflow_process_instances", "_workflow_route_steps", "_workflow_tasks":
+			case runtimeschema.LedgerHeadsTable, "_automation_runs", "_release_cohorts", "_release_instances", "_workflow_executions", "_workflow_node_instances", "_workflow_process_events", "_workflow_process_instances", "_workflow_route_steps", "_workflow_tasks":
 				continue
 			}
 		}
@@ -252,7 +252,7 @@ func expectedCompositionTables(t *testing.T, composition schemaComposition) []st
 
 func TestCompositionSnapshotCountsRemainStable(t *testing.T) {
 	for composition, want := range map[schemaComposition]int{
-		minimalComposition: 52, fullNoAgentComposition: 98, fullAgentComposition: 195,
+		minimalComposition: 53, fullNoAgentComposition: 101, fullAgentComposition: 198,
 	} {
 		tables := expectedCompositionTables(t, composition)
 		want += integrationLinkTables(t, composition, tables)

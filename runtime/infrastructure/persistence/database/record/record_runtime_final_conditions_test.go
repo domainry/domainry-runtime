@@ -82,7 +82,7 @@ func TestRecordCandidateScopeLogicalAndPlannedRelationMatrix(t *testing.T) {
 	}
 
 	planned := map[string]map[string]recordmodel.Record{"line": {
-		"line-1": {RecordID: "line-1", Data: map[string]any{"order_id": "order-1"}},
+		"line-1": {TenantID: "tenant", RecordID: "line-1", Data: map[string]any{"order_id": "order-1"}},
 		"line-2": {RecordID: "line-2", Data: map[string]any{"order_id": "other"}},
 	}}
 	reverse := recordmodel.RecordScopePathSegment{Direction: "reverse", RelationFieldKey: "order_id", TargetObjectKey: "line"}
@@ -101,6 +101,12 @@ func TestRecordCandidateScopeLogicalAndPlannedRelationMatrix(t *testing.T) {
 	badRemaining := recordmodel.RecordScopeExpression{Operator: "unsupported", Path: []recordmodel.RecordScopePathSegment{forward}}
 	if _, err := store.candidateScopeMatches(t.Context(), "tenant", withRelation, badRemaining, planned); err == nil {
 		t.Fatal("planned relation child error ignored")
+	}
+	for _, record := range []recordmodel.Record{{RecordID: "line-1", TenantID: "other"}, {RecordID: "line-1", TenantID: "tenant", Deleted: true}, {RecordID: "line-1"}} {
+		planned["line"]["line-1"] = record
+		if matched, err := store.candidateScopeMatches(t.Context(), "tenant", withRelation, badRemaining, planned); err != nil || matched {
+			t.Fatalf("invalid target reached scope evaluation: %+v %v", record, err)
+		}
 	}
 }
 

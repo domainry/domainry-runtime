@@ -1,21 +1,21 @@
 package automation
 
 import (
-	automationcontract "github.com/domainry/domainry-runtime/runtime/domain/automation/contract"
-	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
-	automationpolicy "github.com/domainry/domainry-runtime/runtime/domain/automation/policy"
-	automationprojection "github.com/domainry/domainry-runtime/runtime/domain/automation/projection"
-	automationruntime "github.com/domainry/domainry-runtime/runtime/domain/automation/runtime"
-	automationdomain "github.com/domainry/domainry-runtime/runtime/domain/automation/service"
-	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
-
 	"context"
 	"reflect"
 	"strings"
 	"time"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	automationcontract "github.com/domainry/domainry-runtime/runtime/domain/automation/contract"
+	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
+	automationpolicy "github.com/domainry/domainry-runtime/runtime/domain/automation/policy"
+	automationprojection "github.com/domainry/domainry-runtime/runtime/domain/automation/projection"
+	automationruntime "github.com/domainry/domainry-runtime/runtime/domain/automation/runtime"
+	automationdomain "github.com/domainry/domainry-runtime/runtime/domain/automation/service"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
 )
 
 const (
@@ -26,6 +26,7 @@ const (
 type BeforeRuleExecutor func(context.Context, automationmodel.AutomationRuleSchema, map[string]any, map[string]any, map[string]any, string, principalmodel.Principal) (automationprojection.AutomationRuleTrace, error)
 
 type BeforeServiceDependencies struct {
+	Object      func(string) definitionmodel.ObjectSchema
 	Rules       automationcontract.AutomationRuleRegistry
 	ExecuteRule BeforeRuleExecutor
 }
@@ -43,7 +44,11 @@ func (s *AutomationBeforeApplicationService) Run(ctx context.Context, objectKey,
 	if err := automationAuthorizeCommand(principal); err != nil {
 		return nil, err
 	}
-	rules := automationdomain.MatchingRules(s.dependencies.Rules.List(), objectKey, "before", operation, before, candidate)
+	object := definitionmodel.ObjectSchema{Key: objectKey}
+	if s.dependencies.Object != nil {
+		object = s.dependencies.Object(objectKey)
+	}
+	rules := automationdomain.MatchingRules(s.dependencies.Rules.List(), object, "before", operation, before, candidate)
 	traces := make([]automationprojection.AutomationRuleTrace, 0, len(rules))
 	totalCtx, totalCancel := context.WithTimeout(ctx, defaultBeforeTotalTimeout)
 	defer totalCancel()

@@ -84,21 +84,24 @@ func TestBusinessActionNotificationFailsClosedBeforeCommit(t *testing.T) {
 
 func TestBusinessActionStagesBoundedNotificationBatchInOrderWithoutPartialFailure(t *testing.T) {
 	compiled := 0
-	execution := &businessActionExecution{
-		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-batch"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
-		principal: runtimeext.Principal{UserID: "user-1", RoleKey: "operator"}, invocation: actionTestInvocation(), notificationGrants: []string{"business_task.assigned"},
-		dependencies: BusinessHandlerExecutionDependencies{CompileNotification: func(_ context.Context, intent runtimeext.NotificationIntent, principal principalmodel.Principal) (notificationmodel.NotificationEvent, error) {
-			compiled++
-			if principal.TenantID != "tenant-a" || intent.SourceEventID == "" {
-				t.Fatalf("principal=%+v intent=%+v", principal, intent)
-			}
-			eventID := "notevt_11111111111111111111111111111111"
-			if intent.SubjectRecordID == "task-2" {
-				eventID = "notevt_22222222222222222222222222222222"
-			}
-			return notificationmodel.NotificationEvent{EventID: eventID, Snapshot: notificationmodel.NotificationInboxSnapshot{Title: intent.SubjectRecordID}}, nil
-		}},
+	newExecution := func() *businessActionExecution {
+		return &businessActionExecution{
+			unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "execution-batch"}, tenant: runtimeext.Tenant{ID: "tenant-a"},
+			principal: runtimeext.Principal{UserID: "user-1", RoleKey: "operator"}, invocation: actionTestInvocation(), notificationGrants: []string{"business_task.assigned"},
+			dependencies: BusinessHandlerExecutionDependencies{CompileNotification: func(_ context.Context, intent runtimeext.NotificationIntent, principal principalmodel.Principal) (notificationmodel.NotificationEvent, error) {
+				compiled++
+				if principal.TenantID != "tenant-a" || intent.SourceEventID == "" {
+					t.Fatalf("principal=%+v intent=%+v", principal, intent)
+				}
+				eventID := "notevt_11111111111111111111111111111111"
+				if intent.SubjectRecordID == "task-2" {
+					eventID = "notevt_22222222222222222222222222222222"
+				}
+				return notificationmodel.NotificationEvent{EventID: eventID, Snapshot: notificationmodel.NotificationInboxSnapshot{Title: intent.SubjectRecordID}}, nil
+			}},
+		}
 	}
+	execution := newExecution()
 	first, second := testNotificationIntent(), testNotificationIntent()
 	first.SourceEventID, first.SubjectRecordID, first.DedupeKey = "task-1:assigned", "task-1", "task-1:assigned:user-2"
 	second.SourceEventID, second.SubjectRecordID, second.DedupeKey = "task-2:assigned", "task-2", "task-2:assigned:user-2"
@@ -116,8 +119,7 @@ func TestBusinessActionStagesBoundedNotificationBatchInOrderWithoutPartialFailur
 		t.Fatalf("duplicate batch partially staged: notifications=%d compiled=%d", len(execution.notifications), compiled)
 	}
 
-	failing := *execution
-	failing.notifications = nil
+	failing := newExecution()
 	failing.dependencies.CompileNotification = func(_ context.Context, intent runtimeext.NotificationIntent, _ principalmodel.Principal) (notificationmodel.NotificationEvent, error) {
 		if intent.SubjectRecordID == "task-2" {
 			return notificationmodel.NotificationEvent{}, apperror.New(apperror.KindBadRequest, "test.compile_failed", nil, nil)
@@ -158,7 +160,8 @@ func TestConditionalMutationResultUsesCanonicalCommitVersionForNotification(t *t
 		t.Fatal(err)
 	}
 	execution := &businessActionExecution{
-		unitOfWork: newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "request-1"},
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "business_task", Operations: []string{"conditional_update"}}},
+		unitOfWork:   newActionTestUnitOfWork(), identity: runtimeext.ExecutionIdentity{ExecutionID: "request-1"},
 		tenant: runtimeext.Tenant{ID: "tenant-a"}, principal: runtimeext.Principal{UserID: "user-1"},
 		invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a", UserID: "user-1"}}},
 		action: definitionmodel.ActionSchema{Key: "business_task.assign", EffectSet: &definitionmodel.ActionEffectSet{

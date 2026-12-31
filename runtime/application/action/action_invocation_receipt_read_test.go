@@ -40,7 +40,7 @@ func TestActionIndependentReceiptReadPreservesOwnershipAllReferencesAndNoEffects
 		return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "reader", TenantID: "tenant"}}, accessfixture.Bundle{Permissions: grants, DataPolicies: accessfixture.DataPoliciesForPermissions(grants, identitysdk.DataScopeOwner)})
 	}
 	in := actionmodel.ActionInvocation{ActionKey: definition.Key, ObjectKey: "order", RecordID: "target", IdempotencyKey: "original", Input: map[string]any{"name": "Approved"}, Principal: principal(permission, "order.read")}
-	fingerprint, err := idempotency.Fingerprint(actionInvocationFingerprint(in, in.ActionKey))
+	fingerprint, err := idempotency.Fingerprint(ActionCatalogEntry{Definition: definition}.invocationFingerprint(in, in.Principal.UserID))
 	if err != nil {
 		t.Fatal(err)
 	}

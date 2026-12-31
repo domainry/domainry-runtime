@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
+
 	"fmt"
 	"strings"
 
@@ -173,18 +173,7 @@ func DecimalConfig(field definitionmodel.FieldSchema) recordmodel.RecordDecimalC
 
 func IndexedTextLength(field definitionmodel.FieldSchema) int {
 	const maximum = 191
-	value := 0
-	switch typed := field.Config["max_length"].(type) {
-	case int:
-		value = typed
-	case int64:
-		value = int(typed)
-	case float64:
-		value = int(typed)
-	case json.Number:
-		parsed, _ := typed.Int64()
-		value = int(parsed)
-	}
+	value := field.Validation.MaxLength
 	if value > 0 && value < maximum {
 		return value
 	}

@@ -92,6 +92,12 @@ func (r *Relay) Process(ctx context.Context, locator workerplatform.DurableTaskL
 	}
 	event, _, publishErr := r.publisher.PublishIntent(ctx, intent)
 	if publishErr == nil {
+		// A successful HTTP status alone does not prove which event was stored.
+		// Retry the same source identity when the acknowledgement is incomplete.
+		sameSource := event.TenantID == intent.TenantID && event.SourceEventID == intent.SourceEventID && event.EventType == intent.EventType
+		if !sameSource || strings.TrimSpace(event.EventID) == "" {
+			return true, r.fail(ctx, claimed, "notification.publication_ack_invalid", errors.New("Notification acknowledgement is missing or does not match the published intent"), true)
+		}
 		return true, r.complete(ctx, claimed, event.EventID)
 	}
 	code, retryable := publicationError(publishErr)

@@ -162,3 +162,10 @@ type SchemaDatabase interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
+
+// InvariantWriteProfile serializes writers for the whole transaction before
+// aggregate or occupancy reads, even for an empty group. The table names a
+// participant, not the scope of the reservation.
+type InvariantWriteProfile interface {
+	ReserveInvariantWrite(context.Context, SchemaDatabase, ormdialect.Renderer, string, string) error
+}

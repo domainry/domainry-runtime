@@ -116,6 +116,14 @@ func TestConditionalUpdateManyRejectsMissingAndDuplicateExactCoverageBeforePlann
 		Fields:        map[string]any{"status": "finished"},
 		ExactCoverage: runtimeext.ConditionalUpdateManyExactCoverage{Field: "staff_id", ExpectedValues: []any{"staff-1", "staff-2"}},
 	}
+	for _, kind := range []string{"temporal_exclusion", "related_aggregate_invariant", definitionmodel.RelatedAggregateValidation} {
+		object.Validations = []definitionmodel.ValidationSchema{{Key: "guard", Type: kind}}
+		result, err := execution.ConditionalUpdateMany(t.Context(), request)
+		if apperror.CodeOf(err) != "backend.action.conditional_update_many_invariant_unsupported" || result.AffectedCount != 0 || len(execution.setCommits) != 0 || uowStore.beginTransactionCalls != 0 || listCalls != 0 || planCalls != 0 {
+			t.Fatalf("%s: result=%+v error=%v", kind, result, err)
+		}
+	}
+	object.Validations = nil
 	_, err := execution.ConditionalUpdateMany(t.Context(), request)
 	var appError *apperror.AppError
 	if !errors.As(err, &appError) || appError.Code != "backend.action.conditional_update_many_coverage_mismatch" {

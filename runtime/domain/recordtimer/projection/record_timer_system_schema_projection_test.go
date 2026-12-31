@@ -36,7 +36,7 @@ func TestRecordTimerPublishesDurableIdentityAndOrderedClaimContract(t *testing.T
 	indexed, bounded := map[string]bool{}, map[string]bool{}
 	for _, field := range object.Fields {
 		indexed[field.Key] = field.Config["indexed"] == true
-		bounded[field.Key] = field.Config["max_length"] == 128
+		bounded[field.Key] = field.Validation.MaxLength == 128
 	}
 	for _, field := range []string{"timer_key", "object_key", "record_id", "purpose"} {
 		if !bounded[field] {

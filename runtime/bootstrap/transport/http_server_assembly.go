@@ -148,6 +148,18 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		dependencies.RateLimiter,
 		dependencies.Config.HTTPAPIKeyRateLimitPerMinute,
 	)
+	var ipBlocklist runtimehttp.SecurityAdmissionController
+	if dependencies.Store != nil && dependencies.Store.DB() != nil && dependencies.Store.Engine != nil {
+		admission, admissionErr := runtimehttp.NewSQLSecurityAdmission(dependencies.Store.DB(), string(dependencies.Store.Engine.Name()))
+		if admissionErr != nil {
+			panic("assemble Runtime SQL security admission: " + admissionErr.Error())
+		}
+		ipBlocklist = admission
+	} else {
+		// Unit-test compositions without a database still get an explicit
+		// emergency control. Production composition always takes the branch above.
+		ipBlocklist = runtimehttp.NewExpiringIPBlocklist()
+	}
 	server := runtimehttp.NewHTTPRouter(runtimehttp.HTTPRouterConfig{
 		TenantProvisionClientID:      dependencies.Config.RuntimeTenantProvisionClientID,
 		TenantProvisionSigningSecret: dependencies.Config.RuntimeTenantProvisionSigningSecret,
@@ -159,17 +171,17 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		ListenerGroupPolicies: map[runtimehttp.ListenerRouteGroup]runtimehttp.ListenerRouteGroupPolicy{
 			runtimehttp.ListenerRouteGroupPublic: {
 				MaxJSONBodyBytes: int64(dependencies.Config.HTTPPublicMaxJSONBodyBytes), RequestTimeout: dependencies.Config.HTTPPublicRequestTimeout,
-				RateLimitPerMinute: dependencies.Config.HTTPPublicRateLimitPerMinute, AuditClass: "public_listener",
+				RateLimitPerMinute: dependencies.Config.HTTPPublicRateLimitPerMinute, IPRateLimitPerMinute: dependencies.Config.HTTPPublicRateLimitPerMinute, AuditClass: "public_listener",
 				AllowedOrigins: append([]string(nil), dependencies.Config.HTTPPublicOrigins...),
 			},
 			runtimehttp.ListenerRouteGroupManagement: {
 				MaxJSONBodyBytes: int64(dependencies.Config.HTTPManagementMaxJSONBodyBytes), RequestTimeout: dependencies.Config.HTTPManagementRequestTimeout,
-				RateLimitPerMinute: dependencies.Config.HTTPManagementRateLimitPerMinute, AuditClass: "tenant_governance",
+				RateLimitPerMinute: dependencies.Config.HTTPManagementRateLimitPerMinute, IPRateLimitPerMinute: dependencies.Config.HTTPManagementRateLimitPerMinute, AuditClass: "tenant_governance",
 				AllowedOrigins: append([]string(nil), dependencies.Config.HTTPManagementOrigins...),
 			},
 			runtimehttp.ListenerRouteGroupOps: {
 				MaxJSONBodyBytes: int64(dependencies.Config.HTTPOpsMaxJSONBodyBytes), RequestTimeout: dependencies.Config.HTTPOpsRequestTimeout,
-				RateLimitPerMinute: dependencies.Config.HTTPOpsRateLimitPerMinute, AuditClass: "privileged_operations",
+				RateLimitPerMinute: dependencies.Config.HTTPOpsRateLimitPerMinute, IPRateLimitPerMinute: dependencies.Config.HTTPOpsRateLimitPerMinute, AuditClass: "privileged_operations",
 				AllowedOrigins: append([]string(nil), dependencies.Config.HTTPOpsOrigins...),
 			},
 		},
@@ -178,6 +190,7 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 		BusinessEventGlobalConnections: dependencies.Config.BusinessEventGlobalConnections, BusinessEventTenantConnections: dependencies.Config.BusinessEventTenantConnections,
 		BusinessEventPrincipalConnections: dependencies.Config.BusinessEventPrincipalConnections, BusinessEventHeartbeatInterval: dependencies.Config.BusinessEventHeartbeatInterval,
 		BusinessEventRetryInterval: dependencies.Config.BusinessEventRetryInterval,
+		TrustedProxyCIDRs:          dependencies.Config.HTTPTrustedProxyCIDRs,
 	}, runtimehttp.HTTPRouterDependencies{
 		IdentityAuthentication: identityAuthentication, IdentityPrincipal: principalmodel.NewPrincipalFromIdentity, IntegrationAuthentication: integrationAuthentication,
 		AuthorizationActions:  dependencies.AuthorizationActions,
@@ -192,10 +205,11 @@ func AssembleRuntimeHTTPServer(ctx context.Context, dependencies HTTPServerDepen
 				return records.Schema().IdentityProfileExtensions
 			},
 		}),
-		TenantAdmission:  tenantAdmission,
-		SecurityAudit:    records.Applications().Audit,
-		RuntimeHealth:    records.Applications().RuntimeStatus,
-		RuntimeReadiness: records.Applications().RuntimeStatus,
+		TenantAdmission:   tenantAdmission,
+		SecurityAdmission: ipBlocklist,
+		SecurityAudit:     records.Applications().Audit,
+		RuntimeHealth:     records.Applications().RuntimeStatus,
+		RuntimeReadiness:  records.Applications().RuntimeStatus,
 		TechnicalMetrics: func(ctx context.Context) string {
 			return runtimeTechnicalOpenMetrics(ctx, dependencies.Store, records.Applications().RuntimeStatus) +
 				runtimeOptionalWorkerMetrics(dependencies.WorkerControl) +

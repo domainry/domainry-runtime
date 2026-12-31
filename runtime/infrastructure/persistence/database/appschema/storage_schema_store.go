@@ -51,6 +51,18 @@ func (s ApplicationSchemaStore) uniqueIndexName(table string, fields []string) s
 	return "uidx_" + table + "_" + hex.EncodeToString(h.Sum(nil))[:10]
 }
 
+// ordinaryIndexName returns a deterministic name for a project-declared
+// non-unique composite index. The prefix is owned by Runtime so stale project
+// declarations can be removed without touching user-managed indexes.
+func (s ApplicationSchemaStore) ordinaryIndexName(table string, fields []string) string {
+	h := sha256.New()
+	h.Write([]byte(table))
+	for _, f := range fields {
+		h.Write([]byte("|" + strings.TrimSpace(f)))
+	}
+	return "idx_composite_" + hex.EncodeToString(h.Sum(nil))[:16]
+}
+
 func (s ApplicationSchemaStore) conditionalUniqueIndexName(table string, policy recordvalidation.RecordConditionalUniquePolicy) string {
 	h := sha256.New()
 	h.Write([]byte(strings.TrimSpace(table) + "|" + strings.TrimSpace(policy.Key)))

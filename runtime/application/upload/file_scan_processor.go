@@ -31,7 +31,13 @@ type DurableFileScanStore interface {
 // deployment scanner. Scanner failures remain pending for retry; missing or
 // identity-mismatched blobs become terminal failed evidence.
 type FileScanProcessor struct {
-	store   DurableFileScanStore
+	store DurableFileScanStore
+	fileContentScanner
+}
+
+// Each byte source is checked by the host scanner and the same independent
+// content identity verification, including synchronous project derivatives.
+type fileContentScanner struct {
 	blobs   runtimefile.BlobStore
 	scanner runtimefile.FileScanner
 	clock   func() time.Time
@@ -47,7 +53,7 @@ func NewFileScanProcessor(store DurableFileScanStore, blobs runtimefile.BlobStor
 	if clock == nil {
 		clock = time.Now
 	}
-	return &FileScanProcessor{store: store, blobs: blobs, scanner: scanner, clock: clock}, nil
+	return &FileScanProcessor{store: store, fileContentScanner: fileContentScanner{blobs: blobs, scanner: scanner, clock: clock}}, nil
 }
 
 func (p *FileScanProcessor) ProcessPending(ctx context.Context, limit int) (int, error) {
@@ -76,7 +82,7 @@ func (p *FileScanProcessor) ProcessPending(ctx context.Context, limit int) (int,
 	return processed, nil
 }
 
-func (p *FileScanProcessor) scan(ctx context.Context, candidate lifecyclecontract.FileScanEvidence) (lifecyclecontract.FileScanEvidence, error) {
+func (p fileContentScanner) scan(ctx context.Context, candidate lifecyclecontract.FileScanEvidence) (lifecyclecontract.FileScanEvidence, error) {
 	reader, err := p.blobs.Open(ctx, candidate.TenantID, candidate.Filename)
 	if err != nil {
 		candidate.Status = lifecyclecontract.FileScanFailed

@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 // UnmarshalJSON accepts the source model's compact field declaration. The
@@ -49,23 +51,36 @@ func parseFieldDeclaration(declaration string) (Field, error) {
 		}
 		result.Type = "relation"
 		result.Relation = &Relation{TargetObjectKey: rest[2:]}
-	} else if strings.HasPrefix(head, "select") {
-		rest := strings.TrimPrefix(head, "select")
+	} else if strings.HasPrefix(head, "select") || strings.HasPrefix(head, recordmodel.RecordMultiSelectFieldType) {
+		result.Type = "select"
+		if strings.HasPrefix(head, recordmodel.RecordMultiSelectFieldType) {
+			result.Type = recordmodel.RecordMultiSelectFieldType
+			if hasDefault {
+				return Field{}, fmt.Errorf("multi_select does not accept scalar defaults")
+			}
+		}
+		rest := strings.TrimPrefix(head, result.Type)
 		if strings.HasPrefix(rest, "!") {
 			result.Required = true
 			rest = rest[1:]
 		}
-		if len(rest) < 3 || rest[0] != '[' || rest[len(rest)-1] != ']' {
-			return Field{}, fmt.Errorf("select field requires [value|value] options")
-		}
-		result.Type = "select"
-		result.Validation.Options = strings.Split(rest[1:len(rest)-1], "|")
-		seen := map[string]bool{}
-		for _, option := range result.Validation.Options {
-			if !stableKeyPattern.MatchString(option) || seen[option] {
-				return Field{}, fmt.Errorf("select options must be unique stable keys")
+		if key, dynamic := strings.CutPrefix(rest, "@"); dynamic {
+			if !stableKeyPattern.MatchString(key) || hasDefault {
+				return Field{}, fmt.Errorf("dictionary options need a stable key and cannot have a fixed default")
 			}
-			seen[option] = true
+			result.DictionaryKey = key
+		} else {
+			if len(rest) < 3 || rest[0] != '[' || rest[len(rest)-1] != ']' {
+				return Field{}, fmt.Errorf("%s field requires [value|value] options or @dictionary_key", result.Type)
+			}
+			result.Validation.Options = strings.Split(rest[1:len(rest)-1], "|")
+			seen := map[string]bool{}
+			for _, option := range result.Validation.Options {
+				if !stableKeyPattern.MatchString(option) || seen[option] {
+					return Field{}, fmt.Errorf("select options must be unique stable keys")
+				}
+				seen[option] = true
+			}
 		}
 	} else {
 		result.Type = strings.TrimSuffix(head, "!")
@@ -110,6 +125,17 @@ func parseFieldDeclaration(declaration string) (Field, error) {
 				return Field{}, fmt.Errorf("sensitive does not take a value")
 			}
 			result.Sensitive = true
+		case "unit":
+			if result.Type != "integer" || !hasValue || !stableKeyPattern.MatchString(value) {
+				return Field{}, fmt.Errorf("unit requires an integer and a stable lowercase unit key")
+			}
+			result.Unit = value
+		case "max_items":
+			limit, err := strconv.Atoi(value)
+			if result.Type != recordmodel.RecordMultiSelectFieldType || !hasValue || err != nil || limit < 1 || limit > recordmodel.RecordMultiSelectMaximumItems {
+				return Field{}, fmt.Errorf("max_items requires a multi_select field and an integer between 1 and %d", recordmodel.RecordMultiSelectMaximumItems)
+			}
+			result.MaxItems = limit
 		case "min_length", "max_length":
 			number, err := strconv.Atoi(value)
 			if !hasValue || err != nil || number <= 0 {
@@ -120,15 +146,20 @@ func parseFieldDeclaration(declaration string) (Field, error) {
 			} else {
 				result.Validation.MaxLength = number
 			}
-		case "min", "max":
-			number, err := strconv.ParseFloat(value, 64)
-			if !hasValue || err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		case "min", "max", "exclusive_min", "exclusive_max":
+			if seenAttributes["min"] && seenAttributes["exclusive_min"] || seenAttributes["max"] && seenAttributes["exclusive_max"] {
+				return Field{}, fmt.Errorf("choose one inclusive or exclusive bound per endpoint")
+			}
+			number := json.Number(value)
+			if _, err := json.Marshal(number); !hasValue || value == "" || err != nil {
 				return Field{}, fmt.Errorf("%s requires a number", key)
 			}
-			if key == "min" {
-				result.Validation.Min = &number
+			if key == "min" || key == "exclusive_min" {
+				result.Validation.MinExclusive = key == "exclusive_min"
+				result.Validation.Min = number
 			} else {
-				result.Validation.Max = &number
+				result.Validation.MaxExclusive = key == "exclusive_max"
+				result.Validation.Max = number
 			}
 		case "pattern":
 			if !hasValue || value == "" {
@@ -177,7 +208,13 @@ func compactFieldDefault(fieldType, value string) (json.RawMessage, error) {
 			return nil, fmt.Errorf("invalid integer default %q", value)
 		}
 		return json.RawMessage(value), nil
-	case "number", "decimal", "percent":
+	case "percent":
+		// Keep the original JSON number for the field-specific rounding policy.
+		if len(value) == 0 || (value[0] != '-' && (value[0] < '0' || value[0] > '9')) || !json.Valid([]byte(value)) {
+			return nil, fmt.Errorf("invalid percent default %q", value)
+		}
+		return json.RawMessage(value), nil
+	case "number", "decimal":
 		number, err := strconv.ParseFloat(value, 64)
 		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || !json.Valid([]byte(value)) {
 			return nil, fmt.Errorf("invalid %s default %q", fieldType, value)

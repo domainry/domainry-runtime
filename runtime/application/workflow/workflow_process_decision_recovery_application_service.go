@@ -101,6 +101,32 @@ func (e *WorkflowProcessEngine) recoverWorkflowDecision(
 	return process, decisionErr
 }
 
+func (records *WorkflowProcessRuntime) taskForDecision(ctx context.Context, taskID, decision string, principal principalmodel.Principal) (workflowmodel.WorkflowTask, error) {
+	task, ok, err := records.dependencies.Processes.GetTask(ctx, principal.TenantID, taskID)
+	if err != nil {
+		return workflowmodel.WorkflowTask{}, internalError("get workflow task", err)
+	}
+	if !ok {
+		return workflowmodel.WorkflowTask{}, notFound("backend.workflow.task_not_found")
+	}
+	if task.AssigneeUserID != principal.UserID {
+		return workflowmodel.WorkflowTask{}, forbidden("backend.workflow.task_assignee_required")
+	}
+	if err := workflowAuthorizeTaskDecision(principal, decision); err != nil {
+		return workflowmodel.WorkflowTask{}, err
+	}
+	return task, nil
+}
+
+func (records *WorkflowProcessRuntime) closedTaskDecision(ctx context.Context, tenantID string, task workflowmodel.WorkflowTask, req workflowmodel.WorkflowTaskDecisionRequest) (workflowmodel.WorkflowProcessInstance, bool, error) {
+	if strings.TrimSpace(req.IdempotencyKey) != "" {
+		if replay, found := workflowDecisionReplay(ctx, tenantID, records.dependencies.Processes, task, req); found {
+			return replay, true, nil
+		}
+	}
+	return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
+}
+
 func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *WorkflowProcessRuntime, taskID string, req workflowmodel.WorkflowTaskDecisionRequest, principal principalmodel.Principal) (workflowmodel.WorkflowProcessInstance, bool, error) {
 	decision := strings.ToLower(strings.TrimSpace(req.Decision))
 	if decision != "approved" && decision != "rejected" && decision != "returned" {
@@ -112,26 +138,12 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 	if !principal.Known {
 		return workflowmodel.WorkflowProcessInstance{}, true, forbidden("backend.role.unknown")
 	}
-	task, ok, err := records.dependencies.Processes.GetTask(ctx, principal.TenantID, taskID)
+	task, err := records.taskForDecision(ctx, taskID, decision, principal)
 	if err != nil {
-		return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow task", err)
-	}
-	if !ok {
-		return workflowmodel.WorkflowProcessInstance{}, true, notFound("backend.workflow.task_not_found")
-	}
-	if task.AssigneeUserID != principal.UserID {
-		return workflowmodel.WorkflowProcessInstance{}, true, forbidden("backend.workflow.task_assignee_required")
-	}
-	if err := workflowAuthorizeTaskDecision(principal, decision); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, true, err
 	}
 	if task.Status != "open" {
-		if req.IdempotencyKey != "" {
-			if replay, found := workflowDecisionReplay(ctx, principal.TenantID, records.dependencies.Processes, task, req); found {
-				return replay, true, nil
-			}
-		}
-		return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_already_decided")
+		return records.closedTaskDecision(ctx, principal.TenantID, task, req)
 	}
 	process, ok, err := records.dependencies.Processes.GetProcess(ctx, principal.TenantID, task.ProcessID)
 	if err != nil || !ok {
@@ -250,6 +262,15 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 		break
 	}
 	if !nodeFound {
+		// Reads of the task and the node may straddle a sibling's commit.
+		// Recheck assignment before replaying any decision for the caller.
+		current, err := records.taskForDecision(ctx, taskID, decision, principal)
+		if err != nil {
+			return workflowmodel.WorkflowProcessInstance{}, true, err
+		}
+		if current.Status != "open" {
+			return records.closedTaskDecision(ctx, principal.TenantID, current, req)
+		}
 		return workflowmodel.WorkflowProcessInstance{}, true, notFound("backend.workflow.approval_node_instance_not_found")
 	}
 	process.Variables = workflowpolicy.WorkflowCloneMap(process.Variables)

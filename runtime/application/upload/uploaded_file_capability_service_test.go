@@ -48,7 +48,7 @@ func incomingFixture(t *testing.T) (*FileCapabilityService, uploadedFileStore, *
 		t.Fatal(err)
 	}
 	clock := func() time.Time { return time.UnixMilli(1794640000123) }
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, clock)
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestIncomingUploadRegistrationFailureLeavesNoSubjectOrBlob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, time.Now)
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

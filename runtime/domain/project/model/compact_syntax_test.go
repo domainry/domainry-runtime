@@ -108,3 +108,11 @@ func TestDecodeDerivesFieldNameFromCompactMapKey(t *testing.T) {
 		t.Fatal("fixture stopped using compact field syntax")
 	}
 }
+
+func TestDecodeRejectsUnsatisfiableFieldRules(t *testing.T) {
+	for _, decl := range []string{"text;pattern=[", "integer;pattern=foo", "text;min=1", "integer;max_length=5", "text;min_length=5;max_length=4", "currency;min=9007199254740993;max=9007199254740992", "integer;min=1e999999"} {
+		if _, err := Decode([]byte(strings.Replace(validModelJSON(), "text!", decl, 1))); err == nil {
+			t.Errorf("accepted %q", decl)
+		}
+	}
+}

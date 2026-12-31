@@ -168,3 +168,22 @@ func TestActionOwnerEffectComparisonEdges(t *testing.T) {
 		t.Fatal("string comparison changed")
 	}
 }
+
+func TestOrderedClaimOwnerRequiresBothAssignmentFields(t *testing.T) {
+	binding := actionOwnerBinding()
+	binding.Descriptor.ObjectKey = "ticket"
+	binding.Descriptor.OrderedClaim = &runtimeext.OrderedClaimCapability{StatusField: "status", ClaimedByField: "assignee"}
+	for _, tc := range []struct {
+		fields []string
+		valid  bool
+	}{
+		{nil, true}, {[]string{"*"}, true}, {[]string{"assignee", "status"}, true},
+		{[]string{"status"}, false}, {[]string{"assignee"}, false}, {[]string{"other"}, false},
+	} {
+		def := definitionmodel.ActionSchema{Key: "ticket.take", ObjectKey: "ticket", EffectSet: actionOwnerEffect(nil, []definitionmodel.ActionObjectEffect{{ObjectKey: "ticket", Fields: tc.fields}})}
+		_, _, _, _, err := resolvePublishedActionOwner(def, SystemOperationDescriptor{}, false, binding, true)
+		if (err == nil) != tc.valid {
+			t.Errorf("fields %q: want valid=%v, got %v", tc.fields, tc.valid, err)
+		}
+	}
+}

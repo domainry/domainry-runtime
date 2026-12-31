@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -27,13 +28,25 @@ import (
 )
 
 type ActionExecutionResult struct {
-	Record     *actionmodel.ActionResult
-	Object     *actionmodel.ActionObjectResult
-	Commits    []transactionmodel.RecordMutationCommit
-	PostCommit func(*actionmodel.ActionInvocationResult)
+	DisplayRead    bool
+	LedgerAccessed bool
+	Record         *actionmodel.ActionResult
+	Object         *actionmodel.ActionObjectResult
+	Commits        []transactionmodel.RecordMutationCommit
+	PostCommit     func(*actionmodel.ActionInvocationResult)
 }
 
 type BusinessHandlerExecutionDependencies struct {
+	RecordTimers                      ProjectRecordTimers
+	OrderedClaims                     OrderedClaimRecords
+	GetDisplayRecord                  func(context.Context, string, string, string, string, principalmodel.Principal) (recordmodel.Record, error)
+	ListDisplayRecords                func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error)
+	PlanLocalizedCreate               func(context.Context, string, map[string]any, recordmodel.RecordTranslations, principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error)
+	PlanLocalizedUpdate               func(context.Context, string, string, map[string]any, recordmodel.RecordTranslations, principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error)
+	ActionScopeAllows                 func(context.Context, principalmodel.Principal, definitionmodel.ActionSchema, string) (bool, error)
+	ProjectKey                        func() string
+	RuntimeInstanceID                 string
+	ApplicationKey                    string
 	RuntimeRevision                   string
 	ProjectRevision                   string
 	ApplicationSchemaRevision         string
@@ -55,7 +68,7 @@ type BusinessHandlerExecutionDependencies struct {
 	VerifyFileClean                   func(context.Context, string, runtimeext.FileVerificationRequest) (runtimeext.FileVerificationEvidence, error)
 	OpenVerifiedFile                  func(context.Context, string, runtimeext.VerifiedFileRequest) (runtimeext.VerifiedFile, error)
 	IssueFileDownload                 func(context.Context, string, runtimeext.Principal, runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error)
-	CreateDerivedFile                 func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error)
+	CreateDerivedFile                 func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error)
 	IngestUploadedFile                func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error)
 	InspectUploadedFile               func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error)
 	ReadKnowledgeFile                 func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
@@ -81,6 +94,7 @@ type BusinessHandlerExecutionDependencies struct {
 	StageWorkflowWithdrawal           func(context.Context, runtimeext.WorkflowWithdrawal, string, principalmodel.Principal) (transactionmodel.WorkflowWithdrawalCommit, error)
 	StageWorkflowStart                func(context.Context, workflowmodel.WorkflowRouteStartRequest, principalmodel.Principal) (transactionmodel.WorkflowStartCommit, error)
 	ReadWorkflowAgentTaskEvidence     func(context.Context, runtimeext.WorkflowAgentTaskEvidenceRequest, actionmodel.ActionInvocation) (runtimeext.WorkflowAgentTaskEvidence, error)
+	AllocateBusinessNumber            func(context.Context, runtimeext.BusinessNumberAllocation) (runtimeext.BusinessNumberResult, error)
 }
 
 type BusinessHandlerExecutor struct {
@@ -112,6 +126,9 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 		return ActionExecutionResult{}, err
 	}
 	session := &businessActionExecution{
+		timer:                        timerExecution{grant: descriptor.RecordTimer},
+		claim:                        claimExecution{grant: descriptor.OrderedClaim},
+		businessNumber:               businessNumberExecution{grant: cloneBusinessNumberCapability(descriptor.BusinessNumber)},
 		dependencies:                 e.dependencies,
 		identity:                     identity,
 		applicationTimeZone:          timeZone,
@@ -167,6 +184,15 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 		}
 		return ActionExecutionResult{}, apperror.New(apperror.KindInternal, "backend.action.handler_failed", err, map[string]string{"action": action.Key})
 	}
+	if session.claim.err != nil {
+		return ActionExecutionResult{}, session.claim.err
+	}
+	if session.claim.grant != nil && !session.claim.called {
+		return ActionExecutionResult{}, apperror.New(apperror.KindConflict, "backend.claim.required", nil, nil)
+	}
+	if session.ledgerErr != nil {
+		return ActionExecutionResult{}, session.ledgerErr
+	}
 	output, err := decodeBusinessHandlerOutput(rawOutput)
 	if err != nil {
 		return ActionExecutionResult{}, apperror.New(apperror.KindInternal, "backend.action.handler_output_invalid", err, map[string]string{"action": action.Key})
@@ -178,6 +204,13 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 	if err != nil {
 		return ActionExecutionResult{}, err
 	}
+	commits, err = session.timerCommits(ctx, commits)
+	if err != nil {
+		return ActionExecutionResult{}, err
+	}
+	if session.ledgerReplayed && (len(session.ledgerStaged) > 0 || len(commits) > 0) {
+		return ActionExecutionResult{}, apperror.New(apperror.KindConflict, "backend.ledger.replay_with_mutations", nil, nil)
+	}
 	if invocation.RecordID != "" {
 		record, resolveErr := session.resolveInvocationRecord(ctx, action.ObjectKey, invocation.RecordID)
 		if resolveErr != nil {
@@ -188,13 +221,13 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 			Message: "backend.action.executed", Record: record, Output: output,
 			CreatedRecords: session.created, UpdatedRecords: session.updated, DeletedRecords: session.deleted, RestoredRecords: session.restored,
 		}
-		return ActionExecutionResult{Record: &result, Commits: commits, PostCommit: session.postCommit}, nil
+		return ActionExecutionResult{Record: &result, DisplayRead: session.displayRead, LedgerAccessed: session.ledgerAccessed, Commits: commits, PostCommit: session.postCommit}, nil
 	}
 	result := actionmodel.ActionObjectResult{
 		ActionKey: action.Key, ObjectKey: action.ObjectKey, Status: "success", Message: "backend.action.executed", Output: output,
 		CreatedRecords: session.created, UpdatedRecords: session.updated, DeletedRecords: session.deleted, RestoredRecords: session.restored,
 	}
-	return ActionExecutionResult{Object: &result, Commits: commits, PostCommit: session.postCommit}, nil
+	return ActionExecutionResult{Object: &result, DisplayRead: session.displayRead, LedgerAccessed: session.ledgerAccessed, Commits: commits, PostCommit: session.postCommit}, nil
 }
 
 func businessErrorKind(class, code string) apperror.ErrorKind {
@@ -246,6 +279,14 @@ func invokeBusinessHandler(
 }
 
 type businessActionExecution struct {
+	timer                          timerExecution
+	claim                          claimExecution
+	businessNumber                 businessNumberExecution
+	displayRead                    bool
+	ledgerStaged                   map[string]bool
+	ledgerReplayed                 bool
+	ledgerErr                      error
+	ledgerAccessed                 bool
 	dependencies                   BusinessHandlerExecutionDependencies
 	identity                       runtimeext.ExecutionIdentity
 	applicationTimeZone            string
@@ -311,12 +352,33 @@ var _ runtimeext.AccountErasureExecution = (*businessActionExecution)(nil)
 var _ runtimeext.OrganizationUnitCatalogExecution = (*businessActionExecution)(nil)
 var _ runtimeext.TenantIdentityUsageExecution = (*businessActionExecution)(nil)
 var _ runtimeext.ConditionalUpdateManyExecution = (*businessActionExecution)(nil)
+var _ runtimeext.BusinessResourceExecution = (*businessActionExecution)(nil)
+
+type businessNumberExecution struct {
+	grant  *runtimeext.BusinessNumberCapability
+	called bool
+}
+
+func cloneBusinessNumberCapability(value *runtimeext.BusinessNumberCapability) *runtimeext.BusinessNumberCapability {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
 
 func (e *businessActionExecution) Identity() runtimeext.ExecutionIdentity { return e.identity }
 func (e *businessActionExecution) Principal() runtimeext.Principal {
 	return cloneRuntimeextPrincipal(e.principal)
 }
 func (e *businessActionExecution) Tenant() runtimeext.Tenant { return e.tenant }
+func (e *businessActionExecution) BusinessResource() runtimeext.BusinessResource {
+	return runtimeext.BusinessResource{
+		RuntimeID: e.dependencies.RuntimeInstanceID, TenantID: e.tenant.ID,
+		ApplicationID: e.dependencies.ApplicationKey, ActorID: e.principal.UserID,
+		RoleKey: e.principal.RoleKey, ObjectKey: e.invocation.ObjectKey, RecordID: e.invocation.RecordID,
+	}
+}
 func (e *businessActionExecution) mutatedRecord(objectKey, recordID string) (recordmodel.Record, bool) {
 	record, ok := e.mutatedRecords[strings.TrimSpace(objectKey)+"\x00"+strings.TrimSpace(recordID)]
 	return record, ok
@@ -333,7 +395,7 @@ func (e *businessActionExecution) QueryRecords(ctx context.Context, query runtim
 	if !query.Valid() {
 		return runtimeext.RecordQueryResult{}, apperror.New(apperror.KindBadRequest, "backend.action.query_invalid", nil, nil)
 	}
-	if !actionEffectAllows(e.action.EffectSet, query.ObjectKey, false) {
+	if !e.timerAllowsRecord(query.ObjectKey, query.RecordID) || !e.allowsQuery(query) {
 		return runtimeext.RecordQueryResult{}, apperror.New(apperror.KindForbidden, "backend.action.effect_authority_denied", nil, map[string]string{"object": query.ObjectKey})
 	}
 	authorizationPrincipal := actionReadEffectAuthorizationPrincipal(e.invocation.Principal, e.action.EffectSet, e.action, query.ObjectKey, e.dependencies.ObjectForKey)
@@ -356,6 +418,20 @@ func (e *businessActionExecution) QueryRecords(ctx context.Context, query runtim
 	}
 	switch query.Operation {
 	case runtimeext.QueryGet:
+		if query.Display != nil {
+			if e.dependencies.GetDisplayRecord == nil {
+				return runtimeext.RecordQueryResult{}, missingExecutorPort("get_display_record")
+			}
+			if _, found := e.stagedCreatedRecord(query.ObjectKey, query.RecordID); found {
+				return runtimeext.RecordQueryResult{}, apperror.New(apperror.KindConflict, "backend.record.display_not_committed", nil, nil)
+			}
+			record, err := e.dependencies.GetDisplayRecord(ctx, query.ObjectKey, query.RecordID, query.Display.Locale, query.Display.FallbackLocale, e.invocation.Principal)
+			if err != nil {
+				return runtimeext.RecordQueryResult{}, err
+			}
+			e.displayRead = true
+			return runtimeext.RecordQueryResult{Records: []runtimeext.Record{toRuntimeextRecord(query.ObjectKey, record)}, Exists: true, Count: 1}, nil
+		}
 		// A create is only a canonical plan until the outer Action Unit of Work
 		// commits. Let the same Handler read that exact staged record without
 		// falling through to the physical repository, which cannot observe it yet.
@@ -383,7 +459,13 @@ func (e *businessActionExecution) QueryRecords(ctx context.Context, query runtim
 		e.observeRecord(query.ObjectKey, record)
 		return runtimeext.RecordQueryResult{Records: []runtimeext.Record{toRuntimeextRecord(query.ObjectKey, record)}, Exists: true, Count: 1}, nil
 	default:
-		if e.dependencies.ListRecords == nil {
+		list := e.dependencies.ListRecords
+		if query.Display != nil {
+			list = e.dependencies.ListDisplayRecords
+			authorizationPrincipal = e.invocation.Principal
+			e.displayRead = true
+		}
+		if list == nil {
 			return runtimeext.RecordQueryResult{}, missingExecutorPort("list_records")
 		}
 		filterExpression, err := actionRecordFilterExpression(query.Filters)
@@ -417,9 +499,11 @@ func (e *businessActionExecution) QueryRecords(ctx context.Context, query runtim
 		if query.Operation == runtimeext.QueryCount {
 			pagination = recordmodel.OffsetPage(1, pageSize)
 		}
-		page, err := e.dependencies.ListRecords(ctx, query.ObjectKey, recordmodel.RecordListQuery{Pagination: pagination, FilterExpression: filterExpression,
-			Sort: sorts, SelectFields: projection, OwnerOrganizationScopeID: ownerOrganizationID,
-		}, authorizationPrincipal)
+		input := recordmodel.RecordListQuery{Pagination: pagination, FilterExpression: filterExpression, Sort: sorts, SelectFields: projection, OwnerOrganizationScopeID: ownerOrganizationID}
+		if query.Display != nil {
+			input.Locale, input.FallbackLocale = query.Display.Locale, query.Display.FallbackLocale
+		}
+		page, err := list(ctx, query.ObjectKey, input, authorizationPrincipal)
 		if err != nil {
 			return runtimeext.RecordQueryResult{}, err
 		}
@@ -430,7 +514,9 @@ func (e *businessActionExecution) QueryRecords(ctx context.Context, query runtim
 				if ownerOrganizationID != "" && strings.TrimSpace(record.OwnerOrgID) != ownerOrganizationID {
 					return runtimeext.RecordQueryResult{}, apperror.New(apperror.KindInternal, "backend.action.organization_unit_record_scope_violation", nil, map[string]string{"object": query.ObjectKey})
 				}
-				e.observeRecord(query.ObjectKey, record)
+				if query.Display == nil {
+					e.observeRecord(query.ObjectKey, record)
+				}
 				result.Records = append(result.Records, toRuntimeextRecord(query.ObjectKey, record))
 			}
 		}
@@ -534,6 +620,33 @@ func actionQueryFilterInvalid(field, operator string) error {
 	return apperror.New(apperror.KindBadRequest, "backend.action.query_filter_invalid", nil, map[string]string{"field": field, "operator": operator})
 }
 
+// An object effect defines the direction and field scope. Only the
+// registered handler descriptor grants a specific operation on that object.
+func (e *businessActionExecution) hasObjectOperation(objectKey, operation string) bool {
+	for _, capability := range e.objectGrants {
+		if strings.TrimSpace(capability.ObjectKey) != strings.TrimSpace(objectKey) {
+			continue
+		}
+		for _, granted := range capability.Operations {
+			if strings.TrimSpace(granted) == operation {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (e *businessActionExecution) allowsQuery(query runtimeext.RecordQuery) bool {
+	if !actionEffectAllows(e.action.EffectSet, query.ObjectKey, false) {
+		return false
+	}
+	if e.hasObjectOperation(query.ObjectKey, string(query.Operation)) {
+		return true
+	}
+	// An optional lookup uses the same single-record read as Get.
+	return query.Operation == runtimeext.QueryGet && e.hasObjectOperation(query.ObjectKey, runtimeext.ObjectCapabilityOptional)
+}
+
 func actionEffectAllows(set *definitionmodel.ActionEffectSet, objectKey string, write bool) bool {
 	if set == nil {
 		return false
@@ -603,6 +716,9 @@ func cloneRuntimeextPrincipal(principal runtimeext.Principal) runtimeext.Princip
 
 func toRuntimeextRecord(objectKey string, record recordmodel.Record) runtimeext.Record {
 	result := runtimeext.Record{ID: record.RecordID, ObjectKey: objectKey, Fields: actionCloneMap(record.Data), UpdatedAt: record.UpdatedAt}
+	if record.Localization != nil {
+		result.LocaleSources = maps.Clone(record.Localization.FieldSources)
+	}
 	if record.ID > 0 {
 		result.Cursor = strconv.FormatInt(record.ID, 10)
 	}

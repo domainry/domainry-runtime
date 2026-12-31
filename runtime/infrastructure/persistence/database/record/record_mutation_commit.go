@@ -36,16 +36,14 @@ func (r RecordStore) CommitRecordMutationBatch(ctx context.Context, tenantID str
 	if len(commits) == 0 {
 		return nil
 	}
-	tx, err := r.database().BeginTx(ctx, recordMutationTxOptions())
+	tx, err := r.beginRecordMutationTx(ctx, tenantID, commits)
 	if err != nil {
 		first := commits[0]
 		return fmt.Errorf("begin record mutation: %w", database.MutationTransactionError(err, first.Object.Key, first.Record.RecordID))
 	}
 	defer tx.Rollback()
-	for _, commit := range commits {
-		if err := r.applyRecordMutationTx(ctx, tx, tenantID, commit); err != nil {
-			return database.MutationTransactionError(err, commit.Object.Key, commit.Record.RecordID)
-		}
+	if err := r.applyRecordMutationBatchTx(ctx, tx, tenantID, commits); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		first := commits[0]
@@ -65,13 +63,18 @@ func recordMutationTxOptions() *sql.TxOptions {
 	return &sql.TxOptions{Isolation: sql.LevelSerializable}
 }
 
-func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionExecutor, tenantID string, commit transactionmodel.RecordMutationCommit) error {
-	s := r.store
-	guardActor := ""
-	if commit.Audit != nil {
-		guardActor = commit.Audit.ActorID
+func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionExecutor, tenantID string, commit transactionmodel.RecordMutationCommit, dictionaries *transactionDictionaries) error {
+	if commit.Object.LedgerPolicy != nil {
+		return fmt.Errorf("ledger %s requires a dedicated posting transaction", commit.Object.Key)
 	}
+	s := r.store
 	operation := strings.TrimSpace(commit.Operation)
+	if err := recordvalidation.ValidateLocalizedMutations(commit.Object, operation, commit.LocalizedValues); err != nil {
+		return err
+	}
+	if err := verifyGeneratedCodeWrite(commit, operation); err != nil {
+		return err
+	}
 	if commit.AuthorizationScope != nil && (operation == "update" || operation == "restore" || operation == "delete") {
 		recordID := strings.TrimSpace(commit.RecordID)
 		if recordID == "" {
@@ -84,6 +87,12 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 		if !allowed {
 			return mutation.PolicyConflict("backend.record.outside_scope", commit.Object.Key, recordID, "authorization_scope")
 		}
+	}
+	if err := r.checkDeletion(ctx, tx, tenantID, commit); err != nil {
+		return err
+	}
+	if err := dictionaries.checkWrite(ctx, tx, tenantID, commit, operation); err != nil {
+		return err
 	}
 	if operation == "create" || operation == "update" || operation == "restore" {
 		if err := r.validateRelatedAggregateInvariantsTx(ctx, tx, tenantID, commit, operation); err != nil {
@@ -110,7 +119,7 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 				values = append(values, dbFieldValue(s.RuntimeEngine, field, value))
 			}
 		}
-		builder, buildErr := s.SubjectEvidenceInsertBuilder(tenantID, commit.Object.Key, columns, values, s.SubjectResourceWriteAllowed(tenantID, commit.Object.Key, commit.Record.RecordID), s.SubjectActorWriteAllowed(tenantID, guardActor))
+		builder, buildErr := s.SubjectEvidenceInsertBuilder(tenantID, commit.Object.Key, columns, values, s.SubjectResourceWriteAllowed(tenantID, commit.Object.Key, commit.Record.RecordID), s.SubjectActorWriteAllowed(tenantID, commit.AuditActorID()))
 		if buildErr != nil {
 			return buildErr
 		}
@@ -132,15 +141,19 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 		if metadataErr := applyRecordUpdateBuilder(builder, commit.Record, operation == "restore" || commit.Record.Deleted); metadataErr != nil {
 			return metadataErr
 		}
+		predicates := []query.Predicate{query.Equal(recordBusinessIDColumn(commit.Object.Key), commit.Record.RecordID), s.SubjectRecordWriteAllowed(tenantID, commit.Object.Key, commit.Record.RecordID, commit.AuditActorID())}
 		for _, field := range commit.Object.Fields {
 			if recordFieldIsSystemOwned(commit.Object.Key, field.Key) {
 				continue
 			}
 			if value, ok := commit.Record.Data[field.Key]; ok {
+				if field.GeneratedCode.Enabled() {
+					predicates = append(predicates, query.Equal(field.Key, value))
+					continue
+				}
 				builder.Set(field.Key, dbFieldValue(s.RuntimeEngine, field, value))
 			}
 		}
-		predicates := []query.Predicate{query.Equal(recordBusinessIDColumn(commit.Object.Key), commit.Record.RecordID), s.SubjectRecordWriteAllowed(tenantID, commit.Object.Key, commit.Record.RecordID, guardActor)}
 		if commit.AuthorizationScope != nil {
 			authorizationPredicate, err := querypersistence.BuildTenantPredicate(s, tenantID, recordmodel.RecordListQuery{
 				AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: commit.Object.Key, ScopeExpression: commit.AuthorizationScope,
@@ -167,9 +180,7 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 			}
 			predicates = append(predicates, predicate)
 		}
-		if expected := strings.TrimSpace(commit.OptimisticUpdatedAt()); expected != "" {
-			predicates = append(predicates, query.Equal("updated_at", recordTimestampDBValue(s.RuntimeEngine, expected)))
-		}
+		predicates = appendOptimisticPredicates(s, predicates, commit)
 		queryValue, args, buildErr := builder.Where(query.And(predicates...)).Build()
 		if buildErr != nil {
 			return buildErr
@@ -204,6 +215,9 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 			return mutation.MutationConflict(commit.Object.Key, commit.Record.RecordID, mutation.MutationConflictOptimistic, nil)
 		}
 	case "conditional_update_many":
+		if rule, blocked := recordvalidation.RecordSetMutationBlocker(commit.Object); blocked {
+			return mutation.PolicyConflict(recordvalidation.SetMutationUnsupportedCode, commit.Object.Key, commit.Record.RecordID, rule.Key)
+		}
 		if err := r.applyConditionalUpdateManyTx(ctx, tx, tenantID, commit); err != nil {
 			return err
 		}
@@ -212,7 +226,7 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 		if id == "" {
 			id = commit.Record.RecordID
 		}
-		predicates := []query.Predicate{query.Equal(recordBusinessIDColumn(commit.Object.Key), id), s.SubjectRecordWriteAllowed(tenantID, commit.Object.Key, id, guardActor)}
+		predicates := []query.Predicate{query.Equal(recordBusinessIDColumn(commit.Object.Key), id), s.SubjectRecordWriteAllowed(tenantID, commit.Object.Key, id, commit.AuditActorID())}
 		if commit.AuthorizationScope != nil {
 			authorizationPredicate, err := querypersistence.BuildTenantPredicate(s, tenantID, recordmodel.RecordListQuery{
 				AuthorizationMode: recordmodel.RecordQueryAuthorizationPredicate, RootObjectKey: commit.Object.Key, ScopeExpression: commit.AuthorizationScope,
@@ -222,9 +236,7 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 			}
 			predicates = append(predicates, authorizationPredicate)
 		}
-		if expected := strings.TrimSpace(commit.OptimisticUpdatedAt()); expected != "" {
-			predicates = append(predicates, query.Equal("updated_at", recordTimestampDBValue(s.RuntimeEngine, expected)))
-		}
+		predicates = appendOptimisticPredicates(s, predicates, commit)
 		queryValue, args, buildErr := query.NewTenantDeleteBuilder(s.SQLRenderer, commit.Object.Key, tenantID).Where(query.And(predicates...)).Build()
 		if buildErr != nil {
 			return buildErr
@@ -373,4 +385,14 @@ func (r RecordStore) applyConditionalUpdateManyTx(ctx context.Context, tx Transa
 		return mutation.PolicyConflict("backend.action.conditional_update_many_affected_mismatch", commit.Object.Key, commit.Record.RecordID, "affected_count")
 	}
 	return nil
+}
+
+func appendOptimisticPredicates(s *database.RuntimeStore, predicates []query.Predicate, commit transactionmodel.RecordMutationCommit) []query.Predicate {
+	if expected := commit.Optimistic.ExpectedVersion; expected != nil {
+		predicates = append(predicates, query.Equal("version", *expected))
+	}
+	if expected := strings.TrimSpace(commit.OptimisticUpdatedAt()); expected != "" {
+		predicates = append(predicates, query.Equal("updated_at", recordTimestampDBValue(s.RuntimeEngine, expected)))
+	}
+	return predicates
 }

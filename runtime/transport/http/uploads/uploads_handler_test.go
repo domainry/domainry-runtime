@@ -404,7 +404,7 @@ func TestUploadFileSuccessAndStorageFailure(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.FileID == "" || payload.SHA256 == "" || payload.ScanStatus != lifecyclecontract.FileScanPending || payload.Filename == "" || payload.ContentType != "application/octet-stream" || payload.Size != int64(len("hello upload")) {
+	if payload.FileID == "" || payload.SHA256 == "" || payload.ScanStatus != lifecyclecontract.FileScanPending || payload.Filename == "" || payload.ContentType != "text/plain" || payload.Size != int64(len("hello upload")) {
 		t.Fatalf("upload response=%#v", payload)
 	}
 	if _, err := handler.blobs.Stat(t.Context(), principal.TenantID, payload.Filename); err != nil {
@@ -702,5 +702,20 @@ func uploadRecordFileReference(fileID, filename string) map[string]any {
 	return map[string]any{
 		"file_id": fileID, "filename": filename, "content_type": "application/octet-stream",
 		"size": int64(1), "content_sha256": strings.Repeat("a", 64),
+	}
+}
+
+func TestUploadMediaTypeUsesDetectedTypeBeforeMultipartHints(t *testing.T) {
+	for _, tc := range []struct{ body, declared, want string }{
+		{"order evidence", "application/octet-stream", "text/plain"},
+		{"x,y\n1,2", "text/csv; charset=utf-8", "text/csv"},
+		{"{}", "application/json", "application/json"},
+		{"<html>untrusted</html>", "text/plain", "text/html"},
+		{"%PDF-1.4", "text/plain", "application/pdf"},
+		{"plain text", "image/png", "text/plain"},
+	} {
+		if got := uploadMediaType([]byte(tc.body), tc.declared); got != tc.want {
+			t.Errorf("%q declared %s: got %s, want %s", tc.body, tc.declared, got, tc.want)
+		}
 	}
 }

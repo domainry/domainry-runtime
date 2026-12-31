@@ -220,7 +220,7 @@ func configFields(fields []definitionmodel.FieldSchema) []connector.ConfigField 
 		result = append(result, connector.ConfigField{
 			Key: field.Key, Name: name, Description: field.Description, Type: fieldType,
 			I18n: localization(field.I18n), Required: field.Required, Default: defaultValue,
-			Validation:   connector.ConfigValidation{MinLength: field.Validation.MinLength, MaxLength: field.Validation.MaxLength, Min: cloneFloat(field.Validation.Min), Max: cloneFloat(field.Validation.Max), Pattern: field.Validation.Pattern, Options: options},
+			Validation:   connector.ConfigValidation{MinLength: field.Validation.MinLength, MaxLength: field.Validation.MaxLength, Min: connectorLimit(field.Validation.Min), Max: connectorLimit(field.Validation.Max), Pattern: field.Validation.Pattern, Options: options},
 			RequiredWith: stringSlice(field.Config["required_with"]),
 		})
 	}
@@ -376,12 +376,17 @@ func stringSlice(value any) []string {
 	}
 }
 
-func cloneFloat(value *float64) *float64 {
-	if value == nil {
+// The connector SDK uses floating point limits for provider configuration.
+// Keep this conversion local to the connector fixture, outside record writes.
+func connectorLimit(value json.Number) *float64 {
+	if value == "" {
 		return nil
 	}
-	copy := *value
-	return &copy
+	limit, err := value.Float64()
+	if err != nil {
+		panic(fmt.Sprintf("invalid connector fixture limit %q: %v", value, err))
+	}
+	return &limit
 }
 
 func cloneMultiStrings(input map[string][]string) map[string][]string {

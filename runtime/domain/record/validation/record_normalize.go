@@ -1,8 +1,5 @@
 package validation
 
-import definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-import recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-
 import (
 	"fmt"
 	"math"
@@ -13,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func RecordNormalizeData(object definitionmodel.ObjectSchema, data map[string]any, partial bool) (map[string]any, error) {
@@ -221,13 +220,13 @@ func validateFieldRules(field definitionmodel.FieldSchema, value any) error {
 		// published JSON Schema maxLength and a utf8mb4 VARCHAR(n) column use;
 		// counting bytes refused 101 CJK characters against max_length=300.
 		length := utf8.RuneCountInString(text)
-		if minLength, ok := intConfig(field.Config, "min_length"); ok && length < minLength {
+		if minLength := field.Validation.MinLength; minLength > 0 && length < minLength {
 			return validationError("backend.validation.min_length", "field", field.Key, "min", strconv.Itoa(minLength))
 		}
-		if maxLength, ok := intConfig(field.Config, "max_length"); ok && length > maxLength {
+		if maxLength := field.Validation.MaxLength; maxLength > 0 && length > maxLength {
 			return validationError("backend.validation.max_length", "field", field.Key, "max", strconv.Itoa(maxLength))
 		}
-		if pattern, ok := stringConfig(field.Config, "pattern"); ok {
+		if pattern := field.Validation.Pattern; pattern != "" {
 			matched, err := regexp.MatchString(pattern, text)
 			if err != nil {
 				return validationError("backend.validation.invalid_pattern", "field", field.Key)
@@ -257,18 +256,43 @@ func validateFieldRules(field definitionmodel.FieldSchema, value any) error {
 			}
 		}
 	}
-	if number, ok := numericValue(value); ok {
-		if min, ok := floatConfig(field.Config, "min"); ok && number < min {
-			return validationError("backend.validation.numeric_min", "field", field.Key, "min", fmt.Sprint(min))
-		}
-		if max, ok := floatConfig(field.Config, "max"); ok && number > max {
-			return validationError("backend.validation.numeric_max", "field", field.Key, "max", fmt.Sprint(max))
-		}
+	if field.Validation.Min != "" || field.Validation.Max != "" {
+		return validateNumericBounds(field, value)
 	}
 	return nil
 }
 
+// Compare the value that will be persisted (including currency rounding).
+// In particular, neither an int64 nor a monetary amount may pass through float64.
+func validateNumericBounds(field definitionmodel.FieldSchema, value any) error {
+	normalized, err := RecordNormalizeFieldValue(field, value)
+	if err != nil {
+		return err
+	}
+	bounds := recordmodel.NumericBounds{Min: field.Validation.Min, Max: field.Validation.Max, MinExclusive: field.Validation.MinExclusive, MaxExclusive: field.Validation.MaxExclusive}
+	switch bounds.Check(fmt.Sprint(normalized)) {
+	case nil:
+		return nil
+	case recordmodel.ErrBelowMinimum:
+		if bounds.MinExclusive {
+			return validationError("backend.validation.exclusive_min", "field", field.Key, "min", bounds.Min.String())
+		}
+		return validationError("backend.validation.numeric_min", "field", field.Key, "min", bounds.Min.String())
+	case recordmodel.ErrAboveMaximum:
+		if bounds.MaxExclusive {
+			return validationError("backend.validation.exclusive_max", "field", field.Key, "max", bounds.Max.String())
+		}
+		return validationError("backend.validation.numeric_max", "field", field.Key, "max", bounds.Max.String())
+	default:
+		return validationError("backend.validation.number", "field", field.Key)
+	}
+}
+
 func selectFieldOptions(field definitionmodel.FieldSchema) []string {
+	// Display snapshots cannot reject a retained code or authorize a new one.
+	if recordmodel.DictionaryKey(field) != "" {
+		return nil
+	}
 	options := compactStrings(field.Validation.Options)
 	if len(options) > 0 {
 		return options
@@ -369,27 +393,6 @@ func compactStrings(values []string) []string {
 func stringConfig(config map[string]any, key string) (string, bool) {
 	value, ok := config[key].(string)
 	return value, ok && strings.TrimSpace(value) != ""
-}
-
-func intConfig(config map[string]any, key string) (int, bool) {
-	number, ok := floatConfig(config, key)
-	if !ok {
-		return 0, false
-	}
-	return int(number), true
-}
-
-func floatConfig(config map[string]any, key string) (float64, bool) {
-	switch value := config[key].(type) {
-	case float64:
-		return value, true
-	case int:
-		return float64(value), true
-	case int64:
-		return float64(value), true
-	default:
-		return 0, false
-	}
 }
 
 func stringListConfig(config map[string]any, key string) []string {

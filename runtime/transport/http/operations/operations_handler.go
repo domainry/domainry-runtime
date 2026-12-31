@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/idempotency"
@@ -42,6 +43,11 @@ type OperationsLeaseService interface {
 	ForceRelease(context.Context, operationsapplication.OperationsLeaseReleaseCommand, string, principalmodel.Principal) (operationsapplication.OperationsLeaseReleaseReceipt, error)
 }
 
+type SecurityAdmissionController interface {
+	BlockIP(string, time.Duration) error
+	UnblockIP(string) error
+}
+
 type DatabaseRetirementService interface {
 	Discover(context.Context, operationsmodel.DatabaseObjectIdentity, string, principalmodel.Principal) (operationsmodel.DatabaseRetirement, error)
 	List(context.Context, operationsmodel.DatabaseRetirementState, int, principalmodel.Principal) ([]operationsmodel.DatabaseRetirement, error)
@@ -56,6 +62,7 @@ type OperationsHandler struct {
 	controls           OperationsControlService
 	leases             OperationsLeaseService
 	databaseRetirement DatabaseRetirementService
+	securityAdmission  SecurityAdmissionController
 	principal          func(*http.Request) principalmodel.Principal
 	writeJSON          func(http.ResponseWriter, int, any)
 	writeServiceError  func(http.ResponseWriter, *http.Request, error)
@@ -69,6 +76,7 @@ type OperationsDependencies struct {
 	Controls           OperationsControlService
 	Leases             OperationsLeaseService
 	DatabaseRetirement DatabaseRetirementService
+	SecurityAdmission  SecurityAdmissionController
 	Principal          func(*http.Request) principalmodel.Principal
 	WriteJSON          func(http.ResponseWriter, int, any)
 	WriteServiceError  func(http.ResponseWriter, *http.Request, error)
@@ -78,7 +86,54 @@ type OperationsDependencies struct {
 }
 
 func NewOperationsHandler(deps OperationsDependencies) *OperationsHandler {
-	return &OperationsHandler{service: deps.Service, controls: deps.Controls, leases: deps.Leases, databaseRetirement: deps.DatabaseRetirement, principal: deps.Principal, writeJSON: deps.WriteJSON, writeServiceError: deps.WriteServiceError, decodeJSON: deps.DecodeJSON, securityAudit: deps.SecurityAudit, authenticated: deps.Authenticated}
+	return &OperationsHandler{service: deps.Service, controls: deps.Controls, leases: deps.Leases, databaseRetirement: deps.DatabaseRetirement, securityAdmission: deps.SecurityAdmission, principal: deps.Principal, writeJSON: deps.WriteJSON, writeServiceError: deps.WriteServiceError, decodeJSON: deps.DecodeJSON, securityAudit: deps.SecurityAudit, authenticated: deps.Authenticated}
+}
+
+type ipBlockCommand struct {
+	IP             string `json:"ip"`
+	DurationSecond int    `json:"duration_seconds"`
+}
+
+func (h *OperationsHandler) blockIP(w http.ResponseWriter, r *http.Request) {
+	if h.securityAdmission == nil {
+		h.writeServiceError(w, r, apperror.New(apperror.KindUnavailable, "backend.operations.security_admission_unavailable", nil, nil))
+		return
+	}
+	var command ipBlockCommand
+	if h.decodeJSON == nil || !h.decodeJSON(w, r, &command) || strings.TrimSpace(command.IP) == "" || command.DurationSecond < 1 || command.DurationSecond > 7*24*60*60 {
+		return
+	}
+	if err := h.securityAdmission.BlockIP(command.IP, time.Duration(command.DurationSecond)*time.Second); err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	principal := h.principal(r)
+	if h.securityAudit != nil {
+		h.securityAudit(r, principal, "security_ip_blocked", "Operator temporarily blocked an IP address", map[string]any{"ip": command.IP, "duration_seconds": command.DurationSecond})
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ip": command.IP, "duration_seconds": command.DurationSecond})
+}
+
+func (h *OperationsHandler) unblockIP(w http.ResponseWriter, r *http.Request) {
+	if h.securityAdmission == nil {
+		h.writeServiceError(w, r, apperror.New(apperror.KindUnavailable, "backend.operations.security_admission_unavailable", nil, nil))
+		return
+	}
+	var command struct {
+		IP string `json:"ip"`
+	}
+	if h.decodeJSON == nil || !h.decodeJSON(w, r, &command) || strings.TrimSpace(command.IP) == "" {
+		return
+	}
+	if err := h.securityAdmission.UnblockIP(command.IP); err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	principal := h.principal(r)
+	if h.securityAudit != nil {
+		h.securityAudit(r, principal, "security_ip_unblocked", "Operator removed an IP address block", map[string]any{"ip": command.IP})
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ip": command.IP})
 }
 
 func (h *OperationsHandler) receipts(w http.ResponseWriter, r *http.Request) {

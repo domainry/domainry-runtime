@@ -85,6 +85,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		panic("bootstrap Runtime requires a validated project model")
 	}
 	projectModel := startupOptions.ProjectModel
+	mustCompleteRuntimeStartup(validateLedgerSigningKey(projectModel, cfg.LedgerSigningKey))
 	projectDefinitions := projectExtensions.ProjectDefinitions()
 	handlerDescriptors := projectExtensions.BusinessHandlerDescriptors()
 	schemaCapabilities := ProjectSchemaCapabilities(projectModel, projectExtensions)
@@ -300,7 +301,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 			}
 		} else if notificationBinding.Descriptor().Mode == notificationsdk.DeploymentModeSaaS {
 			mustCompleteRuntimeStartup(store.BindNotificationSaaSPublications(notificationScope.publicationScope()))
-			notificationCompiler = notificationfacade.SaaSCompiler{}
+			notificationCompiler = notificationfacade.SaaSCompiler{ApplicationKey: application.ApplicationKey}
 			notificationRelay, err = notificationpublication.NewRelay(notificationpublication.NewPublicationOutboxStore(store), notificationBinding.Publisher(), workerDependencies.WorkerID.String(), workerDependencies.Clock)
 			mustCompleteRuntimeStartup(err)
 		} else {

@@ -93,7 +93,10 @@ func RecordCanWriteActionScope(principal principalmodel.Principal, object defini
 
 func RecordFilterReadable(principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record) recordmodel.Record {
 	record.Data = RecordFilterReadableData(principal, object, record.Data)
-	return record
+	return record.ProjectLocalization(func(key string) bool {
+		_, ok := record.Data[key]
+		return ok && !RecordFieldReadMaskedForPrincipal(principal, object.Key, key)
+	})
 }
 
 func RecordFilterReadableData(principal principalmodel.Principal, object definitionmodel.ObjectSchema, data map[string]any) map[string]any {

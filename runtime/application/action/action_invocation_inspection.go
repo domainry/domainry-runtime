@@ -44,6 +44,11 @@ func (s *ActionApplicationService) inspectInvocationForProducer(ctx context.Cont
 	if action.ObjectKey != in.ObjectKey || in.RecordID == "" && !actionpolicy.ActionIsObjectKind(action.Kind) || in.RecordID != "" && !actionpolicy.ActionIsRecordKind(action.Kind) {
 		return out, apperror.New(apperror.KindBadRequest, "backend.action.object_mismatch", nil, nil)
 	}
+	if !resultRead && entry.HandlerBinding.Descriptor.RecordTimer != nil {
+		if err := s.authorizeScopedReceipt(ctx, in, action); err != nil {
+			return out, err
+		}
+	}
 	if resultRead {
 		if err := s.authorizeInvocationReceiptOwner(ctx, in, action, producer.UserID); err != nil {
 			return out, err
@@ -58,7 +63,7 @@ func (s *ActionApplicationService) inspectInvocationForProducer(ctx context.Cont
 		return out, err
 	}
 	in.Input = payload
-	execution, found, err := s.dependencies.UnitOfWork.executions.ReadReceipt(ctx, action.ObjectKey, in.RecordID, action.Key, in.IdempotencyKey, actionInvocationFingerprint(in, action.Key), producer)
+	execution, found, err := s.dependencies.UnitOfWork.executions.ReadReceipt(ctx, action.ObjectKey, in.RecordID, action.Key, in.IdempotencyKey, entry.invocationFingerprint(in, producer.UserID), producer)
 	if err != nil || !found {
 		return out, err
 	}
@@ -82,14 +87,28 @@ func (s *ActionApplicationService) inspectInvocationForProducer(ctx context.Cont
 			return out, err
 		}
 		out.Result = invocationResultFromObject(in, action, object)
+		if entry.Owner == ActionOwnerBusinessHandler {
+			if err := s.authorizeClaimReceipt(ctx, in, action, entry.HandlerBinding.Descriptor.OrderedClaim, out.Result); err != nil {
+				return ActionInvocationInspection{}, err
+			}
+		}
 	}
 	return out, nil
 }
 
-func actionInvocationFingerprint(in actionmodel.ActionInvocation, actionKey string) idempotency.FingerprintInput {
+func (entry ActionCatalogEntry) invocationFingerprint(in actionmodel.ActionInvocation, producerID string) idempotency.FingerprintInput {
 	payload := any(in.Input)
 	if in.TargetOrganizationID != "" {
 		payload = map[string]any{"input": in.Input, "target_organization_id": in.TargetOrganizationID}
 	}
-	return idempotency.FingerprintInput{UseCase: "action.invoke", ResourceType: "action", TargetID: actionKey, Payload: payload}
+	if grant := entry.HandlerBinding.Descriptor.RecordTimer; entry.Owner == ActionOwnerBusinessHandler && grant != nil {
+		payload = map[string]any{"input": payload, "timer_policy": grant}
+	}
+	// The claimant and fixed queue are business inputs even when the
+	// Handler accepts an empty JSON body. Shared reads use the producer
+	// for this fingerprint, then authorize the actual reader separately.
+	if grant := entry.HandlerBinding.Descriptor.OrderedClaim; entry.Owner == ActionOwnerBusinessHandler && grant != nil {
+		payload = map[string]any{"input": payload, "claimant": producerID, "queue_policy": grant}
+	}
+	return idempotency.FingerprintInput{UseCase: "action.invoke", ResourceType: "action", TargetID: entry.Definition.Key, Payload: payload}
 }

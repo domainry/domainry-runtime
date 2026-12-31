@@ -59,7 +59,7 @@ func TestIncomingUploadPersistsCanonicalArtifactAndSubjectInSQLite(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := upload.NewFileCapabilityService(artifacts, upload.NewFileScanReceiptVerifier(artifacts, bytes.Repeat([]byte("k"), 32)), blobs, func() time.Time {
+	service, err := upload.NewFileCapabilityService(artifacts, upload.NewFileScanReceiptVerifier(artifacts, bytes.Repeat([]byte("k"), 32)), blobs, upload.NewBuiltinFileScanner(), func() time.Time {
 		return time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	})
 	if err != nil {

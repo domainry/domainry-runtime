@@ -6,18 +6,18 @@ import (
 
 	"github.com/domainry/domainry-foundation/apperror"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
-func RecordAutomationTransitionCandidate(before, candidate map[string]any) bool {
-	for _, key := range []string{"status", "state", "current_stage"} {
-		if _, presentBefore := before[key]; presentBefore && fmt.Sprint(before[key]) != fmt.Sprint(candidate[key]) {
-			return true
-		}
-	}
-	return false
+func RecordAutomationTransitionCandidate(object definitionmodel.ObjectSchema, before, candidate map[string]any) bool {
+	return recordmodel.RecordStateChange(object, before, candidate).Field != ""
 }
 
 func RecordValidateRuntimeOwnedCRUD(object definitionmodel.ObjectSchema, operation string) error {
+	if object.LedgerPolicy != nil {
+		return lifecycleError(apperror.KindForbidden, "backend.ledger.action_required", "object", object.Key, "operation", operation)
+	}
 	if !boolFromAny(object.Config["record_timer_runtime"]) {
 		return nil
 	}
@@ -25,9 +25,6 @@ func RecordValidateRuntimeOwnedCRUD(object definitionmodel.ObjectSchema, operati
 }
 
 func RecordUsesSoftDelete(object definitionmodel.ObjectSchema) bool {
-	if RecordLifecycleMode(object) == definitionmodel.ObjectLifecycleSoftDeleteOnly {
-		return recordLifecycleFieldExists(object, "status") && recordLifecycleFieldExists(object, "deleted_at") && recordLifecycleFieldExists(object, "deleted_by")
-	}
 	return recordLifecycleFieldExists(object, "status") && recordLifecycleFieldExists(object, "deleted_at") && recordLifecycleFieldExists(object, "deleted_by")
 }
 
@@ -45,6 +42,9 @@ func RecordRequiresSoftDelete(object definitionmodel.ObjectSchema) bool {
 // RecordValidateLifecycleMutation applies the same object lifecycle contract
 // to every caller of the canonical mutation planner.
 func RecordValidateLifecycleMutation(object definitionmodel.ObjectSchema, operation string, before map[string]any) error {
+	if object.LedgerPolicy != nil {
+		return lifecycleError(apperror.KindForbidden, "backend.ledger.action_required", "object", object.Key, "operation", operation)
+	}
 	operation = strings.TrimSpace(operation)
 	switch RecordLifecycleMode(object) {
 	case definitionmodel.ObjectLifecycleMutable, definitionmodel.ObjectLifecycleSoftDeleteOnly:
@@ -68,7 +68,30 @@ func RecordValidateLifecycleMutation(object definitionmodel.ObjectSchema, operat
 	return nil
 }
 
+// RecordValidateLifecycleStatus protects soft deletion and restoration on the
+// complete candidate, independently of any project-supplied state machine.
+func RecordValidateLifecycleStatus(object definitionmodel.ObjectSchema, change recordmodel.PolicyChange) error {
+	if !RecordRequiresSoftDelete(object) {
+		return nil
+	}
+	before, next := change.Before, change.Candidate.Data
+	switch change.Operation {
+	case "create", "update":
+		if before["status"] == "deleted" || next["status"] == "deleted" || !recordcontract.RecordIsEmptyValue(next["deleted_at"]) || !recordcontract.RecordIsEmptyValue(next["deleted_by"]) {
+			return lifecycleError(apperror.KindForbidden, "backend.policy.lifecycle_operation_required", "field", "status")
+		}
+	case "restore":
+		if before["status"] != "deleted" || next["status"] != object.LifecyclePolicy.RestoreTarget() {
+			return lifecycleError(apperror.KindForbidden, "backend.policy.restore_status_invalid", "field", "status")
+		}
+	}
+	return nil
+}
+
 func RecordRestoreStatus(object definitionmodel.ObjectSchema) string {
+	if RecordRequiresSoftDelete(object) {
+		return object.LifecyclePolicy.RestoreTarget()
+	}
 	for _, value := range []any{object.Config["restore_status"], object.Config["active_status"]} {
 		text := strings.TrimSpace(fmt.Sprint(value))
 		if text != "" && text != "<nil>" {

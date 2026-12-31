@@ -1,0 +1,167 @@
+{
+  "schema": "domainry-business-capabilities-v1",
+  "owner": "domainry-runtime",
+  "repository": "github.com/domainry/domainry-runtime",
+  "capabilities": [
+    {
+      "key": "runtime.record_policies",
+      "owner": "domainry-runtime",
+      "intents": [
+        "采购单审批",
+        "状态机",
+        "条件必填",
+        "审批后锁定金额",
+        "字段锁"
+      ],
+      "excludes": [
+        "审批人分派",
+        "代办转交",
+        "跨对象汇总"
+      ],
+      "go_symbols": {
+        "github.com/domainry/domainry-runtime/pkg/runtimeext": [
+          "ProjectDefinitions.RecordPolicies",
+          "RecordPolicySet",
+          "RequireWhen",
+          "StateMachine",
+          "Transition",
+          "FieldLock"
+        ]
+      },
+      "prerequisites": [
+        "在项目组合入口注册每个对象的记录策略。状态字段使用封闭的 select，并为转换提供同对象的 Action 和写入授权。",
+        "缺少公开类型时当前依赖不可用。升级到包含这些类型的正式版本后重新检查项目。"
+      ],
+      "authorization": "由 Runtime 校验真实调用动作与权限。项目另行判断审批人、额度与禁止自批。用 UnchangedFields 约束批准当次，用 FieldLock 约束批准后的写入。",
+      "ui": "单据展示允许的操作和锁定字段。提交时调用获准的 Action，拒绝或冲突后重新读取单据。",
+      "acceptance": [
+        "新建不能直接批准",
+        "普通编辑不能冒充审批",
+        "批准当次及之后均不能改金额",
+        "并发批准只成功一次"
+      ]
+    },
+    {
+      "key": "runtime.ledger",
+      "owner": "domainry-runtime",
+      "intents": [
+        "账本入账",
+        "分录冲正",
+        "账户余额",
+        "账本重放",
+        "流水核对"
+      ],
+      "excludes": [
+        "普通记录增删改",
+        "部分冲正",
+        "自动记账",
+        "复式会计"
+      ],
+      "go_symbols": {
+        "github.com/domainry/domainry-runtime/pkg/runtimeext": [
+          "StageLedgerEntry",
+          "StageLedgerReversal",
+          "ReadLedgerBalance",
+          "ReplayLedger",
+          "LedgerEntryRequest",
+          "LedgerReversalRequest",
+          "LedgerReadRequest",
+          "LedgerReceipt.Replayed",
+          "ObjectCapabilityLedgerPost",
+          "ObjectCapabilityLedgerReverse",
+          "ObjectCapabilityLedgerBalance",
+          "ObjectCapabilityLedgerReplay"
+        ]
+      },
+      "prerequisites": [
+        "账本声明 ledger_policy、append_only、空 capabilities 和 currency! 金额精度。签名密钥由宿主配置。",
+        "按用途在账户 Handler 注册独立操作。缺少公开入口时停止接入，禁止用普通 CRUD 模拟账本。"
+      ],
+      "authorization": "账户与操作者取自当前受权 Action。账户余额只返回当前账户。完整重放要求对象级操作和全量数据范围，超过同步上限时需配置 Scheduler。",
+      "ui": "账户详情显示分币种和余额桶的余额。入账与全额冲正提交后再刷新，完整重放只向有核对权限的人展示。",
+      "acceptance": [
+        "同一来源同一分录只入账一次，内容不一致则冲突",
+        "并发冲正只能成功一次",
+        "业务记录、分录与回执同步回滚",
+        "撤权后重试旧请求不能读回结果"
+      ]
+    },
+    {
+      "key": "runtime.conditional_update",
+      "owner": "domainry-runtime",
+      "intents": [
+        "条件更新",
+        "采购预算扣减",
+        "余额条件扣减",
+        "可用额度扣减"
+      ],
+      "excludes": [
+        "多行批量更新",
+        "账本重放",
+        "资源预占到期释放"
+      ],
+      "go_symbols": {
+        "github.com/domainry/domainry-runtime/pkg/runtimeext": [
+          "ActionExecution.ApplyRecordMutation",
+          "ObjectCapabilityConditionalUpdate",
+          "MutationConditionalUpdate",
+          "RecordMutation.Predicates",
+          "RecordMutation.Arithmetic",
+          "Predicate",
+          "Arithmetic"
+        ]
+      },
+      "prerequisites": [
+        "在 Handler 中声明目标对象的 conditional_update。按精度校验正金额，使用同一值构造 gte 条件和 decrement 运算。",
+        "扣减与支出记录应在同一 Action 提交，传输重试沿用原幂等键。"
+      ],
+      "authorization": "从已授权的操作取得目标记录 ID。单独声明支出记录的创建权限。须在所选版本验证缺少扣减授权时整个请求被拒绝，公开符号检查无法证明授权有效。",
+      "ui": "采购单展示可用预算。余额不足时显示业务拒绝原因并重新读取余额。",
+      "acceptance": [
+        "两笔竞争同一额度时不能超支",
+        "同键重试不重复扣减",
+        "余额不足或权限不够时不生成支出记录"
+      ]
+    },
+    {
+      "key": "runtime.business_resource_reference",
+      "owner": "domainry-runtime",
+      "intents": [
+        "业务资源引用",
+        "跨模块资源关联",
+        "业务对象上下文"
+      ],
+      "excludes": [
+        "跨租户资源查询",
+        "通用对象动态查找",
+        "替代 IM、Knowledge 或文件服务授权"
+      ],
+      "go_symbols": {
+        "github.com/domainry/domainry-runtime/pkg/runtimeext": [
+          "BusinessResource",
+          "BusinessResource.RuntimeID",
+          "BusinessResource.TenantID",
+          "BusinessResource.ApplicationID",
+          "BusinessResource.ActorID",
+          "BusinessResource.RoleKey",
+          "BusinessResource.ObjectKey",
+          "BusinessResource.RecordID",
+          "BusinessResourceExecution",
+          "CurrentBusinessResource"
+        ]
+      },
+      "prerequisites": [
+        "使用记录级 Handler 和当前 ActionExecution。Runtime 从部署配置注入 RuntimeID，从应用组合根注入 ApplicationID，从认证 Action 注入租户、操作者、角色、对象和记录。",
+        "项目只追加稳定 namespace 和经过自身业务策略检查的 field key。模块适配器仍须在读取前执行自己的资源授权。"
+      ],
+      "authorization": "资源范围来自当前已授权 Action。请求体中的租户、应用、操作者、角色、对象和记录字段不参与授权。跨租户或跨应用同号不能复用资源引用。",
+      "ui": "业务详情页用资源引用定位关联会话、文档和附件。切换记录、租户或登录主体时清空旧引用，读取关联数据前重新检查模块权限。",
+      "acceptance": [
+        "伪造请求范围不会覆盖 Runtime 注入的资源范围",
+        "跨租户记录引用被拒绝且不泄露记录内容",
+        "缺少 Runtime 资源能力或不完整范围返回明确的不可用错误",
+        "资源引用本身不授予 IM、Knowledge 或文件读取权限"
+      ]
+    }
+  ]
+}

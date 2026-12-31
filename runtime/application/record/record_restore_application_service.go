@@ -16,10 +16,10 @@ import (
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
-	"strconv"
+
 	"strings"
 	"time"
 
@@ -29,6 +29,7 @@ import (
 )
 
 type RecordRestoreDependencies struct {
+	PrepareInput        recordInputPreparation
 	Repository          recordrepository.RecordRepository
 	MutationKernel      *recordmutation.MutationKernelApplicationService
 	ObjectForAction     func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
@@ -36,8 +37,8 @@ type RecordRestoreDependencies struct {
 	CanWrite            func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
 	ScopeForAction      RecordMutationScopeResolver
 	LoadTargetForAction RecordMutationTargetLoader
-	ValidateRelations   func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
-	ValidatePolicies    func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error
+	PlanRelations       recordRelationPlanner
+	ValidatePolicies    recordPolicyValidator
 	ValidateUnique      func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
 	ValidateDuplicate   func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
 	UpdatedTriggers     func(string, map[string]any, map[string]any) []string
@@ -67,6 +68,10 @@ func (s *RecordRestoreApplicationService) Restore(ctx context.Context, objectKey
 		var businessConflict *mutation.PolicyConflictError
 		if errors.As(err, &businessConflict) {
 			return recordmodel.Record{}, recordRestoreError(apperror.KindConflict, businessConflict.Code, err, "object", businessConflict.Resource, "record_id", businessConflict.Identifier, "policy", businessConflict.Field)
+		}
+		var conflict *mutation.MutationConflictError
+		if errors.As(err, &conflict) {
+			return recordmodel.Record{}, recordRestoreError(apperror.KindConflict, mutation.StableConflictCode(conflict.Kind), err, "resource", conflict.Resource, "identifier", conflict.Identifier)
 		}
 		return recordmodel.Record{}, recordRestoreInternalError("commit restore record", err)
 	}
@@ -142,30 +147,33 @@ func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objec
 	nextData["status"] = recordpolicy.RecordRestoreStatus(object)
 	nextData["deleted_at"], nextData["deleted_by"] = "", ""
 	if recordvalidation.RecordFieldExists(object, "version") {
-		currentVersion, ok := restoreInt(beforeData["version"])
+		currentVersion, ok := parseRecordVersion(beforeData["version"])
 		if !ok {
 			currentVersion = 1
 		}
 		nextData["version"] = currentVersion + 1
 	}
 	var err error
-	nextData, err = recordvalidation.RecordNormalizeData(object, nextData, false)
+	nextData, err = s.dependencies.PrepareInput.normalizeCandidate(object, nextData)
 	if err != nil {
 		return recordRestorePlannedMutation{}, recordRestoreErrorFrom(apperror.KindBadRequest, err)
 	}
 	if err := recordvalidation.RecordValidateDataWithPrev(object, nextData, beforeData, false); err != nil {
 		return recordRestorePlannedMutation{}, recordRestoreErrorFrom(apperror.KindBadRequest, err)
 	}
-	if s.dependencies.ValidateRelations != nil {
-		if err := s.dependencies.ValidateRelations(ctx, object, nextData, principal); err != nil {
-			return recordRestorePlannedMutation{}, err
+	var versions []recordmodel.RelatedTargetVersion
+	if s.dependencies.PlanRelations != nil {
+		var relationErr error
+		versions, relationErr = s.dependencies.PlanRelations(ctx, object, nextData, principal)
+		if relationErr != nil {
+			return recordRestorePlannedMutation{}, relationErr
 		}
 	}
 	if s.dependencies.CanWrite != nil && !s.dependencies.CanWrite(principal, object, nextData) {
 		return recordRestorePlannedMutation{}, recordRestoreError(apperror.KindForbidden, "backend.record.owner_write_denied", nil)
 	}
 	if s.dependencies.ValidatePolicies != nil {
-		if err := s.dependencies.ValidatePolicies(ctx, object, beforeData, nextData, record.RecordID, "restore", principal); err != nil {
+		if err := s.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("restore", beforeData, nextData), principal); err != nil {
 			return recordRestorePlannedMutation{}, err
 		}
 	}
@@ -180,13 +188,13 @@ func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objec
 		}
 	}
 	record.Data = nextData
-	record.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	record.UpdatedAt = recordCanonicalMutationTimestamp(time.Now(), readRevision)
 	record.Deleted = false
 	record.UpdateBy = principal.UserID
 	if expectedUpdatedAt == "" {
 		expectedUpdatedAt = readRevision
 	}
-	commit := transactionmodel.RecordMutationCommit{Operation: "restore", Object: object, Record: record, Optimistic: transactionmodel.OptimisticPrecondition{ExpectedUpdatedAt: expectedUpdatedAt}, AuthorizationScope: authorizationScope}
+	commit := transactionmodel.RecordMutationCommit{RelatedVersions: versions, Operation: "restore", Object: object, Record: record, Optimistic: transactionmodel.OptimisticPrecondition{ExpectedUpdatedAt: expectedUpdatedAt}, AuthorizationScope: authorizationScope}
 	if s.dependencies.BuildAudit != nil {
 		audit := s.dependencies.BuildAudit(ctx, "record_restored", objectKey, record.RecordID, principal, "Restored "+objectKey+" record", beforeData, record.Data, map[string]any{"soft_delete": true})
 		commit.Audit = &audit
@@ -244,23 +252,4 @@ func recordRestoreError(kind apperror.ErrorKind, code string, err error, params 
 		values = nil
 	}
 	return &apperror.AppError{Kind: kind, Code: code, Params: values, Err: err}
-}
-
-func restoreInt(value any) (int, bool) {
-	switch typed := value.(type) {
-	case int:
-		return typed, true
-	case int64:
-		return int(typed), true
-	case float64:
-		return int(typed), true
-	case json.Number:
-		parsed, err := typed.Int64()
-		return int(parsed), err == nil
-	case string:
-		parsed, err := strconv.Atoi(strings.TrimSpace(typed))
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
 }

@@ -2,12 +2,13 @@ package record
 
 import (
 	"errors"
-	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/domainry/domainry-foundation/apperror"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
+	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 )
 
 func TestRecordLifecyclePolicies(t *testing.T) {
@@ -25,10 +26,10 @@ func TestRecordLifecyclePolicies(t *testing.T) {
 		t.Fatal("default restore status changed")
 	}
 
-	if !recordpolicy.RecordAutomationTransitionCandidate(map[string]any{"status": "draft"}, map[string]any{"status": "active"}) {
+	if !recordpolicy.RecordAutomationTransitionCandidate(definitionmodel.ObjectSchema{}, map[string]any{"status": "draft"}, map[string]any{"status": "active"}) {
 		t.Fatal("status transition was not detected")
 	}
-	if recordpolicy.RecordAutomationTransitionCandidate(map[string]any{"name": "before"}, map[string]any{"name": "after"}) {
+	if recordpolicy.RecordAutomationTransitionCandidate(definitionmodel.ObjectSchema{}, map[string]any{"name": "before"}, map[string]any{"name": "after"}) {
 		t.Fatal("ordinary update was classified as a transition")
 	}
 }
@@ -57,27 +58,25 @@ func TestRelationDeletePolicyDefaultsToRestrict(t *testing.T) {
 	}
 }
 
-func TestApplyAutoCodeDefaults(t *testing.T) {
+func TestApplyGeneratedCodes(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{
-		{Key: "order_no", Config: map[string]any{"auto_code": map[string]any{"prefix": "SO", "time": "2006", "sequence": "0007"}}},
-		{Key: "external_no", Config: map[string]any{"auto_code": "EXT"}},
-		{Key: "manual_no", Config: map[string]any{"auto_code": false}},
+		{Key: "order_no", GeneratedCode: definitionmodel.GeneratedCode{Prefix: "SO", TimeZone: "UTC"}},
+		{Key: "external_no", GeneratedCode: definitionmodel.GeneratedCode{Prefix: "EXT", TimeZone: "UTC"}},
+		{Key: "manual_no"},
 	}}
-	data := map[string]any{"order_no": ""}
-	recordpolicy.RecordApplyAutoCodeDefaults(object, data, "customer_123456789")
-	if code := data["order_no"].(string); !strings.HasPrefix(code, "SO-") || !strings.HasSuffix(code, "-0007") || len(strings.Split(code, "-")) != 3 {
-		t.Fatalf("configured auto code = %q", code)
+	data := map[string]any{"manual_no": "manual"}
+	codes, err := recordpolicy.RecordGenerateCodes(object, data, "customer_123456789", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(codes) != 2 || codes["order_no"] == codes["external_no"] || data["manual_no"] != "manual" {
+		t.Fatalf("generated fields: %v, err=%v", data, err)
 	}
-	if code := data["external_no"].(string); !strings.HasPrefix(code, "EXT-") || !strings.HasSuffix(code, "23456789") {
-		t.Fatalf("record-id auto code = %q", code)
+	if err := recordvalidation.RecordValidateGeneratedValues(codes, data); err != nil {
+		t.Fatal(err)
 	}
-	if _, exists := data["manual_no"]; exists {
-		t.Fatalf("disabled auto code populated: %#v", data)
+	data["order_no"] = "MANUAL"
+	if err := recordvalidation.RecordValidateGeneratedValues(codes, data); err == nil {
+		t.Fatal("overridden code accepted")
 	}
-
-	data = map[string]any{"order_no": "MANUAL"}
-	recordpolicy.RecordApplyAutoCodeDefaults(object, data, "customer_1")
-	if data["order_no"] != "MANUAL" {
-		t.Fatalf("manual value overwritten: %#v", data)
+	if err := recordvalidation.RecordValidateGeneratedInput(object, data); err == nil {
+		t.Fatal("caller supplied code accepted")
 	}
 }

@@ -17,6 +17,7 @@ import (
 type MutationMetadataRevisionResolver func(context.Context, principalmodel.Principal) (string, error)
 
 type MutationInvocation struct {
+	RelationUpdateGrants      map[string]bool
 	Source                    transactionmodel.MutationSource
 	ActionKey                 string
 	ActionResource            string
@@ -56,6 +57,19 @@ func MutationInvocationFromContext(ctx context.Context) (MutationInvocation, boo
 	}
 	invocation, ok := ctx.Value(mutationInvocationContextKey{}).(MutationInvocation)
 	return invocation, ok
+}
+
+// InvokingActionKey returns the operation authorized by the Action dispatcher.
+// Generic writes, imports and events cannot select a transition by naming one
+// in a request body or by holding the Action permission alone.
+func InvokingActionKey(ctx context.Context) string {
+	invocation, ok := MutationInvocationFromContext(ctx)
+	if !ok || invocation.Source != transactionmodel.MutationSourceAction ||
+		invocation.ActionResource == "" || invocation.ActionOperation == "" ||
+		invocation.ActionKey != invocation.ActionResource+"."+invocation.ActionOperation {
+		return ""
+	}
+	return invocation.ActionKey
 }
 
 func WithMutationPredicates(ctx context.Context, predicates []transactionmodel.MutationPredicate) context.Context {

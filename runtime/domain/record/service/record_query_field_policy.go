@@ -11,6 +11,12 @@ import (
 	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 )
 
+func readableQueryField(principal principalmodel.Principal, object definitionmodel.ObjectSchema, key string) bool {
+	return recordpolicy.RecordCanReadObjectFieldKeyForPrincipal(principal, object, key) &&
+		!recordpolicy.RecordFieldReadMaskedForPrincipal(principal, object.Key, key) &&
+		!recordpolicy.RecordFieldRequiresPolicyEvaluation(principal, object.Key, key, "read")
+}
+
 // Projection after a query cannot conceal values used to choose, count or order
 // its rows. External queries therefore use only fields readable in clear text
 // without record-dependent policy evaluation. Action-owned reads retain their
@@ -22,9 +28,7 @@ func recordAuthorizeReadQueryFields(principal principalmodel.Principal, object d
 		case recordmodel.IDField, "record_id", "created_at", "updated_at":
 			return true // These fields belong to every readable record envelope.
 		}
-		return recordpolicy.RecordCanReadObjectFieldKeyForPrincipal(principal, object, key) &&
-			!recordpolicy.RecordFieldReadMaskedForPrincipal(principal, object.Key, key) &&
-			!recordpolicy.RecordFieldRequiresPolicyEvaluation(principal, object.Key, key, "read")
+		return readableQueryField(principal, object, key)
 	}
 	deny := func(key string) error {
 		return recordServiceError(apperror.KindForbidden, "backend.record.field_not_queryable", nil, "object_key", object.Key, "field", key)

@@ -78,8 +78,8 @@ func TestDeleteRelationServiceAppliesSetNullAndCascade(t *testing.T) {
 	service := NewRecordDeleteRelationDomainService(repository, func() map[string]definitionmodel.ObjectSchema { return objects })
 	setNull, cascade := []string{}, []string{}
 	err := service.Apply(t.Context(), "tenant-primary", "customer", "customer-1", RecordDeleteRelationCallbacks{
-		SetNull: func(_ context.Context, reference RecordDeleteReference) error {
-			setNull = append(setNull, reference.Field.Key+":"+reference.Record.RecordID)
+		SetNull: func(_ context.Context, reference RecordRelationClear) error {
+			setNull = append(setNull, reference.Fields[0]+":"+reference.RecordID)
 			return nil
 		},
 		Cascade: func(_ context.Context, reference RecordDeleteReference) error {
@@ -105,7 +105,7 @@ func TestDeleteRelationServiceRejectsRestrictBeforeSideEffects(t *testing.T) {
 		return map[string]definitionmodel.ObjectSchema{"order": object}
 	})
 	called := false
-	err := service.Apply(t.Context(), "tenant-primary", "customer", "customer-1", RecordDeleteRelationCallbacks{SetNull: func(context.Context, RecordDeleteReference) error {
+	err := service.Apply(t.Context(), "tenant-primary", "customer", "customer-1", RecordDeleteRelationCallbacks{SetNull: func(context.Context, RecordRelationClear) error {
 		called = true
 		return nil
 	}})

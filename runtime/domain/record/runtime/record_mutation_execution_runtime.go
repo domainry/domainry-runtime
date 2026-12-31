@@ -119,6 +119,15 @@ func (s *RecordMutationExecutionRuntime) Commit(ctx context.Context, claim recor
 }
 
 func (s *RecordMutationExecutionRuntime) CommitBatch(ctx context.Context, claim recordmodel.RecordMutationClaimResult, commits []transactionmodel.RecordMutationCommit) error {
+	return s.commitBatchResult(ctx, claim, commits, map[string]any{"deleted": true}, 204)
+}
+
+// CommitImportBatch persists the import result in the same transaction as its rows.
+func (s *RecordMutationExecutionRuntime) CommitImportBatch(ctx context.Context, claim recordmodel.RecordMutationClaimResult, commits []transactionmodel.RecordMutationCommit, result recordmodel.RecordImportApplyResult) error {
+	return s.commitBatchResult(ctx, claim, commits, result, 200)
+}
+
+func (s *RecordMutationExecutionRuntime) commitBatchResult(ctx context.Context, claim recordmodel.RecordMutationClaimResult, commits []transactionmodel.RecordMutationCommit, result any, responseStatus int) error {
 	if s == nil || s.repository == nil {
 		return apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
@@ -129,7 +138,7 @@ func (s *RecordMutationExecutionRuntime) CommitBatch(ctx context.Context, claim 
 	_, err := batchStore.CommitRecordMutationBatchExecution(ctx, commits, recordmodel.RecordMutationCompletion{
 		TenantID:    claim.Execution.TenantID,
 		OperationID: claim.Execution.OperationID, LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
-		Result: map[string]any{"deleted": true}, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC(),
+		Result: result, ResponseStatus: responseStatus, ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC(),
 	})
 	if err != nil {
 		return recordMutationCommitRuntimeError("commit record mutation batch execution", err)

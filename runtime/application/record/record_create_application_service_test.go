@@ -229,7 +229,8 @@ func TestCreateUsesObjectAndRowAuthorizationWhilePreservingDataValidation(t *tes
 			CanWriteCandidate: func(_ context.Context, _ principalmodel.Principal, _ definitionmodel.ObjectSchema, _ recordmodel.Record) (bool, error) {
 				return true, nil
 			},
-			ValidatePolicies: func(_ context.Context, _ definitionmodel.ObjectSchema, _ map[string]any, candidate map[string]any, _, _ string, _ principalmodel.Principal) error {
+			ValidatePolicies: func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) error {
+				candidate := change.Candidate.Data
 				if candidate["status"] != "new" && candidate["status"] != "closed" {
 					return &apperror.AppError{Kind: apperror.KindBadRequest, Code: "ticket.status_invalid"}
 				}
@@ -361,11 +362,11 @@ func TestCreateServiceOwnsCompleteCreateTransaction(t *testing.T) {
 			candidate["name"] = "Automated"
 			return nil
 		},
-		ValidateRelations: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
+		PlanRelations: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
 			calls = append(calls, "relations")
-			return nil
+			return nil, nil
 		},
-		ValidatePolicies: func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+		ValidatePolicies: func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 			calls = append(calls, "policies")
 			return nil
 		},

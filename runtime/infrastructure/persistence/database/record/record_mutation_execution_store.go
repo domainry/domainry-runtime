@@ -125,40 +125,8 @@ func (r RecordStore) tryBeginRecordMutationOnce(ctx context.Context, request rec
 }
 
 func (r RecordStore) CommitRecordMutationExecution(ctx context.Context, commit transactionmodel.RecordMutationCommit, completion recordmodel.RecordMutationCompletion) (recordmodel.RecordMutationExecution, error) {
-	tenantID, err := requireRecordTenantID(completion.TenantID)
-	if err != nil {
-		return recordmodel.RecordMutationExecution{}, err
-	}
-	tx, err := r.database().BeginTx(ctx, recordMutationTxOptions())
-	if err != nil {
-		return recordmodel.RecordMutationExecution{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := r.applyRecordMutationTx(ctx, tx, tenantID, commit); err != nil {
-		return recordmodel.RecordMutationExecution{}, err
-	}
-	resultJSON, err := database.MarshalTimeJSON(completion.Result)
-	if err != nil {
-		return recordmodel.RecordMutationExecution{}, err
-	}
-	now := completion.Now.UTC()
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	filter, changes := recordMutationCompletionPatch(tenantID, completion, resultJSON, 201, now)
-	changed, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).PatchRecord(sharedoperation.WithExecutor(ctx, tx), filter, changes)
-	if err != nil {
-		return recordmodel.RecordMutationExecution{}, err
-	}
-	if !changed {
-		r.observeRecordMutationLeaseLost(ctx, tenantID, completion.OperationID)
-		return recordmodel.RecordMutationExecution{}, mutation.MutationConflict("record_mutation_execution", completion.OperationID, mutation.MutationConflictLeaseLost, nil)
-	}
-	if err := tx.Commit(); err != nil {
-		return recordmodel.RecordMutationExecution{}, err
-	}
-	r.PublishCommittedRecordTimerWakeups(tenantID, []transactionmodel.RecordMutationCommit{commit})
-	return r.findRecordMutationExecutionByID(ctx, tenantID, completion.OperationID)
+	completion.ResponseStatus = 201
+	return r.CommitRecordMutationBatchExecution(ctx, []transactionmodel.RecordMutationCommit{commit}, completion)
 }
 
 func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, commits []transactionmodel.RecordMutationCommit, completion recordmodel.RecordMutationCompletion) (recordmodel.RecordMutationExecution, error) {
@@ -169,15 +137,13 @@ func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, com
 	if len(commits) == 0 {
 		return recordmodel.RecordMutationExecution{}, fmt.Errorf("commit record mutation batch execution: commits are required")
 	}
-	tx, err := r.database().BeginTx(ctx, recordMutationTxOptions())
+	tx, err := r.beginRecordMutationTx(ctx, tenantID, commits)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, commit := range commits {
-		if err := r.applyRecordMutationTx(ctx, tx, tenantID, commit); err != nil {
-			return recordmodel.RecordMutationExecution{}, err
-		}
+	if err := r.applyRecordMutationBatchTx(ctx, tx, tenantID, commits); err != nil {
+		return recordmodel.RecordMutationExecution{}, err
 	}
 	resultJSON, err := database.MarshalTimeJSON(completion.Result)
 	if err != nil {
@@ -187,7 +153,11 @@ func (r RecordStore) CommitRecordMutationBatchExecution(ctx context.Context, com
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	filter, changes := recordMutationCompletionPatch(tenantID, completion, resultJSON, 204, now)
+	responseStatus := completion.ResponseStatus
+	if responseStatus == 0 {
+		responseStatus = 204
+	}
+	filter, changes := recordMutationCompletionPatch(tenantID, completion, resultJSON, responseStatus, now)
 	changed, err := sharedoperation.NewSQLStore(r.database(), r.store.SQLRenderer).PatchRecord(sharedoperation.WithExecutor(ctx, tx), filter, changes)
 	if err != nil {
 		return recordmodel.RecordMutationExecution{}, err

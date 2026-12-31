@@ -1,14 +1,12 @@
 package validation
 
 import (
-	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-
 	"fmt"
 	"strings"
 
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-
-	localization "github.com/domainry/domainry-runtime/runtime/platform/localization"
+	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 )
 
 func RecordImportFieldHeaderAliases(object definitionmodel.ObjectSchema) map[string]definitionmodel.FieldSchema {
@@ -16,10 +14,16 @@ func RecordImportFieldHeaderAliases(object definitionmodel.ObjectSchema) map[str
 	for _, field := range object.Fields {
 		for _, alias := range importFieldHeaderAliasValues(object.Key, field) {
 			if normalized := RecordNormalizeImportHeaderAlias(alias); normalized != "" {
-				fieldByHeader[normalized] = field
+				if previous, found := fieldByHeader[normalized]; found && previous.Key != field.Key {
+					// A zero entry marks an ambiguous mapping. Never pick a winner
+					// based on the iteration order of the field catalog.
+					fieldByHeader[normalized] = definitionmodel.FieldSchema{}
+				} else {
+					fieldByHeader[normalized] = field
+				}
 			}
 		}
-		if strings.TrimSpace(field.Key) != "" {
+		if strings.TrimSpace(field.Key) != "" && field.Key != RecordNormalizeImportHeaderAlias(field.Key) {
 			fieldByHeader[strings.TrimSpace(field.Key)] = field
 		}
 	}
@@ -28,6 +32,7 @@ func RecordImportFieldHeaderAliases(object definitionmodel.ObjectSchema) map[str
 
 func importFieldHeaderAliasValues(objectKey string, field definitionmodel.FieldSchema) []string {
 	aliases := []string{field.Key, field.Name}
+	aliases = append(aliases, importStringListFromAny(field.Config["import_aliases"])...)
 	for _, key := range []string{"field." + strings.TrimSpace(objectKey) + "." + strings.TrimSpace(field.Key), "field." + strings.TrimSpace(field.Key)} {
 		for _, locale := range localization.SupportedLocales() {
 			if label, ok := localization.Lookup(locale, key); ok {
@@ -47,7 +52,7 @@ func importFieldHeaderAliasValues(objectKey string, field definitionmodel.FieldS
 }
 
 func RecordNormalizeImportHeaderAlias(value string) string {
-	return strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(value), " ", ""), "_", ""))
+	return recordmodel.NormalizeImportColumn(value)
 }
 
 func RecordImportErrorSummary(row recordmodel.RecordImportPreviewRow) string {

@@ -9,6 +9,9 @@ type RecordImportRowIssue struct {
 }
 
 type RecordImportPreviewRow struct {
+	// Only the in-memory apply pass consumes these. Do not echo translated
+	// content into a preview, error file or idempotency receipt.
+	Translations RecordTranslations     `json:"-"`
 	Row          int                    `json:"row"`
 	Data         map[string]any         `json:"data"`
 	RawValues    map[string]string      `json:"raw_values,omitempty"`

@@ -15,7 +15,6 @@ import (
 	actioncontract "github.com/domainry/domainry-runtime/runtime/domain/action/contract"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	actionruntime "github.com/domainry/domainry-runtime/runtime/domain/action/runtime"
-	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
@@ -85,11 +84,12 @@ func (m *ActionUnitOfWorkManager) ValidationErrors() []error {
 	return nil
 }
 
-func (m *ActionUnitOfWorkManager) begin(ctx context.Context, invocation actionmodel.ActionInvocation, action definitionmodel.ActionSchema) (actionmodel.ActionInvocationResult, *actionUnitOfWork, bool, error) {
+func (m *ActionUnitOfWorkManager) begin(ctx context.Context, invocation actionmodel.ActionInvocation, entry ActionCatalogEntry) (actionmodel.ActionInvocationResult, *actionUnitOfWork, bool, error) {
 	if m == nil {
 		m = NewActionUnitOfWorkManager(nil)
 	}
-	fingerprint := actionInvocationFingerprint(invocation, action.Key)
+	action := entry.Definition
+	fingerprint := entry.invocationFingerprint(invocation, invocation.Principal.UserID)
 	var cached actionmodel.ActionInvocationResult
 	var claim actionmodel.ActionExecutionClaimResult
 	var replay bool

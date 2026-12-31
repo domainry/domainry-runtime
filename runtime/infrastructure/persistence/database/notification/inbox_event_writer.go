@@ -36,6 +36,9 @@ func (w InboxEventWriter) InsertEventTx(ctx context.Context, executor modulehost
 		if err != nil {
 			return err
 		}
+		if messageID != value.EventID {
+			return fmt.Errorf("Notification SaaS publication identity does not match the staged receipt")
+		}
 		if transactioncontract.ActiveTransaction(ctx) {
 			return w.registerSaaSAfterCommit(ctx, *value.PublicationIntent, messageID)
 		}
@@ -82,21 +85,11 @@ func (w InboxEventWriter) PublishCommittedEventWakeup(event notificationmodel.No
 	}
 	locator := workerplatform.DurableTaskLocator{QueueKind: "notification_inbox", TenantID: tenant.String(), TaskID: strings.TrimSpace(event.EventID)}
 	if scope, saas := w.runtimeStore.NotificationSaaSPublications(); saas {
-		statement, args, buildErr := query.NewTenantSelectBuilder(w.runtimeStore.SQLRenderer, "_publication_outbox", tenant.String()).
-			Columns("message_id").Where(query.And(
-			query.Equal("publication_type", "notification.saas"),
-			query.Equal("application_key", scope.ApplicationKey),
-			query.Equal("source_event_id", event.SourceEventID),
-		)).OrderBy(query.Descending("id")).Limit(1).Build()
-		if buildErr != nil {
+		if scope.TenantID != tenant.String() {
 			return
 		}
-		var messageID string
-		if queryErr := w.runtimeStore.DB().QueryRowContext(context.Background(), statement, args...).Scan(&messageID); queryErr != nil || strings.TrimSpace(messageID) == "" {
-			return
-		}
+		// The transaction verified this receipt against the inserted message.
 		locator.QueueKind = "notification_publication"
-		locator.TaskID = strings.TrimSpace(messageID)
 	}
 	w.runtimeStore.WorkerWakeups().Publish(locator)
 }

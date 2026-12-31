@@ -59,10 +59,8 @@ func (r WorkflowDecisionStore) CommitWorkflowDecision(ctx context.Context, commi
 	if err != nil || !decided {
 		return decided, err
 	}
-	for _, mutation := range commit.RecordMutations {
-		if err := recordpersistence.NewRecordStore(r.store).ApplyRecordMutationTx(ctx, tx, commit.TenantID, mutation); err != nil {
-			return false, err
-		}
+	if err := recordpersistence.NewRecordStore(r.store).ApplyRecordMutationBatchTx(ctx, tx, commit.TenantID, commit.RecordMutations); err != nil {
+		return false, err
 	}
 	for _, node := range commit.InsertNodes {
 		node.TenantID = tenantID

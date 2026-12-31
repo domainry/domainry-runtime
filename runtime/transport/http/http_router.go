@@ -2,7 +2,9 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -56,6 +58,7 @@ type HTTPRouter struct {
 	integrationAuth              IntegrationAuthenticationPrincipalProvider
 	signedRequestAuth            SignedRequestAuthenticator
 	securityAudit                SecurityAuditAppender
+	securityAdmission            SecurityAdmission
 	runtimeHealth                DeploymentRuntimeHealthProvider
 	runtimeReadiness             DeploymentRuntimeReadinessProvider
 	corsAllowedOrigins           []string
@@ -87,6 +90,7 @@ type HTTPRouter struct {
 	apiContractHash              string
 	projectKey                   string
 	projectModelHash             string
+	trustedProxyCIDRs            []netip.Prefix
 	releaseIdentity              RuntimeReleaseIdentity
 	moduleHTTPRoutes             map[string]moduleHTTPRoute
 	projectHTTP                  http.Handler
@@ -117,11 +121,19 @@ func NewHTTPRouter(config HTTPRouterConfig, deps HTTPRouterDependencies) *HTTPRo
 		}
 		authorizationActions = func() *actioncontract.Registry { return registry }
 	}
+	trustedProxyCIDRs := make([]netip.Prefix, 0, len(config.TrustedProxyCIDRs))
+	for _, raw := range config.TrustedProxyCIDRs {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil {
+			panic("invalid HTTP_TRUSTED_PROXY_CIDRS entry: " + raw)
+		}
+		trustedProxyCIDRs = append(trustedProxyCIDRs, prefix)
+	}
 	router := &HTTPRouter{
 		identityAuthorization: deps.IdentityAuthorization, businessPrincipal: deps.BusinessPrincipal, tenantAdmission: deps.TenantAdmission,
 		authorizationActions:   authorizationActions,
 		identityAuthentication: deps.IdentityAuthentication, identityPrincipal: deps.IdentityPrincipal, integrationAuth: deps.IntegrationAuthentication,
-		securityAudit: deps.SecurityAudit, runtimeHealth: deps.RuntimeHealth, runtimeReadiness: deps.RuntimeReadiness,
+		securityAudit: deps.SecurityAudit, securityAdmission: deps.SecurityAdmission, runtimeHealth: deps.RuntimeHealth, runtimeReadiness: deps.RuntimeReadiness,
 		tenantProvisionClientID:      config.TenantProvisionClientID,
 		tenantProvisionSigningSecret: []byte(config.TenantProvisionSigningSecret),
 		corsAllowedOrigins:           normalizeCORSOrigins(config.CORSAllowedOrigins), allowDevAuthHeaders: config.AllowDevAuthHeaders,
@@ -136,7 +148,8 @@ func NewHTTPRouter(config HTTPRouterConfig, deps HTTPRouterDependencies) *HTTPRo
 		runtimeReleaseAdmission: deps.RuntimeReleaseAdmission,
 		runtimeReleaseIntegrity: deps.RuntimeReleaseIntegrity,
 		runtimeVersion:          "dev", apiContractVersion: BusinessRuntimeAPIContractVersion, apiContractHash: BusinessRuntimeAPIContractHash(),
-		moduleHTTPRoutes: buildModuleHTTPRouteIndex(deps.ModuleHTTPAdapters),
+		moduleHTTPRoutes:  buildModuleHTTPRouteIndex(deps.ModuleHTTPAdapters),
+		trustedProxyCIDRs: trustedProxyCIDRs,
 	}
 	for group, policy := range config.ListenerGroupPolicies {
 		if policy.RateLimitPerMinute <= 0 {
@@ -152,6 +165,29 @@ func NewHTTPRouter(config HTTPRouterConfig, deps HTTPRouterDependencies) *HTTPRo
 	}
 	router.configureBusinessEvents(config, deps.BusinessEventBackplane)
 	return router
+}
+
+// BlockIP is the runtime emergency response hook. The caller must record the
+// incident and operator identity through the platform audit path.
+func (s *HTTPRouter) BlockIP(address string, duration time.Duration) error {
+	controller, ok := s.securityAdmission.(SecurityAdmissionController)
+	if !ok {
+		return fmt.Errorf("security admission does not support IP blocks")
+	}
+	return controller.BlockIP(address, duration)
+}
+
+func (s *HTTPRouter) UnblockIP(address string) error {
+	controller, ok := s.securityAdmission.(SecurityAdmissionController)
+	if !ok {
+		return fmt.Errorf("security admission does not support IP unblocks")
+	}
+	return controller.UnblockIP(address)
+}
+
+func (s *HTTPRouter) SecurityAdmissionController() SecurityAdmissionController {
+	controller, _ := s.securityAdmission.(SecurityAdmissionController)
+	return controller
 }
 
 func UseServiceIdentity(server *HTTPRouter, runtimeVersion string) *HTTPRouter {

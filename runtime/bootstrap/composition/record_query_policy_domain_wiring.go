@@ -78,10 +78,6 @@ func (a recordMutationPolicyAdapter) validateRelationReferences(ctx context.Cont
 	return a.validation.ValidateRelations(ctx, object, data, principal)
 }
 
-func (a recordMutationPolicyAdapter) validateDomainPolicies(ctx context.Context, object definitionmodel.ObjectSchema, before, next map[string]any, recordID, operation string, principal principalmodel.Principal) error {
-	return a.validation.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal)
-}
-
 func (a recordMutationPolicyAdapter) validateUnique(ctx context.Context, tenantID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
 	return a.validation.ValidateUnique(ctx, tenantID, objectKey, object, currentID, data)
 }

@@ -101,7 +101,7 @@ func TestRecordValidationFacadeDelegatesEmptyPolicySet(t *testing.T) {
 	if err := service.ValidateRelations(t.Context(), object, map[string]any{}, principal); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.ValidateDomainPolicies(t.Context(), object, nil, map[string]any{}, "customer-1", "update", principal); err != nil {
+	if err := service.ValidateDomainPolicies(t.Context(), object, recordmodel.PolicyChange{Candidate: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{}}, Operation: "update"}, principal); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.ValidateDuplicateIdentity(t.Context(), "tenant", object, "customer-1", map[string]any{}); err != nil {

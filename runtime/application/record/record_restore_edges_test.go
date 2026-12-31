@@ -67,14 +67,14 @@ func TestRestoreDependencyFailuresAndStateGuards(t *testing.T) {
 				repository.record.Data["status"] = "active"
 				wantCode = "backend.record.not_deleted"
 			case "relations":
-				dependencies.ValidateRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
-					return failure
+				dependencies.PlanRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
+					return nil, failure
 				}
 			case "write scope":
 				dependencies.CanWrite = func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return false }
 				wantCode = "backend.record.owner_write_denied"
 			case "policies":
-				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 					return failure
 				}
 			case "unique":
@@ -140,6 +140,10 @@ func TestRestoreBusinessConflictAndPlannerLifecycleFailures(t *testing.T) {
 	}}, commitErr: mutation.PolicyConflict("backend.restore.conflict", "customer", "customer-1", "status")}
 	if _, err := NewRecordRestoreApplicationService(recordRestoreEdgeDependencies(repository)).Restore(t.Context(), "customer", "customer-1", principal); apperror.CodeOf(err) != "backend.restore.conflict" {
 		t.Fatalf("business conflict err=%v", err)
+	}
+	repository.commitErr = &mutation.MutationConflictError{Kind: mutation.MutationConflictUnique, Resource: "customer", Identifier: "customer-1"}
+	if _, err := NewRecordRestoreApplicationService(recordRestoreEdgeDependencies(repository)).Restore(t.Context(), "customer", "customer-1", principal); apperror.KindOf(err) != apperror.KindConflict || apperror.CodeOf(err) != mutation.StableConflictCode(mutation.MutationConflictUnique) {
+		t.Fatalf("expected a stable unique conflict on concurrent restore, got %v", err)
 	}
 	immutable := restoreTestObject()
 	immutable.LifecyclePolicy = &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleImmutableAfterState, StateField: "status", ImmutableStates: []string{"deleted"}}

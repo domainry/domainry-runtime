@@ -134,11 +134,11 @@ func TestUpdateDependencyFailuresAndCandidateGuards(t *testing.T) {
 				dependencies.CanWrite = func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return false }
 				wantCode = "backend.record.owner_write_denied"
 			case "relations":
-				dependencies.ValidateRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
-					return failure
+				dependencies.PlanRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
+					return nil, failure
 				}
 			case "policies":
-				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 					return failure
 				}
 			case "self effects":
@@ -194,9 +194,9 @@ func TestUpdateSelfEffectRevalidatesChangedCandidate(t *testing.T) {
 		next["name"] = "Self Effect"
 		return true, nil
 	}
-	dependencies.ValidateRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
+	dependencies.PlanRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
 		validationCalls++
-		return nil
+		return nil, nil
 	}
 	updated, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), "customer", "customer-1", map[string]any{"name": "After"}, recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
 	if err != nil || updated.Data["name"] != "Self Effect" || validationCalls != 2 {

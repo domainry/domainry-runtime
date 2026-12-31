@@ -13,7 +13,12 @@ import (
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 )
 
+// PurgeGuard runs under the same write transaction as the owner purge.
+// An earlier preview or worker snapshot cannot authorize destruction.
+type PurgeGuard func(context.Context, modulehost.DBTX, lifecyclemodel.CleanupJob, string, time.Time) (bool, error)
+
 type cleanupSpec struct {
+	purgeGuard          PurgeGuard
 	policyKey           string
 	table               string
 	idColumn            string
@@ -39,6 +44,7 @@ type relationalChildCollection struct {
 }
 
 type RelationalCleanupSpec struct {
+	PurgeGuard          PurgeGuard
 	PolicyKey           string
 	Table               string
 	IDColumn            string
@@ -92,7 +98,7 @@ func NewRelationalOwnerExecutor(store *database.RuntimeStore, archives lifecycle
 			children = append(children, relationalChildCollection{table: child.Table, idColumn: child.IDColumn, tenantColumn: child.TenantColumn, parentColumn: child.ParentColumn})
 		}
 		internal = append(internal, cleanupSpec{
-			policyKey: spec.PolicyKey, table: spec.Table, idColumn: spec.IDColumn, tenantColumn: spec.TenantColumn,
+			purgeGuard: spec.PurgeGuard, policyKey: spec.PolicyKey, table: spec.Table, idColumn: spec.IDColumn, tenantColumn: spec.TenantColumn,
 			timeColumn: spec.TimeColumn, statusColumn: spec.StatusColumn, ineligibleStatuses: append([]string(nil), spec.IneligibleStatuses...),
 			eligibleStatuses: append([]string(nil), spec.EligibleStatuses...), retentionGroup: spec.RetentionGroup,
 			referenceChecks: references, childCollections: children,

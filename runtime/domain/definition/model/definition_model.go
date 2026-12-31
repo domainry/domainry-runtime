@@ -1,34 +1,38 @@
 package definitionmodel
 
 import (
+	"encoding/json"
 	"strings"
 
 	localizationmodel "github.com/domainry/domainry-runtime/runtime/domain/localization/model"
 )
 
 type FieldValidation struct {
-	MinLength int      `json:"min_length,omitempty"`
-	MaxLength int      `json:"max_length,omitempty"`
-	Min       *float64 `json:"min,omitempty"`
-	Max       *float64 `json:"max,omitempty"`
-	Pattern   string   `json:"pattern,omitempty"`
-	Options   []string `json:"options,omitempty"`
-	Target    string   `json:"target,omitempty"`
+	MinLength    int         `json:"min_length,omitempty"`
+	MaxLength    int         `json:"max_length,omitempty"`
+	Min          json.Number `json:"min,omitempty"`
+	Max          json.Number `json:"max,omitempty"`
+	MinExclusive bool        `json:"min_exclusive,omitempty"`
+	MaxExclusive bool        `json:"max_exclusive,omitempty"`
+	Pattern      string      `json:"pattern,omitempty"`
+	Options      []string    `json:"options,omitempty"`
+	Target       string      `json:"target,omitempty"`
 }
 
 type FieldSchema struct {
-	Key          string                             `json:"key"`
-	Name         string                             `json:"name"`
-	Description  string                             `json:"description,omitempty"`
-	Type         string                             `json:"type"`
-	I18n         localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
-	Config       map[string]any                     `json:"config,omitempty"`
-	Validation   FieldValidation                    `json:"validation,omitempty"`
-	Options      any                                `json:"options,omitempty"`
-	Required     bool                               `json:"required"`
-	Unique       bool                               `json:"unique,omitempty"`
-	Default      any                                `json:"default,omitempty"`
-	DefaultValue any                                `json:"default_value,omitempty"`
+	GeneratedCode GeneratedCode                      `json:"generated_code,omitzero"`
+	Key           string                             `json:"key"`
+	Name          string                             `json:"name"`
+	Description   string                             `json:"description,omitempty"`
+	Type          string                             `json:"type"`
+	I18n          localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
+	Config        map[string]any                     `json:"config,omitempty"`
+	Validation    FieldValidation                    `json:"validation,omitempty"`
+	Options       any                                `json:"options,omitempty"`
+	Required      bool                               `json:"required"`
+	Unique        bool                               `json:"unique,omitempty"`
+	Default       any                                `json:"default,omitempty"`
+	DefaultValue  any                                `json:"default_value,omitempty"`
 	// DisabledAt is set when the field has been soft-disabled.
 	// ensureObjectStorage skips disabled fields (no physical DROP).
 	DisabledAt string `json:"disabled_at,omitempty"`
@@ -78,24 +82,36 @@ func (f FieldSchema) FieldBackfillValue() any {
 }
 
 type ValidationSchema struct {
-	Key       string                             `json:"key"`
-	ObjectKey string                             `json:"object_key"`
-	Type      string                             `json:"type"`
-	FieldKey  string                             `json:"field_key,omitempty"`
-	Fields    []string                           `json:"fields,omitempty"`
-	Severity  string                             `json:"severity,omitempty"`
-	Message   string                             `json:"message,omitempty"`
-	I18n      localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
-	Config    map[string]any                     `json:"config,omitempty"`
+	RelationGuard  *RelationGuard                     `json:"relation_guard,omitempty"`
+	AggregateLimit *AggregateLimit                    `json:"aggregate_limit,omitempty"`
+	Key            string                             `json:"key"`
+	ObjectKey      string                             `json:"object_key"`
+	Type           string                             `json:"type"`
+	FieldKey       string                             `json:"field_key,omitempty"`
+	Fields         []string                           `json:"fields,omitempty"`
+	Severity       string                             `json:"severity,omitempty"`
+	Message        string                             `json:"message,omitempty"`
+	I18n           localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
+	Config         map[string]any                     `json:"config,omitempty"`
+}
+
+// ProjectRelation is derived from a static relation between two project
+// objects. Each endpoint carries the edge for transactional integrity checks.
+type ProjectRelation struct {
+	Source string `json:"source"`
+	Field  string `json:"field"`
+	Target string `json:"target"`
 }
 
 type ObjectSchema struct {
-	Key         string                             `json:"key"`
-	Name        string                             `json:"name"`
-	Description string                             `json:"description"`
-	I18n        localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
-	Fields      []FieldSchema                      `json:"fields"`
-	Validations []ValidationSchema                 `json:"validations,omitempty"`
+	ProjectRelations  []ProjectRelation                  `json:"project_relations,omitempty"`
+	StateMachineField string                             `json:"-"`
+	Key               string                             `json:"key"`
+	Name              string                             `json:"name"`
+	Description       string                             `json:"description"`
+	I18n              localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
+	Fields            []FieldSchema                      `json:"fields"`
+	Validations       []ValidationSchema                 `json:"validations,omitempty"`
 	// AuthorizationParent makes this append-only dependent object inherit its
 	// parent's read scope. Internal creates require an authorized parent plan
 	// in the same Action and inherit that parent's organization. The creating
@@ -210,12 +226,33 @@ const (
 	ObjectLifecycleImmutableAfterState = "immutable_after_state"
 )
 
+// RecordRetentionBinding only names an existing Lifecycle policy. Hold
+// state, deadlines, release authority and the clock belong to the host.
+type RecordRetentionBinding struct {
+	PolicyKey string `json:"policy_key"`
+}
+
+func (o ObjectSchema) HasRecordRetention() bool {
+	return o.LifecyclePolicy != nil && o.LifecyclePolicy.Retention != nil
+}
+
 // ObjectLifecyclePolicy is a business-neutral record mutation contract.
 // StateField and ImmutableStates are only meaningful for immutable_after_state.
 type ObjectLifecyclePolicy struct {
-	Mode            string   `json:"mode"`
-	StateField      string   `json:"state_field,omitempty"`
-	ImmutableStates []string `json:"immutable_states,omitempty"`
+	Retention       *RecordRetentionBinding `json:"retention,omitempty"`
+	Mode            string                  `json:"mode"`
+	StateField      string                  `json:"state_field,omitempty"`
+	ImmutableStates []string                `json:"immutable_states,omitempty"`
+	// RestoreStatus is a single live status for soft_delete_only objects.
+	RestoreStatus string `json:"restore_status,omitempty"`
+}
+
+// RestoreTarget is shared by model checks and the restore planner.
+func (p ObjectLifecyclePolicy) RestoreTarget() string {
+	if p.RestoreStatus != "" {
+		return p.RestoreStatus
+	}
+	return "active"
 }
 
 const (
@@ -227,8 +264,9 @@ const (
 // ObjectLedgerPolicy opts an append-only object into the canonical Runtime
 // ledger field contract and integrity verification behavior.
 type ObjectLedgerPolicy struct {
-	Integrity string `json:"integrity"`
-	Signature string `json:"signature,omitempty"`
+	AccountObject string `json:"account_object"`
+	Integrity     string `json:"integrity"`
+	Signature     string `json:"signature,omitempty"`
 }
 
 type ActionSchema struct {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+export GOWORK=off
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 profile="${1:-deterministic}"
@@ -43,59 +44,57 @@ case "${profile}" in
     ;;
 esac
 
-# Every summary must describe only this invocation; stale logs from another
-# profile would otherwise be indistinguishable from evidence produced now.
-rm -f "${evidence_dir}"/*.log "${evidence_dir}/gate-summary-${profile}.json"
-case "${profile}" in
-  drill|all) rm -f "${evidence_dir}"/disaster-recovery/runtime-dr-*.json ;;
-esac
-
 run_test() {
   local name="$1"
   shift
-  printf '==> %s\n' "${name}"
-  "$@" 2>&1 | tee "${evidence_dir}/${name}.log"
+  local log="${evidence_dir}/${name}.log"
+  printf '==> %s %s\n' "${phase}" "${name}"
+  if [[ "${phase}" == preflight ]]; then
+    python3 -B scripts/operations/reliability_checks.py preflight "$@"
+    return
+  fi
+  python3 -B scripts/operations/reliability_checks.py execute "${log}" "$@"
 }
 
 deterministic_gate() {
-  run_test correctness go test -count=1 -timeout=5m \
-    ./runtime/domain/operations/... \
+  run_test correctness -count=1 -timeout=5m \
+    ./runtime/domain/operations/policy ./runtime/domain/operations/projection \
     ./runtime/application/operations \
     ./runtime/infrastructure/persistence/database/operations
-  run_test foundation-worker go test -count=1 -timeout=5m github.com/domainry/domainry-foundation/worker/...
-  run_test worker-recovery go test -count=1 -timeout=5m \
+  run_test foundation-worker -count=1 -timeout=5m github.com/domainry/domainry-foundation/worker/...
+  run_test worker-recovery -count=1 -timeout=5m \
     ./runtime/application/publicationhandoff \
     ./runtime/infrastructure/persistence/database/publicationhandoff
-  run_test runtime-worker-recovery go test -count=1 -timeout=5m \
+  run_test runtime-worker-recovery -count=1 -timeout=5m \
     -run '^(TestControlledWorkers|TestControlledInstance|TestRuntimeStopWorkers|TestRuntimeCloseStopsWorkers|TestRuntimeCloseLeavesStoreOpenWhenWorkerShutdownTimesOut|TestControlledWorker)' \
     ./runtime/bootstrap/runtime
-  run_test integration-owner-workers go test -count=1 -timeout=5m \
+  run_test integration-owner-workers -count=1 -timeout=5m \
     github.com/domainry/domainry-integration/internal/infrastructure/persistence/database/integration \
     -run '^TestLocalWorkersPersistProviderStateBeforeDispatchingEvent$'
-	run_test protocol-observability go test -count=1 -timeout=5m \
-		./runtime/transport/http
-  run_test operations-boundaries go test -count=1 -timeout=5m \
-		./runtime/application/operations \
-		./runtime/transport/http/operations \
-		./runtime/boundary
-  run_test migration-recovery go test -count=1 -timeout=5m \
+  run_test protocol-observability -count=1 -timeout=5m \
+    ./runtime/transport/http
+  run_test operations-boundaries -count=1 -timeout=5m \
+    ./runtime/application/operations \
+    ./runtime/transport/http/operations \
+    ./runtime/boundary
+  run_test migration-recovery -count=1 -timeout=5m \
     ./runtime/infrastructure/persistence/database/migration
-  run_test capacity go test -count=1 -timeout=5m \
+  run_test capacity -count=1 -timeout=5m \
     github.com/domainry/domainry-foundation/capacity \
     github.com/domainry/domainry-foundation/ratelimit
 }
 
 race_gate() {
-  run_test race-foundation-worker go test -race -count=1 -timeout=20m github.com/domainry/domainry-foundation/worker/...
-  run_test race-foundation-controls go test -race -count=1 -timeout=20m \
+  run_test race-foundation-worker -race -count=1 -timeout=20m github.com/domainry/domainry-foundation/worker/...
+  run_test race-foundation-controls -race -count=1 -timeout=20m \
     github.com/domainry/domainry-foundation/capacity \
     github.com/domainry/domainry-foundation/ratelimit
-  run_test race-core go test -race -count=1 -timeout=20m \
+  run_test race-core -race -count=1 -timeout=20m \
     ./runtime/application/operations \
     ./runtime/application/publicationhandoff \
     ./runtime/infrastructure/persistence/database/operations \
     ./runtime/infrastructure/persistence/database/publicationhandoff
-  run_test race-runtime-lifecycle go test -race -count=1 -timeout=5m \
+  run_test race-runtime-lifecycle -race -count=1 -timeout=5m \
     -run 'TestRuntimeStopWorkers|TestControlledWorkers|TestControlledInstance' \
     ./runtime/bootstrap/runtime
 }
@@ -103,12 +102,12 @@ race_gate() {
 real_dialect_gate() {
   : "${RUNTIME_POSTGRES_TEST_DSN:?RUNTIME_POSTGRES_TEST_DSN is required}"
   : "${RUNTIME_MYSQL_TEST_DSN:?RUNTIME_MYSQL_TEST_DSN is required}"
-  export RUNTIME_REQUIRE_REAL_DIALECTS=1
+  local -x RUNTIME_REQUIRE_REAL_DIALECTS=1
   # All packages intentionally target one shared external schema. Serialize
   # packages so destructive migration/retirement contracts cannot delete a
   # fixture owned by another package while tests inside each package still
   # exercise real database concurrency.
-  run_test real-dialects go test -p=1 -count=1 -timeout=10m \
+  run_test real-dialects -p=1 -count=1 -timeout=10m \
     ./runtime/infrastructure/persistence/database \
     ./runtime/infrastructure/persistence/database/operations \
     ./runtime/infrastructure/persistence/database/dialecttest \
@@ -118,68 +117,84 @@ real_dialect_gate() {
 
 load_soak_gate() {
   : "${RUNTIME_POSTGRES_TEST_DSN:?RUNTIME_POSTGRES_TEST_DSN is required}"
-  run_test state-soak go test -count=1 -timeout=5m \
+  run_test state-soak -count=1 -timeout=5m \
     github.com/domainry/domainry-foundation/capacity \
     -run '^TestBoundedFoundationStateSoakDoesNotGrow$'
-	run_test publication-recovery-backlog go test -count=1 -timeout=5m \
-		./runtime/infrastructure/persistence/database/publicationhandoff \
-		./runtime/infrastructure/persistence/database/record \
-		-run '^(TestOutboxCrashAfterCommitIsRecoveredByReopenedWorkerProcess|TestRecordBatchJobStoreFairClaimHeartbeatRetryAndQueueStats)$'
-  run_test postgres-pool-soak env RUNTIME_REQUIRE_REAL_DIALECTS=1 go test -count=1 -timeout=10m \
+  run_test publication-recovery -count=1 -timeout=5m \
+    ./runtime/infrastructure/persistence/database/publicationhandoff \
+    -run '^TestOutboxCrashAfterCommitIsRecoveredByReopenedWorkerProcess$'
+  run_test data-exchange-recovery -count=1 -timeout=5m \
+    github.com/domainry/domainry-data-exchange/module \
+    -run '^(TestWorkerBatchSizeClaimsMultipleJobsPerPoll|TestExpiredLeaseResumesCanonicalArtifactFromByteCursor|TestWorkerRecoversPartialExportWithoutDuplicatingCommittedChunks)$'
+  RUNTIME_REQUIRE_REAL_DIALECTS=1 run_test postgres-pool-soak -count=1 -timeout=10m \
     ./runtime/infrastructure/persistence/database/dialecttest \
     -run '^TestPostgresPoolSoakHasNoLeakIdleTransactionsOrRetryStorm$'
 }
 
 recovery_drill_gate() {
-  RUNTIME_DRILL_SCHEMA_VERSION="$(sed -n 's/.*CurrentRuntimeSchemaVersion = "\([^"]*\)".*/\1/p' runtime/infrastructure/persistence/database/runtime_schema.go | head -n 1)" \
+  if [[ "${phase}" == execute ]]; then
     "${RUNTIME_DRILL_DRIVER}" "${evidence_dir}/disaster-recovery"
-  run_test migration-retirement env RUNTIME_REQUIRE_REAL_DIALECTS=1 go test -count=1 -timeout=10m \
+  fi
+  RUNTIME_REQUIRE_REAL_DIALECTS=1 run_test migration-retirement -count=1 -timeout=10m \
     ./runtime/infrastructure/persistence/database/migration \
+    ./runtime/infrastructure/persistence/database/record \
     ./runtime/infrastructure/persistence/database/operations \
-    -run '^(TestRuntimeSchemaMigrationBacksUpExistingDataAndRecordsVersion|TestRuntimeSchemaMigrationFailureLeavesDirtyLedger|TestDatabaseRetirementWriteProtectionAndQuarantineAcrossExternalDialects)$'
-  run_test lifecycle-retention go test -count=1 -timeout=5m \
+    -run '^(TestFreshRuntimeSchemaRecordsContentAddressedReceipt|TestPendingMigrationCreatesSQLiteBackupWhenDataExists|TestRuntimeSchemaMigrationFailureLeavesDirtyLedger|TestDatabaseRetirementWriteProtectionAndQuarantineAcrossExternalDialects)$'
+  run_test lifecycle-retention -count=1 -timeout=5m \
     github.com/domainry/domainry-lifecycle/internal/infrastructure/persistence/database/lifecycle \
     ./runtime/infrastructure/persistence/database \
     ./runtime/bootstrap/runtime \
-    -run '^Test(LifecycleStorePersistsOwnedAggregate|LifecycleModuleAloneAppliesOwnedMigrationToHostLedger|LifecycleModuleReopenAdoptsExistingOwnedSchemaOnce|NotificationSystemRetentionProjectsRuntimeLifecycleWithoutSQL)$'
+    -run '^(TestLifecycleStorePersistsOwnedAggregate|TestLifecycleModuleAloneAppliesOwnedMigrationToHostLedger|TestLifecycleModuleReopenKeepsDirectOwnedSchemaOnce|TestNotificationSystemRetentionProjectsRuntimeLifecycleWithoutSQL)$'
 }
 
+run_profile() {
+  case "${profile}" in
+    deterministic)
+      deterministic_gate
+      ;;
+    race)
+      race_gate
+      ;;
+    real-dialects)
+      real_dialect_gate
+      ;;
+    load)
+      load_soak_gate
+      ;;
+    drill)
+      recovery_drill_gate
+      ;;
+    ci)
+      deterministic_gate
+      race_gate
+      real_dialect_gate
+      ;;
+    all)
+      deterministic_gate
+      race_gate
+      real_dialect_gate
+      load_soak_gate
+      recovery_drill_gate
+      ;;
+  esac
+}
+
+# Resolve the complete profile before clearing evidence or calling a drill driver.
+phase=preflight
+run_profile
+rm -f "${evidence_dir}"/*.log "${evidence_dir}/gate-summary-${profile}.json" "${evidence_dir}/gate-summary.json"
 case "${profile}" in
-  deterministic)
-    deterministic_gate
-    ;;
-  race)
-    race_gate
-    ;;
-  real-dialects)
-    real_dialect_gate
-    ;;
-  load)
-    load_soak_gate
-    ;;
-  drill)
-    recovery_drill_gate
-    ;;
-  ci)
-    deterministic_gate
-    race_gate
-    real_dialect_gate
-    ;;
-  all)
-    deterministic_gate
-    race_gate
-    real_dialect_gate
-    load_soak_gate
-    recovery_drill_gate
-    ;;
+  drill|all) rm -f "${evidence_dir}"/disaster-recovery/runtime-dr-*.json ;;
 esac
+phase=execute
+run_profile
 
 run_completed="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export RUNTIME_OPERATIONS_GATE_PROFILE="${profile}"
 export RUNTIME_OPERATIONS_GATE_STARTED="${run_started}"
 export RUNTIME_OPERATIONS_GATE_COMPLETED="${run_completed}"
 export RUNTIME_OPERATIONS_GATE_EVIDENCE="${evidence_dir}"
-python3 - <<'PY'
+PYTHONPATH=scripts/operations python3 -B - <<'PY'
 import hashlib
 import json
 import os
@@ -187,6 +202,7 @@ import platform
 import subprocess
 from datetime import date
 from pathlib import Path
+from reliability_checks import check_results, recovery_drills
 
 root = Path.cwd()
 evidence = Path(os.environ["RUNTIME_OPERATIONS_GATE_EVIDENCE"])
@@ -215,18 +231,10 @@ for entry in flaky["entries"]:
     if date.fromisoformat(entry["expires_on"]) < date.today():
         raise SystemExit(f"flaky-test registry entry expired: {entry['test']}")
 
-drills = []
-for path in sorted((evidence / "disaster-recovery").glob("runtime-dr-*.json")):
-    item = json.loads(path.read_text())
-    drills.append({
-        "engine": item.get("engine"),
-        "actual_rpo_seconds": item.get("actual_rpo_seconds"),
-        "actual_rto_seconds": item.get("actual_rto_seconds"),
-        "evidence": str(path.relative_to(evidence)),
-    })
+drills = recovery_drills(evidence, os.environ["RUNTIME_OPERATIONS_GATE_PROFILE"])
 
 summary = {
-    "evidence_version": "runtime.operations.reliability.v1",
+    "evidence_version": "runtime.operations.reliability.v2",
     "profile": os.environ["RUNTIME_OPERATIONS_GATE_PROFILE"],
     "status": "passed",
     "started_at": os.environ["RUNTIME_OPERATIONS_GATE_STARTED"],
@@ -234,11 +242,8 @@ summary = {
     "commit": output("git", "rev-parse", "HEAD"),
     "runtime_version": output("git", "describe", "--always", "--dirty"),
     "dirty_worktree": bool(output("git", "status", "--porcelain")),
-    "runtime_schema_version": next(
-        line.split('"')[1]
-        for line in (root / "runtime/infrastructure/persistence/database/runtime_schema.go").read_text().splitlines()
-        if "CurrentRuntimeSchemaVersion" in line
-    ),
+    "schema_identity": {"source": "rendered_ddl_by_dialect_and_capability", "checksum": None},
+    "test_counts": {path.stem: check_results(path) for path in sorted(evidence.glob("*.log"))},
     "contracts": {
 		"runtime_endpoint_contract_sha256": digest_tree("runtime/domain/endpoint"),
         "operations_inventory_sha256": digest("docs/architecture/runtime-operations-inventory.md"),

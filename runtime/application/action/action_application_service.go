@@ -218,6 +218,17 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 	if invocation.RecordID != "" && !actionpolicy.ActionIsRecordKind(action.Kind) {
 		return s.failPreClaim(ctx, action, invocation, apperror.New(apperror.KindBadRequest, "backend.action.record_action_required", nil, map[string]string{"action": action.Key}))
 	}
+	deadline, err := s.authorizeTimerInvocation(ctx, entry, invocation, source)
+	if err != nil {
+		return s.failPreClaim(ctx, action, invocation, err)
+	}
+	if !deadline.IsZero() {
+		// Carry the lease through the SQL transaction's final context
+		// check, including time spent waiting on a contested business row.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
 	if err := validateActionTargetOrganizationInvocation(action, invocation); err != nil {
 		return s.failPreClaim(ctx, action, invocation, err)
 	}
@@ -260,11 +271,22 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 	}
 	var cached actionmodel.ActionInvocationResult
 	var replay bool
-	cached, unitOfWork, replay, err = s.dependencies.UnitOfWork.begin(ctx, invocation, action)
+	cached, unitOfWork, replay, err = s.dependencies.UnitOfWork.begin(ctx, invocation, entry)
 	if err != nil {
 		return failInvocation(result, err)
 	}
 	if replay {
+		if entry.Owner == ActionOwnerBusinessHandler {
+			if err := s.authorizeClaimReceipt(ctx, invocation, action, entry.HandlerBinding.Descriptor.OrderedClaim, cached); err != nil {
+				return failInvocation(result, err)
+			}
+		}
+		// A cached receipt still requires live read and Action scope.
+		if entry.Owner == ActionOwnerBusinessHandler && requiresScopedReceipt(entry.HandlerBinding.Descriptor) {
+			if err := s.authorizeScopedReceipt(ctx, invocation, action); err != nil {
+				return failInvocation(result, err)
+			}
+		}
 		return cached, nil
 	}
 	auditContext := requestcontext.WithOwnerExecutionID(ctx, unitOfWork.executionID())
@@ -307,8 +329,12 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 	} else if executed.Object != nil {
 		result.Status, result.Output = executed.Object.Status, ActionObjectInvocationOutput(*executed.Object)
 	}
+	liveResult := result
+	if executed.DisplayRead {
+		result = displayReceipt(result)
+	}
 	auditEvents := make([]auditmodel.AuditEvent, 0, 1)
-	if definitionmodel.EffectiveActionAuditPolicy(action) == definitionmodel.ActionAuditPolicyAlways || len(executed.Commits) > 0 {
+	if definitionmodel.EffectiveActionAuditPolicy(action) == definitionmodel.ActionAuditPolicyAlways || len(executed.Commits) > 0 || executed.LedgerAccessed {
 		auditEvents = append(auditEvents, s.dependencies.Audit.BuildSuccess(auditContext, action, invocation, result))
 	} else {
 		result.AuditEvent = ""
@@ -327,6 +353,11 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 	err = unitOfWork.commit(ctx, receiptResult, executed.Commits, auditEvents)
 	if err != nil {
 		return s.failOwnedInvocation(context.WithoutCancel(ctx), unitOfWork, result, err, nil)
+	}
+	if executed.DisplayRead {
+		liveResult.AuditEvent = result.AuditEvent
+		result = liveResult
+		result.NoStore = true
 	}
 	if executed.PostCommit != nil {
 		executed.PostCommit(&result)

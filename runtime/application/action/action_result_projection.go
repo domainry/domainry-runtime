@@ -14,6 +14,7 @@ import (
 	actionpolicy "github.com/domainry/domainry-runtime/runtime/domain/action/policy"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func (s *ActionApplicationService) projectExecutionResult(ctx context.Context, action definitionmodel.ActionSchema, principal principalmodel.Principal, executed ActionExecutionResult) (ActionExecutionResult, error) {
@@ -41,6 +42,26 @@ func (s *ActionApplicationService) projectExecutionResult(ctx context.Context, a
 		executed.Object.Output = projected
 	}
 	return executed, nil
+}
+
+// Display text is projected for one caller at one point in time. A Handler
+// may embed it anywhere in its output. Persist only the execution receipt and
+// affected record references so replay cannot disclose previously visible data.
+func displayReceipt(result actionmodel.ActionInvocationResult) actionmodel.ActionInvocationResult {
+	if result.Record != nil {
+		receipt := *result.Record
+		receipt.Record = recordmodel.Record{RecordID: receipt.RecordID}
+		receipt.Output = nil
+		result.Record = &receipt
+		result.Output = ActionRecordInvocationOutput(receipt)
+	}
+	if result.Object != nil {
+		receipt := *result.Object
+		receipt.Output = nil
+		result.Object = &receipt
+		result.Output = ActionObjectInvocationOutput(receipt)
+	}
+	return result
 }
 
 func actionReceiptResult(result actionmodel.ActionInvocationResult) (any, error) {

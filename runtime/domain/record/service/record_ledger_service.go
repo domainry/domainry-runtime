@@ -36,6 +36,9 @@ func RecordLedgerEntryFromRecord(object definitionmodel.ObjectSchema, record rec
 	if object.LedgerPolicy == nil || object.LifecyclePolicy == nil || strings.TrimSpace(object.LifecyclePolicy.Mode) != definitionmodel.ObjectLifecycleAppendOnly {
 		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.policy_required", record.RecordID, 0, "ledger_policy")
 	}
+	if record.Deleted {
+		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.integrity_mismatch", record.RecordID, 0, "deleted")
+	}
 	entry := recordmodel.RecordLedgerEntry{
 		ID: record.RecordID, AccountID: recordLedgerText(record.Data["account_id"]), BusinessKey: recordLedgerText(record.Data["business_key"]),
 		EntryKind: recordLedgerText(record.Data["entry_kind"]), Direction: recordLedgerText(record.Data["direction"]), BalanceBucket: recordLedgerText(record.Data["balance_bucket"]),
@@ -43,18 +46,21 @@ func RecordLedgerEntryFromRecord(object definitionmodel.ObjectSchema, record rec
 		RuleVersion: recordLedgerText(record.Data["rule_version"]), ReversalOf: recordLedgerText(record.Data["reversal_of"]), PreviousHash: recordLedgerText(record.Data["previous_hash"]),
 		EntryHash: recordLedgerText(record.Data["entry_hash"]), Signature: recordLedgerText(record.Data["signature"]),
 	}
+	entry.ApplicationKey = recordLedgerText(record.Data["application_key"])
+	entry.BusinessAt, _ = time.Parse(time.RFC3339Nano, recordLedgerText(record.Data["business_at"]))
 	entry.Sequence, _ = recordLedgerInt64(record.Data["sequence"])
 	entry.OccurredAt, _ = time.Parse(time.RFC3339Nano, recordLedgerText(record.Data["occurred_at"]))
 	amountField := recordLedgerObjectField(object, "amount")
 	config, configErr := recordmodel.RecordNormalizeDecimalConfig(amountField.Config)
 	if configErr == nil {
-		entry.Amount, configErr = recordmodel.RecordNormalizeDecimal(record.Data["amount"], config)
+		amount, _ := record.Data["amount"].(string)
+		entry.Amount, configErr = exactLedgerAmount(amount, config)
 	}
 	if configErr != nil {
 		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.amount_invalid", record.RecordID, entry.Sequence, "amount")
 	}
 	for field, value := range map[string]string{
-		"account_id": entry.AccountID, "business_key": entry.BusinessKey, "entry_kind": entry.EntryKind, "balance_bucket": entry.BalanceBucket,
+		"application_key": entry.ApplicationKey, "account_id": entry.AccountID, "business_key": entry.BusinessKey, "entry_kind": entry.EntryKind, "balance_bucket": entry.BalanceBucket,
 		"currency": entry.Currency, "source_reference": entry.SourceReference, "actor_id": entry.ActorID, "rule_version": entry.RuleVersion,
 	} {
 		if value == "" {
@@ -69,6 +75,9 @@ func RecordLedgerEntryFromRecord(object definitionmodel.ObjectSchema, record rec
 	}
 	if entry.OccurredAt.IsZero() {
 		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.occurred_at_invalid", record.RecordID, entry.Sequence, "occurred_at")
+	}
+	if entry.BusinessAt.IsZero() {
+		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.business_at_invalid", record.RecordID, entry.Sequence, "business_at")
 	}
 	if entry.ReversalOf != "" && entry.EntryKind != recordmodel.RecordLedgerKindReversal && entry.EntryKind != recordmodel.RecordLedgerKindAdjustment {
 		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.reversal_kind_invalid", record.RecordID, entry.Sequence, "entry_kind")
@@ -109,54 +118,76 @@ func RecordLedgerReplay(object definitionmodel.ObjectSchema, records []recordmod
 	if err != nil {
 		return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.amount_invalid", "", 0, "amount")
 	}
-	balances := map[recordmodel.RecordLedgerBalanceKey]string{}
-	previousHash := ""
-	var previousTime time.Time
-	var expectedSequence int64 = 1
-	result := recordmodel.RecordLedgerReplayResult{}
+	replay := newLedgerReplay(config)
 	for _, record := range records {
-		entry, parseErr := RecordLedgerEntryFromRecord(object, record)
-		if parseErr != nil {
-			return recordmodel.RecordLedgerReplayResult{}, parseErr
+		entry, err := RecordLedgerEntryFromRecord(object, record)
+		if err != nil {
+			return recordmodel.RecordLedgerReplayResult{}, err
 		}
 		if asOf != nil && entry.OccurredAt.After(*asOf) {
 			break
 		}
-		if entry.Sequence != expectedSequence {
-			return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.sequence_gap", entry.ID, entry.Sequence, "sequence")
+		if err := replay.accept(object, entry, secret, true); err != nil {
+			return recordmodel.RecordLedgerReplayResult{}, err
 		}
-		if !previousTime.IsZero() && entry.OccurredAt.Before(previousTime) {
-			return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.order_invalid", entry.ID, entry.Sequence, "occurred_at")
-		}
-		if entry.PreviousHash != previousHash {
-			return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.chain_broken", entry.ID, entry.Sequence, "previous_hash")
-		}
-		if entry.EntryHash != recordLedgerHash(entry) {
-			return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.integrity_mismatch", entry.ID, entry.Sequence, "entry_hash")
-		}
-		if strings.TrimSpace(object.LedgerPolicy.Signature) == definitionmodel.ObjectLedgerSignatureHMACSHA256 {
-			if len(secret) == 0 || !hmac.Equal([]byte(entry.Signature), []byte(recordLedgerSignature(entry.EntryHash, secret))) {
-				return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.signature_mismatch", entry.ID, entry.Sequence, "signature")
-			}
-		}
-		key := recordmodel.RecordLedgerBalanceKey{AccountID: entry.AccountID, Currency: entry.Currency, Bucket: entry.BalanceBucket}
-		current := balances[key]
-		if current == "" {
-			current, _ = recordmodel.RecordNormalizeDecimal("0", config)
-		}
-		if entry.Direction == recordmodel.RecordLedgerDirectionIncrease {
-			balances[key], err = recordmodel.RecordAddDecimals(current, entry.Amount, config)
-		} else {
-			balances[key], err = recordmodel.RecordSubtractDecimals(current, entry.Amount, config)
-		}
-		if err != nil {
-			return recordmodel.RecordLedgerReplayResult{}, recordLedgerError("backend.ledger.balance_invalid", entry.ID, entry.Sequence, "amount")
-		}
-		previousHash, previousTime, expectedSequence = entry.EntryHash, entry.OccurredAt, entry.Sequence+1
-		result.Entries++
 	}
-	result.LastHash = previousHash
-	for key, amount := range balances {
+	return replay.result(), nil
+}
+
+// ledgerReplay retains the verified stream position separately from the
+// requested cutoff. Filtering never removes entries from the integrity check.
+type ledgerReplay struct {
+	config   recordmodel.RecordDecimalConfig
+	balances map[recordmodel.RecordLedgerBalanceKey]string
+	last     recordmodel.LedgerHead
+	lastTime time.Time
+	selected recordmodel.RecordLedgerReplayResult
+}
+
+func newLedgerReplay(config recordmodel.RecordDecimalConfig) *ledgerReplay {
+	return &ledgerReplay{config: config, balances: make(map[recordmodel.RecordLedgerBalanceKey]string)}
+}
+
+func (a *ledgerReplay) accept(object definitionmodel.ObjectSchema, entry recordmodel.RecordLedgerEntry, secret []byte, include bool) error {
+	if entry.Sequence != a.last.Sequence+1 {
+		return recordLedgerError("backend.ledger.sequence_gap", entry.ID, entry.Sequence, "sequence")
+	}
+	if entry.OccurredAt.Before(a.lastTime) {
+		return recordLedgerError("backend.ledger.order_invalid", entry.ID, entry.Sequence, "occurred_at")
+	}
+	if entry.PreviousHash != a.last.Hash {
+		return recordLedgerError("backend.ledger.chain_broken", entry.ID, entry.Sequence, "previous_hash")
+	}
+	if err := verifyLedgerEvidence(object, entry, secret); err != nil {
+		return err
+	}
+	a.last = recordmodel.LedgerHead{Sequence: entry.Sequence, EntryID: entry.ID, Hash: entry.EntryHash, PostedMillis: entry.OccurredAt.UnixMilli()}
+	a.lastTime = entry.OccurredAt
+	if !include {
+		return nil
+	}
+	key := recordmodel.RecordLedgerBalanceKey{AccountID: entry.AccountID, Currency: entry.Currency, Bucket: entry.BalanceBucket}
+	current := a.balances[key]
+	if current == "" {
+		current, _ = recordmodel.RecordNormalizeDecimal("0", a.config)
+	}
+	var err error
+	if entry.Direction == recordmodel.RecordLedgerDirectionIncrease {
+		a.balances[key], err = recordmodel.RecordAddDecimals(current, entry.Amount, a.config)
+	} else {
+		a.balances[key], err = recordmodel.RecordSubtractDecimals(current, entry.Amount, a.config)
+	}
+	if err != nil {
+		return recordLedgerError("backend.ledger.balance_invalid", entry.ID, entry.Sequence, "amount")
+	}
+	a.selected.Entries++
+	a.selected.LastHash = entry.EntryHash
+	return nil
+}
+
+func (a *ledgerReplay) result() recordmodel.RecordLedgerReplayResult {
+	result := a.selected
+	for key, amount := range a.balances {
 		result.Balances = append(result.Balances, recordmodel.RecordLedgerBalance{Key: key, Amount: amount})
 	}
 	sort.Slice(result.Balances, func(i, j int) bool {
@@ -169,14 +200,14 @@ func RecordLedgerReplay(object definitionmodel.ObjectSchema, records []recordmod
 		}
 		return left.Bucket < right.Bucket
 	})
-	return result, nil
+	return result
 }
 
 func recordLedgerHash(entry recordmodel.RecordLedgerEntry) string {
 	payload, _ := json.Marshal(struct {
-		ID, AccountID, BusinessKey, EntryKind, Direction, BalanceBucket, Amount, Currency, SourceReference, ActorID, RuleVersion, OccurredAt, ReversalOf, PreviousHash string
-		Sequence                                                                                                                                                       int64
-	}{entry.ID, entry.AccountID, entry.BusinessKey, entry.EntryKind, entry.Direction, entry.BalanceBucket, entry.Amount, entry.Currency, entry.SourceReference, entry.ActorID, entry.RuleVersion, entry.OccurredAt.UTC().Format(time.RFC3339Nano), entry.ReversalOf, entry.PreviousHash, entry.Sequence})
+		ID, ApplicationKey, BusinessAt, AccountID, BusinessKey, EntryKind, Direction, BalanceBucket, Amount, Currency, SourceReference, ActorID, RuleVersion, OccurredAt, ReversalOf, PreviousHash string
+		Sequence                                                                                                                                                                                   int64
+	}{entry.ID, entry.ApplicationKey, entry.BusinessAt.UTC().Format(time.RFC3339Nano), entry.AccountID, entry.BusinessKey, entry.EntryKind, entry.Direction, entry.BalanceBucket, entry.Amount, entry.Currency, entry.SourceReference, entry.ActorID, entry.RuleVersion, entry.OccurredAt.UTC().Format(time.RFC3339Nano), entry.ReversalOf, entry.PreviousHash, entry.Sequence})
 	digest := sha256.Sum256(payload)
 	return hex.EncodeToString(digest[:])
 }
@@ -225,4 +256,16 @@ func recordLedgerInt64(value any) (int64, bool) {
 
 func recordLedgerError(code, recordID string, sequence int64, field string) error {
 	return &RecordLedgerError{Code: code, RecordID: recordID, Sequence: sequence, Field: field}
+}
+
+func verifyLedgerEvidence(object definitionmodel.ObjectSchema, entry recordmodel.RecordLedgerEntry, secret []byte) error {
+	if entry.EntryHash != recordLedgerHash(entry) {
+		return recordLedgerError("backend.ledger.integrity_mismatch", entry.ID, entry.Sequence, "entry_hash")
+	}
+	if strings.TrimSpace(object.LedgerPolicy.Signature) == definitionmodel.ObjectLedgerSignatureHMACSHA256 {
+		if len(secret) == 0 || !hmac.Equal([]byte(entry.Signature), []byte(recordLedgerSignature(entry.EntryHash, secret))) {
+			return recordLedgerError("backend.ledger.signature_mismatch", entry.ID, entry.Sequence, "signature")
+		}
+	}
+	return nil
 }

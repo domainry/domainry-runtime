@@ -18,7 +18,7 @@ import (
 
 func TestProjectSchemaCapabilitiesFollowProjectOwnedReferences(t *testing.T) {
 	minimal := projectSchemaCapabilities(projectmodel.RuntimeModel{}, runtimeext.ProjectDefinitions{}, nil)
-	if minimal.Workflow || minimal.Automation || minimal.Uploads || minimal.Lifecycle || minimal.ReleaseCoordination {
+	if minimal.Ledger || minimal.Workflow || minimal.Automation || minimal.Uploads || minimal.Lifecycle || minimal.ReleaseCoordination {
 		t.Fatalf("minimal project selected native capabilities: %#v", minimal)
 	}
 
@@ -178,5 +178,32 @@ func TestUnselectedCapabilitiesRejectWorkflowAndHandlerReferences(t *testing.T) 
 	}
 	if err := validateSelectedCapabilityFactories(runtimeext.ProjectDefinitions{}, []runtimeext.HandlerDescriptor{{NotificationEventTypes: []string{"order.completed"}}}, nil, nil, nil, false, nil, nil); err == nil || !strings.Contains(err.Error(), "Notification SDK Factory") {
 		t.Fatalf("missing handler Notification selection error=%v", err)
+	}
+}
+
+func TestProjectSchemaSelectsLedgerOnlyForDeclaredJournal(t *testing.T) {
+	m := projectmodel.RuntimeModel{Objects: []definitionmodel.ObjectSchema{{Key: "payments"}}}
+	if ProjectSchemaCapabilities(m, nil).Ledger {
+		t.Fatal("ordinary object selected ledger tables")
+	}
+	m.Objects[0].LedgerPolicy = &definitionmodel.ObjectLedgerPolicy{}
+	for _, extensions := range []*runtimeext.ProjectExtensionRegistry{nil, runtimeext.NewProjectExtensionRegistry()} {
+		if !ProjectSchemaCapabilities(m, extensions).Ledger {
+			t.Fatal("ledger head omitted")
+		}
+	}
+}
+
+func TestProjectLedgerSigningKeyIsHostOwned(t *testing.T) {
+	m := projectmodel.RuntimeModel{Objects: []definitionmodel.ObjectSchema{{Key: "journal", LedgerPolicy: &definitionmodel.ObjectLedgerPolicy{Signature: definitionmodel.ObjectLedgerSignatureHMACSHA256}}}}
+	if err := validateLedgerSigningKey(m, "short"); err == nil || strings.Contains(err.Error(), "short") {
+		t.Fatalf("unexpected key diagnostic: %v", err)
+	}
+	if err := validateLedgerSigningKey(m, strings.Repeat("x", 32)); err != nil {
+		t.Fatal(err)
+	}
+	m.Objects[0].LedgerPolicy.Signature = definitionmodel.ObjectLedgerSignatureNone
+	if err := validateLedgerSigningKey(m, ""); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -25,8 +25,6 @@ import (
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
-const maxDerivedFileBytes = 128 << 20
-
 var derivedContentTypePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$`)
 
 // FileCapabilityService is the Runtime-owned byte boundary used by generated
@@ -34,15 +32,17 @@ var derivedContentTypePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/
 type FileCapabilityService struct {
 	store    lifecyclecontract.UploadFileArtifactStore
 	verifier *FileScanReceiptVerifier
-	blobs    runtimefile.BlobStore
-	clock    func() time.Time
+	fileContentScanner
 	tickets  *FileDownloadTicketService
 	subjects *UploadSubjectRegistry
 }
 
-func NewFileCapabilityService(store lifecyclecontract.UploadFileArtifactStore, verifier *FileScanReceiptVerifier, blobs runtimefile.BlobStore, clock func() time.Time, tickets ...*FileDownloadTicketService) (*FileCapabilityService, error) {
+func NewFileCapabilityService(store lifecyclecontract.UploadFileArtifactStore, verifier *FileScanReceiptVerifier, blobs runtimefile.BlobStore, scanner runtimefile.FileScanner, clock func() time.Time, tickets ...*FileDownloadTicketService) (*FileCapabilityService, error) {
 	if store == nil || verifier == nil || blobs == nil {
 		return nil, fmt.Errorf("file capability artifact store, verifier and blob store are required")
+	}
+	if scanner == nil || !validFileAdapterDescriptor(scanner.Descriptor()) {
+		return nil, fmt.Errorf("file capability scanner is required")
 	}
 	if !validFileAdapterDescriptor(blobs.Descriptor()) {
 		return nil, fmt.Errorf("file capability blob store descriptor is required")
@@ -54,7 +54,7 @@ func NewFileCapabilityService(store lifecyclecontract.UploadFileArtifactStore, v
 	if len(tickets) > 0 {
 		downloadTickets = tickets[0]
 	}
-	return &FileCapabilityService{store: store, verifier: verifier, blobs: blobs, clock: clock, tickets: downloadTickets}, nil
+	return &FileCapabilityService{store: store, verifier: verifier, fileContentScanner: fileContentScanner{blobs: blobs, scanner: scanner, clock: clock}, tickets: downloadTickets}, nil
 }
 
 func (s *FileCapabilityService) VerifyClean(ctx context.Context, tenantID string, request runtimeext.FileVerificationRequest) (runtimeext.FileVerificationEvidence, error) {
@@ -90,13 +90,17 @@ func (s *FileCapabilityService) VerifyRecordReference(ctx context.Context, tenan
 	if err != nil {
 		return err
 	}
-	if evidence.ObjectKey != strings.TrimSpace(objectKey) || evidence.FieldKey != strings.TrimSpace(fieldKey) || evidence.ArtifactID != reference.FileID || evidence.Filename != reference.Filename || !strings.EqualFold(evidence.ContentType, reference.ContentType) || evidence.Size != reference.Size || !strings.EqualFold(evidence.SHA256, reference.ContentSHA256) {
+	if evidence.TenantID != tenantID || principal.TenantID != tenantID || evidence.ObjectKey != strings.TrimSpace(objectKey) || evidence.FieldKey != strings.TrimSpace(fieldKey) || evidence.ArtifactID != reference.FileID || evidence.Filename != reference.Filename || !strings.EqualFold(evidence.ContentType, reference.ContentType) || evidence.Size != reference.Size || !strings.EqualFold(evidence.SHA256, reference.ContentSHA256) {
 		return errors.New("backend.upload.file_identity_mismatch")
 	}
 	if scanRequired {
 		if _, err := s.verifier.VerifyClean(ctx, tenantID, reference.FileID, reference.ContentSHA256, reference.ScanReceipt); err != nil {
 			return err
 		}
+	}
+	info, err := s.blobs.Stat(ctx, tenantID, evidence.Filename)
+	if err != nil || info.Size != evidence.Size || !strings.EqualFold(info.ContentSHA256, evidence.SHA256) {
+		return errors.New("backend.upload.file_identity_mismatch")
 	}
 	return nil
 }
@@ -174,7 +178,7 @@ func (s *FileCapabilityService) IssueDownload(ctx context.Context, tenantID stri
 	return s.tickets.Issue(ctx, tenantID, principal.UserID, principal.AuthorizationRevision, request)
 }
 
-func (s *FileCapabilityService) CreateDerived(ctx context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error) {
+func (s *FileCapabilityService) CreateDerived(ctx context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.DerivedFileRequest, policy recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error) {
 	if err := ctx.Err(); err != nil {
 		return runtimeext.DerivedFileEvidence{}, err
 	}
@@ -182,6 +186,12 @@ func (s *FileCapabilityService) CreateDerived(ctx context.Context, tenantID stri
 	filename, contentType := strings.TrimSpace(request.Filename), strings.ToLower(strings.TrimSpace(request.ContentType))
 	if tenantID == "" || idempotencyKey == "" || strings.TrimSpace(request.ObjectKey) == "" || strings.TrimSpace(request.FieldKey) == "" || filename == "" || filepath.Base(filename) != filename || !derivedContentTypePattern.MatchString(contentType) || request.Content == nil {
 		return runtimeext.DerivedFileEvidence{}, errors.New("backend.upload.derived_file_request_invalid")
+	}
+	if !policy.ScanRequired || policy.MaxSizeBytes < 1 || policy.MaxSizeBytes > recordmodel.RecordFileMaximumSizeBytes {
+		return runtimeext.DerivedFileEvidence{}, uploadAccessError(apperror.KindBadRequest, "backend.upload.field_policy_invalid")
+	}
+	if !policy.AllowsContentType(contentType) {
+		return runtimeext.DerivedFileEvidence{}, uploadAccessError(apperror.KindBadRequest, "backend.upload.mime_type_denied")
 	}
 	bindSubject := !principal.SystemScope.Valid()
 	if bindSubject {
@@ -201,75 +211,100 @@ func (s *FileCapabilityService) CreateDerived(ctx context.Context, tenantID stri
 	if _, err := rand.Read(stageNonce[:]); err != nil {
 		return runtimeext.DerivedFileEvidence{}, fmt.Errorf("backend.upload.derived_file_storage_unavailable: %w", err)
 	}
-	staged, err := s.blobs.Stage(ctx, runtimefile.BlobStageRequest{TenantID: tenantID, StageID: fileID + ":" + hex.EncodeToString(stageNonce[:]), Content: request.Content, MaxBytes: maxDerivedFileBytes})
+	staged, err := s.blobs.Stage(ctx, runtimefile.BlobStageRequest{TenantID: tenantID, StageID: fileID + ":" + hex.EncodeToString(stageNonce[:]), Content: request.Content, MaxBytes: policy.MaxSizeBytes})
 	if err != nil {
 		if errors.Is(err, runtimefile.ErrBlobTooLarge) {
-			return runtimeext.DerivedFileEvidence{}, errors.New("backend.upload.derived_file_too_large")
+			return runtimeext.DerivedFileEvidence{}, uploadAccessError(apperror.KindBadRequest, "backend.upload.derived_file_too_large")
 		}
 		return runtimeext.DerivedFileEvidence{}, fmt.Errorf("backend.upload.derived_file_read_failed: %w", err)
 	}
 	defer func() { _ = s.blobs.Delete(context.WithoutCancel(ctx), tenantID, staged.BlobKey) }()
 	digest, size := staged.ContentSHA256, staged.Size
+	if size < 1 {
+		return runtimeext.DerivedFileEvidence{}, uploadAccessError(apperror.KindBadRequest, "backend.upload.empty_file")
+	}
 	extension := filepath.Ext(filename)
 	filenameDigest := sha256.Sum256([]byte(filename))
 	storageName := digest + "-" + hex.EncodeToString(identity[16:24]) + "-" + hex.EncodeToString(filenameDigest[:4]) + extension
-	existing, lookupErr := s.store.FindFileScan(ctx, tenantID, fileID)
-	if lookupErr == nil {
-		if existing.Filename != storageName || existing.ContentType != contentType || existing.ObjectKey != strings.TrimSpace(request.ObjectKey) || existing.FieldKey != strings.TrimSpace(request.FieldKey) || existing.Size != size || !strings.EqualFold(existing.SHA256, digest) {
-			return runtimeext.DerivedFileEvidence{}, errors.New("backend.upload.derived_file_idempotency_conflict")
-		}
-		current, statErr := s.blobs.Stat(ctx, tenantID, existing.Filename)
-		if statErr != nil {
-			return runtimeext.DerivedFileEvidence{}, fmt.Errorf("backend.upload.derived_file_unavailable: %w", statErr)
-		}
-		if current.Size != size || !strings.EqualFold(current.ContentSHA256, digest) {
-			return runtimeext.DerivedFileEvidence{}, errors.New("backend.upload.derived_file_identity_mismatch")
-		}
-		if existing.Status == lifecyclecontract.FileScanClean {
-			if bindSubject {
-				artifact := lifecyclecontract.UploadArtifact{ArtifactID: existing.ArtifactID, TenantID: existing.TenantID, ObjectKey: existing.ObjectKey, FieldKey: existing.FieldKey, Filename: existing.Filename, ContentType: existing.ContentType, SHA256: existing.SHA256, Size: existing.Size}
-				if err := s.subjects.Ensure(ctx, artifact, principal); err != nil {
-					return runtimeext.DerivedFileEvidence{}, err
-				}
-			}
-			return s.derivedFileResult(ctx, tenantID, filename, contentType, existing)
-		}
-	} else if !errors.Is(lookupErr, sql.ErrNoRows) {
-		return runtimeext.DerivedFileEvidence{}, lookupErr
+	artifact := lifecyclecontract.UploadArtifact{
+		ArtifactID: fileID, TenantID: tenantID, ObjectKey: strings.TrimSpace(request.ObjectKey), FieldKey: strings.TrimSpace(request.FieldKey),
+		Filename: storageName, ContentType: contentType, SHA256: digest, Size: size, CreatedAt: s.clock().UTC(),
 	}
-	if _, err := s.blobs.Commit(ctx, runtimefile.BlobCommitRequest{
-		TenantID: tenantID, StageKey: staged.BlobKey, BlobKey: storageName, ContentSHA256: digest, Size: size,
-	}); err != nil {
-		if errors.Is(err, runtimefile.ErrBlobIdentityConflict) {
-			return runtimeext.DerivedFileEvidence{}, errors.New("backend.upload.derived_file_idempotency_conflict")
-		}
-		return runtimeext.DerivedFileEvidence{}, fmt.Errorf("backend.upload.derived_file_save_failed: %w", err)
-	}
-	newArtifact := errors.Is(lookupErr, sql.ErrNoRows)
-	artifactRegistered := !newArtifact
-	defer func() {
-		if !artifactRegistered {
-			_ = s.blobs.Delete(context.WithoutCancel(ctx), tenantID, storageName)
-		}
-	}()
-	now := s.clock().UTC()
-	artifact := lifecyclecontract.UploadArtifact{ArtifactID: fileID, TenantID: tenantID, ObjectKey: strings.TrimSpace(request.ObjectKey), FieldKey: strings.TrimSpace(request.FieldKey), Filename: storageName, ContentType: contentType, SHA256: digest, Size: size, CreatedAt: now}
-	if newArtifact {
-		if err := s.store.RegisterUpload(ctx, artifact); err != nil {
-			return runtimeext.DerivedFileEvidence{}, err
-		}
-		artifactRegistered = true
-	}
-	scan := lifecyclecontract.FileScanEvidence{ArtifactID: fileID, TenantID: tenantID, Filename: storageName, ContentType: contentType, ObjectKey: artifact.ObjectKey, FieldKey: artifact.FieldKey, SHA256: digest, Size: size, Status: lifecyclecontract.FileScanClean, Provider: "domainry-derived-file-v1", EvidenceRef: "derived:sha256:" + digest, ScannedAt: now}
-	if err := s.store.RecordFileScan(ctx, scan); err != nil {
+	scan, err := s.prepareDerivedUpload(ctx, artifact, staged.BlobKey, principal)
+	if err != nil {
 		return runtimeext.DerivedFileEvidence{}, err
 	}
-	if bindSubject {
-		if err := s.subjects.Ensure(ctx, artifact, principal); err != nil {
+	if scan.Status == lifecyclecontract.FileScanPending {
+		scan, err = s.scan(ctx, scan)
+		if err != nil {
+			return runtimeext.DerivedFileEvidence{}, fmt.Errorf("scan derived file: %w", err)
+		}
+		if err := s.store.RecordFileScan(ctx, scan); err != nil {
 			return runtimeext.DerivedFileEvidence{}, err
 		}
 	}
+	if scan.Status != lifecyclecontract.FileScanClean {
+		return runtimeext.DerivedFileEvidence{}, uploadAccessError(apperror.KindBadRequest, "backend.upload.scan_not_clean")
+	}
 	return s.derivedFileResult(ctx, tenantID, filename, contentType, scan)
+}
+
+// Bind the uploader before publishing a pending artifact. Neither a failed
+// scan nor a replay by a different principal may assign the subject later.
+func (s *FileCapabilityService) prepareDerivedUpload(ctx context.Context, artifact lifecyclecontract.UploadArtifact, stageKey string, principal principalmodel.Principal) (lifecyclecontract.FileScanEvidence, error) {
+	existing, err := s.store.FindFileScan(ctx, artifact.TenantID, artifact.ArtifactID)
+	if err == nil {
+		return s.replayDerivedUpload(ctx, artifact, existing, principal)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return lifecyclecontract.FileScanEvidence{}, err
+	}
+	if !principal.SystemScope.Valid() {
+		if err := s.subjects.Ensure(ctx, artifact, principal); err != nil {
+			return lifecyclecontract.FileScanEvidence{}, err
+		}
+	}
+	if _, err := s.blobs.Commit(ctx, runtimefile.BlobCommitRequest{TenantID: artifact.TenantID, StageKey: stageKey, BlobKey: artifact.Filename, ContentSHA256: artifact.SHA256, Size: artifact.Size}); err != nil {
+		if errors.Is(err, runtimefile.ErrBlobIdentityConflict) {
+			return lifecyclecontract.FileScanEvidence{}, errors.New("backend.upload.derived_file_idempotency_conflict")
+		}
+		return lifecyclecontract.FileScanEvidence{}, fmt.Errorf("backend.upload.derived_file_save_failed: %w", err)
+	}
+	if err := s.store.RegisterUpload(ctx, artifact); err != nil {
+		// A concurrent registration may have won or its acknowledgement may
+		// have been lost. Never remove bytes referenced by the winning upload.
+		current, lookupErr := s.store.FindFileScan(ctx, artifact.TenantID, artifact.ArtifactID)
+		if lookupErr == nil && current.Filename == artifact.Filename {
+			return s.replayDerivedUpload(ctx, artifact, current, principal)
+		}
+		if lookupErr == nil || errors.Is(lookupErr, sql.ErrNoRows) {
+			_ = s.blobs.Delete(context.WithoutCancel(ctx), artifact.TenantID, artifact.Filename)
+		}
+		return lifecyclecontract.FileScanEvidence{}, err
+	}
+	return lifecyclecontract.FileScanEvidence{
+		ArtifactID: artifact.ArtifactID, TenantID: artifact.TenantID, Filename: artifact.Filename, ContentType: artifact.ContentType,
+		ObjectKey: artifact.ObjectKey, FieldKey: artifact.FieldKey, SHA256: artifact.SHA256, Size: artifact.Size, Status: lifecyclecontract.FileScanPending,
+	}, nil
+}
+
+func (s *FileCapabilityService) replayDerivedUpload(ctx context.Context, artifact lifecyclecontract.UploadArtifact, existing lifecyclecontract.FileScanEvidence, principal principalmodel.Principal) (lifecyclecontract.FileScanEvidence, error) {
+	if existing.TenantID != artifact.TenantID || existing.ArtifactID != artifact.ArtifactID || existing.Filename != artifact.Filename || existing.ContentType != artifact.ContentType || existing.ObjectKey != artifact.ObjectKey || existing.FieldKey != artifact.FieldKey || existing.Size != artifact.Size || !strings.EqualFold(existing.SHA256, artifact.SHA256) {
+		return lifecyclecontract.FileScanEvidence{}, errors.New("backend.upload.derived_file_idempotency_conflict")
+	}
+	if !principal.SystemScope.Valid() {
+		if err := s.subjects.Authorize(ctx, artifact.TenantID, principal.UserID, artifact.ArtifactID); err != nil {
+			return lifecyclecontract.FileScanEvidence{}, err
+		}
+	}
+	current, err := s.blobs.Stat(ctx, artifact.TenantID, existing.Filename)
+	if err != nil {
+		return lifecyclecontract.FileScanEvidence{}, fmt.Errorf("backend.upload.derived_file_unavailable: %w", err)
+	}
+	if current.Size != artifact.Size || !strings.EqualFold(current.ContentSHA256, artifact.SHA256) {
+		return lifecyclecontract.FileScanEvidence{}, errors.New("backend.upload.derived_file_identity_mismatch")
+	}
+	return existing, nil
 }
 
 func (s *FileCapabilityService) derivedFileResult(ctx context.Context, tenantID, filename, contentType string, scan lifecyclecontract.FileScanEvidence) (runtimeext.DerivedFileEvidence, error) {
@@ -277,8 +312,11 @@ func (s *FileCapabilityService) derivedFileResult(ctx context.Context, tenantID,
 	if err != nil {
 		return runtimeext.DerivedFileEvidence{}, err
 	}
+	if verified.Status != lifecyclecontract.FileScanClean || verified.Receipt == "" {
+		return runtimeext.DerivedFileEvidence{}, uploadAccessError(apperror.KindBadRequest, "backend.upload.scan_not_clean")
+	}
 	return runtimeext.DerivedFileEvidence{
-		FileVerificationEvidence: runtimeext.FileVerificationEvidence{FileID: verified.ArtifactID, ContentSHA256: verified.SHA256, Filename: verified.Filename, ContentType: verified.ContentType, Size: verified.Size, Status: verified.Status, Provider: verified.Provider, EvidenceRef: verified.EvidenceRef, ScanReceipt: verified.Receipt},
-		Filename:                 filename, ContentType: contentType, ProtectedDownload: "/uploads/" + verified.Filename,
+		FileVerificationEvidence: runtimeext.FileVerificationEvidence{FileID: verified.ArtifactID, ObjectKey: verified.ObjectKey, FieldKey: verified.FieldKey, ContentSHA256: verified.SHA256, Filename: verified.Filename, ContentType: verified.ContentType, Size: verified.Size, Status: verified.Status, Provider: verified.Provider, EvidenceRef: verified.EvidenceRef, ScanReceipt: verified.Receipt},
+		Filename:                 filename, ContentType: contentType, ProtectedDownload: "/uploads/" + verified.ArtifactID,
 	}, nil
 }

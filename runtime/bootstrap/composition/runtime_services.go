@@ -98,6 +98,8 @@ type NotificationRenderRequest struct {
 // port required by the Runtime composition root.
 type RuntimeServicesDependencies struct {
 	ProductBrandName                    string
+	RuntimeInstanceID                   string
+	ApplicationKey                      string
 	ActionRuntimeRevision               string
 	ActionProjectRevision               string
 	ActionMetadataRevision              string
@@ -143,6 +145,7 @@ type RuntimeServicesDependencies struct {
 	AutomationDefinitions               automationcontract.AutomationRuleDefinitionStore
 	ActionExecutions                    actioncontract.ActionExecutionStore
 	ActionAssurance                     actioncontract.ActionAssuranceStore
+	BusinessNumberAllocator             func(context.Context, runtimeext.BusinessNumberAllocation) (runtimeext.BusinessNumberResult, error)
 	IdentityPrincipals                  identitysdk.PrincipalResolver
 	AgentTaskRunner                     agentsdk.TaskRunner
 	AgentScheduledTasks                 agentsdk.ScheduledConversationTaskService
@@ -152,7 +155,7 @@ type RuntimeServicesDependencies struct {
 	VerifyFileClean                     func(context.Context, string, runtimeext.FileVerificationRequest) (runtimeext.FileVerificationEvidence, error)
 	OpenVerifiedFile                    func(context.Context, string, runtimeext.VerifiedFileRequest) (runtimeext.VerifiedFile, error)
 	IssueFileDownload                   func(context.Context, string, runtimeext.Principal, runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error)
-	CreateDerivedFile                   func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error)
+	CreateDerivedFile                   func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error)
 	IngestUploadedFile                  func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error)
 	InspectUploadedFile                 func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error)
 	ReadKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
@@ -246,7 +249,7 @@ func newRuntimeServicesAssembly(ctx context.Context, config RuntimeServicesConfi
 	}
 	model, definitions, deps := config.ProjectModel, config.ProjectDefinitions, config.Dependencies
 	services := newRuntimeServicesState(ctx, definitions, config.Integrations, deps)
-	queryPolicy := initializeSchemaAndRecordFoundation(services, deps)
+	queryPolicy := initializeSchemaAndRecordFoundation(services, deps, definitions.RecordPolicies)
 	initializeWorkflowAutomationAndGovernance(services, deps)
 	initializeRecordApplications(services)
 	if services.dataExchangeProviders != nil {

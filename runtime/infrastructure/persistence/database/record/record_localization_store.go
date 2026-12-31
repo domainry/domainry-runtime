@@ -86,26 +86,11 @@ func (r RecordStore) applyRecordLocalization(ctx context.Context, tenantID strin
 	for _, value := range values {
 		lookup[recordLocalizedLookupKey(value.RecordID, value.FieldKey, value.Locale)] = value.TextValue
 	}
-	for index := range records {
-		if records[index].Data == nil {
-			records[index].Data = map[string]any{}
-		}
-		resolution := &recordmodel.RecordLocalizationResolution{RequestedLocale: locale, FallbackLocale: secondaryLocale, FieldSources: map[string]string{}}
-		for _, field := range fields {
-			resolution.FieldSources[field] = "base"
-			if text, ok := lookup[recordLocalizedLookupKey(records[index].RecordID, field, locale)]; ok {
-				records[index].Data[field] = text
-				resolution.FieldSources[field] = locale
-				continue
-			}
-			if secondaryLocale != "" && secondaryLocale != locale {
-				if text, ok := lookup[recordLocalizedLookupKey(records[index].RecordID, field, secondaryLocale)]; ok {
-					records[index].Data[field] = text
-					resolution.FieldSources[field] = secondaryLocale
-				}
-			}
-		}
-		records[index].Localization = resolution
+	for index, row := range records {
+		records[index] = row.WithDisplayLocale(locale, secondaryLocale, fields, func(field, language string) (string, bool) {
+			value, ok := lookup[recordLocalizedLookupKey(row.RecordID, field, language)]
+			return value, ok
+		})
 	}
 	return records, nil
 }

@@ -131,3 +131,27 @@ func TestConditionalUpdateManyAffectedMismatchRollsBackTransaction(t *testing.T)
 		t.Fatalf("rolled-back record=%+v found=%v error=%v", record, found, err)
 	}
 }
+
+func TestGuardedSetMutationRollsBackPreviousWrite(t *testing.T) {
+	runtimeStore := openRuntimeStore(t)
+	if err := runtimeStore.EnsureEvidenceSchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	createTestRecordTable(t, runtimeStore, "shift", ormschema.Column("status", ormschema.Text()))
+	store := NewRecordStore(runtimeStore)
+	object := definitionmodel.ObjectSchema{Key: "shift", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}}}
+	first := transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: recordmodel.Record{RecordID: "s1", CreatedAt: "2026-09-06T22:00:00Z", UpdatedAt: "2026-09-06T22:00:00Z", Data: map[string]any{"status": "working"}}}
+	for _, kind := range []string{"temporal_exclusion", "related_aggregate_invariant", definitionmodel.RelatedAggregateValidation} {
+		guarded := object
+		guarded.Validations = []definitionmodel.ValidationSchema{{Key: "guard", Type: kind}}
+		second := transactionmodel.RecordMutationCommit{Object: guarded, Operation: "conditional_update_many"}
+		err := store.CommitRecordMutationBatch(t.Context(), "tenant-a", []transactionmodel.RecordMutationCommit{first, second})
+		var conflict *mutation.PolicyConflictError
+		if !errors.As(err, &conflict) || conflict.Code != "backend.action.conditional_update_many_invariant_unsupported" {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if _, found, err := store.GetRecord(t.Context(), "tenant-a", object, "s1"); err != nil || found {
+			t.Fatalf("partial write: found=%v err=%v", found, err)
+		}
+	}
+}

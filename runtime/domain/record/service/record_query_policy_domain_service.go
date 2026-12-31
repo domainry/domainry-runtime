@@ -39,6 +39,9 @@ func (s *RecordQueryPolicyDomainService) ObjectForAction(principal principalmode
 	if !principal.Known {
 		return definitionmodel.ObjectSchema{}, queryPolicyError(apperror.KindForbidden, "backend.role.unknown")
 	}
+	if object.LedgerPolicy != nil {
+		return definitionmodel.ObjectSchema{}, queryPolicyError(apperror.KindForbidden, "backend.ledger.action_required")
+	}
 	permissionObjectKey := objectKey
 	if object.AuthorizationParent != nil && normalizeSDKScopeAction(action) == "read" {
 		permissionObjectKey = recordpolicy.RecordReadAuthorizationObjectKey(object)

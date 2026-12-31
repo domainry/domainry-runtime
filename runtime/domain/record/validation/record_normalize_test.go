@@ -101,20 +101,20 @@ func TestValidateFieldTypeAndRules(t *testing.T) {
 	} {
 		assertValidationCode(t, validateFieldType(test.field, test.value), test.code)
 	}
-	text := definitionmodel.FieldSchema{Key: "name", Type: "text", Config: map[string]any{"min_length": 2, "max_length": 4, "pattern": "^[a-z]+$"}}
+	text := definitionmodel.FieldSchema{Key: "name", Type: "text", Validation: definitionmodel.FieldValidation{MinLength: 2, MaxLength: 4, Pattern: "^[a-z]+$"}}
 	assertValidationCode(t, validateFieldRules(text, "a"), "backend.validation.min_length")
 	assertValidationCode(t, validateFieldRules(text, "abcde"), "backend.validation.max_length")
 	// Limits count characters, not bytes: four CJK characters are twelve bytes and still within max_length=4.
-	cjk := definitionmodel.FieldSchema{Key: "name", Type: "text", Config: map[string]any{"min_length": 2, "max_length": 4}}
+	cjk := definitionmodel.FieldSchema{Key: "name", Type: "text", Validation: definitionmodel.FieldValidation{MinLength: 2, MaxLength: 4}}
 	assertValidationCode(t, validateFieldRules(cjk, "文字文字"), "")
 	assertValidationCode(t, validateFieldRules(cjk, "文字文字文"), "backend.validation.max_length")
 	assertValidationCode(t, validateFieldRules(cjk, "文"), "backend.validation.min_length")
 	assertValidationCode(t, validateFieldRules(text, "AB"), "backend.validation.invalid_format")
-	text.Config["pattern"] = "["
+	text.Validation.Pattern = "["
 	assertValidationCode(t, validateFieldRules(text, "ab"), "backend.validation.invalid_pattern")
 	selectField := definitionmodel.FieldSchema{Key: "status", Type: "select", Validation: definitionmodel.FieldValidation{Options: []string{"active"}}}
 	assertValidationCode(t, validateFieldRules(selectField, "blocked"), "backend.validation.invalid_option")
-	number := definitionmodel.FieldSchema{Key: "amount", Type: "number", Config: map[string]any{"min": 1, "max": 3}}
+	number := definitionmodel.FieldSchema{Key: "amount", Type: "number", Validation: definitionmodel.FieldValidation{Min: "1", Max: "3"}}
 	assertValidationCode(t, validateFieldRules(number, 0), "backend.validation.numeric_min")
 	assertValidationCode(t, validateFieldRules(number, 4), "backend.validation.numeric_max")
 	assertValidationCode(t, validateFieldRules(number, 2), "")
@@ -162,17 +162,6 @@ func TestRuleConfigHelpers(t *testing.T) {
 	}
 	if _, ok := stringConfig(config, "blank"); ok {
 		t.Fatal("blank string config accepted")
-	}
-	if value, ok := intConfig(config, "float"); !ok || value != 1 {
-		t.Fatalf("int config=(%d,%v)", value, ok)
-	}
-	for key, want := range map[string]float64{"float": 1.5, "int": 2, "int64": 3} {
-		if value, ok := floatConfig(config, key); !ok || value != want {
-			t.Errorf("floatConfig(%s)=(%v,%v)", key, value, ok)
-		}
-	}
-	if _, ok := floatConfig(config, "text"); ok {
-		t.Fatal("text accepted as float config")
 	}
 	if actual := stringListConfig(config, "list"); len(actual) != 2 || actual[1] != "2" {
 		t.Fatalf("list=%#v", actual)

@@ -136,10 +136,10 @@ func TestProviderCallAndOptionalContracts(t *testing.T) {
 }
 
 func TestProviderDescriptorFieldsAndHelpers(t *testing.T) {
-	minimum, maximum := 1.0, 10.0
+
 	schema := ProviderSchema{
 		ConfigFields: []definitionmodel.FieldSchema{
-			{Key: "limit", Type: "decimal", Validation: definitionmodel.FieldValidation{Min: &minimum, Max: &maximum}, Default: 2, Config: map[string]any{"required_with": []any{"account", 2}}},
+			{Key: "limit", Type: "decimal", Validation: definitionmodel.FieldValidation{Min: "1", Max: "10"}, Default: 2, Config: map[string]any{"required_with": []any{"account", 2}}},
 			{Key: "mode", Name: "Mode", Type: "text", Validation: definitionmodel.FieldValidation{Options: []string{"fast"}}, I18n: map[string]map[string]string{"en": {"name": "Mode"}}},
 			{Key: "bad-default", Type: "text", Default: make(chan int)},
 		},
@@ -150,8 +150,8 @@ func TestProviderDescriptorFieldsAndHelpers(t *testing.T) {
 	if descriptor.ProviderRevision != "test-v1" || len(descriptor.ConfigFields) != 3 || descriptor.ConfigFields[1].Type != connector.ConfigFieldSelect || len(descriptor.SecretFields) != 2 {
 		t.Fatalf("descriptor fields=%#v", descriptor)
 	}
-	if descriptor.ConfigFields[0].Validation.Min == &minimum || descriptor.ConfigFields[0].Validation.Max == &maximum {
-		t.Fatal("validation float pointers were not cloned")
+	if v := descriptor.ConfigFields[0].Validation; v.Min == nil || v.Max == nil || *v.Min != 1 || *v.Max != 10 {
+		t.Fatal("provider validation limits differ")
 	}
 
 	operations := []connectormodel.ConnectorOperationSchema{{}, {Key: "async", ExecutionMode: "async", SideEffect: "write"}, {Key: "read"}}
@@ -166,7 +166,7 @@ func TestProviderDescriptorFieldsAndHelpers(t *testing.T) {
 	if got, err := decodePayload(json.RawMessage(`null`)); err != nil || len(got) != 0 {
 		t.Fatalf("null payload=%v err=%v", got, err)
 	}
-	if cloneStrings(nil) != nil || cloneAny(nil) != nil || localization(nil) != nil || cloneMultiStrings(nil) != nil || cloneFloat(nil) != nil {
+	if cloneStrings(nil) != nil || cloneAny(nil) != nil || localization(nil) != nil || cloneMultiStrings(nil) != nil || connectorLimit("") != nil {
 		t.Fatal("nil clone contract failed")
 	}
 	if cloneAny(map[string]any{"key": "value"})["key"] != "value" || localization(map[string]map[string]string{"en": {"name": "Name"}})["en"].Name != "Name" {

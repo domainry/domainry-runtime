@@ -27,6 +27,7 @@ import (
 )
 
 type RuntimeStore struct {
+	recordRetention RecordRetention
 	*base.SQLDatabase
 	db                          *sql.DB
 	migrationDB                 *sql.DB

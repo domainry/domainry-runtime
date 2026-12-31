@@ -30,22 +30,6 @@ const maxUploadRequestBytes = recordmodel.RecordFileMaximumSizeBytes + (1 << 20)
 
 var errUploadTooLarge = errors.New("upload exceeds configured file limit")
 
-var allowedUploadContentTypes = map[string]string{
-	"application/json":         ".json",
-	"application/pdf":          ".pdf",
-	"application/zip":          ".zip",
-	"image/gif":                ".gif",
-	"image/jpeg":               ".jpg",
-	"image/png":                ".png",
-	"image/webp":               ".webp",
-	"text/csv":                 ".csv",
-	"text/plain":               ".txt",
-	"application/octet-stream": ".bin",
-	"application/vnd.ms-excel": ".xls",
-	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":       ".xlsx",
-	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-}
-
 type UploadsHandler struct {
 	access            *uploadapplication.UploadAccessApplicationService
 	blobs             runtimefile.BlobStore
@@ -139,6 +123,28 @@ type uploadResponse struct {
 	FieldKey    string `json:"field_key,omitempty"`
 }
 
+// Strip detector parameters such as charset. A multipart declaration can
+// refine a container type, but cannot turn unrelated bytes into a permitted type.
+func uploadMediaType(prefix []byte, declared string) string {
+	detected, _, _ := mime.ParseMediaType(http.DetectContentType(prefix))
+	hint, _, _ := mime.ParseMediaType(declared)
+	switch detected {
+	case "text/plain":
+		if hint == "text/csv" || hint == "application/json" {
+			return hint
+		}
+	case "application/zip":
+		if hint == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" || hint == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" {
+			return hint
+		}
+	case "application/octet-stream":
+		if hint == "application/vnd.ms-excel" && bytes.HasPrefix(prefix, []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}) {
+			return hint
+		}
+	}
+	return detected
+}
+
 func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 	principal := h.principal(r)
 	if !principal.Known {
@@ -185,17 +191,8 @@ func (h *UploadsHandler) uploadFile(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusBadRequest, "backend.upload.empty_file")
 		return
 	}
-	contentType := http.DetectContentType(prefix)
-	extension, ok := allowedUploadContentTypes[contentType]
-	if !ok {
-		if parsedType, _, err := mime.ParseMediaType(header.Header.Get("Content-Type")); err == nil {
-			if detectedExtension, allowed := allowedUploadContentTypes[parsedType]; allowed {
-				contentType = parsedType
-				extension = detectedExtension
-				ok = true
-			}
-		}
-	}
+	contentType := uploadMediaType(prefix, header.Header.Get("Content-Type"))
+	extension, ok := recordmodel.RecordFileMediaExtension(contentType)
 	if !ok {
 		h.writeError(w, r, http.StatusBadRequest, "backend.upload.unsupported_file_type")
 		return

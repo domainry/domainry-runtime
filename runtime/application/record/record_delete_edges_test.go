@@ -159,7 +159,7 @@ func TestSoftDeleteFailureEdges(t *testing.T) {
 				dependencies.CanWrite = func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return false }
 				wantCode = "backend.record.owner_write_denied"
 			case "policy":
-				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 					return failure
 				}
 			case "workflow":
@@ -201,7 +201,7 @@ func TestHardDeletePolicyAndCommitFailures(t *testing.T) {
 			repository := &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"name": "Acme"}}}
 			dependencies := recordDeleteEdgeDependencies(repository, object)
 			if stage == "policy" {
-				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error {
+				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 					return failure
 				}
 			} else {

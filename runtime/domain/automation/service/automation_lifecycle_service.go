@@ -1,16 +1,16 @@
 package service
 
 import (
-	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
-	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
-	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
-
 	"fmt"
-
 	"sort"
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
+	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordcontract "github.com/domainry/domainry-runtime/runtime/domain/record/contract"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func ValidateIntegrationOutput(connectors []connectormodel.ConnectorSchema, action automationmodel.AutomationInstructionSchema, output map[string]any) error {
@@ -39,10 +39,21 @@ func ValidateIntegrationOutput(connectors []connectormodel.ConnectorSchema, acti
 	return automationError(apperror.KindBadRequest, "backend.automation.connector_not_found", nil, "connector", action.ConnectorKey)
 }
 
-func MatchingRules(rules []automationmodel.AutomationRuleSchema, objectKey, phase, operation string, before, candidate map[string]any) []automationmodel.AutomationRuleSchema {
+func MatchingRules(rules []automationmodel.AutomationRuleSchema, object definitionmodel.ObjectSchema, phase, operation string, before, candidate map[string]any) []automationmodel.AutomationRuleSchema {
 	out := []automationmodel.AutomationRuleSchema{}
+	var edge recordmodel.StateChange
+	if operation == "transition" {
+		edge = recordmodel.RecordStateChange(object, before, candidate)
+	}
 	for _, rule := range rules {
-		if rule.Enabled && rule.ObjectKey == objectKey && rule.Trigger.Phase == phase && rule.Trigger.Operation == operation && ChangedFieldsMatch(rule.Trigger.ChangedFields, before, candidate) {
+		trigger := rule.Trigger
+		if !rule.Enabled || rule.ObjectKey != object.Key || trigger.Phase != phase || trigger.Operation != operation {
+			continue
+		}
+		if operation == "transition" && !edge.Matches(trigger.FromState, trigger.ToState) {
+			continue
+		}
+		if ChangedFieldsMatch(trigger.ChangedFields, before, candidate) {
 			out = append(out, rule)
 		}
 	}

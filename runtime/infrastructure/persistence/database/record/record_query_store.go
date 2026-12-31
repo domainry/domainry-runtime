@@ -20,6 +20,9 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 	if err != nil {
 		return recordmodel.RecordPageResult{}, err
 	}
+	if err := queryValue.NormalizeContentLocales(); err != nil {
+		return recordmodel.RecordPageResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.record.locale_invalid", Err: err}
+	}
 	if strings.TrimSpace(queryValue.RootObjectKey) == "" {
 		queryValue.RootObjectKey = object.Key
 	}
@@ -70,13 +73,19 @@ func (r RecordStore) ListRecords(ctx context.Context, tenantID string, object de
 	executor := r.queryExecutor(ctx)
 	var readTx *sql.Tx
 	needsScopeSnapshot := queryValue.ScopeExpression != nil && querypersistence.ScopeExpressionHasRelation(*queryValue.ScopeExpression)
-	if actionTx == nil && (needsScopeSnapshot || countRequested) {
+	needsTranslationSnapshot := queryValue.Locale != "" && len(recordmodel.RecordLocalizedFieldKeys(object)) != 0
+	if actionTx == nil && (needsScopeSnapshot || countRequested || needsTranslationSnapshot) {
 		readTx, err = r.database().BeginTx(ctx, recordScopeReadTxOptions(s.RuntimeEngine))
 		if err != nil {
 			return recordmodel.RecordPageResult{}, fmt.Errorf("begin record page snapshot: %w", err)
 		}
 		defer readTx.Rollback()
 		executor = readTx
+		// The translation lookup must see the same snapshot, even on SQLite
+		// pools with one connection.
+		if needsTranslationSnapshot {
+			ctx = WithActionExecutionTransaction(ctx, readTx)
+		}
 	}
 	if needsScopeSnapshot {
 		resolved, resolveErr := querypersistence.ResolveScopeMembership(s, tenantID, *queryValue.ScopeExpression, querypersistence.ScopeMembershipINThreshold, func(statement string, args ...any) ([]string, error) {

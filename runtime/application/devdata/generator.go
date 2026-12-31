@@ -97,11 +97,12 @@ func GenerateIfEmpty(ctx context.Context, store Store, tenantID string, model pr
 		for _, object := range objects {
 			for index := 0; index < count; index++ {
 				id := deterministicID(seed, object.Key, index)
-				data, generateErr := generatedData(random, object, index, idsByObject)
+				created := time.Date(2026, time.January, 1, 0, 0, index, 0, time.UTC)
+				data, generateErr := generatedData(random, object, index, idsByObject, id, created)
 				if generateErr != nil {
 					return fmt.Errorf("generate development data for %s: %w", object.Key, generateErr)
 				}
-				now := time.Date(2026, time.January, 1, 0, 0, index, 0, time.UTC).Format(time.RFC3339Nano)
+				now := created.Format(time.RFC3339Nano)
 				record := recordmodel.Record{TenantID: tenantID, RecordID: id, Data: data, CreatedAt: now, UpdatedAt: now}
 				if insertErr := store.InsertRecord(txCtx, tenantID, object, record); insertErr != nil {
 					return fmt.Errorf("insert development data for %s: %w", object.Key, insertErr)
@@ -179,6 +180,11 @@ func eligibleObjects(input []definitionmodel.ObjectSchema) []definitionmodel.Obj
 }
 
 func objectEligible(object definitionmodel.ObjectSchema) bool {
+	// This generator inserts independent rows. It cannot choose safe slots
+	// or plan a complete set of parent and child mutations.
+	if _, blocked := recordvalidation.RecordSetMutationBlocker(object); blocked {
+		return false
+	}
 	if object.Config["runtime_owned"] == true {
 		return false
 	}
@@ -201,9 +207,12 @@ func objectEligible(object definitionmodel.ObjectSchema) bool {
 	return true
 }
 
-func generatedData(random *rand.Rand, object definitionmodel.ObjectSchema, row int, idsByObject map[string][]string) (map[string]any, error) {
+func generatedData(random *rand.Rand, object definitionmodel.ObjectSchema, row int, idsByObject map[string][]string, id string, created time.Time) (map[string]any, error) {
 	data := map[string]any{}
 	recordpolicy.RecordApplyFieldDefaults(object, data)
+	if _, err := recordpolicy.RecordGenerateCodes(object, data, id, created); err != nil {
+		return nil, err
+	}
 	for fieldIndex, field := range object.Fields {
 		if field.Sensitive || strings.TrimSpace(field.DisabledAt) != "" {
 			delete(data, field.Key)

@@ -1,6 +1,7 @@
 package record
 
 import (
+	"github.com/domainry/domainry-foundation/mutation"
 	recordmutation "github.com/domainry/domainry-runtime/runtime/application/recordmutation"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
@@ -19,13 +20,12 @@ import (
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 
 	"context"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
 
-	"strconv"
 	"strings"
 	"time"
 
@@ -43,12 +43,12 @@ type RecordDeleteDependencies struct {
 	LoadTargetForAction RecordMutationTargetLoader
 	CanWrite            func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
 	RunBefore           func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
-	ValidatePolicies    func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error
+	ValidatePolicies    recordPolicyValidator
 	AfterOutbox         func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
 	UpdatedTriggers     func(string, map[string]any, map[string]any) []string
 	PrepareWorkflow     func(context.Context, string, recordmodel.Record, map[string]any, principalmodel.Principal, string) ([]workflowmodel.WorkflowExecution, error)
 	ExecuteWorkflow     func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)
-	PlanUpdateReference func(context.Context, recordservice.RecordDeleteReference, principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error)
+	PlanUpdateReference func(context.Context, recordservice.RecordRelationClear, principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error)
 	BuildAudit          func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any) auditmodel.AuditEvent
 	ExecutionRuntime    *recordruntime.RecordMutationExecutionRuntime
 	Now                 func() time.Time
@@ -228,10 +228,35 @@ func (s *RecordDeleteApplicationService) planDelete(ctx context.Context, objectK
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if s.dependencies.Relations != nil {
+		if err := s.dependencies.Relations.Apply(ctx, principal.TenantID, objectKey, recordID, recordservice.RecordDeleteRelationCallbacks{
+			SetNull: func(ctx context.Context, reference recordservice.RecordRelationClear) error {
+				if s.dependencies.PlanUpdateReference == nil {
+					return recordDeleteInternalError("plan set-null relation mutation", nil)
+				}
+				plan, _, err := s.dependencies.PlanUpdateReference(ctx, reference, principal)
+				if err != nil {
+					return err
+				}
+				commit := plan.CanonicalCommit()
+				group.plans = append(group.plans, plan)
+				group.effects = append(group.effects, recordDeletePlannedEffect{commit: commit})
+				return nil
+			},
+			Cascade: func(ctx context.Context, reference recordservice.RecordDeleteReference) error {
+				return s.planDelete(ctx, reference.Object.Key, reference.Record.RecordID, "", principal, visited, true, group)
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if recordpolicy.RecordUsesSoftDelete(object) {
 		return s.planSoftDelete(ctx, objectKey, recordID, expectedUpdatedAt, object, record, beforeData, principal, authorizationScope, group)
 	}
-	return s.planHardDelete(ctx, objectKey, recordID, expectedUpdatedAt, object, record, beforeData, principal, authorizationScope, visited, group)
+	return s.planHardDelete(ctx, objectKey, recordID, expectedUpdatedAt, object, record, beforeData, principal, authorizationScope, group)
 }
 
 func (s *RecordDeleteApplicationService) canAccessScope(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record) (bool, error) {
@@ -248,10 +273,11 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 	}
 	nextData := recordvalidation.RecordCloneData(record.Data)
 	nextData["status"] = "deleted"
-	nextData["deleted_at"] = s.now().UTC().Format(time.RFC3339)
+	deletedAt := recordCanonicalMutationTimestamp(s.now(), readRevision)
+	nextData["deleted_at"] = deletedAt
 	nextData["deleted_by"] = principal.UserID
 	if recordvalidation.RecordFieldExists(object, "version") {
-		version, ok := recordDeleteInt(beforeData["version"])
+		version, ok := parseRecordVersion(beforeData["version"])
 		if !ok {
 			version = 1
 		}
@@ -268,12 +294,12 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 		return recordDeleteError(apperror.KindForbidden, "backend.record.owner_write_denied", nil)
 	}
 	if s.dependencies.ValidatePolicies != nil {
-		if err := s.dependencies.ValidatePolicies(ctx, object, beforeData, nextData, recordID, "delete", principal); err != nil {
+		if err := s.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("delete", beforeData, nextData), principal); err != nil {
 			return err
 		}
 	}
 	record.Data = nextData
-	record.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	record.UpdatedAt = deletedAt
 	record.Deleted = true
 	record.UpdateBy = principal.UserID
 	if expectedUpdatedAt == "" {
@@ -309,35 +335,10 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 	return nil
 }
 
-func (s *RecordDeleteApplicationService) planHardDelete(ctx context.Context, objectKey, recordID, expectedUpdatedAt string, object definitionmodel.ObjectSchema, record recordmodel.Record, beforeData map[string]any, principal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression, visited map[string]bool, group *recordDeletePlanGroup) error {
+func (s *RecordDeleteApplicationService) planHardDelete(ctx context.Context, objectKey, recordID, expectedUpdatedAt string, object definitionmodel.ObjectSchema, record recordmodel.Record, beforeData map[string]any, principal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression, group *recordDeletePlanGroup) error {
 	readRevision := record.UpdatedAt
-	if s.dependencies.Relations != nil {
-		if err := s.dependencies.Relations.Apply(ctx, principal.TenantID, objectKey, recordID, recordservice.RecordDeleteRelationCallbacks{
-			SetNull: func(ctx context.Context, reference recordservice.RecordDeleteReference) error {
-				if s.dependencies.PlanUpdateReference == nil {
-					return recordDeleteInternalError("plan set-null relation mutation", nil)
-				}
-				plan, _, err := s.dependencies.PlanUpdateReference(ctx, reference, principal)
-				if err != nil {
-					return err
-				}
-				commit := plan.CanonicalCommit()
-				group.plans = append(group.plans, plan)
-				group.effects = append(group.effects, recordDeletePlannedEffect{commit: commit})
-				return nil
-			},
-			Cascade: func(ctx context.Context, reference recordservice.RecordDeleteReference) error {
-				return s.planDelete(ctx, reference.Object.Key, reference.Record.RecordID, "", principal, visited, true, group)
-			},
-		}); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	if s.dependencies.ValidatePolicies != nil {
-		if err := s.dependencies.ValidatePolicies(ctx, object, beforeData, beforeData, recordID, "delete", principal); err != nil {
+		if err := s.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("delete", beforeData, beforeData), principal); err != nil {
 			return err
 		}
 	}
@@ -378,6 +379,10 @@ func recordDeleteInternalError(operation string, err error) error {
 	if errors.As(err, &applicationError) {
 		return err
 	}
+	var policy *mutation.PolicyConflictError
+	if errors.As(err, &policy) {
+		return recordDeleteError(apperror.KindConflict, policy.Code, err, "object", policy.Resource, "record_id", policy.Identifier, "policy", policy.Field)
+	}
 	return recordDeleteError(apperror.KindInternal, "backend.internal", err, "operation", operation)
 }
 
@@ -414,23 +419,4 @@ func recordDeleteErrorFrom(kind apperror.ErrorKind, err error) error {
 		code = "backend.forbidden"
 	}
 	return &apperror.AppError{Kind: kind, Code: code, Err: err}
-}
-
-func recordDeleteInt(value any) (int, bool) {
-	switch typed := value.(type) {
-	case int:
-		return typed, true
-	case int64:
-		return int(typed), true
-	case float64:
-		return int(typed), true
-	case json.Number:
-		parsed, err := typed.Int64()
-		return int(parsed), err == nil
-	case string:
-		parsed, err := strconv.Atoi(strings.TrimSpace(typed))
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
 }

@@ -9,7 +9,7 @@ import (
 )
 
 func TestRecordTimerLifecycleUsesRecordPolicyWithoutSchedulerCoupling(t *testing.T) {
-	specs := recordLifecycleSpecs(recordtimerprojection.RecordTimerSystemObjects()...)
+	specs := (RecordStore{}).lifecycleSpecs(recordtimerprojection.RecordTimerSystemObjects()...)
 	var found bool
 	for _, spec := range specs {
 		if spec.Table != "record_timer" {
@@ -37,7 +37,7 @@ func TestRecordTimerLifecycleSpecRequiresBothSystemObjects(t *testing.T) {
 	objects := recordtimerprojection.RecordTimerSystemObjects()
 	for _, partial := range [][]int{{0}, {1}} {
 		selected := []definitionmodel.ObjectSchema{objects[partial[0]]}
-		for _, spec := range recordLifecycleSpecs(selected...) {
+		for _, spec := range (RecordStore{}).lifecycleSpecs(selected...) {
 			if spec.Table == "record_timer" {
 				t.Fatalf("partial system schema registered record timer cleanup: %#v", spec)
 			}

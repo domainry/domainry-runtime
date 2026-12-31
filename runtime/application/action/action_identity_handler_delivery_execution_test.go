@@ -466,6 +466,7 @@ func identityDeliveryTestUnitOfWork(store *actionUnitOfWorkStoreProbe) *actionUn
 }
 
 func configureIdentityBusinessProfileAction(execution *businessActionExecution) {
+	execution.objectGrants = []runtimeext.ActionObjectCapability{{ObjectKey: "employee_profile", Operations: []string{"conditional_update"}}}
 	execution.action = definitionmodel.ActionSchema{
 		Key: "employee.update", ObjectKey: "employee_profile", OptimisticConcurrency: true, ConcurrencyField: "updated_at",
 		EffectSet: &definitionmodel.ActionEffectSet{

@@ -134,6 +134,8 @@ func validNotificationAlertState(value string) bool {
 	}
 }
 
+// NotificationReceipt identifies a staged event (embedded) or the producer's
+// outbox message (SaaS). It does not confirm delivery to any recipient.
 type NotificationReceipt struct{ ID string }
 
 type notificationActionExecution interface {

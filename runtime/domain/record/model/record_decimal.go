@@ -51,7 +51,7 @@ func RecordNormalizeDecimalConfig(raw map[string]any) (RecordDecimalConfig, erro
 	}
 	if value, exists := raw["scale"]; exists {
 		scale, valid := recordDecimalInteger(value)
-		if !valid {
+		if !valid || scale < 0 || scale > config.Precision || scale > 38 {
 			return RecordDecimalConfig{}, recordDecimalError("backend.decimal.scale_invalid")
 		}
 		config.Scale = int32(scale)
@@ -82,7 +82,7 @@ func RecordNormalizeDecimal(value any, config RecordDecimalConfig) (string, erro
 	if !ok {
 		return "", recordDecimalError("backend.decimal.value_invalid")
 	}
-	parsed, err := decimal.NewFromString(text)
+	parsed, err := parseBoundedNumber(text)
 	if err != nil {
 		return "", recordDecimalError("backend.decimal.value_invalid")
 	}

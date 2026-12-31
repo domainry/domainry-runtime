@@ -156,7 +156,8 @@ func TestDeleteServiceOwnsSoftDeleteTransaction(t *testing.T) {
 			automationCalled = true
 			return nil
 		},
-		ValidatePolicies: func(_ context.Context, _ definitionmodel.ObjectSchema, _, _ map[string]any, _ string, operation string, _ principalmodel.Principal) error {
+		ValidatePolicies: func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) error {
+			operation := change.Operation
 			policyCalled = operation == "delete"
 			return nil
 		},
@@ -222,19 +223,20 @@ func TestDeleteServiceOwnsHardDeleteCascadeAndSetNull(t *testing.T) {
 			automationCalls++
 			return nil
 		},
-		ValidatePolicies: func(_ context.Context, object definitionmodel.ObjectSchema, _, _ map[string]any, _ string, _ string, _ principalmodel.Principal) error {
+		ValidatePolicies: func(_ context.Context, object definitionmodel.ObjectSchema, _ recordmodel.PolicyChange, _ principalmodel.Principal) error {
 			policyObjects = append(policyObjects, object.Key)
 			return nil
 		},
-		PlanUpdateReference: func(_ context.Context, reference recordservice.RecordDeleteReference, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
-			setNullRecords = append(setNullRecords, reference.Record.RecordID)
-			updated := reference.Record
+		PlanUpdateReference: func(_ context.Context, reference recordservice.RecordRelationClear, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+			setNullRecords = append(setNullRecords, reference.RecordID)
+			before := repository.lists[reference.ObjectKey][0]
+			updated := before
 			updated.Data = map[string]any{"root_id": nil}
 			mutationContext, err := transactionmodel.NewMutationContext(transactionmodel.MutationContextInput{TenantID: principal.TenantID, Source: transactionmodel.MutationSourceHTTP, ApplicationSchemaRevision: "revision-1"})
 			if err != nil {
 				return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 			}
-			plan, err := transactionmodel.NewMutationPlan(mutationContext, transactionmodel.RecordMutationCommit{Operation: "update", Object: reference.Object, Record: updated}, reference.Record.Data)
+			plan, err := transactionmodel.NewMutationPlan(mutationContext, transactionmodel.RecordMutationCommit{Operation: "update", Object: schema[reference.ObjectKey], Record: updated}, before.Data)
 			return plan, updated, err
 		},
 		BuildAudit: func(_ context.Context, event, objectKey, recordID string, _ principalmodel.Principal, summary string, before, after, metadata map[string]any) auditmodel.AuditEvent {

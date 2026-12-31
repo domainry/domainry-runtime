@@ -63,13 +63,15 @@ func TestAutomationValidateTriggerFilters(t *testing.T) {
 	}
 }
 
-func TestAutomationValidateTriggerFiltersFallsBackToFirstSelect(t *testing.T) {
+func TestAutomationValidateTriggerFiltersUsesLifecycleWithoutGuessingFromOtherSelects(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{
-		{Key: "name", Type: "text"},
+		{Key: "priority", Type: "select", Validation: definitionmodel.FieldValidation{Options: []string{"low", "high"}}},
 		{Key: "lifecycle", Type: "select", Validation: definitionmodel.FieldValidation{Options: []string{"open", "closed"}}},
 	}}
 	if err := AutomationValidateTriggerFilters(automationmodel.AutomationTriggerSchema{Operation: "transition", FromState: "open", ToState: "closed"}, object); err != nil {
 		t.Fatal(err)
 	}
+	object.Fields = object.Fields[:1]
+	assertAutomationErrorCode(t, AutomationValidateTriggerFilters(automationmodel.AutomationTriggerSchema{Operation: "transition", ToState: "high"}, object), "backend.automation.transition_state_invalid")
 	assertAutomationErrorCode(t, AutomationValidateTriggerFilters(automationmodel.AutomationTriggerSchema{Operation: "transition", ToState: "unknown"}, definitionmodel.ObjectSchema{}), "backend.automation.transition_state_invalid")
 }

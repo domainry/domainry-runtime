@@ -54,7 +54,7 @@ func recordTimerObject() definitionmodel.ObjectSchema {
 			// These stable identifiers form one tenant-scoped composite index.
 			// Their explicit bound keeps the exact unique key portable to InnoDB
 			// without prefix-index semantics or hashed collision risk.
-			object.Fields[index].Config["max_length"] = 128
+			object.Fields[index].Validation.MaxLength = 128
 			if object.Fields[index].Key == "object_key" || object.Fields[index].Key == "record_id" {
 				object.Fields[index].Config["indexed"] = true
 			}

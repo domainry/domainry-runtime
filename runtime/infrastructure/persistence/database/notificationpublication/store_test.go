@@ -84,7 +84,7 @@ func (p *blockingPublisher) PublishIntent(ctx context.Context, intent sdkcontrac
 	close(p.entered)
 	select {
 	case <-p.release:
-		return sdkcontract.NotificationEvent{EventID: "remote-" + intent.SourceEventID}, true, nil
+		return sdkcontract.NotificationEvent{EventID: "remote-" + intent.SourceEventID, TenantID: intent.TenantID, SourceEventID: intent.SourceEventID, EventType: intent.EventType}, true, nil
 	case <-ctx.Done():
 		return sdkcontract.NotificationEvent{}, false, ctx.Err()
 	}
@@ -99,7 +99,7 @@ func (p *publisherStub) PublishIntent(_ context.Context, intent sdkcontract.Noti
 			return sdkcontract.NotificationEvent{}, false, err
 		}
 	}
-	return sdkcontract.NotificationEvent{EventID: "remote-" + intent.SourceEventID}, true, nil
+	return sdkcontract.NotificationEvent{EventID: "remote-" + intent.SourceEventID, TenantID: intent.TenantID, SourceEventID: intent.SourceEventID, EventType: intent.EventType}, true, nil
 }
 
 func TestRelayRetriesUnknownOutcomeWithStableIntentIdentity(t *testing.T) {

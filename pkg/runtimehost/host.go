@@ -509,7 +509,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 				}
 			}
 			runtimeConfig := tenantManager.Config()
-			knowledgeOptions := knowledgecontract.Options{}
+			knowledgeOptions := knowledgecontract.Options{Knowledge: options.Knowledge}
 			if options.KnowledgeOptionsFactory != nil {
 				knowledgeOptions, err = options.KnowledgeOptionsFactory(runtimeConfig.RuntimeInstanceID, runtimeConfig.IdentityTenantID)
 				if err != nil {

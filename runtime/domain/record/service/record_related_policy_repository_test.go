@@ -119,6 +119,13 @@ func TestRelatedPolicyValidatorFindsTimeOverlapAcrossPages(t *testing.T) {
 	data := map[string]any{"owner": "room-1", "starts_at": "2026-07-17T10:00:00Z", "ends_at": "2026-07-17T12:00:00Z"}
 
 	err := validator.ValidateTimeOverlapPolicies(t.Context(), object, data, "booking-1", "update", principalmodel.Principal{})
+	assertRecordAppError(t, err, apperror.KindConflict, "backend.booking.room_busy", map[string]string{"policy": "room_schedule"})
+	if _, ok := apperror.ParamsOf(err)["conflicting_record_id"]; ok {
+		t.Fatalf("hidden record leaked: %v", err)
+	}
+	repository.pages[1].Items[1].Data["owner"] = "room-2"
+	repository.queries = nil
+	err = validator.ValidateTimeOverlapPolicies(t.Context(), object, data, "booking-1", "update", principalmodel.Principal{})
 	assertRecordAppError(t, err, apperror.KindConflict, "backend.booking.room_busy", map[string]string{"policy": "room_schedule", "conflicting_record_id": "booking-2"})
 	if len(repository.queries) != 2 || repository.queries[0].Pagination.Number() != 1 || repository.queries[1].Pagination.Number() != 2 {
 		t.Fatalf("overlap queries = %#v", repository.queries)

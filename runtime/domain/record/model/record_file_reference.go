@@ -127,6 +127,9 @@ func RecordFileFieldPolicyFor(field definitionmodel.FieldSchema) (RecordFileFiel
 
 func (p RecordFileFieldPolicy) AllowsContentType(value string) bool {
 	value = strings.ToLower(strings.TrimSpace(value))
+	if _, ok := RecordFileMediaExtension(value); !ok {
+		return false
+	}
 	if len(p.AllowedMIMETypes) == 0 {
 		return true
 	}

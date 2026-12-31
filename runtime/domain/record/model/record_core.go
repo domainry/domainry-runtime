@@ -46,6 +46,9 @@ type RecordLocalizedValueMutation struct {
 }
 
 type RecordLocalizationResolution struct {
+	// Original business facts are used only during authorization and dropped
+	// when the presentation is projected for the caller.
+	base            map[string]any
 	RequestedLocale string            `json:"requested_locale"`
 	FallbackLocale  string            `json:"fallback_locale,omitempty"`
 	FieldSources    map[string]string `json:"field_sources,omitempty"`

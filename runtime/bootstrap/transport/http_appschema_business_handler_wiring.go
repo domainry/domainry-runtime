@@ -62,6 +62,7 @@ func (a *httpServerAssembly) wireMetadataAndProjectExtensions() {
 	})
 	a.handlers.Operations = operationshttp.NewOperationsHandler(operationshttp.OperationsDependencies{
 		Service: operationsService, Controls: operationsapplication.NewOperationsControlApplicationService(operationsStore, operationsService, operationsStore, nil), Leases: operationsapplication.NewOperationsLeaseApplicationService(operationsStore, operationsService, nil), Principal: a.callbacks.Principal,
+		SecurityAdmission: a.server.SecurityAdmissionController(),
 		DatabaseRetirement: operationsapplication.NewDatabaseRetirementApplicationService(
 			operationspersistence.NewOperationsStore(a.dependencies.Store),
 			operationspersistence.NewDatabaseRetirementSQLExecutor(a.dependencies.Store, nil, nil),

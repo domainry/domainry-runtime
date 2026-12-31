@@ -18,8 +18,17 @@ type RecordDeleteReference struct {
 	Record recordmodel.Record
 }
 
+// RecordRelationClear groups every field referring to one target in one row.
+// Its fields must be validated and written as a single authorized patch.
+type RecordRelationClear struct {
+	ObjectKey string
+	RecordID  string
+	Fields    []string
+	TargetID  string
+}
+
 type RecordDeleteRelationCallbacks struct {
-	SetNull func(context.Context, RecordDeleteReference) error
+	SetNull func(context.Context, RecordRelationClear) error
 	Cascade func(context.Context, RecordDeleteReference) error
 }
 
@@ -38,36 +47,46 @@ func (s *RecordDeleteRelationDomainService) Apply(ctx context.Context, tenantID,
 	if err != nil {
 		return err
 	}
-	for _, reference := range references {
-		if recordpolicy.RecordRelationDeletePolicy(reference.Field) == "restrict" {
-			return recordServiceError(
-				apperror.KindConflict,
-				"backend.relation.delete_restricted",
-				nil,
-				"object", targetObjectKey,
-				"record", targetRecordID,
-				"source_object", reference.Object.Key,
-				"field", reference.Field.Key,
-			)
-		}
-	}
-	for _, reference := range references {
+	type row struct{ object, id string }
+	fields := make(map[row][]string)
+	for _, ref := range references {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		switch recordpolicy.RecordRelationDeletePolicy(reference.Field) {
-		case "set_null":
-			if callbacks.SetNull != nil {
-				if err := callbacks.SetNull(ctx, reference); err != nil {
-					return err
-				}
-			}
+		switch recordpolicy.RecordRelationDeletePolicy(ref.Field) {
 		case "cascade":
+			continue
+		case "set_null":
+			if !ref.Field.Required {
+				key := row{ref.Object.Key, ref.Record.RecordID}
+				fields[key] = append(fields[key], ref.Field.Key)
+				continue
+			}
+		}
+		return recordServiceError(apperror.KindConflict, "backend.relation.delete_restricted", nil,
+			"object", targetObjectKey, "record", targetRecordID, "source_object", ref.Object.Key, "field", ref.Field.Key)
+	}
+	// Only run callbacks after every restrictive reference has been checked.
+	// Preserve the deterministic order of each row's first matching field.
+	for _, ref := range references {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if recordpolicy.RecordRelationDeletePolicy(ref.Field) == "cascade" {
 			if callbacks.Cascade != nil {
-				if err := callbacks.Cascade(ctx, reference); err != nil {
+				if err := callbacks.Cascade(ctx, ref); err != nil {
 					return err
 				}
 			}
+			continue
+		}
+		key := row{ref.Object.Key, ref.Record.RecordID}
+		if keys := fields[key]; len(keys) > 0 && callbacks.SetNull != nil {
+			clear := RecordRelationClear{ObjectKey: ref.Object.Key, RecordID: ref.Record.RecordID, Fields: keys, TargetID: targetRecordID}
+			if err := callbacks.SetNull(ctx, clear); err != nil {
+				return err
+			}
+			delete(fields, key)
 		}
 	}
 	return nil
@@ -97,6 +116,12 @@ func (s *RecordDeleteRelationDomainService) References(ctx context.Context, tena
 					return nil, recordInternalError("list relation delete references", err)
 				}
 				for _, record := range page.Items {
+					if record.Deleted {
+						continue
+					}
+					if record.TenantID != "" && record.TenantID != tenantID {
+						return nil, recordInternalError("unexpected relation tenant", nil)
+					}
 					references = append(references, RecordDeleteReference{Object: object, Field: field, Record: record})
 				}
 				if !page.HasNext {

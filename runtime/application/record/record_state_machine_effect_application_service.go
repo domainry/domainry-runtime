@@ -36,7 +36,7 @@ func (s *RecordStateMachineEffectApplicationService) ApplySelfEffects(ctx contex
 		if strings.TrimSpace(validation.Type) != "state_machine" || !recordvalidation.RecordValidationBlocks(validation) {
 			continue
 		}
-		fieldKey := strings.TrimSpace(validation.FieldKey)
+		fieldKey := recordvalidation.RecordStateField(validation)
 		if fieldKey == "" {
 			continue
 		}

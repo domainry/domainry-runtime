@@ -9,6 +9,7 @@ import (
 	sdkcontract "github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 )
 
 // ModuleCompiler preserves the existing compile-before-commit workflow while
@@ -20,17 +21,22 @@ type ModuleCompiler struct {
 // SaaSCompiler preserves the exact producer intent until the business-owned
 // transaction inserts it into Runtime's durable publication outbox. Rendering
 // and Notification-domain event compilation remain owned by Notification SaaS.
-type SaaSCompiler struct{}
+type SaaSCompiler struct{ ApplicationKey string }
 
-func (SaaSCompiler) CompileInboxIntent(value runtimemodel.NotificationIntent, scope principalmodel.SystemScope) (runtimemodel.NotificationEvent, error) {
+func (c SaaSCompiler) CompileInboxIntent(value runtimemodel.NotificationIntent, scope principalmodel.SystemScope) (runtimemodel.NotificationEvent, error) {
 	if _, err := principalmodel.NewSystemCommandScope(scope); err != nil {
 		return runtimemodel.NotificationEvent{}, err
 	}
 	if strings.TrimSpace(value.TenantID) == "" || strings.TrimSpace(value.SourceEventID) == "" || strings.TrimSpace(value.EventType) == "" || strings.TrimSpace(value.OccurredAt) == "" {
 		return runtimemodel.NotificationEvent{}, fmt.Errorf("Notification SaaS publication intent is missing a required identity field")
 	}
+	id, err := publicationmodel.NotificationMessageID(value.TenantID, c.ApplicationKey, value.SourceEventID)
+	if err != nil {
+		return runtimemodel.NotificationEvent{}, fmt.Errorf("identify Notification SaaS publication: %w", err)
+	}
 	intent := value
 	return runtimemodel.NotificationEvent{
+		EventID:  id,
 		TenantID: value.TenantID, SourceEventID: value.SourceEventID,
 		EventType: value.EventType, Severity: value.Severity,
 		RecipientUserIDs:     append([]string(nil), value.RecipientUserIDs...),

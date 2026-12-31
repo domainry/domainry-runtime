@@ -13,6 +13,7 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
+	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
@@ -103,9 +104,10 @@ func TestBusinessActionConnectorAndIntentEdges(t *testing.T) {
 func TestBusinessActionMutationValidationAndMissingPorts(t *testing.T) {
 	newExecution := func() *businessActionExecution {
 		return &businessActionExecution{
-			action:     definitionmodel.ActionSchema{Key: "booking.change", EffectSet: &definitionmodel.ActionEffectSet{Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "booking"}}}},
-			invocation: actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}},
-			unitOfWork: newActionTestUnitOfWork(),
+			objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "booking", Operations: []string{"create", "update", "delete", "restore", "conditional_update"}}},
+			action:       definitionmodel.ActionSchema{Key: "booking.change", EffectSet: &definitionmodel.ActionEffectSet{Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "booking"}}}},
+			invocation:   actionmodel.ActionInvocation{Principal: principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant"}}},
+			unitOfWork:   newActionTestUnitOfWork(),
 		}
 	}
 	if _, err := newExecution().ApplyRecordMutation(t.Context(), runtimeext.RecordMutation{}); apperror.CodeOf(err) != "backend.action.mutation_invalid" {
@@ -145,7 +147,10 @@ func TestBusinessActionPlannedRelationsAndConcurrencyEdges(t *testing.T) {
 		actionMutationEdgePlan(t, "create", "booking", "booking-2"),
 		actionMutationEdgePlan(t, "delete", "booking", "booking-1"),
 	}}
-	_ = execution.withPlannedRelationRecords(ctx)
+	staged := recordservice.RecordPlannedRelations(execution.withPlannedRelationRecords(ctx))["booking"]
+	if !staged["booking-1"].Deleted || staged["booking-2"].RecordID != "booking-2" || staged["booking-2"].Deleted {
+		t.Fatalf("planned targets: %+v", staged)
+	}
 	for _, commit := range []transactionmodel.RecordMutationCommit{
 		{Object: definitionmodel.ObjectSchema{Key: "booking"}},
 		{Record: recordmodel.Record{RecordID: "record-1"}},

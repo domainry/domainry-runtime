@@ -254,10 +254,8 @@ func (t *actionExecutionTransaction) Commit(ctx context.Context, commits []trans
 	defer func() { _ = t.RollBack(ctx) }()
 
 	recordStore := recordpersistence.NewRecordStore(t.owner.store)
-	for _, commit := range commits {
-		if err := recordStore.ApplyRecordMutationTx(ctx, t.executor, completion.Execution.TenantID, commit); err != nil {
-			return actionmodel.ActionBusinessExecution{}, database.MutationTransactionError(err, commit.Object.Key, commit.Record.RecordID)
-		}
+	if err := recordStore.ApplyRecordMutationBatchTx(ctx, t.executor, completion.Execution.TenantID, commits); err != nil {
+		return actionmodel.ActionBusinessExecution{}, err
 	}
 	for _, evidence := range completion.AuditEvents {
 		evidence.TenantID = completion.Execution.TenantID

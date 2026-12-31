@@ -2,6 +2,22 @@
 
 A Business Operation is a named command implemented by one generated Handler. Runtime owns transport, authentication, authorization, idempotency, transaction control, and persistence capabilities.
 
+## Check a project operation before release
+
+In this Runtime tree, an Action needs both the appropriate object effect and its specific registered operation. A create grant does not authorize a conditional update. A list grant does not authorize locking a record. Declare each operation in `HandlerDescriptor.ObjectCapabilities`. Access to individual records and fields remains subject to Runtime policy.
+
+For a purchase budget, register `budget.spend` on a budget record. Grant `ObjectCapabilityConditionalUpdate` on the budget and `ObjectCapabilityCreate` on the expense. Use a positive, verified charge in the budget currency. The [budget handler and model](../../runtime/bootstrap/integrationtest/project_conditional_update_test.go) stage an expense and submit one `MutationConditionalUpdate` with the same decimal amount in a `gte` predicate and a `decrement` operation. Propagate the business error if the budget is insufficient. Return the expense ID after successful staging. A retry with the original Action key must return the original receipt.
+
+The [public project checks](../../runtime/bootstrap/integrationtest/project_entrypoints_test.go) exercise the same inputs as the SQLite tests for [purchase approvals](project-record-policies.md), [wallet ledgers](project-ledger.md), [translated records](project-localized-content.md), [dictionary selections](project-dictionary-options.md), [supplier and purchase checks](project-related-constraints.md), [contract retention](project-record-retention.md), [ticket assignment](project-ordered-claim.md), [quote expiry](project-record-timer.md) and conditional spending. Run these commands from the Runtime repository.
+
+```sh
+export GOWORK=off
+go test -count=1 -run '^TestProject(BusinessEntrypoints|RecordPolicies|Ledger|OrderedClaim|RecordTimer|ConditionalUpdate|Localized|Dictionary|ImportColumn)' ./runtime/bootstrap/integrationtest
+go test -count=25 -timeout=5m -run '^TestProject(LedgerConcurrent|ConditionalUpdate)' ./runtime/bootstrap/integrationtest
+```
+
+A published dependency may expose the conditional mutation types while lacking the record policies or ledger operations. Inspect the selected version and rerun the behavioral tests before release. A successful model check alone cannot verify transaction and permission behavior.
+
 ## Problems solved
 
 - Gives named business commands one atomic, least-privilege boundary for validation, coordinated writes, concurrency control, and stable refusals.

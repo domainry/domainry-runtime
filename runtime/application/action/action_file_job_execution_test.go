@@ -21,6 +21,7 @@ func TestOpenVerifiedFileRequiresExactReadableRecordBinding(t *testing.T) {
 	openCalls := 0
 	object := definitionmodel.ObjectSchema{Key: "document_source", Fields: []definitionmodel.FieldSchema{{Key: "file_id", Type: recordmodel.RecordFileFieldType}}}
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: object.Key, Operations: []string{"get"}}},
 		dependencies: BusinessHandlerExecutionDependencies{
 			GetRecord: func(context.Context, string, string, principalmodel.Principal) (recordmodel.Record, error) {
 				return recordmodel.Record{RecordID: "source-1", Data: map[string]any{"file_id": verifiedFileReference("file-other")}}, nil
@@ -48,6 +49,7 @@ func TestIssueFileDownloadRequiresGrantAndExactReadableRecordBinding(t *testing.
 	issueCalls := 0
 	object := definitionmodel.ObjectSchema{Key: "document_source", Fields: []definitionmodel.FieldSchema{{Key: "file_id", Type: recordmodel.RecordFileFieldType}}}
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: object.Key, Operations: []string{"get"}}},
 		dependencies: BusinessHandlerExecutionDependencies{
 			GetRecord: func(context.Context, string, string, principalmodel.Principal) (recordmodel.Record, error) {
 				return recordmodel.Record{RecordID: "source-1", Data: map[string]any{"file_id": verifiedFileReference("file-1")}}, nil
@@ -95,8 +97,10 @@ func TestCreateDerivedFilePassesTheInvocationPrincipal(t *testing.T) {
 	expected := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "user-a", TenantID: "tenant-a"}}
 	var received principalmodel.Principal
 	execution := &businessActionExecution{
-		dependencies: BusinessHandlerExecutionDependencies{CreateDerivedFile: func(_ context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error) {
-			if tenantID != expected.TenantID || request.IdempotencyKey != "attachment-1" {
+		dependencies: BusinessHandlerExecutionDependencies{ObjectForKey: func(key string) (definitionmodel.ObjectSchema, bool) {
+			return definitionmodel.ObjectSchema{Key: key, Fields: []definitionmodel.FieldSchema{{Key: "file_id", Type: "file", Config: map[string]any{"max_size_bytes": 7}}}}, key == "attachment"
+		}, CreateDerivedFile: func(_ context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.DerivedFileRequest, policy recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error) {
+			if tenantID != expected.TenantID || request.IdempotencyKey != "attachment-1" || policy.MaxSizeBytes != 7 || !policy.ScanRequired {
 				t.Fatalf("unexpected derived file request: tenant=%q request=%+v", tenantID, request)
 			}
 			received = principal
@@ -105,7 +109,12 @@ func TestCreateDerivedFilePassesTheInvocationPrincipal(t *testing.T) {
 		invocation: actionmodel.ActionInvocation{Principal: expected},
 		tenant:     runtimeext.Tenant{ID: expected.TenantID}, unitOfWork: newActionTestUnitOfWork(), fileGrants: []string{runtimeext.FileOperationCreateDerived},
 	}
-	created, err := execution.CreateDerivedFile(t.Context(), runtimeext.DerivedFileRequest{IdempotencyKey: "attachment-1", ObjectKey: "attachment", FieldKey: "file_id", Filename: "source.txt", ContentType: "text/plain", Content: strings.NewReader("source")})
+	request := runtimeext.DerivedFileRequest{IdempotencyKey: "attachment-1", ObjectKey: "attachment", FieldKey: "file_id", Filename: "source.txt", ContentType: "text/plain", Content: strings.NewReader("source")}
+	if _, err := execution.CreateDerivedFile(t.Context(), request); apperror.CodeOf(err) != runtimeext.FileActionGrantDeniedErrorCode || received.UserID != "" {
+		t.Fatalf("missing object authority: %v", err)
+	}
+	execution.objectGrants = []runtimeext.ActionObjectCapability{{ObjectKey: "attachment", Operations: []string{runtimeext.ObjectCapabilityCreate}}}
+	created, err := execution.CreateDerivedFile(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}

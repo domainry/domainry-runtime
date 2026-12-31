@@ -12,6 +12,7 @@ import (
 	querymodel "github.com/domainry/domainry-query-sdk/model"
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
+	"github.com/domainry/domainry-orm/query"
 	"github.com/shopspring/decimal"
 
 	reportmodel "github.com/domainry/domainry-report-sdk/model"
@@ -36,6 +37,16 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 	}
 	object := gymLedgerP6Object()
 	planToProduceCreateTable(t, store, object)
+	// Finance reports can see amount, direction and bucket, but cannot read
+	// account IDs, actor IDs, source references or the journal itself.
+	movement := definitionmodel.ObjectSchema{Key: "gym_movement"}
+	for _, field := range object.Fields {
+		switch field.Key {
+		case "balance_bucket", "amount", "direction":
+			movement.Fields = append(movement.Fields, field)
+		}
+	}
+	planToProduceCreateTable(t, store, movement)
 	repository := recordpersistence.NewRecordStore(store)
 	secret := []byte("gym-fixture-ledger-signing-key")
 	entries := []map[string]any{
@@ -46,34 +57,55 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 		gymLedgerP6Data("cash-in-1", "payment", "increase", "cashflow", "100.00", "payment:1", 5, "2026-07-21T09:04:00Z", ""),
 		gymLedgerP6Data("cash-out-1", "reversal", "decrease", "cashflow", "10.00", "refund:1", 6, "2026-07-21T09:05:00Z", "ledger-5"),
 	}
-	previousHash := ""
+	// This low-level report fixture uses the journal adapter. Public Action
+	// authorization, staging, deduplication and rollback have separate tests.
+	tx, err := store.DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	journal := recordpersistence.NewLedgerJournal(store, tx, recordmodel.LedgerStream{TenantID: "tenant-primary", ApplicationKey: "gym", Object: object})
+	head, err := journal.Head(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for index, data := range entries {
 		now := fmt.Sprintf("2026-07-21T09:%02d:00Z", index)
-		record, buildErr := recordservice.RecordLedgerBuildEvidence(object, recordmodel.Record{RecordID: fmt.Sprintf("ledger-%d", index+1), Data: data, CreatedAt: now, UpdatedAt: now}, previousHash, secret)
+		record, buildErr := recordservice.RecordLedgerBuildEvidence(object, recordmodel.Record{RecordID: fmt.Sprintf("ledger-%d", index+1), Data: data, CreatedAt: now, UpdatedAt: now}, head.Hash, secret)
 		if buildErr != nil {
 			t.Fatalf("build entry %d: %v", index+1, buildErr)
 		}
-		if insertErr := repository.InsertRecord(t.Context(), "tenant-primary", object, record); insertErr != nil {
+		posted, _ := time.Parse(time.RFC3339, now)
+		next := recordmodel.LedgerHead{Sequence: int64(index + 1), EntryID: record.RecordID, Hash: fmt.Sprint(record.Data["entry_hash"]), PostedMillis: posted.UnixMilli()}
+		if insertErr := journal.Append(t.Context(), head, record, next); insertErr != nil {
 			t.Fatalf("insert entry %d: %v", index+1, insertErr)
 		}
-		previousHash = fmt.Sprint(record.Data["entry_hash"])
+		if err := repository.InsertRecord(recordpersistence.WithActionExecutionTransaction(t.Context(), tx), "tenant-primary", movement, recordmodel.Record{
+			RecordID: record.RecordID, CreatedAt: now, UpdatedAt: now, Data: map[string]any{"amount": data["amount"], "direction": data["direction"], "balance_bucket": data["balance_bucket"]},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		head = next
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 	page, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20), Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
 	if err != nil {
 		t.Fatal(err)
 	}
 	full, err := recordservice.RecordLedgerReplay(object, page.Items, nil, secret)
-	if err != nil || full.Entries != 6 || full.LastHash != previousHash {
+	if err != nil || full.Entries != 6 || full.LastHash != head.Hash {
 		t.Fatalf("full replay=%#v err=%v", full, err)
 	}
 	gymLedgerP6AssertBalances(t, full, map[string]string{"bonus": "20.00", "cashflow": "90.00", "principal": "70.00", "refund": "10.00"})
-	role := accessfixture.Bundle{Key: "finance", Permissions: []string{"report.summary.get", "gym_financial_ledger.read"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: object.Key, Scope: "all", Read: true}}}
-	report := reportmodel.ReportSchema{Key: "gym_ledger_reconciliation", RequiredPermissions: []string{"gym_financial_ledger.read"}, ObjectSQLV1: &querymodel.Schema{
-		SQL:           "SELECT ledger.balance_bucket AS bucket, ledger.direction AS direction, COUNT(ledger.id) AS entries, SUM(ledger.amount) AS amount FROM gym_financial_ledger ledger GROUP BY ledger.balance_bucket, ledger.direction ORDER BY ledger.balance_bucket, ledger.direction LIMIT 100",
-		SourceObjects: []string{object.Key},
+	role := accessfixture.Bundle{Key: "finance", Permissions: []string{"report.summary.get", "gym_movement.read"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: movement.Key, Scope: "all", Read: true}}}
+	report := reportmodel.ReportSchema{Key: "gym_ledger_reconciliation", RequiredPermissions: []string{"gym_movement.read"}, ObjectSQLV1: &querymodel.Schema{
+		SQL:           "SELECT ledger.balance_bucket AS bucket, ledger.direction AS direction, COUNT(ledger.id) AS entries, SUM(ledger.amount) AS amount FROM gym_movement ledger GROUP BY ledger.balance_bucket, ledger.direction ORDER BY ledger.balance_bucket, ledger.direction LIMIT 100",
+		SourceObjects: []string{movement.Key},
 		ResultSchema:  []querymodel.ResultColumn{{Key: "bucket", Type: "text", Kind: "dimension"}, {Key: "direction", Type: "text", Kind: "dimension"}, {Key: "entries", Type: "integer", Kind: "measure"}, {Key: "amount", Type: "currency", Kind: "measure", Precision: 19, Scale: 2}},
 	}}
-	services := runtimetestkit.NewRuntimeServices(t.Context(), runtimetestkit.RuntimeServicesConfig{ProjectKey: "gym-ledger-report-p7", SchemaVersion: "1", Name: "Gym Ledger Report P7", Objects: []definitionmodel.ObjectSchema{object}, Reports: []reportmodel.ReportSchema{report}, Integrations: connectormodel.IntegrationSchema{}, Store: store})
+	services := runtimetestkit.NewRuntimeServices(t.Context(), runtimetestkit.RuntimeServicesConfig{ProjectKey: "gym-ledger-report-p7", SchemaVersion: "1", Name: "Gym Ledger Report P7", Objects: []definitionmodel.ObjectSchema{object, movement}, Reports: []reportmodel.ReportSchema{report}, Integrations: connectormodel.IntegrationSchema{}, Store: store})
 	summary, err := integrationReportSummary(t.Context(), services, report.Key, "realtime", accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "finance", TenantID: "tenant-primary"}}, role))
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +134,11 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 	}
 	gymLedgerP6AssertBalances(t, partial, map[string]string{"bonus": "20.00", "principal": "70.00"})
 
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE gym_financial_ledger SET source_reference = ? WHERE tenant_id = ? AND gym_financial_ledger_id = ?`, "tampered-source", "tenant-primary", "ledger-4"); err != nil {
+	stmt, args, err := query.NewTenantUpdateBuilder(store.SQLRenderer, object.Key, "tenant-primary").Set("source_reference", "tampered-source").Where(query.Equal("gym_financial_ledger_id", "ledger-4")).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(t.Context(), stmt, args...); err != nil {
 		t.Fatal(err)
 	}
 	tampered, err := repository.ListRecords(t.Context(), "tenant-primary", object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 20), Sort: []recordmodel.RecordSortRule{{Field: "sequence", Direction: "asc"}}, AuthorizationMode: recordmodel.RecordQueryAuthorizationUnrestricted})
@@ -118,15 +154,15 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 
 func gymLedgerP6Object() definitionmodel.ObjectSchema {
 	fields := []definitionmodel.FieldSchema{}
-	for _, key := range []string{"account_id", "business_key", "entry_kind", "direction", "balance_bucket", "currency", "source_reference", "actor_id", "rule_version", "reversal_of", "previous_hash", "entry_hash", "signature"} {
+	for _, key := range []string{"application_key", "account_id", "business_key", "entry_kind", "direction", "balance_bucket", "currency", "source_reference", "actor_id", "rule_version", "reversal_of", "previous_hash", "entry_hash", "signature"} {
 		fields = append(fields, definitionmodel.FieldSchema{Key: key, Type: "text", Required: key != "reversal_of"})
 	}
-	fields = append(fields, definitionmodel.FieldSchema{Key: "amount", Type: "currency", Required: true, Config: map[string]any{"precision": 19, "scale": 2, "currency_code": "CNY"}}, definitionmodel.FieldSchema{Key: "occurred_at", Type: "datetime", Required: true}, definitionmodel.FieldSchema{Key: "sequence", Type: "number", Required: true})
+	fields = append(fields, definitionmodel.FieldSchema{Key: "amount", Type: "currency", Required: true, Config: map[string]any{"precision": 19, "scale": 2, "currency_code": "CNY"}}, definitionmodel.FieldSchema{Key: "occurred_at", Type: "datetime", Required: true}, definitionmodel.FieldSchema{Key: "business_at", Type: "datetime", Required: true}, definitionmodel.FieldSchema{Key: "sequence", Type: "number", Required: true})
 	return definitionmodel.ObjectSchema{Key: "gym_financial_ledger", Fields: fields, LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleAppendOnly}, LedgerPolicy: &definitionmodel.ObjectLedgerPolicy{Integrity: definitionmodel.ObjectLedgerIntegritySHA256Chain, Signature: definitionmodel.ObjectLedgerSignatureHMACSHA256}}
 }
 
 func gymLedgerP6Data(businessKey, kind, direction, bucket, amount, source string, sequence int, occurredAt, reversalOf string) map[string]any {
-	return map[string]any{"account_id": "member-account-1", "business_key": businessKey, "entry_kind": kind, "direction": direction, "balance_bucket": bucket, "amount": amount, "currency": "CNY", "source_reference": source, "actor_id": "finance-operator", "rule_version": "3", "occurred_at": occurredAt, "sequence": sequence, "reversal_of": reversalOf}
+	return map[string]any{"application_key": "gym", "account_id": "member-account-1", "business_key": businessKey, "entry_kind": kind, "direction": direction, "balance_bucket": bucket, "amount": amount, "currency": "CNY", "source_reference": source, "actor_id": "finance-operator", "rule_version": "3", "occurred_at": occurredAt, "business_at": occurredAt, "sequence": sequence, "reversal_of": reversalOf}
 }
 
 func gymLedgerP6AssertBalances(t *testing.T, result recordmodel.RecordLedgerReplayResult, want map[string]string) {

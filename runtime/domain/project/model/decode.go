@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -74,6 +75,29 @@ func normalizeMapKeys(model *Model) error {
 			field.Name = fieldKey
 			object.Fields[fieldKey] = field
 		}
+		for _, policy := range object.FieldPolicies {
+			if policy.File != nil {
+				policy.File.normalize()
+			}
+		}
+		for _, constraint := range object.Constraints {
+			if rule := constraint.ConditionalUnique; rule != nil {
+				slices.Sort(rule.ConditionValues)
+			}
+			if rule := constraint.RelatedState; rule != nil {
+				slices.Sort(rule.IncludedStatuses)
+				slices.Sort(rule.AllowedValues)
+			}
+			if rule := constraint.RelatedLimit; rule != nil {
+				slices.Sort(rule.IncludedStatuses)
+			}
+			if rule := constraint.RelatedAggregate; rule != nil {
+				slices.Sort(rule.IncludedStatuses)
+			}
+			if rule := constraint.TemporalExclusion; rule != nil {
+				slices.Sort(rule.ExcludedStatuses)
+			}
+		}
 		for constraintKey, constraint := range object.UniqueConstraints {
 			constraintKey = strings.TrimSpace(constraintKey)
 			if constraint.Key != "" && strings.TrimSpace(constraint.Key) != constraintKey {
@@ -81,6 +105,14 @@ func normalizeMapKeys(model *Model) error {
 			}
 			constraint.Key = constraintKey
 			object.UniqueConstraints[constraintKey] = constraint
+		}
+		for indexKey, index := range object.Indexes {
+			indexKey = strings.TrimSpace(indexKey)
+			if index.Key != "" && strings.TrimSpace(index.Key) != indexKey {
+				return &DecodeError{Code: "project_model.index_key_mismatch", Pointer: "/objects/" + pointerToken(key) + "/indexes/" + pointerToken(indexKey) + "/key", Message: "index key must match its map key"}
+			}
+			index.Key = indexKey
+			object.Indexes[indexKey] = index
 		}
 		model.Objects[key] = object
 	}

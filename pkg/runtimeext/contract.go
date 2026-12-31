@@ -8,17 +8,22 @@ import (
 )
 
 const (
-	ContractVersion = "runtimeext-v69"
-	ContractSHA256  = "36f6b5c7c6cc45e9d695d262d07b21f9857bbda8bb2ee6a78b720ddf7fd2a47f"
+	ContractVersion = "runtimeext-v77"
+	ContractSHA256  = "8e6f3dbfa79cd9dce55e387795ae4a3e23ea95d3469e815198f4330a8c1e07d8"
 )
 
-const contractDefinitionV67 = `runtimeext-v67
+const contractDefinitionV77 = `runtimeext-v77
 PackagePath=github.com/domainry/domainry-runtime/pkg/runtimeext
 Handler[Capabilities,Input,Output](context.Context,Capabilities,Input)(Output,error)
 CapabilityFactory[Capabilities](ActionExecution)(Capabilities,error)
 NewTypedBusinessHandler(HandlerDescriptor,CapabilityFactory,Handler)(BusinessHandler,error)
 HandlerDescriptor.PermissionGrantMode=direct|bundled|internal
 HandlerDescriptor.AuditPolicy=always|mutations_only
+RecordTimer=HandlerDescriptor.RecordTimer|RecordTimerReference{TimerID,Revision}|StageRecordTimer(context.Context,ActionExecution,time.Time,RecordTimerReference)(RecordTimerReference,error)|CancelRecordTimer(context.Context,ActionExecution,RecordTimerReference)error|record_scoped_absolute_utc|expected_revision|schedule,cancel,fire|same_fenced_action_commit
+OrderedClaim=HandlerDescriptor.OrderedClaim|ClaimNext(context.Context,ActionExecution)(ClaimResult,error)|read_and_action_scope|priority_desc,sequence_asc,created_at_asc,id_asc|one_per_receipt
+Ledger=ledger_post:StageLedgerEntry|ledger_reverse:StageLedgerReversal|ledger_balance:ReadLedgerBalance|ledger_replay:ReplayLedger
+BusinessNumber=HandlerDescriptor.BusinessNumber|AllocateBusinessNumber(context.Context,ActionExecution,BusinessNumberRequest)(BusinessNumberResult,error)|tenant_application_object_prefix_period|same_action_transaction|rollback_safe|replay_receipt
+BusinessResource=BusinessResource{RuntimeID,TenantID,ApplicationID,ActorID,RoleKey,ObjectKey,RecordID}|CurrentBusinessResource(ActionExecution)(BusinessResource,error)|Runtime-owned scope only|project namespace and field key remain project-owned
 HandlerDescriptor.RecordTimerReplaySafe=internal_record_operation|source_record_timer_only|no_synchronous_connector_effects|same_fenced_action_receipt
 ActionAuditPolicy=always|mutations_only
 BusinessHandler.Descriptor()HandlerDescriptor
@@ -104,6 +109,8 @@ ProjectExtensionRegistry.Descriptors()[]ProjectExtensionDescriptor
 ProjectExtensionRegistry.TenantBootstrapParticipant()TenantBootstrapParticipant
 QueryOperation=get,get_for_update,list,exists,count
 RecordQueryPagination=after_id
+RecordQuery.Display=caller_scoped_get_list|requested_fallback_base|transient_result
+RecordMutation.Translations=map[locale]map[localized_text_field]string|create_update|empty_clears
 RecordQueryFilterContains=literal_substring|text_long_text_email_phone_url_and_record_id|string_value|preserve_spaces|escape_percent_underscore_tilde|database_collation|null_does_not_match
 RecordQuery.OrganizationUnit=execution_scoped_catalog_reference|list_only
 ExecuteCrossTenantAggregate(context.Context,ActionExecution,CrossTenantAggregateRequest)(CrossTenantAggregateResult,error)
@@ -144,10 +151,13 @@ ProjectExtensions.BusinessHandlers=[]BusinessHandler
 ProjectExtensions.AssigneeResolvers=[]AssigneeResolver
 ProjectExtensions.TenantBootstrapParticipant=TenantBootstrapParticipant
 ProjectExtensions.Definitions=ProjectDefinitions
-ProjectDefinitions=code_owned_behavior_only|reports|public_resources|workflows|business_calendars|schedules|automation|notification|notification_native_push_targets|integration_connections|integration_mappings|agents|external_authorization_actions
+ProjectDefinitions=code_owned_behavior_only|record_policies|reports|public_resources|workflows|business_calendars|schedules|automation|notification|notification_native_push_targets|integration_connections|integration_mappings|agents|external_authorization_actions
 NotificationNativePushTargetDefinition=project_owned_device_target_binding|recipient_user|platform|sensitive_token|active_status|updated_at
 IntegrationConnectionRequirement=deployment_neutral|public_config_only|secret_refs_operator_owned
 ExternalAuthorizationAction=source_owned_complete_manifest|module_http|authenticated|exact_permission|project_http_gateway
+CompareFields=lt|lte|gt|gte|eq|ne|require_both|skip_missing
+ThresholdPermission=gt|gte|exact_threshold|prior_or_candidate|same_object_actor_scope
+RecordPolicySet=threshold_permissions|at_least_one_of|require_when|compare_fields|require_true|initial_state|action_bound_transitions|unchanged_on_transition|previous_state_locks
 ProjectDefinitionRegistry=stable_key|typed_descriptor|computed_sha256|freeze|duplicate_rejection|detached_snapshot
 ReportDefinition=ReportSchema|OperationStateExamples|SensitiveFieldPolicies|ExportControls|single_immutable_report_definition|object_sql_owned_in_go
 ProjectExtensionDescriptor=closed_kind_envelope|business_handler|workflow_assignee_resolver|tenant_bootstrap
@@ -177,10 +187,12 @@ func contractStructTypes() []reflect.Type {
 		TenantBootstrapInputField{}, TenantBootstrapRecordCapability{}, TenantBootstrapDescriptor{}, TenantBootstrapContext{}, TenantBootstrapRecord{},
 		HandlerDescriptor{}, BusinessHandlerBinding{}, ProjectExtensionDescriptor{},
 		AssigneeResolverConfigField{}, AssigneeResolverRecordCapability{}, AssigneeResolverRelationCapability{}, AssigneeResolverDescriptor{}, AssigneeRecordFilter{}, AssigneeRecordListRequest{}, AssigneeRelationRequest{}, AssigneeRecord{}, AssigneeIdentityUser{}, AssigneeResolverContext{}, AssigneeEvidenceFact{}, AssigneeResolverCandidate{}, AssigneeResolverBinding{},
-		Record{}, Filter{}, Sort{}, RecordQuery{}, RecordQueryResult{},
+		Record{}, Filter{}, Sort{}, RecordLocale{}, RecordQuery{}, RecordQueryResult{},
 		Predicate{}, Arithmetic{}, RecordMutation{}, RecordMutationResult{}, ConditionalUpdateManyExactCoverage{}, ConditionalUpdateManyRequest{}, ConditionalUpdateManyResult{},
-		DurableIntent{}, DurableIntentReceipt{}, BusinessError{}, ProjectExtensions{}, ProjectDefinitions{}, ReportDefinition{}, PublicResourceDefinition{}, NotificationNativePushTargetDefinition{}, ProjectDefinitionIdentity{},
+		DurableIntent{}, DurableIntentReceipt{}, BusinessError{}, ProjectExtensions{}, ProjectDefinitions{}, RecordPolicySet{}, ThresholdPermission{}, AtLeastOneOf{}, RequireWhen{}, CompareFields{}, RequireTrue{}, StateMachine{}, Transition{}, FieldLock{}, ReportDefinition{}, PublicResourceDefinition{}, NotificationNativePushTargetDefinition{}, ProjectDefinitionIdentity{},
 		NotificationVariable{}, NotificationIntent{}, NotificationReceipt{},
+		OrderedClaimCapability{}, ClaimResult{},
+		LedgerEntryRequest{}, LedgerReversalRequest{}, LedgerReceipt{}, LedgerReadRequest{}, LedgerBalance{}, LedgerReplayResult{}, BusinessNumberCapability{}, BusinessNumberRequest{}, BusinessNumberResult{}, BusinessNumberAllocation{}, BusinessResource{},
 		WorkflowGrant{}, WorkflowRouteStep{}, WorkflowStart{}, WorkflowStartReceipt{}, WorkflowWithdrawal{}, WorkflowWithdrawalReceipt{}, WorkflowAgentTaskEvidenceRequest{}, WorkflowAgentTaskEvidence{}, WorkflowAgentTaskPreparationFailure{}, WorkflowAgentToolEvidence{}, WorkflowAgentKnowledgeEvidence{}, WorkflowAgentKnowledgeCitationEvidence{},
 	}
 	types := make([]reflect.Type, 0, len(structs))
@@ -206,7 +218,7 @@ func stableContractTypeName(current reflect.Type) string {
 // by source-owned project composition and Runtime readiness checks.
 func ComputedContractSHA256() string {
 	var definition strings.Builder
-	definition.WriteString(contractDefinitionV67)
+	definition.WriteString(contractDefinitionV77)
 	for _, current := range contractStructTypes() {
 		definition.WriteString(current.Name())
 		definition.WriteByte('{')

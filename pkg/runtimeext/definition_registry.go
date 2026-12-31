@@ -29,6 +29,7 @@ var (
 )
 
 const (
+	ProjectDefinitionRecordPolicy           = "record_policy"
 	ProjectDefinitionReadQuery              = "read_query"
 	ProjectDefinitionReport                 = "report"
 	ProjectDefinitionPublicResource         = "public_resource"
@@ -51,6 +52,7 @@ const (
 )
 
 type frozenProjectDefinitions struct {
+	recordPolicies          map[string]RecordPolicySet
 	readQueries             map[string]ReadQueryDefinition
 	reports                 map[string]ReportDefinition
 	publicResources         map[string]PublicResourceDefinition
@@ -75,7 +77,8 @@ type frozenProjectDefinitions struct {
 
 func newFrozenProjectDefinitions() frozenProjectDefinitions {
 	return frozenProjectDefinitions{
-		readQueries: map[string]ReadQueryDefinition{}, reports: map[string]ReportDefinition{}, publicResources: map[string]PublicResourceDefinition{}, workflows: map[string]definitionmodel.WorkflowSchema{},
+		recordPolicies: map[string]RecordPolicySet{},
+		readQueries:    map[string]ReadQueryDefinition{}, reports: map[string]ReportDefinition{}, publicResources: map[string]PublicResourceDefinition{}, workflows: map[string]definitionmodel.WorkflowSchema{},
 		businessCalendars: map[string]businesscalendarmodel.BusinessCalendarSchema{}, schedules: map[string]schedulersdk.Definition{},
 		automationRules: map[string]automationmodel.AutomationRuleSchema{}, notificationTemplates: map[string]notificationcontract.NotificationTemplate{},
 		notificationEventTypes: map[string]notificationcontract.NotificationEventType{}, notificationRules: map[string]notificationcontract.NotificationRule{},
@@ -104,6 +107,15 @@ func validateProjectDefinitions(input ProjectDefinitions) (frozenProjectDefiniti
 		}
 		result.identities[identityKey] = ProjectDefinitionIdentity{Kind: kind, Key: key, SHA256: hash}
 		return nil
+	}
+	for _, value := range input.RecordPolicies {
+		if !publicResourceKeyPattern.MatchString(value.ObjectKey) {
+			return result, fmt.Errorf("%w: record policy object %q", ErrProjectDefinitionInvalid, value.ObjectKey)
+		}
+		if err := register(ProjectDefinitionRecordPolicy, value.ObjectKey, value); err != nil {
+			return result, err
+		}
+		result.recordPolicies[value.ObjectKey] = cloneDefinition(value)
 	}
 	for _, value := range input.ReadQueries {
 		value.Key = strings.TrimSpace(value.Key)
@@ -373,6 +385,7 @@ func (d *frozenProjectDefinitions) merge(candidate frozenProjectDefinitions) {
 	mergeMap(d.readQueries, candidate.readQueries)
 	mergeMap(d.reports, candidate.reports)
 	mergeMap(d.publicResources, candidate.publicResources)
+	mergeMap(d.recordPolicies, candidate.recordPolicies)
 	mergeMap(d.workflows, candidate.workflows)
 	mergeMap(d.businessCalendars, candidate.businessCalendars)
 	mergeMap(d.schedules, candidate.schedules)
@@ -409,7 +422,8 @@ func (d frozenProjectDefinitions) identityList() []ProjectDefinitionIdentity {
 
 func (d frozenProjectDefinitions) snapshot() ProjectDefinitions {
 	return ProjectDefinitions{
-		ReadQueries: values(d.readQueries), Reports: values(d.reports), PublicResources: values(d.publicResources), Workflows: values(d.workflows), BusinessCalendars: values(d.businessCalendars),
+		RecordPolicies: values(d.recordPolicies),
+		ReadQueries:    values(d.readQueries), Reports: values(d.reports), PublicResources: values(d.publicResources), Workflows: values(d.workflows), BusinessCalendars: values(d.businessCalendars),
 		Schedules: values(d.schedules), AutomationRules: values(d.automationRules), NotificationTemplates: values(d.notificationTemplates),
 		NotificationEventTypes: values(d.notificationEventTypes), NotificationRules: values(d.notificationRules), NotificationNativePushTargets: values(d.notificationPushTargets), IntegrationConnections: values(d.integrationConnections), IntegrationMappings: values(d.integrationMappings),
 		AgentSkills: values(d.agentSkills), Agents: values(d.agents), AgentTasks: values(d.agentTasks), AgentEntrypoints: values(d.agentEntrypoints),

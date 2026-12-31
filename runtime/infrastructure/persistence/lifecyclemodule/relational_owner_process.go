@@ -6,10 +6,30 @@ import (
 	"time"
 
 	lifecyclemodel "github.com/domainry/domainry-lifecycle-sdk/model"
+	"github.com/domainry/domainry-lifecycle-sdk/modulehost"
 	"github.com/domainry/domainry-orm/query"
 )
 
 func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, spec cleanupSpec, holds []lifecyclemodel.LegalHold, cutoff time.Time, limit int, position cleanupPosition) (lifecyclemodel.CleanupBatchResult, error) {
+	if spec.purgeGuard == nil || job.Operation != lifecyclemodel.OperationPurge || job.DryRun || modulehost.ExecutorFromContext(ctx, nil) != nil {
+		return e.processCandidates(ctx, job, policy, spec, holds, cutoff, limit, position)
+	}
+	tx, err := e.db.BeginTx(ctx, nil)
+	if err != nil {
+		return lifecyclemodel.CleanupBatchResult{}, err
+	}
+	defer tx.Rollback()
+	result, err := e.processCandidates(modulehost.WithExecutor(ctx, tx), job, policy, spec, holds, cutoff, limit, position)
+	if err != nil {
+		return lifecyclemodel.CleanupBatchResult{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return lifecyclemodel.CleanupBatchResult{}, err
+	}
+	return result, nil
+}
+
+func (e OwnerExecutor) processCandidates(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, spec cleanupSpec, holds []lifecyclemodel.LegalHold, cutoff time.Time, limit int, position cleanupPosition) (lifecyclemodel.CleanupBatchResult, error) {
 	const candidateAlias = "candidate"
 	predicate := cleanupPredicate(spec, cutoff, candidateAlias)
 	if position.id != nil {
@@ -87,6 +107,19 @@ func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.Clean
 		if job.DryRun {
 			continue
 		}
+		if spec.purgeGuard != nil && job.Operation != lifecyclemodel.OperationArchive {
+			if job.Operation != lifecyclemodel.OperationPurge {
+				return result, fmt.Errorf("invalid guarded cleanup operation")
+			}
+			ok, err := spec.purgeGuard(ctx, e.database(ctx), job, id, eligibleAt)
+			if err != nil {
+				return result, err
+			}
+			if !ok {
+				result.Skipped++
+				continue
+			}
+		}
 		archived, archiveErr := e.archiveCandidate(ctx, job, policy, spec, candidate.id)
 		if archiveErr != nil {
 			result.Failed++
@@ -128,6 +161,9 @@ func (e OwnerExecutor) processSpec(ctx context.Context, job lifecyclemodel.Clean
 		if rowsErr != nil {
 			result.Failed++
 			return result, fmt.Errorf("read purged %s %s count: %w", spec.table, candidate.id, rowsErr)
+		}
+		if spec.purgeGuard != nil && count != 1 {
+			return result, fmt.Errorf("record changed during governed purge")
 		}
 		result.Purged += count
 	}

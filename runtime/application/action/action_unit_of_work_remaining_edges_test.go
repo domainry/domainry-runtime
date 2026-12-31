@@ -34,7 +34,7 @@ func TestActionUnitOfWorkRemainingNilBoundaries(t *testing.T) {
 	}
 
 	action := definitionmodel.ActionSchema{Key: "booking.reserve", ObjectKey: "booking"}
-	cached, unitOfWork, replay, err := manager.begin(t.Context(), actionmodel.ActionInvocation{IdempotencyKey: "booking-reserve-1"}, action)
+	cached, unitOfWork, replay, err := manager.begin(t.Context(), actionmodel.ActionInvocation{IdempotencyKey: "booking-reserve-1"}, ActionCatalogEntry{Definition: action})
 	if apperror.CodeOf(err) != idempotency.ErrorCodeReceiptUnavailable || replay || cached.Status != "" || unitOfWork == nil || unitOfWork.manager == nil {
 		t.Fatalf("cached=%+v unit=%+v replay=%v err=%v", cached, unitOfWork, replay, err)
 	}
@@ -106,7 +106,7 @@ func TestActionUnitOfWorkBeginReturnsCachedRecordReplay(t *testing.T) {
 	action := definitionmodel.ActionSchema{Key: "booking.reserve", ObjectKey: "booking"}
 	cached, unitOfWork, replay, err := manager.begin(t.Context(), actionmodel.ActionInvocation{
 		RecordID: "booking-1", IdempotencyKey: "replay-1",
-	}, action)
+	}, ActionCatalogEntry{Definition: action})
 	if err != nil || !replay || cached.Record == nil || unitOfWork.executionID() != "execution-1" {
 		t.Fatalf("cached=%+v replay=%v execution=%q err=%v", cached, replay, unitOfWork.executionID(), err)
 	}

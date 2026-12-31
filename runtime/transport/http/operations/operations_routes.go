@@ -10,6 +10,8 @@ func (h *OperationsHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /operations/database-retirements/{retirementID}/advance", h.advanceDatabaseRetirement)
 	mux.HandleFunc("POST /operations/database-retirements/{retirementID}/execute", h.executeDatabaseRetirement)
 	mux.HandleFunc("GET /operations", h.authenticated(h.listOperations))
+	mux.HandleFunc("POST /operations/security/ip-blocks", h.authenticated(h.blockIP))
+	mux.HandleFunc("DELETE /operations/security/ip-blocks", h.authenticated(h.unblockIP))
 	mux.HandleFunc("GET /operations/catalog", h.authenticated(h.operationCatalog))
 	mux.HandleFunc("GET /operations/controls", h.authenticated(h.listControls))
 	mux.HandleFunc("PUT /operations/controls/{controlKind}/{owner}", h.authenticated(h.setControl))

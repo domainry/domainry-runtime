@@ -34,6 +34,7 @@ func TestBusinessActionQueryPreservesTypedFilterSortAndProjection(t *testing.T) 
 	},
 	)
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "class_booking", Operations: []string{"list"}}},
 		dependencies: BusinessHandlerExecutionDependencies{ListRecords: func(_ context.Context, objectKey string, query recordmodel.RecordListQuery, principal principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 			if objectKey != "class_booking" {
 				t.Fatalf("object=%q", objectKey)
@@ -98,6 +99,7 @@ func TestBusinessActionQueryReadsCanonicalRecordCreatedEarlierInSameUnitOfWork(t
 		Data: map[string]any{"identity_user_id": "identity-user-1", "employment_status": "active"},
 	}
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "employee_profile", Operations: []string{"get"}}},
 		dependencies: BusinessHandlerExecutionDependencies{GetRecord: func(context.Context, string, string, principalmodel.Principal) (recordmodel.Record, error) {
 			t.Fatal("staged create fell through to the physical repository")
 			return recordmodel.Record{}, nil
@@ -131,6 +133,7 @@ func TestBusinessActionQueryReadsCanonicalRecordCreatedEarlierInSameUnitOfWork(t
 
 func TestBusinessActionQueryRejectsMalformedPublicAST(t *testing.T) {
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "member", Operations: []string{"list"}}},
 		dependencies: BusinessHandlerExecutionDependencies{ListRecords: func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 			t.Fatal("invalid query reached ListRecords")
 			return recordmodel.RecordPageResult{}, nil

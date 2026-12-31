@@ -7,9 +7,11 @@ import (
 	integrationsdk "github.com/domainry/domainry-integration-sdk"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
+	automationvalidation "github.com/domainry/domainry-runtime/runtime/domain/automation/validation"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	bindingcontract "github.com/domainry/domainry-runtime/runtime/domain/invocation/binding"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
+	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
 )
 
@@ -82,22 +84,6 @@ func ValidateComposition(model projectmodel.Model, registry *runtimeext.ProjectE
 		issues = append(issues, projectmodel.Issue{Code: code, Pointer: pointer, Message: message})
 	}
 	definitions := registry.ProjectDefinitions()
-	handlers := map[string]runtimeext.HandlerDescriptor{}
-	for _, handler := range registry.BusinessHandlerDescriptors() {
-		handlers[handler.ActionKey] = handler
-		definition, definitionErr := handler.ActionDefinition()
-		if definitionErr != nil {
-			add("project_definition.handler_operation_invalid", "/definitions/handlers/"+handler.ActionKey, definitionErr.Error())
-		} else if _, found := model.Objects[definition.ObjectKey]; !found {
-			add("project_definition.handler_target_unknown", "/definitions/handlers/"+handler.ActionKey+"/object_key", fmt.Sprintf("handler targets unknown object %q", definition.ObjectKey))
-		}
-		for _, capability := range handler.ObjectCapabilities {
-			if _, found := model.Objects[capability.ObjectKey]; !found {
-				add("project_definition.handler_object_unknown", "/definitions/handlers/"+handler.ActionKey, fmt.Sprintf("handler references unknown object %q", capability.ObjectKey))
-			}
-		}
-	}
-
 	runtimeObjects, err := projectmodel.RuntimeObjects(model)
 	if err != nil {
 		return err
@@ -108,15 +94,57 @@ func ValidateComposition(model projectmodel.Model, registry *runtimeext.ProjectE
 		objectCatalog[object.Key] = true
 		legacyObjectCatalog[object.Key] = object
 	}
+	definitionmodel.BindStateMachineFields(legacyObjectCatalog, definitions.RecordPolicies)
+	handlers := map[string]runtimeext.HandlerDescriptor{}
+	for _, handler := range registry.BusinessHandlerDescriptors() {
+		handlers[handler.ActionKey] = handler
+		if err := checkOrderedClaim(handler, legacyObjectCatalog[handler.ObjectKey], definitions.RecordPolicies); err != nil {
+			add("project_definition.ordered_claim_invalid", "/definitions/handlers/"+handler.ActionKey+"/ordered_claim", err.Error())
+		}
+		definition, definitionErr := handler.ActionDefinition()
+		if definitionErr != nil {
+			add("project_definition.handler_operation_invalid", "/definitions/handlers/"+handler.ActionKey, definitionErr.Error())
+		} else if target, found := model.Objects[definition.ObjectKey]; !found || target.LedgerPolicy != nil {
+			add("project_definition.handler_target_unknown", "/definitions/handlers/"+handler.ActionKey+"/object_key", fmt.Sprintf("handler targets unknown object %q", definition.ObjectKey))
+		}
+		for _, capability := range handler.ObjectCapabilities {
+			object, found := legacyObjectCatalog[capability.ObjectKey]
+			if !found {
+				add("project_definition.handler_object_unknown", "/definitions/handlers/"+handler.ActionKey, fmt.Sprintf("handler references unknown object %q", capability.ObjectKey))
+				continue
+			}
+			for _, operation := range capability.Operations {
+				if !validLedgerGrant(handler, object, strings.TrimSpace(operation)) {
+					add("project_definition.ledger_grant_invalid", "/definitions/handlers/"+handler.ActionKey+"/object_capabilities", "ledger operations require the configured account target, the correct Action kind and an exclusive ledger capability")
+				}
+				if strings.TrimSpace(operation) != runtimeext.ObjectCapabilityConditionalUpdateMany {
+					continue
+				}
+				if rule, blocked := recordvalidation.RecordSetMutationBlocker(object); blocked {
+					add("project_definition.set_mutation_unsupported", "/definitions/handlers/"+handler.ActionKey, fmt.Sprintf("%s cannot grant conditional_update_many with %s (%s); use a controlled single-record Action", object.Key, rule.Key, rule.Type))
+				}
+			}
+		}
+	}
+
+	validateRecordTimers(legacyObjectCatalog, handlers, add)
+	validateRecordPolicies(model, legacyObjectCatalog, definitions.RecordPolicies, handlers, knownPermissions, add)
+
+	reportObjects := make(map[string]definitionmodel.ObjectSchema, len(legacyObjectCatalog))
+	for key, object := range legacyObjectCatalog {
+		if object.LedgerPolicy == nil {
+			reportObjects[key] = object
+		}
+	}
 	for _, report := range definitions.Reports {
-		if _, compileErr := reportcontract.CompileReportObjectSQL(*report.Report.ObjectSQLV1, legacyObjectCatalog); compileErr != nil {
+		if _, compileErr := reportcontract.CompileReportObjectSQL(*report.Report.ObjectSQLV1, reportObjects); compileErr != nil {
 			add("project_definition.report_object_sql_invalid", "/definitions/reports/"+report.Report.Key+"/object_sql_v1", compileErr.Error())
 		}
 	}
 	for _, public := range definitions.PublicResources {
 		path := "/definitions/public_resources/" + public.Resource.Key
 		object, found := legacyObjectCatalog[public.ObjectKey]
-		if !found {
+		if !found || object.LedgerPolicy != nil {
 			add("project_definition.public_resource_object_unknown", path+"/object_key", fmt.Sprintf("public resource references unknown object %q", public.ObjectKey))
 			continue
 		}
@@ -221,6 +249,8 @@ func ValidateComposition(model projectmodel.Model, registry *runtimeext.ProjectE
 		path := "/definitions/automation/" + rule.Key
 		if _, found := model.Objects[rule.ObjectKey]; !found {
 			add("project_definition.automation_object_unknown", path+"/object_key", fmt.Sprintf("automation references unknown object %q", rule.ObjectKey))
+		} else if err := automationvalidation.AutomationValidateTriggerFilters(rule.Trigger, legacyObjectCatalog[rule.ObjectKey]); err != nil {
+			add("project_definition.automation_filter_invalid", path+"/trigger", err.Error())
 		}
 		for _, instruction := range rule.Instructions {
 			switch instruction.Type {

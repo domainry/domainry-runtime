@@ -646,6 +646,7 @@ func TestBusinessActionPlansConditionalDeleteAndRestoreInOneCommitBoundary(t *te
 	version := int64(3)
 	var conditional transactionmodel.ConditionalUpdateInput
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "class", Operations: []string{"conditional_update"}}, {ObjectKey: "booking", Operations: []string{"delete", "restore"}}},
 		dependencies: BusinessHandlerExecutionDependencies{
 			PlanConditionalUpdate: func(_ context.Context, objectKey, recordID string, input transactionmodel.ConditionalUpdateInput, _ principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 				conditional = input

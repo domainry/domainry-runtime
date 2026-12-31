@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
-	"reflect"
 	"strings"
 	"time"
 
@@ -38,11 +37,12 @@ type RecordUpdateDependencies struct {
 	LoadTargetForAction   RecordMutationTargetLoader
 	Denied                RecordUpdateDeniedObserver
 	ValidatePipeline      func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error
-	ValidateFiles         func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
+	ValidateFiles         fileReferenceValidator
 	ApplyPipelineDefaults func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error
 	RunBefore             func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
-	ValidateRelations     func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
-	ValidatePolicies      func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error
+	PlanRelations         recordRelationPlanner
+	PrepareInput          recordInputPreparation
+	ValidatePolicies      recordPolicyValidator
 	ApplySelfEffects      func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error)
 	ValidateUnique        func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
 	ValidateDuplicate     func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
@@ -100,7 +100,7 @@ func (s *RecordUpdateApplicationService) update(ctx context.Context, objectKey, 
 		s.denied(ctx, objectKey, recordID, principal, err, "runtime_owned", patch)
 		return recordmodel.Record{}, err
 	}
-	localizedValues, err := recordmodel.RecordNormalizeTranslations(object, translations)
+	localizedValues, err := recordvalidation.RecordNormalizeTranslations(object, translations)
 	if err != nil {
 		return recordmodel.Record{}, recordUpdateError(apperror.KindBadRequest, "backend.record.localized_values_invalid", err, "detail", err.Error())
 	}
@@ -207,6 +207,9 @@ type recordUpdatePlannedMutation struct {
 }
 
 func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectKey string, object definitionmodel.ObjectSchema, record recordmodel.Record, patch map[string]any, localizedValues []recordmodel.RecordLocalizedValueMutation, auditMetadata map[string]any, principal, authorizationPrincipal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression) (recordUpdatePlannedMutation, error) {
+	if err := recordvalidation.RecordValidateGeneratedInput(object, patch); err != nil {
+		return recordUpdatePlannedMutation{}, recordUpdateErrorFrom(apperror.KindBadRequest, err)
+	}
 	optimistic := transactionmodel.OptimisticPrecondition{ExpectedUpdatedAt: record.UpdatedAt}
 	if expectedRaw, hasExpected := patch["expected_updated_at"]; hasExpected {
 		delete(patch, "expected_updated_at")
@@ -217,16 +220,20 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	}
 	if expectedRaw, hasExpected := patch["expected_version"]; hasExpected {
 		delete(patch, "expected_version")
-		expected, valid := recordUpdateInt(expectedRaw)
-		actual, actualValid := recordUpdateInt(record.Data["version"])
+		expected, valid := parseRecordVersion(expectedRaw)
+		actual, actualValid := parseRecordVersion(record.Data["version"])
 		if !valid {
 			return recordUpdatePlannedMutation{}, recordUpdateError(apperror.KindBadRequest, "backend.record.expected_version_invalid", nil)
 		}
 		if !actualValid || expected != actual {
 			return recordUpdatePlannedMutation{}, recordUpdateError(apperror.KindConflict, "backend.record.version_conflict", nil, "expected", fmt.Sprint(expected), "actual", fmt.Sprint(record.Data["version"]))
 		}
-		expectedVersion := int64(expected)
-		optimistic.ExpectedVersion = &expectedVersion
+		optimistic.ExpectedVersion = &expected
+	}
+	if s.dependencies.PrepareInput != nil {
+		if err := s.dependencies.PrepareInput(objectKey, patch, false); err != nil {
+			return recordUpdatePlannedMutation{}, err
+		}
 	}
 	inputPatch := recordvalidation.RecordCloneData(patch)
 	normalized, err := recordvalidation.RecordNormalizeData(object, patch, true)
@@ -243,7 +250,7 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	_, pipelineStagePatched := patch["current_stage"]
 	if object.Key == "pipeline_item" && pipelineStagePatched {
 		nextData["last_transition_at"] = s.now().UTC().Format(time.RFC3339)
-		currentVersion, ok := recordUpdateInt(beforeData["version"])
+		currentVersion, ok := parseRecordVersion(beforeData["version"])
 		if !ok {
 			currentVersion = 1
 		}
@@ -261,16 +268,17 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	if err := ctx.Err(); err != nil {
 		return recordUpdatePlannedMutation{}, err
 	}
-	if recordpolicy.RecordAutomationTransitionCandidate(beforeData, nextData) && s.dependencies.RunBefore != nil {
+	if recordpolicy.RecordAutomationTransitionCandidate(object, beforeData, nextData) && s.dependencies.RunBefore != nil {
 		if err := s.dependencies.RunBefore(ctx, objectKey, "transition", record.RecordID, inputPatch, beforeData, nextData, principal); err != nil {
 			return recordUpdatePlannedMutation{}, err
 		}
 	}
-	nextData, err = recordvalidation.RecordNormalizeData(object, nextData, false)
+	nextData, err = s.dependencies.PrepareInput.normalizeCandidate(object, nextData)
 	if err != nil {
 		return recordUpdatePlannedMutation{}, recordUpdateErrorFrom(apperror.KindBadRequest, err)
 	}
-	if err := s.validateCandidate(ctx, objectKey, object, record, beforeData, nextData, patch, principal, authorizationPrincipal, true); err != nil {
+	versions, err := s.validateCandidate(ctx, object, record.PolicyChange("update", beforeData, nextData).WithTranslations(localizedValues), patch, principal, authorizationPrincipal)
+	if err != nil {
 		return recordUpdatePlannedMutation{}, err
 	}
 	if s.dependencies.ApplySelfEffects != nil {
@@ -283,7 +291,13 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 			if err := s.applyDerivedAndPipeline(ctx, object, record.RecordID, nextData, principal, pipelineStagePatched); err != nil {
 				return recordUpdatePlannedMutation{}, err
 			}
-			if err := s.validateCandidate(ctx, objectKey, object, record, beforeData, nextData, patch, principal, authorizationPrincipal, false); err != nil {
+			// Self effects and derivations can change types and protected fields.
+			// Recheck the normalized final image without replaying the automation.
+			nextData, err = s.dependencies.PrepareInput.normalizeCandidate(object, nextData)
+			if err != nil {
+				return recordUpdatePlannedMutation{}, recordUpdateErrorFrom(apperror.KindBadRequest, err)
+			}
+			if versions, err = s.validateCandidate(ctx, object, record.PolicyChange("update", beforeData, nextData).WithTranslations(localizedValues), patch, principal, authorizationPrincipal); err != nil {
 				return recordUpdatePlannedMutation{}, err
 			}
 		}
@@ -301,14 +315,14 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	record.Data = nextData
 	record.UpdatedAt = recordCanonicalMutationTimestamp(s.now(), record.UpdatedAt)
 	record.UpdateBy = principal.UserID
-	commit := transactionmodel.RecordMutationCommit{Operation: "update", Object: object, Record: record, Optimistic: optimistic, AuthorizationScope: authorizationScope, LocalizedValues: localizedValues}
+	commit := transactionmodel.RecordMutationCommit{RelatedVersions: versions, Operation: "update", Object: object, Record: record, Optimistic: optimistic, AuthorizationScope: authorizationScope, LocalizedValues: localizedValues}
 	commit.Predicates = recordmutation.MutationPredicatesFromContext(ctx)
 	if s.dependencies.AfterOutbox != nil {
 		commit.Outbox, err = s.dependencies.AfterOutbox(ctx, objectKey, "update", beforeData, record, principal)
 		if err != nil {
 			return recordUpdatePlannedMutation{}, err
 		}
-		if recordpolicy.RecordAutomationTransitionCandidate(beforeData, record.Data) {
+		if recordpolicy.RecordAutomationTransitionCandidate(object, beforeData, record.Data) {
 			transitionOutbox, outboxErr := s.dependencies.AfterOutbox(ctx, objectKey, "transition", beforeData, record, principal)
 			if outboxErr != nil {
 				return recordUpdatePlannedMutation{}, outboxErr
@@ -360,49 +374,40 @@ func (s *RecordUpdateApplicationService) applyDerivedAndPipeline(ctx context.Con
 	return nil
 }
 
-func (s *RecordUpdateApplicationService) validateCandidate(ctx context.Context, objectKey string, object definitionmodel.ObjectSchema, record recordmodel.Record, beforeData, nextData, patch map[string]any, principal, authorizationPrincipal principalmodel.Principal, includePolicies bool) error {
+func (s *RecordUpdateApplicationService) validateCandidate(ctx context.Context, object definitionmodel.ObjectSchema, change recordmodel.PolicyChange, patch map[string]any, principal, authorizationPrincipal principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
+	record, beforeData, nextData := change.Candidate, change.Before, change.Candidate.Data
 	if recordHasOwnedUpdateParentPlans(ctx, object) {
 		if err := recordValidateOwnedEffectCandidate(ctx, object, nextData, principal); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := recordvalidation.RecordValidateDataWithPrev(object, nextData, beforeData, false); err != nil {
-		return recordUpdateErrorFrom(apperror.KindBadRequest, err)
+		return nil, recordUpdateErrorFrom(apperror.KindBadRequest, err)
 	}
-	if s.dependencies.ValidateFiles != nil {
-		changed := map[string]any{}
-		for _, field := range object.Fields {
-			if field.Type != recordmodel.RecordFileFieldType && field.Type != recordmodel.RecordFileListFieldType || reflect.DeepEqual(beforeData[field.Key], nextData[field.Key]) {
-				continue
-			}
-			changed[field.Key] = nextData[field.Key]
-		}
-		if err := s.dependencies.ValidateFiles(ctx, object, changed, principal); err != nil {
-			return err
-		}
+	if err := s.dependencies.ValidateFiles.validateClaims(ctx, object, beforeData, nextData, principal); err != nil {
+		return nil, err
 	}
-	candidate := record
-	candidate.Data = nextData
-	allowed, err := s.canAccessScope(ctx, authorizationPrincipal, object, candidate, true)
+	allowed, err := s.canAccessScope(ctx, authorizationPrincipal, object, record, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !allowed {
 		err := recordUpdateError(apperror.KindForbidden, "backend.record.owner_write_denied", nil)
-		s.denied(ctx, objectKey, record.RecordID, principal, err, "owner_scope", patch)
-		return err
+		s.denied(ctx, object.Key, record.RecordID, principal, err, "owner_scope", patch)
+		return nil, err
 	}
-	if s.dependencies.ValidateRelations != nil {
-		if err := s.dependencies.ValidateRelations(ctx, object, changedRelationData(object, beforeData, nextData), principal); err != nil {
-			return err
+	var versions []recordmodel.RelatedTargetVersion
+	if s.dependencies.PlanRelations != nil {
+		if versions, err = s.dependencies.PlanRelations(ctx, object, changedRelationData(object, beforeData, nextData), principal); err != nil {
+			return nil, err
 		}
 	}
-	if includePolicies && s.dependencies.ValidatePolicies != nil {
-		if err := s.dependencies.ValidatePolicies(ctx, object, beforeData, nextData, record.RecordID, "update", principal); err != nil {
-			return err
+	if s.dependencies.ValidatePolicies != nil {
+		if err := s.dependencies.ValidatePolicies(ctx, object, change, principal); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return versions, nil
 }
 
 func (s *RecordUpdateApplicationService) canAccessScope(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record, write bool) (bool, error) {

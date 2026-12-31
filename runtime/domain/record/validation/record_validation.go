@@ -1,13 +1,11 @@
 package validation
 
 import (
-	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-)
-
-import (
 	"fmt"
 	"strings"
+
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func RecordValidateData(object definitionmodel.ObjectSchema, data map[string]any, partial bool) error {
@@ -17,6 +15,19 @@ func RecordValidateData(object definitionmodel.ObjectSchema, data map[string]any
 // RecordValidateDataWithPrev validates data for an update, using prev as the current stored record
 // values. This is required for state_machine validations.
 func RecordValidateDataWithPrev(object definitionmodel.ObjectSchema, data map[string]any, prev map[string]any, partial bool) error {
+	return validateData(object, data, prev, partial, false)
+}
+
+// RecordValidateImportData checks the values the importer can provide. Only
+// the create planner has a durable ID and creation instant for generated codes.
+func RecordValidateImportData(object definitionmodel.ObjectSchema, data map[string]any) error {
+	if err := RecordValidateGeneratedInput(object, data); err != nil {
+		return err
+	}
+	return validateData(object, data, nil, false, true)
+}
+
+func validateData(object definitionmodel.ObjectSchema, data, prev map[string]any, partial, preview bool) error {
 	// hasPrev distinguishes an update from a create: exempt upgrade rules only
 	// relax the required check for rows that already existed without the field.
 	hasPrev := prev != nil
@@ -47,6 +58,14 @@ func RecordValidateDataWithPrev(object definitionmodel.ObjectSchema, data map[st
 	}
 	for _, field := range object.Fields {
 		value, present := data[field.Key]
+		if field.GeneratedCode.Enabled() {
+			if preview {
+				continue
+			}
+			if hasPrev && value != prev[field.Key] {
+				return validationError(GeneratedCodeReadOnly, "field", field.Key)
+			}
+		}
 		empty := !present || RecordIsEmptyValue(value)
 		// A required JSON array means the field itself must be present and have
 		// the declared array shape. An empty array is still a complete value: it
@@ -376,10 +395,7 @@ func validateObjectRules(object definitionmodel.ObjectSchema, data map[string]an
 			if len(validation.Config) == 0 {
 				continue
 			}
-			stateField, ok := stringConfig(validation.Config, "state_field")
-			if !ok {
-				stateField = strings.TrimSpace(validation.FieldKey)
-			}
+			stateField := RecordStateField(validation)
 			if stateField == "" {
 				return validationError("backend.validation.state_machine_missing_field", "validation", validation.Key)
 			}
@@ -405,6 +421,14 @@ func validateObjectRules(object definitionmodel.ObjectSchema, data map[string]an
 				if fieldKey != "" && RecordIsEmptyValue(data[fieldKey]) {
 					return validationError(requiredCode, "validation", validation.Key, "field", fieldKey)
 				}
+			}
+		case "temporal_exclusion":
+			if !isBlockingValidation(validation) {
+				continue
+			}
+			policy := RecordTemporalExclusionPolicy{StartField: RecordConfigString(validation.Config["start_field"]), EndField: RecordConfigString(validation.Config["end_field"])}
+			if _, err := policy.ValidRange(data); err != nil {
+				return err
 			}
 		case ConditionalUniqueValidationType:
 			if !isBlockingValidation(validation) {

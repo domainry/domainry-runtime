@@ -44,14 +44,18 @@ func parseListQuery(r *http.Request) (recordmodel.RecordListQuery, error) {
 }
 
 func recordFallbackLocale(r *http.Request) string {
-	if locale := supportedRecordLocale(r.URL.Query().Get("fallback_locale")); locale != "" {
+	if locale := strings.TrimSpace(r.URL.Query().Get("fallback_locale")); locale != "" {
 		return locale
 	}
 	return localization.DefaultLocale
 }
 
 func recordRequestLocale(r *http.Request) string {
-	for _, raw := range []string{r.URL.Query().Get("locale"), r.Header.Get("X-Locale"), firstRecordAcceptLanguage(r.Header.Get("Accept-Language"))} {
+	// Explicit content locales are independent from the UI catalog.
+	if locale := strings.TrimSpace(r.URL.Query().Get("locale")); locale != "" {
+		return locale
+	}
+	for _, raw := range []string{r.Header.Get("X-Locale"), firstRecordAcceptLanguage(r.Header.Get("Accept-Language"))} {
 		if locale := supportedRecordLocale(raw); locale != "" {
 			return locale
 		}

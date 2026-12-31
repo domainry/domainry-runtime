@@ -1,10 +1,14 @@
 package testkit
 
 import (
+	"context"
+
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
 
 	agentsdk "github.com/domainry/domainry-agent-sdk"
@@ -21,8 +25,16 @@ import (
 // tests. Store is only a test convenience: NewRuntimeServices expands it into
 // focused owner stores before entering the production composition root.
 type RuntimeServicesConfig struct {
-	InstallationTenantID        string
-	ProjectKey                  string
+	RecordNotificationCompiler func(notificationmodel.NotificationIntent) (notificationmodel.NotificationEvent, error)
+	ValidateFileReferences     func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
+	ProjectExtensions          *runtimeext.ProjectExtensionRegistry
+	InstallationTenantID       string
+	ProjectKey                 string
+	// RuntimeInstanceID is the deployment-owned scope used by optional
+	// BusinessResource references. The fixture supplies a stable local value
+	// when callers do not override it so project tests exercise the same
+	// non-empty contract as a real Runtime deployment.
+	RuntimeInstanceID           string
 	SchemaVersion               string
 	Name                        string
 	Objects                     []definitionmodel.ObjectSchema

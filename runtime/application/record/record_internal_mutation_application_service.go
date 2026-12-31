@@ -70,6 +70,11 @@ func (s *RecordUpdateApplicationService) PlanConditionalUpdateMutation(ctx conte
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
+	return s.planAuthorizedConditionalUpdate(ctx, object, recordID, input, principal, authorizationPrincipal)
+}
+
+func (s *RecordUpdateApplicationService) planAuthorizedConditionalUpdate(ctx context.Context, object definitionmodel.ObjectSchema, recordID string, input transactionmodel.ConditionalUpdateInput, principal, authorizationPrincipal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+	objectKey := object.Key
 	if err := recordpolicy.RecordValidateRuntimeOwnedCRUD(object, "update"); err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -91,6 +96,7 @@ func (s *RecordUpdateApplicationService) PlanConditionalUpdateMutation(ctx conte
 		// predicate checks below before creating its conditional update plan.
 		if planned := recordservice.RecordPlannedRelations(ctx); planned[objectKey] != nil {
 			record, found = planned[objectKey][recordID]
+			found = found && !record.Deleted
 		}
 	}
 	if !found {

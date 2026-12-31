@@ -1,6 +1,9 @@
 package actionmodel
 
-import principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+import (
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordtimermodel "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/model"
+)
 
 type ActionSource string
 
@@ -17,6 +20,7 @@ const (
 )
 
 type ActionInvocation struct {
+	TimerDispatch *recordtimermodel.Dispatch `json:"-"`
 	// Trusted caller policy: create or replay, but never take over an existing
 	// unresolved execution. Used by durable external-effect callers to avoid
 	// repeating an effect merely because the local execution lease expired.

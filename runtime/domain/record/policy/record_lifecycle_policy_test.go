@@ -6,6 +6,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/apperror"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func TestRecordAutomationTransitionCandidateMatrix(t *testing.T) {
@@ -13,7 +14,7 @@ func TestRecordAutomationTransitionCandidateMatrix(t *testing.T) {
 		before, candidate map[string]any
 		want              bool
 	}{{nil, nil, false}, {map[string]any{"status": "open"}, map[string]any{"status": "closed"}, true}, {map[string]any{"status": "same", "state": 1}, map[string]any{"status": "same", "state": 2}, true}, {map[string]any{"status": "same", "state": "same", "current_stage": "a"}, map[string]any{"status": "same", "state": "same", "current_stage": "b"}, true}, {map[string]any{"status": "open"}, map[string]any{"status": "open"}, false}, {map[string]any{}, map[string]any{"status": "closed"}, false}} {
-		if got := RecordAutomationTransitionCandidate(test.before, test.candidate); got != test.want {
+		if got := RecordAutomationTransitionCandidate(definitionmodel.ObjectSchema{}, test.before, test.candidate); got != test.want {
 			t.Fatalf("transition %#v -> %#v = %v", test.before, test.candidate, got)
 		}
 	}
@@ -107,5 +108,22 @@ func TestRecordLifecycleMutationPolicy(t *testing.T) {
 	}
 	if err := RecordValidateLifecycleMutation(definitionmodel.ObjectSchema{LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleImmutableAfterState}}, "create", nil); err != nil {
 		t.Fatalf("immutable create=%v", err)
+	}
+}
+
+func TestRestorePolicyOwnsTargetEvenAfterCandidateChanges(t *testing.T) {
+	obj := definitionmodel.ObjectSchema{LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly, RestoreStatus: "pending"}}
+	row := recordmodel.Record{}
+	for _, tc := range []struct {
+		before, after string
+		valid         bool
+	}{
+		{"deleted", "pending", true}, {"deleted", "approved", false}, {"deleted", "active", false}, {"approved", "pending", false},
+	} {
+		change := row.PolicyChange("restore", map[string]any{"status": tc.before}, map[string]any{"status": tc.after})
+		err := RecordValidateLifecycleStatus(obj, change)
+		if (err == nil) != tc.valid || err != nil && apperror.CodeOf(err) != "backend.policy.restore_status_invalid" {
+			t.Errorf("restore %s to %s: %v", tc.before, tc.after, err)
+		}
 	}
 }

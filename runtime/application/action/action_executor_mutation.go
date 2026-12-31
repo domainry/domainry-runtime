@@ -190,7 +190,7 @@ func (e *businessActionExecution) ApplyRecordMutation(ctx context.Context, mutat
 	if !mutation.Valid() {
 		return runtimeext.RecordMutationResult{}, apperror.New(apperror.KindBadRequest, "backend.action.mutation_invalid", nil, nil)
 	}
-	if !actionEffectAllows(e.action.EffectSet, mutation.ObjectKey, true) {
+	if !e.timerAllowsRecord(mutation.ObjectKey, mutation.RecordID) || !actionEffectAllows(e.action.EffectSet, mutation.ObjectKey, true) || !e.hasObjectOperation(mutation.ObjectKey, string(mutation.Operation)) {
 		return runtimeext.RecordMutationResult{}, apperror.New(apperror.KindForbidden, "backend.action.effect_authority_denied", nil, map[string]string{"object": mutation.ObjectKey})
 	}
 	if e.targetGrant != nil && !e.targetResolved {
@@ -212,7 +212,7 @@ func (e *businessActionExecution) ApplyRecordMutation(ctx context.Context, mutat
 	actionResource, actionOperation := definitionmodel.ActionPermissionSubject(e.action)
 	ctx = recordmutation.WithMutationInvocation(ctx, recordmutation.MutationInvocation{
 		Source: transactionmodel.MutationSourceAction, ActionKey: e.action.Key, IdempotencyKey: e.invocation.IdempotencyKey,
-		ActionResource: actionResource, ActionOperation: actionOperation,
+		ActionResource: actionResource, ActionOperation: actionOperation, RelationUpdateGrants: e.relationUpdateGrants(mutation.Operation),
 		EffectAuthority: actionEffectAuthority(e.action.EffectSet), ReadEffectAuthority: actionReadEffectAuthority(e.action.EffectSet), AssuranceEvidence: e.invocation.AssuranceEvidence,
 		WorkflowTriggers:     []string{"action_executed:" + e.action.Key},
 		TargetOrganizationID: e.targetOrganization.ID,
@@ -222,6 +222,15 @@ func (e *businessActionExecution) ApplyRecordMutation(ctx context.Context, mutat
 	var record recordmodel.Record
 	switch mutation.Operation {
 	case runtimeext.MutationCreate:
+		if len(mutation.Translations) > 0 {
+			if e.dependencies.PlanLocalizedCreate == nil {
+				return runtimeext.RecordMutationResult{}, missingExecutorPort("plan_localized_create")
+			}
+			var plan transactionmodel.MutationPlan
+			plan, record, err = e.dependencies.PlanLocalizedCreate(ctx, mutation.ObjectKey, mutation.Fields, recordmodel.RecordTranslations(mutation.Translations), e.actionMutationPrincipal())
+			plans = append(plans, plan)
+			break
+		}
 		if e.dependencies.PlanCreateMutation == nil {
 			return runtimeext.RecordMutationResult{}, missingExecutorPort("plan_create")
 		}
@@ -229,6 +238,15 @@ func (e *businessActionExecution) ApplyRecordMutation(ctx context.Context, mutat
 		plan, record, err = e.dependencies.PlanCreateMutation(ctx, mutation.ObjectKey, mutation.Fields, "", e.actionMutationPrincipal())
 		plans = append(plans, plan)
 	case runtimeext.MutationUpdate:
+		if len(mutation.Translations) > 0 {
+			if e.dependencies.PlanLocalizedUpdate == nil {
+				return runtimeext.RecordMutationResult{}, missingExecutorPort("plan_localized_update")
+			}
+			var plan transactionmodel.MutationPlan
+			plan, record, err = e.dependencies.PlanLocalizedUpdate(ctx, mutation.ObjectKey, mutation.RecordID, mutation.Fields, recordmodel.RecordTranslations(mutation.Translations), e.actionMutationPrincipal())
+			plans = append(plans, plan)
+			break
+		}
 		if e.dependencies.PlanUpdateMutation == nil {
 			return runtimeext.RecordMutationResult{}, missingExecutorPort("plan_update")
 		}
@@ -301,6 +319,24 @@ func canonicalMutationResultRecord(mutation runtimeext.RecordMutation, plans []t
 	return recordmodel.Record{}, false
 }
 
+// Only grant implicit clears for objects explicitly writable by this Handler.
+func (e *businessActionExecution) relationUpdateGrants(operation runtimeext.MutationOperation) map[string]bool {
+	if operation != runtimeext.MutationDelete {
+		return nil
+	}
+	updates := make(map[string]bool)
+	for _, grant := range e.objectGrants {
+		key := strings.TrimSpace(grant.ObjectKey)
+		for _, op := range grant.Operations {
+			if strings.TrimSpace(op) == runtimeext.ObjectCapabilityUpdate && actionEffectAllows(e.action.EffectSet, key, true) {
+				updates[key] = true
+				break
+			}
+		}
+	}
+	return updates
+}
+
 // withPlannedRelationRecords makes earlier canonical mutations in this Action
 // visible to validation of the next mutation. Action mutations are only staged
 // until the final UoW commit, so a transaction-bound repository cannot observe
@@ -316,16 +352,15 @@ func (e *businessActionExecution) withPlannedRelationRecords(ctx context.Context
 		if !valid {
 			continue
 		}
-		if commit.Operation == "delete" {
-			if records[objectKey] != nil {
-				delete(records[objectKey], recordID)
-			}
-			continue
-		}
 		if records[objectKey] == nil {
 			records[objectKey] = map[string]recordmodel.Record{}
 		}
 		record := commit.Record
+		// Shadow the old database row even when the deletion has not yet
+		// committed. A later plan cannot reference that target.
+		if commit.Operation == "delete" {
+			record.Deleted = true
+		}
 		record.RecordID = recordID
 		records[objectKey][recordID] = record
 	}

@@ -70,10 +70,7 @@ func Compile(model Model) (RuntimeModel, error) {
 }
 
 func (model RuntimeModel) EffectiveTimeZone() string {
-	if strings.TrimSpace(model.TimeZone) == "" {
-		return "UTC"
-	}
-	return model.TimeZone
+	return projectTimeZone(model.TimeZone)
 }
 
 func (model RuntimeModel) ValidateTimeZone() error {

@@ -292,16 +292,23 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 			return fmt.Errorf("create unique index %s: %w", indexName, err)
 		}
 	}
-	conditionalPolicies, err := recordvalidation.RecordConditionalUniquePolicies(object)
-	if err != nil {
-		return err
-	}
-	desiredConditionalIndexes := make(map[string]bool, len(conditionalPolicies))
-	for _, policy := range conditionalPolicies {
-		desiredConditionalIndexes[r.conditionalUniqueIndexName(object.Key, policy)] = true
+	desiredOrdinaryIndexes := map[string]bool{}
+	for _, validation := range object.Validations {
+		if strings.TrimSpace(validation.Type) != "ordinary_index" || len(validation.Fields) < 2 {
+			continue
+		}
+		indexName := r.ordinaryIndexName(object.Key, validation.Fields)
+		desiredOrdinaryIndexes[indexName] = true
+		if indexes[indexName] {
+			continue
+		}
+		fields := append([]string{"tenant_id"}, validation.Fields...)
+		if err := ensureIndex(indexName, false, fields...); err != nil {
+			return fmt.Errorf("create ordinary composite index %s: %w", indexName, err)
+		}
 	}
 	for existingIndex := range indexes {
-		if !strings.HasPrefix(existingIndex, "uidx_conditional_") || desiredConditionalIndexes[existingIndex] {
+		if !strings.HasPrefix(existingIndex, "idx_composite_") || desiredOrdinaryIndexes[existingIndex] {
 			continue
 		}
 		if err := r.dropManagedIndex(ctx, object.Key, existingIndex); err != nil {
@@ -309,15 +316,12 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 		}
 		delete(indexes, existingIndex)
 	}
-	for _, policy := range conditionalPolicies {
-		indexName := r.conditionalUniqueIndexName(object.Key, policy)
-		if indexes[indexName] {
-			continue
-		}
-		if err := r.createConditionalUniqueIndexWithSnapshot(ctx, object.Key, indexName, policy, indexes); err != nil {
-			return fmt.Errorf("create conditional unique index %s: %w", indexName, err)
-		}
-		indexes[indexName] = true
+	conditionalPolicies, err := recordvalidation.RecordConditionalUniquePolicies(object)
+	if err != nil {
+		return err
+	}
+	if err := r.reconcileConditionalIndexes(ctx, object.Key, conditionalPolicies, indexes); err != nil {
+		return err
 	}
 	temporalPolicies, err := recordvalidation.RecordTemporalExclusionPolicies(object)
 	if err != nil {
@@ -332,6 +336,34 @@ func (r ApplicationSchemaStore) ensureObjectStorageWithPhysicalSchema(ctx contex
 		}
 		if err := ensureIndex(indexName, false, fields...); err != nil {
 			return fmt.Errorf("create temporal exclusion index %s: %w", indexName, err)
+		}
+	}
+	for _, validation := range object.Validations {
+		var fields []string
+		switch {
+		case validation.AggregateLimit != nil && validation.AggregateLimit.Child == object.Key:
+			a := validation.AggregateLimit
+			fields = []string{"tenant_id", a.RelationField, "deleted"}
+			if a.StatusField != "" {
+				fields = append(fields, a.StatusField)
+			}
+		case validation.RelationGuard != nil && validation.RelationGuard.Child == object.Key:
+			g := validation.RelationGuard
+			fields = []string{"tenant_id", g.RelationField, "deleted"}
+			if g.StatusField != "" {
+				fields = append(fields, g.StatusField)
+			}
+			if g.Value.Key != "" {
+				fields = append(fields, g.Value.Key)
+			}
+		default:
+			continue
+		}
+		name := r.relatedAggregateIndexName(object.Key, validation.Key, fields)
+		if !indexes[name] {
+			if err := ensureIndex(name, false, fields...); err != nil {
+				return fmt.Errorf("create aggregate index %s: %w", name, err)
+			}
 		}
 	}
 	aggregatePolicies, err := recordvalidation.RecordRelatedAggregateInvariants(object)
@@ -367,6 +399,11 @@ func metadataConstraintIndexedFields(object definitionmodel.ObjectSchema) map[st
 				result[strings.TrimSpace(field)] = true
 			}
 		}
+		if strings.TrimSpace(validation.Type) == "ordinary_index" {
+			for _, field := range validation.Fields {
+				result[strings.TrimSpace(field)] = true
+			}
+		}
 		if strings.TrimSpace(validation.Type) == recordvalidation.ConditionalUniqueValidationType {
 			for _, field := range validation.Fields {
 				result[strings.TrimSpace(field)] = true
@@ -380,6 +417,12 @@ func metadataConstraintIndexedFields(object definitionmodel.ObjectSchema) map[st
 			for _, field := range recordStringValues(validation.Config["scope_fields"]) {
 				result[field] = true
 			}
+		}
+		if g := validation.RelationGuard; g != nil && g.Child == object.Key {
+			result[g.RelationField], result[g.StatusField], result[g.Value.Key] = true, true, true
+		}
+		if a := validation.AggregateLimit; a != nil && a.Child == object.Key {
+			result[a.RelationField], result[a.StatusField] = true, true
 		}
 		if strings.TrimSpace(validation.Type) == "related_aggregate_invariant" {
 			result[recordvalidation.RecordConfigString(validation.Config["relation_field"])] = true

@@ -75,14 +75,22 @@ type HTTPRouterConfig struct {
 	BusinessEventPrincipalConnections int
 	BusinessEventHeartbeatInterval    time.Duration
 	BusinessEventRetryInterval        time.Duration
+	// TrustedProxyCIDRs controls whether X-Forwarded-For may be used. The
+	// header is ignored unless the directly connected peer is in one of these
+	// explicitly configured networks.
+	TrustedProxyCIDRs []string
 }
 
 type ListenerRouteGroupPolicy struct {
 	MaxJSONBodyBytes   int64
 	RequestTimeout     time.Duration
 	RateLimitPerMinute int
-	AuditClass         string
-	AllowedOrigins     []string
+	// IPRateLimitPerMinute is keyed by the directly connected peer address.
+	// Forwarded headers are ignored unless a trusted proxy resolver is added at
+	// the listener boundary.
+	IPRateLimitPerMinute int
+	AuditClass           string
+	AllowedOrigins       []string
 }
 
 type TechnicalMetricsProvider func(context.Context) string
@@ -123,6 +131,19 @@ type SecurityAuditAppender interface {
 	AppendWithMetadata(context.Context, string, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any)
 }
 
+// SecurityAdmission is the runtime response hook for an identified hostile
+// source. Implementations may be backed by a shared store. The router fails
+// closed when the hook cannot answer.
+type SecurityAdmission interface {
+	AllowIP(context.Context, string) (bool, time.Duration, error)
+}
+
+type SecurityAdmissionController interface {
+	SecurityAdmission
+	BlockIP(string, time.Duration) error
+	UnblockIP(string) error
+}
+
 type DeploymentRuntimeHealthProvider interface {
 	Health(context.Context) map[string]any
 }
@@ -149,6 +170,7 @@ type HTTPRouterDependencies struct {
 	BusinessPrincipal         BusinessPrincipalResolver
 	TenantAdmission           TenantAdmission
 	SecurityAudit             SecurityAuditAppender
+	SecurityAdmission         SecurityAdmission
 	RuntimeHealth             DeploymentRuntimeHealthProvider
 	RuntimeReadiness          DeploymentRuntimeReadinessProvider
 	TechnicalMetrics          TechnicalMetricsProvider

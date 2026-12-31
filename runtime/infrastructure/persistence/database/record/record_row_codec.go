@@ -54,7 +54,15 @@ func recordsFromRowsWithCursorColumns(profile persistencedriver.EngineProfile, o
 			if isCursorColumn {
 				field = fields[cursorField]
 			}
-			value := normalizeDBValue(profile, field, values[i])
+			var value any
+			if object.LedgerPolicy != nil && field.Key == "amount" {
+				value, err = decodeLedgerAmount(profile, field, values[i])
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				value = normalizeDBValue(profile, field, values[i])
+			}
 			if isCursorColumn {
 				if record.QuerySortValues == nil {
 					record.QuerySortValues = map[string]any{}

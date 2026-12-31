@@ -43,6 +43,8 @@ func TestRecordLedgerEntryValidationEdges(t *testing.T) {
 	}
 
 	for _, mutation := range []func(map[string]any){
+		func(data map[string]any) { data["application_key"] = " " },
+		func(data map[string]any) { data["business_at"] = "bad" },
 		func(data map[string]any) { data["account_id"] = " " },
 		func(data map[string]any) { data["direction"] = "sideways" },
 		func(data map[string]any) { data["sequence"] = 0 },
@@ -65,6 +67,22 @@ func TestRecordLedgerEntryValidationEdges(t *testing.T) {
 	if _, err := RecordLedgerEntryFromRecord(validObject, recordmodel.Record{RecordID: "entry", Data: adjustment}); err != nil {
 		t.Fatalf("adjustment rejected: %v", err)
 	}
+}
+
+func TestRecordLedgerRequiresApplicationScopeAndBusinessTime(t *testing.T) {
+	object := recordLedgerTestObject()
+	data := recordLedgerConditionData()
+	delete(data, "application_key")
+	_, err := RecordLedgerEntryFromRecord(object, recordmodel.Record{RecordID: "entry", Data: data})
+	assertRecordLedgerError(t, err, "backend.ledger.field_required", "entry", 1)
+	if typed, ok := err.(*RecordLedgerError); !ok || typed.Field != "application_key" {
+		t.Fatalf("error=%#v want application_key", err)
+	}
+
+	data = recordLedgerConditionData()
+	data["business_at"] = "invalid"
+	_, err = RecordLedgerEntryFromRecord(object, recordmodel.Record{RecordID: "entry", Data: data})
+	assertRecordLedgerError(t, err, "backend.ledger.business_at_invalid", "entry", 1)
 }
 
 func TestRecordLedgerEvidenceAndReplayDependencyEdges(t *testing.T) {
@@ -168,7 +186,7 @@ func TestRecordLedgerHelpersCoverSupportedAndRejectedInputs(t *testing.T) {
 }
 
 func recordLedgerConditionData() map[string]any {
-	return map[string]any{"account_id": "account", "business_key": "business", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "1.00", "currency": "cny", "source_reference": "source", "actor_id": "actor", "rule_version": "1", "occurred_at": "2026-07-21T00:00:00Z", "sequence": 1, "reversal_of": ""}
+	return map[string]any{"application_key": "application", "account_id": "account", "business_key": "business", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "1.00", "currency": "cny", "source_reference": "source", "actor_id": "actor", "rule_version": "1", "occurred_at": "2026-07-21T00:00:00Z", "business_at": "2026-07-21T00:00:00Z", "sequence": 1, "reversal_of": ""}
 }
 
 func cloneLedgerData(data map[string]any) map[string]any {

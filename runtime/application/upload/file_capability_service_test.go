@@ -20,6 +20,7 @@ import (
 	lifecycleaccess "github.com/domainry/domainry-lifecycle-sdk/access"
 	lifecyclecontract "github.com/domainry/domainry-lifecycle-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
+	"github.com/domainry/domainry-runtime/pkg/runtimefile"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -31,6 +32,10 @@ type fileCapabilityStoreStub struct {
 	evidence      map[string]lifecyclecontract.FileScanEvidence
 	registerCalls int
 	registerErr   error
+}
+
+func derivedTestPolicy() recordmodel.RecordFileFieldPolicy {
+	return recordmodel.RecordFileFieldPolicy{MaxSizeBytes: recordmodel.RecordFileDefaultMaxSizeBytes, MaxFiles: 1, ScanRequired: true}
 }
 
 func derivedFileSystemPrincipal() principalmodel.Principal {
@@ -45,15 +50,24 @@ func TestFileCapabilityValidatesRecordReferenceAgainstUploadSubjectAndCleanEvide
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, verifier, blobs, time.Now)
+	service, err := NewFileCapabilityService(store, verifier, blobs, NewBuiltinFileScanner(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry := NewUploadSubjectRegistry(uploadSubjectMemory{})
 	service.BindUploadSubjects(registry)
+	staged, err := blobs.Stage(t.Context(), runtimefile.BlobStageRequest{TenantID: owner.TenantID, StageID: "attachment", Content: strings.NewReader("%PDF-1."), MaxBytes: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := staged.ContentSHA256 + ".pdf"
+	_, err = blobs.Commit(t.Context(), runtimefile.BlobCommitRequest{TenantID: owner.TenantID, StageKey: staged.BlobKey, BlobKey: name, ContentSHA256: staged.ContentSHA256, Size: staged.Size})
+	if err != nil {
+		t.Fatal(err)
+	}
 	artifact := lifecyclecontract.UploadArtifact{
-		ArtifactID: "file-1", TenantID: owner.TenantID, ObjectKey: "asset", FieldKey: "attachment", Filename: "stored.pdf",
-		ContentType: "application/pdf", SHA256: strings.Repeat("a", 64), Size: 7, CreatedAt: time.Now().UTC(),
+		ArtifactID: "file-1", TenantID: owner.TenantID, ObjectKey: "asset", FieldKey: "attachment", Filename: name,
+		ContentType: "application/pdf", SHA256: staged.ContentSHA256, Size: 7, CreatedAt: time.Now().UTC(),
 	}
 	if err := registry.Register(t.Context(), artifact, owner); err != nil {
 		t.Fatal(err)
@@ -102,7 +116,7 @@ func TestFileCapabilityVerifyCleanFailsClosedWithoutSubjectRegistry(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, time.Now)
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +169,7 @@ func TestFileCapabilityCreateDerivedIsImmutableAndIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, func() time.Time {
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), func() time.Time {
 		return time.Date(2026, 9, 13, 1, 2, 3, 0, time.UTC)
 	})
 	if err != nil {
@@ -163,9 +177,9 @@ func TestFileCapabilityCreateDerivedIsImmutableAndIdempotent(t *testing.T) {
 	}
 	request := runtimeext.DerivedFileRequest{
 		IdempotencyKey: "import-1/page-1", ObjectKey: "document_version", FieldKey: "file_id",
-		Filename: "請求書-1.pdf", ContentType: "application/pdf", Content: bytes.NewReader([]byte("derived-pdf")),
+		Filename: "請求書-1.pdf", ContentType: "application/pdf", Content: bytes.NewReader([]byte("%PDF-1.4\nderived-pdf")),
 	}
-	first, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), request)
+	first, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), request, derivedTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,8 +189,8 @@ func TestFileCapabilityCreateDerivedIsImmutableAndIdempotent(t *testing.T) {
 	if err := entityid.Validate("art", first.FileID); err != nil {
 		t.Fatalf("derived file returned non-canonical Artifact ID %q: %v", first.FileID, err)
 	}
-	request.Content = bytes.NewReader([]byte("derived-pdf"))
-	second, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), request)
+	request.Content = bytes.NewReader([]byte("%PDF-1.4\nderived-pdf"))
+	second, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), request, derivedTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +198,7 @@ func TestFileCapabilityCreateDerivedIsImmutableAndIdempotent(t *testing.T) {
 		t.Fatalf("first=%+v second=%+v register calls=%d", first, second, store.registerCalls)
 	}
 	request.Content = bytes.NewReader([]byte("different"))
-	if _, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), request); err == nil || err.Error() != "backend.upload.derived_file_idempotency_conflict" {
+	if _, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), request, derivedTestPolicy()); err == nil || err.Error() != "backend.upload.derived_file_idempotency_conflict" {
 		t.Fatalf("expected idempotency conflict, got %v", err)
 	}
 }
@@ -195,7 +209,7 @@ func TestFileCapabilityCreateDerivedRegistersTheActionPrincipal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, time.Now)
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,12 +220,12 @@ func TestFileCapabilityCreateDerivedRegistersTheActionPrincipal(t *testing.T) {
 		IdempotencyKey: "attachment-1", ObjectKey: "asset", FieldKey: "file_url",
 		Filename: "source.txt", ContentType: "text/plain", Content: strings.NewReader("source"),
 	}
-	created, err := service.CreateDerived(t.Context(), owner.TenantID, owner, request)
+	created, err := service.CreateDerived(t.Context(), owner.TenantID, owner, request, derivedTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Content = strings.NewReader("source")
-	if _, err := service.CreateDerived(t.Context(), owner.TenantID, owner, request); err != nil {
+	if _, err := service.CreateDerived(t.Context(), owner.TenantID, owner, request, derivedTestPolicy()); err != nil {
 		t.Fatalf("idempotent replay lost the subject binding: %v", err)
 	}
 	object := definitionmodel.ObjectSchema{Key: "asset", Fields: []definitionmodel.FieldSchema{{Key: "file_url", Type: recordmodel.RecordFileFieldType, Config: map[string]any{"scan_required": true}}}}
@@ -236,7 +250,7 @@ func TestFileCapabilityCreateDerivedSupportsConcurrentIdempotentReplay(t *testin
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 9, 13, 1, 2, 3, 0, time.UTC)
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, func() time.Time { return now })
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,8 +265,8 @@ func TestFileCapabilityCreateDerivedSupportsConcurrentIdempotentReplay(t *testin
 			<-start
 			result, createErr := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), runtimeext.DerivedFileRequest{
 				IdempotencyKey: "import-1/page-1", ObjectKey: "document_version", FieldKey: "file_id",
-				Filename: "page.pdf", ContentType: "application/pdf", Content: bytes.NewReader([]byte("same-content")),
-			})
+				Filename: "page.pdf", ContentType: "application/pdf", Content: bytes.NewReader([]byte("%PDF-1.4\nsame-content")),
+			}, derivedTestPolicy())
 			results <- result
 			errors <- createErr
 		}()
@@ -285,13 +299,13 @@ func TestFileCapabilityOpenVerifiedRehashesStoredBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, time.Now)
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	created, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), runtimeext.DerivedFileRequest{
-		IdempotencyKey: "preview-1", ObjectKey: "document_upload", FieldKey: "file_url", Filename: "preview.png", ContentType: "image/png", Content: bytes.NewReader([]byte("png-content")),
-	})
+		IdempotencyKey: "preview-1", ObjectKey: "document_upload", FieldKey: "file_url", Filename: "preview.png", ContentType: "image/png", Content: bytes.NewReader([]byte("\x89PNG\r\n\x1a\npng-content")),
+	}, derivedTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +319,7 @@ func TestFileCapabilityOpenVerifiedRehashesStoredBytes(t *testing.T) {
 	}
 	content, err := io.ReadAll(opened.Content)
 	_ = opened.Content.Close()
-	if err != nil || string(content) != "png-content" {
+	if err != nil || string(content) != "\x89PNG\r\n\x1a\npng-content" {
 		t.Fatalf("content=%q err=%v", content, err)
 	}
 	tenantDigest := sha256.Sum256([]byte("tenant-a"))
@@ -329,13 +343,13 @@ func TestFileCapabilityIssuesTicketForActionAuthorizedRecordBinding(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, func() time.Time { return now }, tickets)
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, NewBuiltinFileScanner(), func() time.Time { return now }, tickets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	created, err := service.CreateDerived(t.Context(), "tenant-a", derivedFileSystemPrincipal(), runtimeext.DerivedFileRequest{
-		IdempotencyKey: "file-1", ObjectKey: "document_upload", FieldKey: "file_url", Filename: "file.pdf", ContentType: "application/pdf", Content: bytes.NewReader([]byte("pdf")),
-	})
+		IdempotencyKey: "file-1", ObjectKey: "document_upload", FieldKey: "file_url", Filename: "file.pdf", ContentType: "application/pdf", Content: bytes.NewReader([]byte("%PDF-1.4\npdf")),
+	}, derivedTestPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,5 +364,38 @@ func TestFileCapabilityIssuesTicketForActionAuthorizedRecordBinding(t *testing.T
 	request.ScanReceipt = "forged"
 	if _, err := service.IssueDownload(t.Context(), "tenant-a", runtimeext.Principal{UserID: "user-a", Known: true}, request); !errors.Is(err, ErrFileScanReceiptInvalid) {
 		t.Fatalf("scan receipt mismatch err=%v", err)
+	}
+}
+
+func TestDerivedFileScanRetryRetainsOriginalPrincipal(t *testing.T) {
+	ctx := t.Context()
+	store := &fileCapabilityStoreStub{evidence: map[string]lifecyclecontract.FileScanEvidence{}}
+	blobs, err := blobstore.NewLocalStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unavailable := errors.New("temporary scanner outage")
+	scanner := &fileScannerStub{err: unavailable}
+	service, err := NewFileCapabilityService(store, NewFileScanReceiptVerifier(store, bytes.Repeat([]byte("k"), 32)), blobs, scanner, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.BindUploadSubjects(NewUploadSubjectRegistry(uploadSubjectMemory{}))
+	owner := uploadAccessPrincipal("asset.create")
+	derive := func(user principalmodel.Principal) (runtimeext.DerivedFileEvidence, error) {
+		return service.CreateDerived(ctx, owner.TenantID, user, runtimeext.DerivedFileRequest{IdempotencyKey: "same", ObjectKey: "asset", FieldKey: "file_url", Filename: "document.txt", ContentType: "text/plain", Content: strings.NewReader("contract")}, derivedTestPolicy())
+	}
+	if ev, err := derive(owner); !errors.Is(err, unavailable) || ev.ScanReceipt != "" {
+		t.Fatalf("failed scan: %+v %v", ev, err)
+	}
+	scanner.err = nil
+	scanner.result = runtimefile.FileScanResult{Status: lifecyclecontract.FileScanClean, Provider: "test-scanner", EvidenceRef: "retry-1"}
+	peer := owner
+	peer.UserID = "another-author"
+	if ev, err := derive(peer); apperror.CodeOf(err) != "backend.upload.subject_binding_denied" || ev.ScanReceipt != "" {
+		t.Fatalf("foreign retry granted a receipt: %t err=%v", ev.ScanReceipt != "", err)
+	}
+	if ev, err := derive(owner); err != nil || ev.ScanReceipt == "" || ev.Provider != "test-scanner" || store.registerCalls != 1 {
+		t.Fatalf("owner replay: %+v %v", ev, err)
 	}
 }

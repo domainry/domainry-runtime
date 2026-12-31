@@ -1,6 +1,10 @@
 package recordmodel
 
-import "time"
+import (
+	"time"
+
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+)
 
 const (
 	RecordLedgerDirectionIncrease = "increase"
@@ -13,6 +17,8 @@ const (
 // Domain-specific classifications belong in BusinessKey, EntryKind and
 // BalanceBucket; Runtime owns only ordering, exact amount and evidence fields.
 type RecordLedgerEntry struct {
+	ApplicationKey  string
+	BusinessAt      time.Time
 	ID              string
 	AccountID       string
 	BusinessKey     string
@@ -47,4 +53,32 @@ type RecordLedgerReplayResult struct {
 	Entries  int                   `json:"entries"`
 	LastHash string                `json:"last_hash"`
 	Balances []RecordLedgerBalance `json:"balances"`
+}
+
+// LedgerStream is bound once by the host for one authorized Action transaction.
+type LedgerStream struct {
+	TenantID, ApplicationKey string
+	Object                   definitionmodel.ObjectSchema
+}
+
+// LedgerPosting contains business facts. Ordering and evidence are assigned
+// only after the durable stream head has been locked.
+type LedgerPosting struct {
+	AccountID, ActorID                                    string
+	SourceReference, BusinessKey, RuleVersion             string
+	BusinessAt                                            time.Time
+	EntryKind, Direction, BalanceBucket, Currency, Amount string
+	ReversalOf                                            string
+}
+
+type LedgerHead struct {
+	Sequence      int64
+	EntryID, Hash string
+	PostedMillis  int64
+}
+
+// LedgerPostingResult distinguishes a duplicate source from a new business effect.
+type LedgerPostingResult struct {
+	EntryID  string
+	Replayed bool
 }

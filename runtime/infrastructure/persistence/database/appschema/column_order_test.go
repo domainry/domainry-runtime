@@ -62,7 +62,7 @@ func TestTypedBusinessColumnsMatchStorageProfileTypes(t *testing.T) {
 		}
 		for _, kind := range []string{"text", "long_text", "integer", "datetime", "currency", "percent", "number", "boolean", "json", "file", "file_list", "multi_select", "relation"} {
 			for _, indexed := range []bool{false, true} {
-				field := definitionmodel.FieldSchema{Key: "value", Type: kind, Config: map[string]any{"max_length": 80}}
+				field := definitionmodel.FieldSchema{Key: "value", Type: kind, Validation: definitionmodel.FieldValidation{MaxLength: 80}}
 				physical, err := ormschema.NewTable(renderer, "typed_fields").Columns(ormschema.Column(field.Key, profile.FieldType(field, indexed))).PhysicalTable()
 				if err != nil {
 					t.Fatal(err)

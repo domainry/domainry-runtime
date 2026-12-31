@@ -360,3 +360,31 @@ func TestRecordObjectRuleFallbackStatements(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTransitionAndStatusLocksCompareExactFinalFields(t *testing.T) {
+	edge := map[string]any{"from": "draft", "to": "approved", "unchanged_fields": []any{"amount", "code", "units"}}
+	obj := definitionmodel.ObjectSchema{Key: "purchase", Fields: []definitionmodel.FieldSchema{{Key: "amount", Type: "currency"}, {Key: "code", Type: "text"}, {Key: "units", Type: "integer"}, {Key: "status", Type: "select"}}, Validations: []definitionmodel.ValidationSchema{
+		{Type: "state_machine", FieldKey: "status", Config: map[string]any{"transitions": []any{edge}}},
+		{Type: "immutable_after_status", Fields: []string{"amount", "code", "units"}, Config: map[string]any{"statuses": []string{"approved"}}},
+	}}
+	user := principalmodel.Principal{}
+	draft := map[string]any{"status": "draft", "amount": "9999999999999999.98", "code": "001", "units": int64(9007199254740992)}
+	approved := map[string]any{"status": "approved", "amount": "9999999999999999.98", "code": "001", "units": int64(9007199254740992)}
+	if err := RecordValidateStateMachinePolicies(obj, draft, approved, user); err != nil {
+		t.Fatal(err)
+	}
+	for key, val := range map[string]any{"code": "1", "amount": "9999999999999999.99", "units": int64(9007199254740993)} {
+		next := RecordCloneData(approved)
+		next[key] = val
+		if err := RecordValidateStateMachinePolicies(obj, draft, next, user); apperror.CodeOf(err) != "backend.transition.field_changed" {
+			t.Errorf("transition changed %s: %v", key, err)
+		}
+		if err := RecordValidateImmutableAfterStatusPolicies(obj, approved, next, "update", user); apperror.CodeOf(err) != "backend.policy.immutable_after_status" {
+			t.Errorf("approved changed %s: %v", key, err)
+		}
+	}
+	edge["unchanged_fields"] = []string{"unknown"}
+	if err := RecordValidateStateMachinePolicies(obj, draft, approved, user); apperror.CodeOf(err) != "backend.transition.unchanged_fields_invalid" {
+		t.Errorf("unknown lock: %v", err)
+	}
+}

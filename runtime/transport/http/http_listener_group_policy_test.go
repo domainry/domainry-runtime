@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +145,61 @@ func TestListenerRouteGroupUsesSharedRateLimiterAndFailsClosed(t *testing.T) {
 	failing.withListenerRouteGroupPolicy(ListenerRouteGroupPublic, next).ServeHTTP(unavailable, httptest.NewRequest(http.MethodGet, "/records/customer", nil))
 	if unavailable.Code != http.StatusServiceUnavailable || unavailable.Header().Get("Retry-After") != "1" {
 		t.Fatalf("unavailable status=%d retry=%q", unavailable.Code, unavailable.Header().Get("Retry-After"))
+	}
+}
+
+func TestListenerRouteGroupRateLimitsByPeerIPAndIgnoresUntrustedForwardedHeaders(t *testing.T) {
+	shared := ratelimit.NewMemoryLimiter(16)
+	router := &HTTPRouter{
+		listenerGroupPolicies: map[ListenerRouteGroup]ListenerRouteGroupPolicy{
+			ListenerRouteGroupPublic: {IPRateLimitPerMinute: 1, AuditClass: "public_listener"},
+		},
+		rateLimiter: shared,
+	}
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	handler := router.withListenerRouteGroupPolicy(ListenerRouteGroupPublic, next)
+
+	firstRequest := httptest.NewRequest(http.MethodGet, "/records/customer", nil)
+	firstRequest.RemoteAddr = "198.51.100.10:1000"
+	firstRequest.Header.Set("X-Forwarded-For", "203.0.113.10")
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, firstRequest)
+	secondRequest := httptest.NewRequest(http.MethodGet, "/records/customer", nil)
+	secondRequest.RemoteAddr = "198.51.100.10:2000"
+	secondRequest.Header.Set("X-Forwarded-For", "203.0.113.11")
+	second := httptest.NewRecorder()
+	handler.ServeHTTP(second, secondRequest)
+	thirdRequest := httptest.NewRequest(http.MethodGet, "/records/customer", nil)
+	thirdRequest.RemoteAddr = "198.51.100.11:1000"
+	third := httptest.NewRecorder()
+	handler.ServeHTTP(third, thirdRequest)
+
+	if first.Code != http.StatusNoContent || second.Code != http.StatusTooManyRequests || third.Code != http.StatusNoContent {
+		t.Fatalf("peer IP statuses first=%d second=%d third=%d", first.Code, second.Code, third.Code)
+	}
+}
+
+func TestListenerRouteGroupUsesForwardedIPOnlyFromTrustedProxy(t *testing.T) {
+	shared := ratelimit.NewMemoryLimiter(16)
+	router := &HTTPRouter{
+		listenerGroupPolicies: map[ListenerRouteGroup]ListenerRouteGroupPolicy{ListenerRouteGroupPublic: {IPRateLimitPerMinute: 1}},
+		rateLimiter:           shared,
+		trustedProxyCIDRs:     []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+	}
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	handler := router.withListenerRouteGroupPolicy(ListenerRouteGroupPublic, next)
+	request := httptest.NewRequest(http.MethodGet, "/records/customer", nil)
+	request.RemoteAddr = "10.0.0.10:1234"
+	request.Header.Set("X-Forwarded-For", "203.0.113.7")
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, request)
+	request = httptest.NewRequest(http.MethodGet, "/records/customer", nil)
+	request.RemoteAddr = "10.0.0.10:1235"
+	request.Header.Set("X-Forwarded-For", "203.0.113.8")
+	second := httptest.NewRecorder()
+	handler.ServeHTTP(second, request)
+	if first.Code != http.StatusNoContent || second.Code != http.StatusNoContent {
+		t.Fatalf("trusted forwarded statuses first=%d second=%d", first.Code, second.Code)
 	}
 }
 

@@ -13,9 +13,9 @@ func TestRecordLedgerEvidenceReplayAndTamperDetection(t *testing.T) {
 	object := recordLedgerTestObject()
 	secret := []byte("tenant-ledger-signing-key")
 	inputs := []map[string]any{
-		{"account_id": "account-1", "business_key": "payment-1", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "100.00", "currency": "CNY", "source_reference": "payment:1", "actor_id": "cashier-1", "rule_version": "1", "occurred_at": "2026-07-21T09:00:00Z", "sequence": 1, "reversal_of": ""},
-		{"account_id": "account-1", "business_key": "bonus-1", "entry_kind": "grant", "direction": "increase", "balance_bucket": "bonus", "amount": "20.00", "currency": "CNY", "source_reference": "campaign:1", "actor_id": "system", "rule_version": "2", "occurred_at": "2026-07-21T09:01:00Z", "sequence": 2, "reversal_of": ""},
-		{"account_id": "account-1", "business_key": "refund-1", "entry_kind": "reversal", "direction": "decrease", "balance_bucket": "principal", "amount": "30.00", "currency": "CNY", "source_reference": "refund:1", "actor_id": "finance-1", "rule_version": "3", "occurred_at": "2026-07-21T09:02:00Z", "sequence": 3, "reversal_of": "entry-1"},
+		{"application_key": "application", "business_at": "2026-07-21T09:00:00Z", "account_id": "account-1", "business_key": "payment-1", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "100.00", "currency": "CNY", "source_reference": "payment:1", "actor_id": "cashier-1", "rule_version": "1", "occurred_at": "2026-07-21T09:00:00Z", "sequence": 1, "reversal_of": ""},
+		{"application_key": "application", "business_at": "2026-07-21T09:01:00Z", "account_id": "account-1", "business_key": "bonus-1", "entry_kind": "grant", "direction": "increase", "balance_bucket": "bonus", "amount": "20.00", "currency": "CNY", "source_reference": "campaign:1", "actor_id": "system", "rule_version": "2", "occurred_at": "2026-07-21T09:01:00Z", "sequence": 2, "reversal_of": ""},
+		{"application_key": "application", "business_at": "2026-07-21T09:02:00Z", "account_id": "account-1", "business_key": "refund-1", "entry_kind": "reversal", "direction": "decrease", "balance_bucket": "principal", "amount": "30.00", "currency": "CNY", "source_reference": "refund:1", "actor_id": "finance-1", "rule_version": "3", "occurred_at": "2026-07-21T09:02:00Z", "sequence": 3, "reversal_of": "entry-1"},
 	}
 	records := make([]recordmodel.Record, 0, len(inputs))
 	previous := ""
@@ -40,6 +40,10 @@ func TestRecordLedgerEvidenceReplayAndTamperDetection(t *testing.T) {
 	tampered := cloneLedgerRecords(records)
 	tampered[1].Data["amount"] = "21.00"
 	assertRecordLedgerError(t, RecordLedgerReplayError(object, tampered, secret), "backend.ledger.integrity_mismatch", "entry-2", 2)
+	// Ordinary currency normalization would round this back to 20.00,
+	// which would conceal a changed input during evidence verification.
+	tampered[1].Data["amount"] = "20.001"
+	assertRecordLedgerError(t, RecordLedgerReplayError(object, tampered, secret), "backend.ledger.amount_invalid", "entry-2", 2)
 	gapped := cloneLedgerRecords(records)
 	gapped[1].Data["sequence"] = 4
 	assertRecordLedgerError(t, RecordLedgerReplayError(object, gapped, secret), "backend.ledger.sequence_gap", "entry-2", 4)
@@ -53,7 +57,7 @@ func TestRecordLedgerEvidenceReplayAndTamperDetection(t *testing.T) {
 
 func TestRecordLedgerRequiresAdjustmentKindForReversalReference(t *testing.T) {
 	object := recordLedgerTestObject()
-	record := recordmodel.Record{RecordID: "entry-1", Data: map[string]any{"account_id": "a", "business_key": "b", "entry_kind": "payment", "direction": "decrease", "balance_bucket": "cash", "amount": "1.00", "currency": "CNY", "source_reference": "s", "actor_id": "u", "rule_version": "1", "occurred_at": "2026-07-21T00:00:00Z", "sequence": 1, "reversal_of": "original"}}
+	record := recordmodel.Record{RecordID: "entry-1", Data: map[string]any{"application_key": "application", "business_at": "2026-07-21T00:00:00Z", "account_id": "a", "business_key": "b", "entry_kind": "payment", "direction": "decrease", "balance_bucket": "cash", "amount": "1.00", "currency": "CNY", "source_reference": "s", "actor_id": "u", "rule_version": "1", "occurred_at": "2026-07-21T00:00:00Z", "sequence": 1, "reversal_of": "original"}}
 	_, err := RecordLedgerBuildEvidence(object, record, "", []byte("secret"))
 	assertRecordLedgerError(t, err, "backend.ledger.reversal_kind_invalid", "entry-1", 1)
 }

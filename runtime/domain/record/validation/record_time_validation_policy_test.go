@@ -63,3 +63,26 @@ func TestValidateStaleRecordPolicies(t *testing.T) {
 	err = validateStaleRecordPoliciesAt(object, map[string]any{"last_activity_at": "invalid"}, "update", now)
 	assertRecordAppError(t, err, apperror.KindBadRequest, "backend.validation.date_format", map[string]string{"field": "last_activity_at"})
 }
+
+func TestRetentionCannotBeRemovedByTheDeleteCandidate(t *testing.T) {
+	now := time.Date(2026, 12, 30, 23, 59, 59, 0, time.UTC)
+	for _, kind := range []string{"legal_hold", "retention_policy", "retention_guard"} {
+		rule := definitionmodel.ValidationSchema{Key: "agreement", Type: kind, Config: map[string]any{"when_field": "kind", "when_in": []any{"signed"}}}
+		object := definitionmodel.ObjectSchema{Validations: []definitionmodel.ValidationSchema{rule}}
+		for _, before := range []map[string]any{
+			{"status": "active", "kind": "draft", "legal_hold": true},
+			{"status": "active", "kind": "signed", "legal_hold": true},
+			{"status": "active", "kind": "signed", "retain_until": "2026-12-30"},
+		} {
+			next := map[string]any{"kind": "draft", "status": "deleted", "retain_until": "2000-01-01", "legal_hold": false}
+			if before["kind"] == "draft" {
+				next["kind"] = "signed"
+			}
+			for _, op := range []string{"update", "delete"} {
+				if err := validateRetentionPoliciesAt(object, before, next, op, now); apperror.CodeOf(err) != "backend.policy.retention_guard" {
+					t.Fatalf("%s %s: %v", kind, op, err)
+				}
+			}
+		}
+	}
+}

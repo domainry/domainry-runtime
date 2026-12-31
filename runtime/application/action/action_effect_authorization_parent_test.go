@@ -42,8 +42,9 @@ func TestActionReadEffectAuthorizationUsesOnlyAuthorizationParentACL(t *testing.
 
 	var authorized principalmodel.Principal
 	execution := &businessActionExecution{
-		invocation: actionmodel.ActionInvocation{Principal: original},
-		action:     action,
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: child.Key, Operations: []string{"list"}}},
+		invocation:   actionmodel.ActionInvocation{Principal: original},
+		action:       action,
 		dependencies: BusinessHandlerExecutionDependencies{
 			ObjectForKey: objectForKey,
 			ListRecords: func(_ context.Context, objectKey string, _ recordmodel.RecordListQuery, principal principalmodel.Principal) (recordmodel.RecordPageResult, error) {

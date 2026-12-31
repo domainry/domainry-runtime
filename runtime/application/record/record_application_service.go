@@ -13,10 +13,10 @@ import (
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	recordruntime "github.com/domainry/domainry-runtime/runtime/domain/record/runtime"
 	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
+	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 
-	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 
 	"context"
@@ -28,6 +28,7 @@ import (
 )
 
 type RecordApplicationService struct {
+	dictionaries recordvalidation.DictionaryReader
 	*recordservice.RecordDomainService
 	create                    *RecordCreateApplicationService
 	update                    *RecordUpdateApplicationService
@@ -117,6 +118,7 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 	}
 	service := &RecordApplicationService{
 		queryPolicy:               dependencies.QueryPolicy,
+		dictionaries:              dependencies.Validation,
 		audit:                     dependencies.Audit,
 		prepareWorkflow:           dependencies.PrepareWorkflow,
 		executeWorkflow:           dependencies.ExecuteWorkflow,
@@ -152,7 +154,18 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		ListRecords:     reader.ListRecords,
 	})
 	relationDeletes := recordservice.NewRecordDeleteRelationDomainService(dependencies.Repository, service.schemaMap)
+	validatePolicies := func(ctx context.Context, object definitionmodel.ObjectSchema, change recordmodel.PolicyChange, principal principalmodel.Principal) error {
+		change.ActionKey = recordmutation.InvokingActionKey(ctx)
+		if err := contextualFieldPolicy.AuthorizeDictionaryChange(ctx, principal, object, change); err != nil {
+			return err
+		}
+		if err := checkTranslationAccess(ctx, contextualFieldPolicy, principal, object, change); err != nil {
+			return err
+		}
+		return dependencies.Validation.ValidateDomainPolicies(ctx, object, change, principal)
+	}
 	create := NewRecordCreateApplicationService(RecordCreateDependencies{
+		PrepareInput:    dependencies.Validation.PrepareInput,
 		Repository:      dependencies.Repository,
 		MutationKernel:  mutationKernel,
 		Objects:         service.schemaMap,
@@ -172,12 +185,8 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		RunBefore: func(ctx context.Context, objectKey, operation, recordID string, input, before, candidate map[string]any, principal principalmodel.Principal) error {
 			return dependencies.RunBefore(ctx, objectKey, operation, recordID, input, before, candidate, principal)
 		},
-		ValidateRelations: func(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateRelations(ctx, object, data, principal)
-		},
-		ValidatePolicies: func(ctx context.Context, object definitionmodel.ObjectSchema, before, next map[string]any, recordID, operation string, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal)
-		},
+		PlanRelations:     dependencies.Validation.PlanRelations,
+		ValidatePolicies:  validatePolicies,
 		ValidateUnique:    dependencies.Validation.ValidateUnique,
 		ValidateDuplicate: dependencies.Validation.ValidateDuplicateIdentity,
 		AfterOutbox:       dependencies.AfterOutbox,
@@ -190,6 +199,7 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		ExecutionRuntime: dependencies.RecordMutationExecution,
 	})
 	restore := NewRecordRestoreApplicationService(RecordRestoreDependencies{
+		PrepareInput:        dependencies.Validation.PrepareInput,
 		Repository:          dependencies.Repository,
 		MutationKernel:      mutationKernel,
 		ObjectForAction:     service.queryPolicy.ObjectForAction,
@@ -197,15 +207,11 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		CanWrite:            service.queryPolicy.CanWriteRecordScope,
 		ScopeForAction:      service.queryPolicy.MutationScopeExpression,
 		LoadTargetForAction: recordRepositoryMutationTargetLoader(dependencies.Repository),
-		ValidateRelations: func(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateRelations(ctx, object, data, principal)
-		},
-		ValidatePolicies: func(ctx context.Context, object definitionmodel.ObjectSchema, before, next map[string]any, recordID, operation string, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal)
-		},
-		ValidateUnique:    dependencies.Validation.ValidateUnique,
-		ValidateDuplicate: dependencies.Validation.ValidateDuplicateIdentity,
-		UpdatedTriggers:   workflowpolicy.WorkflowRecordUpdatedTriggers,
+		PlanRelations:       dependencies.Validation.PlanRelations,
+		ValidatePolicies:    validatePolicies,
+		ValidateUnique:      dependencies.Validation.ValidateUnique,
+		ValidateDuplicate:   dependencies.Validation.ValidateDuplicateIdentity,
+		UpdatedTriggers:     workflowpolicy.WorkflowRecordUpdatedTriggers,
 		PrepareWorkflow: func(ctx context.Context, objectKey string, record recordmodel.Record, before map[string]any, principal principalmodel.Principal, trigger string) ([]workflowmodel.WorkflowExecution, error) {
 			return service.prepareWorkflow(ctx, objectKey, record, before, principal, trigger)
 		},
@@ -213,6 +219,7 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		BuildAudit:      dependencies.BuildAudit,
 	})
 	update := NewRecordUpdateApplicationService(RecordUpdateDependencies{
+		PrepareInput:    dependencies.Validation.PrepareInput,
 		Repository:      dependencies.Repository,
 		MutationKernel:  mutationKernel,
 		ObjectForAction: service.queryPolicy.ObjectForAction,
@@ -236,12 +243,8 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		RunBefore: func(ctx context.Context, objectKey, operation, recordID string, input, before, candidate map[string]any, principal principalmodel.Principal) error {
 			return dependencies.RunBefore(ctx, objectKey, operation, recordID, input, before, candidate, principal)
 		},
-		ValidateRelations: func(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateRelations(ctx, object, data, principal)
-		},
-		ValidatePolicies: func(ctx context.Context, object definitionmodel.ObjectSchema, before, next map[string]any, recordID, operation string, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal)
-		},
+		PlanRelations:     dependencies.Validation.PlanRelations,
+		ValidatePolicies:  validatePolicies,
 		ApplySelfEffects:  dependencies.ApplyStateMachineSelfEffects,
 		ValidateUnique:    dependencies.Validation.ValidateUnique,
 		ValidateDuplicate: dependencies.Validation.ValidateDuplicateIdentity,
@@ -269,22 +272,29 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		RunBefore: func(ctx context.Context, objectKey, operation, recordID string, input, before, candidate map[string]any, principal principalmodel.Principal) error {
 			return dependencies.RunBefore(ctx, objectKey, operation, recordID, input, before, candidate, principal)
 		},
-		ValidatePolicies: func(ctx context.Context, object definitionmodel.ObjectSchema, before, next map[string]any, recordID, operation string, principal principalmodel.Principal) error {
-			return dependencies.Validation.ValidateDomainPolicies(ctx, object, before, next, recordID, operation, principal)
-		},
-		AfterOutbox:     dependencies.AfterOutbox,
-		UpdatedTriggers: workflowpolicy.WorkflowRecordUpdatedTriggers,
+		ValidatePolicies: validatePolicies,
+		AfterOutbox:      dependencies.AfterOutbox,
+		UpdatedTriggers:  workflowpolicy.WorkflowRecordUpdatedTriggers,
 		PrepareWorkflow: func(ctx context.Context, objectKey string, record recordmodel.Record, before map[string]any, principal principalmodel.Principal, trigger string) ([]workflowmodel.WorkflowExecution, error) {
 			return service.prepareWorkflow(ctx, objectKey, record, before, principal, trigger)
 		},
-		ExecuteWorkflow: service.executeWorkflow,
-		PlanUpdateReference: func(ctx context.Context, reference recordservice.RecordDeleteReference, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
-			return update.PlanUpdateMutation(ctx, reference.Object.Key, reference.Record.RecordID, map[string]any{reference.Field.Key: nil}, principal)
-		},
-		BuildAudit:       dependencies.BuildAudit,
-		ExecutionRuntime: dependencies.RecordMutationExecution,
+		ExecuteWorkflow:     service.executeWorkflow,
+		PlanUpdateReference: update.planRelationClear,
+		BuildAudit:          dependencies.BuildAudit,
+		ExecutionRuntime:    dependencies.RecordMutationExecution,
 	})
 	importer := NewRecordImportApplicationService(RecordImportDependencies{
+		Options:           service.ReferenceOptions,
+		TranslationPolicy: contextualFieldPolicy,
+		PrepareImport:     dependencies.Validation.PrepareImport,
+		CreateBatch:       service.createImportedBatch,
+		ValidateCandidate: func(ctx context.Context, object definitionmodel.ObjectSchema, candidate recordmodel.Record, actor principalmodel.Principal) error {
+			if err := contextualFieldPolicy.AuthorizeDictionaryChange(ctx, actor, object, recordmodel.PolicyChange{Candidate: candidate, Operation: "create"}); err != nil {
+				return err
+			}
+			return dependencies.Validation.ValidateImportCandidate(ctx, object, candidate, actor)
+		},
+		ValidateFiles:   dependencies.ValidateFileReferences,
 		Repository:      dependencies.Repository,
 		ObjectForAction: service.queryPolicy.ObjectForAction,
 		CanWrite: func(principal principalmodel.Principal, object definitionmodel.ObjectSchema, data map[string]any) bool {
@@ -359,3 +369,9 @@ func (s *RecordApplicationService) auditScopeDenial(ctx context.Context, object 
 	}
 	s.audit(ctx, "data_scope_access_denied", object.Key, recordID, principal, "Data scope access denied", nil, nil, map[string]any{"action": "read_detail", "decision": "denied"})
 }
+
+// The actual actor is separate from the candidate and any derived authority
+// used to persist it.
+type recordRelationPlanner func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error)
+
+type recordPolicyValidator func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error

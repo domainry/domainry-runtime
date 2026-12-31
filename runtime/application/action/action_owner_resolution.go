@@ -2,6 +2,7 @@ package action
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,6 +46,11 @@ func resolvePublishedActionOwner(definition definitionmodel.ActionSchema, system
 	handlerEligible := false
 	if handlerFound {
 		handlerEffect = effectSetFromHandlerCapabilities(binding.Descriptor.ObjectCapabilities)
+		if grant := binding.Descriptor.OrderedClaim; grant != nil {
+			handlerEffect.Write = append(handlerEffect.Write, definitionmodel.ActionObjectEffect{
+				ObjectKey: binding.Descriptor.ObjectKey, Fields: []string{grant.StatusField, grant.ClaimedByField}, Operations: []string{runtimeext.ObjectCapabilityUpdate},
+			})
+		}
 		handlerEligible = (published == nil || effectCapabilityMatches(published, handlerEffect)) && actionFileCapabilitiesMatch(definition.FileOperations, binding.Descriptor.FileCapabilities)
 	}
 	switch {
@@ -203,6 +209,15 @@ func effectCapabilityListMatches(published, capability []definitionmodel.ActionO
 		}
 		if len(effect.Operations) > 0 && !sameStrings(effect.Operations, expected.Operations) {
 			return false
+		}
+		// Some operations always write a fixed set of fields. A narrower
+		// publication cannot silently grant the missing fields at runtime.
+		if len(effect.Fields) > 0 && !slices.Contains(effect.Fields, "*") {
+			for _, field := range expected.Fields {
+				if !slices.Contains(effect.Fields, field) {
+					return false
+				}
+			}
 		}
 	}
 	return true

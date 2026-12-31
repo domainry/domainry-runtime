@@ -15,6 +15,16 @@ import (
 var importValueDomainLookup = localization.Lookup
 
 func coerceImportValue(objectKey string, field definitionmodel.FieldSchema, value string) (any, string) {
+	if field.Type == recordmodel.RecordFileFieldType || field.Type == recordmodel.RecordFileListFieldType {
+		normalized, err := recordmodel.RecordDecodeFileFieldValue(field, value)
+		if err != nil {
+			if contract, ok := err.(*recordmodel.RecordFileContractError); ok {
+				return nil, contract.Code
+			}
+			return nil, "backend.validation.file_reference"
+		}
+		return normalized, ""
+	}
 	if field.Type == recordmodel.RecordMultiSelectFieldType {
 		decoded, err := recordmodel.RecordDecodeStructuredFieldValue(field, value)
 		if err != nil {
@@ -147,6 +157,11 @@ func RecordImportValueDomainCandidates(field definitionmodel.FieldSchema) []stri
 }
 
 func importValueDomainItems(field definitionmodel.FieldSchema) []appschemamodel.DictionaryItemSchema {
+	// Published dictionaries accept stable codes only. A translated label or
+	// display value may be reassigned after preview.
+	if recordmodel.DictionaryKey(field) != "" {
+		return nil
+	}
 	if items := dictionaryItemsFromAny(field.Options); len(items) > 0 {
 		return items
 	}

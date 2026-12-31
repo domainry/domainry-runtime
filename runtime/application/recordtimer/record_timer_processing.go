@@ -11,6 +11,7 @@ import (
 	"github.com/domainry/domainry-foundation/mutation"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordtimercontract "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/contract"
+	recordtimermodel "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/model"
 	recordtimerpolicy "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/policy"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
@@ -22,28 +23,12 @@ func (s *RecordTimerApplicationService) FinishRecordTimer(ctx context.Context, t
 	if now.IsZero() {
 		now = s.worker.Clock.Now()
 	}
-	object, err := s.objectForPrincipal(ctx, recordTimerWorkerPrincipal(), "record_timer")
+	commits, err := s.finishCommits(ctx, lease, now)
 	if err != nil {
 		return err
-	}
-	eventObject, err := s.recordTimerEventObject(ctx)
-	if err != nil {
-		return err
-	}
-	record := cloneRecordTimer(lease.Record)
-	record.Data["status"], record.Data["fired_at"] = "fired", now.UTC().Format(time.RFC3339Nano)
-	record.Data["lease_owner"], record.Data["lease_expires_at"] = "", ""
-	record.UpdatedAt = now.UTC().Format(time.RFC3339Nano)
-	eventCommit, err := buildRecordTimerEventCommit(eventObject, record, "succeeded", lease.Owner, "", "", "", now)
-	if err != nil {
-		return err
-	}
-	commits := []transactionmodel.RecordMutationCommit{
-		{Operation: "update", Object: object, Record: record, Conditions: map[string]any{"status": "leased", "lease_owner": lease.Owner, "fencing_token": lease.Token}},
-		eventCommit,
 	}
 	if err := s.repository.CommitRecordMutationBatch(ctx, tenantID, commits); err != nil {
-		return recordTimerLeaseCommitError(record.RecordID, err)
+		return recordTimerLeaseCommitError(lease.Record.RecordID, err)
 	}
 	return nil
 }
@@ -172,6 +157,9 @@ func (s *RecordTimerApplicationService) processDueRecordTimers(ctx context.Conte
 			WorkloadDefinitionVersion: recordTimerInt(lease.Record.Data["workload_definition_version"], 0), WorkloadRoleKey: recordTimerString(lease.Record, "workload_role_key"),
 			WorkloadInitiatorSubjectID: recordTimerString(lease.Record, "workload_initiator_subject_id"), Payload: payload, IdempotencyKey: lease.Record.RecordID,
 		}
+		if isProjectTimer(lease.Record) {
+			execution.ProjectDispatch = &recordtimermodel.Dispatch{TimerID: lease.Record.RecordID, Owner: lease.Owner, Token: lease.Token}
+		}
 		if err := s.runtime.ExecuteRecordTimer(ctx, execution, principal); err != nil {
 			if failErr := s.FailRecordTimer(ctx, tenantID, lease, err, now, scope); failErr != nil {
 				return processed, settled, failErr
@@ -182,11 +170,15 @@ func (s *RecordTimerApplicationService) processDueRecordTimers(ctx context.Conte
 			}
 			continue
 		}
-		if err := s.FinishRecordTimer(ctx, tenantID, lease, now, scope); err != nil {
-			if firstErr == nil {
-				firstErr = err
+		// Project targets commit their lease, event, business update and
+		// Action receipt atomically. Other workers settle after dispatch.
+		if execution.ProjectDispatch == nil {
+			if err := s.FinishRecordTimer(ctx, tenantID, lease, now, scope); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
 			}
-			continue
 		}
 		processed++
 		settled++
@@ -246,4 +238,29 @@ func (s *RecordTimerApplicationService) ProcessDueForAllTenants(ctx context.Cont
 		result.Settled += settled
 	}
 	return result, firstErr
+}
+
+func (s *RecordTimerApplicationService) finishCommits(ctx context.Context, lease RecordTimerLease, now time.Time) ([]transactionmodel.RecordMutationCommit, error) {
+	object, err := s.objectForPrincipal(ctx, recordTimerWorkerPrincipal(), "record_timer")
+	if err != nil {
+		return nil, err
+	}
+	eventObject, err := s.recordTimerEventObject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	record := cloneRecordTimer(lease.Record)
+	record.Data["status"], record.Data["fired_at"] = "fired", now.UTC().Format(time.RFC3339Nano)
+	record.Data["lease_owner"], record.Data["lease_expires_at"] = "", ""
+	record.UpdatedAt = now.UTC().Format(time.RFC3339Nano)
+	eventCommit, err := buildRecordTimerEventCommit(eventObject, record, "succeeded", lease.Owner, "", "", "", now)
+	if err != nil {
+		return nil, err
+	}
+	commits := []transactionmodel.RecordMutationCommit{
+		{Operation: "update", Object: object, Record: record, Conditions: map[string]any{"status": "leased", "lease_owner": lease.Owner, "fencing_token": lease.Token}},
+		eventCommit,
+	}
+
+	return commits, nil
 }

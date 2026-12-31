@@ -19,22 +19,34 @@ func validateRetentionPoliciesAt(object definitionmodel.ObjectSchema, before, ne
 		if validationType != "retention_guard" && validationType != "retention_policy" && validationType != "legal_hold" {
 			continue
 		}
-		if !validationBlocks(validation) || !policyAppliesToOperation(validation, operation) || !RecordPolicyConditionMatches(validation, next) || !RecordRetentionPolicyDeleteIntent(validation, before, next, operation) {
+		if !validationBlocks(validation) || !policyAppliesToOperation(validation, operation) || !RecordRetentionPolicyDeleteIntent(validation, before, next, operation) {
 			continue
 		}
-		legalHoldField := recordValueOrDefault(policyConfigString(validation.Config["legal_hold_field"]), "legal_hold")
-		if held, ok := policyBoolAny(next[legalHoldField]); ok && held {
-			return stateMachineError(apperror.KindForbidden, policyMessageCode(validation.Message, "backend.policy.retention_guard"), "policy", validation.Key, "field", legalHoldField, "reason", "legal_hold")
+		// Releasing a hold, shortening the deadline or changing a condition
+		// in the same request cannot turn a protected row into a deletable one.
+		appliedBefore := before != nil && RecordPolicyConditionMatches(validation, before)
+		appliesNow := next != nil && RecordPolicyConditionMatches(validation, next)
+		if !appliedBefore && !appliesNow {
+			continue
 		}
-		retainUntilField := recordValueOrDefault(policyConfigString(validation.Config["retain_until_field"]), "retain_until")
-		retainUntil, ok, err := RecordRetentionPolicyDateValue(next[retainUntilField])
-		if err != nil {
-			return stateMachineError(apperror.KindBadRequest, "backend.validation.date_format", "field", retainUntilField)
-		}
-		if ok {
-			today := now.UTC().Truncate(24 * time.Hour)
-			if !retainUntil.Before(today) {
-				return stateMachineError(apperror.KindForbidden, policyMessageCode(validation.Message, "backend.policy.retention_guard"), "policy", validation.Key, "field", retainUntilField, "retain_until", retainUntil.Format("2006-01-02"))
+		for _, values := range []map[string]any{before, next} {
+			if values == nil {
+				continue
+			}
+			legalHoldField := recordValueOrDefault(policyConfigString(validation.Config["legal_hold_field"]), "legal_hold")
+			if held, ok := policyBoolAny(values[legalHoldField]); ok && held {
+				return stateMachineError(apperror.KindForbidden, policyMessageCode(validation.Message, "backend.policy.retention_guard"), "policy", validation.Key, "field", legalHoldField, "reason", "legal_hold")
+			}
+			retainUntilField := recordValueOrDefault(policyConfigString(validation.Config["retain_until_field"]), "retain_until")
+			retainUntil, ok, err := RecordRetentionPolicyDateValue(values[retainUntilField])
+			if err != nil {
+				return stateMachineError(apperror.KindBadRequest, "backend.validation.date_format", "field", retainUntilField)
+			}
+			if ok {
+				today := now.UTC().Truncate(24 * time.Hour)
+				if !retainUntil.Before(today) {
+					return stateMachineError(apperror.KindForbidden, policyMessageCode(validation.Message, "backend.policy.retention_guard"), "policy", validation.Key, "field", retainUntilField, "retain_until", retainUntil.Format("2006-01-02"))
+				}
 			}
 		}
 	}

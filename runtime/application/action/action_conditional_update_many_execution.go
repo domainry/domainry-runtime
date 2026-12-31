@@ -21,7 +21,7 @@ func (e *businessActionExecution) ConditionalUpdateMany(ctx context.Context, req
 	if !request.Valid() {
 		return runtimeext.ConditionalUpdateManyResult{}, apperror.New(apperror.KindBadRequest, "backend.action.conditional_update_many_invalid", nil, nil)
 	}
-	if !e.hasObjectOperation(request.ObjectKey, "conditional_update_many") || !actionEffectAllows(e.action.EffectSet, request.ObjectKey, false) || !actionEffectAllows(e.action.EffectSet, request.ObjectKey, true) {
+	if !e.hasObjectOperation(request.ObjectKey, runtimeext.ObjectCapabilityConditionalUpdateMany) || !actionEffectAllows(e.action.EffectSet, request.ObjectKey, false) || !actionEffectAllows(e.action.EffectSet, request.ObjectKey, true) {
 		return runtimeext.ConditionalUpdateManyResult{}, apperror.New(apperror.KindForbidden, "backend.action.conditional_update_many_grant_denied", nil, map[string]string{"object": request.ObjectKey})
 	}
 	if e.targetGrant != nil && !e.targetResolved {
@@ -33,6 +33,9 @@ func (e *businessActionExecution) ConditionalUpdateMany(ctx context.Context, req
 	object, ok := e.dependencies.ObjectForKey(request.ObjectKey)
 	if !ok || strings.TrimSpace(object.Key) != strings.TrimSpace(request.ObjectKey) {
 		return runtimeext.ConditionalUpdateManyResult{}, apperror.New(apperror.KindBadRequest, "backend.action.conditional_update_many_coverage_invalid", nil, map[string]string{"object": request.ObjectKey})
+	}
+	if rule, blocked := recordvalidation.RecordSetMutationBlocker(object); blocked {
+		return runtimeext.ConditionalUpdateManyResult{}, apperror.New(apperror.KindBadRequest, recordvalidation.SetMutationUnsupportedCode, nil, map[string]string{"object": object.Key, "operation": runtimeext.ObjectCapabilityConditionalUpdateMany, "rule": rule.Key, "constraint": rule.Type})
 	}
 	normalizedCoverage, err := normalizeConditionalUpdateManyCoverage(object, request.ExactCoverage, request.ExpectedCount)
 	if err != nil {
@@ -77,20 +80,6 @@ func (e *businessActionExecution) ConditionalUpdateMany(ctx context.Context, req
 		e.trackRecordMutation(runtimeext.MutationConditionalUpdate, request.ObjectKey, id)
 	}
 	return runtimeext.ConditionalUpdateManyResult{RecordIDs: ids, AffectedCount: len(ids)}, nil
-}
-
-func (e *businessActionExecution) hasObjectOperation(objectKey, operation string) bool {
-	for _, capability := range e.objectGrants {
-		if strings.TrimSpace(capability.ObjectKey) != strings.TrimSpace(objectKey) {
-			continue
-		}
-		for _, granted := range capability.Operations {
-			if strings.TrimSpace(granted) == operation {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (e *businessActionExecution) planConditionalUpdateMany(ctx context.Context, request runtimeext.ConditionalUpdateManyRequest, filter *recordmodel.RecordFilterExpression, records []recordmodel.Record) (transactionmodel.RecordMutationCommit, []string, error) {

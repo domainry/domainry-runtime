@@ -9,7 +9,8 @@ import (
 
 func (h *RecordsHandler) referenceOptions(w http.ResponseWriter, r *http.Request) {
 	request := recordapplication.RecordReferenceOptionRequest{
-		Query: strings.TrimSpace(r.URL.Query().Get("query")), Page: intQuery(r.URL.Query().Get("page")), Limit: intQuery(r.URL.Query().Get("limit")),
+		RecordID: strings.TrimSpace(r.URL.Query().Get("record_id")),
+		Query:    strings.TrimSpace(r.URL.Query().Get("query")), Page: intQuery(r.URL.Query().Get("page")), Limit: intQuery(r.URL.Query().Get("limit")),
 		Locale: recordRequestLocale(r), FallbackLocale: recordFallbackLocale(r),
 	}
 	page, err := h.queries.ReferenceOptions(

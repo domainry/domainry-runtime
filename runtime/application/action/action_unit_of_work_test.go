@@ -317,18 +317,19 @@ func TestBusinessActionRelationValidationSeesEarlierPlannedCreate(t *testing.T) 
 		}, nil)
 	}
 	execution := &businessActionExecution{
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: parent.Key, Operations: []string{"create"}}, {ObjectKey: child.Key, Operations: []string{"create"}}},
 		dependencies: BusinessHandlerExecutionDependencies{
 			PlanCreateMutation: func(ctx context.Context, objectKey string, fields map[string]any, _ string, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 				switch objectKey {
 				case parent.Key:
-					record := recordmodel.Record{RecordID: "parent-1", Data: fields}
+					record := recordmodel.Record{TenantID: principal.TenantID, RecordID: "parent-1", Data: fields}
 					plan, err := newCreatePlan(parent, record)
 					return plan, record, err
 				case child.Key:
 					if err := validator.Validate(ctx, child, fields, principal); err != nil {
 						return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 					}
-					record := recordmodel.Record{RecordID: "child-1", Data: fields}
+					record := recordmodel.Record{TenantID: principal.TenantID, RecordID: "child-1", Data: fields}
 					plan, err := newCreatePlan(child, record)
 					return plan, record, err
 				default:
@@ -818,6 +819,7 @@ func TestBusinessActionExecutionEnforcesConnectorLeaseAtEveryWriteBoundary(t *te
 			dependencyCalls := 0
 			connectorGrant := runtimeext.ActionConnectorCapability{ConnectorKey: "directory", ConnectionKey: "primary", OperationKey: "lookup", ContractSHA256: strings.Repeat("a", 64), Mode: runtimeext.ConnectorModeCall, Effect: runtimeext.ConnectorEffectRead}
 			execution := &businessActionExecution{
+				objectGrants:    []runtimeext.ActionObjectCapability{{ObjectKey: "booking", Operations: []string{"create", "conditional_update", "get_for_update"}}},
 				unitOfWork:      unitOfWork,
 				connectorGrants: []runtimeext.ActionConnectorCapability{connectorGrant},
 				action: definitionmodel.ActionSchema{Key: "booking.reserve", EffectSet: &definitionmodel.ActionEffectSet{

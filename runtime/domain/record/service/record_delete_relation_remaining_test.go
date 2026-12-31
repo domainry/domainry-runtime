@@ -29,7 +29,7 @@ func TestDeleteRelationApplyRemainingErrorsAndOptionalCallbacks(t *testing.T) {
 		t.Fatalf("nil callbacks failed: %v", err)
 	}
 	callbackErr := errors.New("callback failed")
-	if err := serviceFor(repository).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{SetNull: func(context.Context, RecordDeleteReference) error { return callbackErr }}); !errors.Is(err, callbackErr) {
+	if err := serviceFor(repository).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{SetNull: func(context.Context, RecordRelationClear) error { return callbackErr }}); !errors.Is(err, callbackErr) {
 		t.Fatalf("set-null error=%v", err)
 	}
 	if err := serviceFor(repository).Apply(t.Context(), "tenant", "customer", "customer-1", RecordDeleteRelationCallbacks{Cascade: func(context.Context, RecordDeleteReference) error { return callbackErr }}); !errors.Is(err, callbackErr) {

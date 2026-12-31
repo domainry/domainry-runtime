@@ -45,6 +45,7 @@ type ProjectExtensions struct {
 // behavior and external module authorization manifests. None of these
 // definitions are accepted from model.json.
 type ProjectDefinitions struct {
+	RecordPolicies                []RecordPolicySet
 	ReadQueries                   []ReadQueryDefinition
 	Reports                       []ReportDefinition
 	PublicResources               []PublicResourceDefinition
@@ -653,6 +654,15 @@ func cloneHandlerDescriptor(descriptor HandlerDescriptor) HandlerDescriptor {
 	if descriptor.AssurancePolicy != nil {
 		policy := cloneDefinition(*descriptor.AssurancePolicy)
 		result.AssurancePolicy = &policy
+	}
+	if descriptor.RecordTimer != nil {
+		grant := *descriptor.RecordTimer
+		result.RecordTimer = &grant
+	}
+	if descriptor.OrderedClaim != nil {
+		grant := *descriptor.OrderedClaim
+		grant.EligibleStatuses = append([]string(nil), grant.EligibleStatuses...)
+		result.OrderedClaim = &grant
 	}
 	result.ObjectCapabilities = make([]ActionObjectCapability, len(descriptor.ObjectCapabilities))
 	for index, capability := range descriptor.ObjectCapabilities {

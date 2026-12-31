@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"crypto/sha256"
+	"encoding/base32"
 	"fmt"
 	"strings"
 	"time"
@@ -8,121 +10,42 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 )
 
-func RecordApplyAutoCodeDefaults(object definitionmodel.ObjectSchema, data map[string]any, recordID string) {
-	if data == nil {
-		return
+// GeneratedCodeValue derives a display identifier from the entire record ID.
+// Uniqueness is enforced by the tenant-scoped index. No clock, random source
+// or sequence is consulted when a prepared mutation is retried.
+func GeneratedCodeValue(rule definitionmodel.GeneratedCode, recordID string, created time.Time) (string, error) {
+	if !rule.Enabled() || strings.TrimSpace(recordID) == "" || created.IsZero() || rule.TimeZone == "" || rule.TimeZone == "Local" {
+		return "", fmt.Errorf("generated code requires a prefix, record ID, creation instant and project time zone")
 	}
+	location, err := time.LoadLocation(rule.TimeZone)
+	if err != nil {
+		return "", fmt.Errorf("generated code time zone: %w", err)
+	}
+	sum := sha256.Sum256([]byte(recordID))
+	suffix := base32.StdEncoding.EncodeToString(sum[:10])
+	return rule.Prefix + "-" + created.In(location).Format("20060102") + "-" + suffix, nil
+}
+
+// RecordGenerateCodes writes only the candidate. Keep a separate snapshot
+// so pipeline defaults and before-automation cannot override these values.
+func RecordGenerateCodes(object definitionmodel.ObjectSchema, data map[string]any, id string, created time.Time) (map[string]string, error) {
+	var expected map[string]string
 	for _, field := range object.Fields {
-		if strings.TrimSpace(field.Key) == "" || !recordAutoCodeValueEmpty(data[field.Key]) {
+		if !field.GeneratedCode.Enabled() {
 			continue
 		}
-		rule, ok := autoCodeRuleForField(field)
-		if !ok {
-			continue
+		if data == nil {
+			return nil, fmt.Errorf("generated code requires a writable candidate")
 		}
-		data[field.Key] = generateAutoCodeValue(rule, recordID)
-	}
-}
-
-type autoCodeRule struct {
-	Prefix   string
-	TimePart string
-	Sequence string
-}
-
-func autoCodeRuleForField(field definitionmodel.FieldSchema) (autoCodeRule, bool) {
-	config := field.Config
-	if config == nil {
-		return autoCodeRule{}, false
-	}
-	raw, ok := config["auto_code"]
-	if !ok {
-		raw = config["autoCode"]
-	}
-	rule := autoCodeRule{}
-	switch typed := raw.(type) {
-	case map[string]any:
-		rule.Prefix = firstNonEmptyConfigString(typed, "prefix")
-		rule.TimePart = firstNonEmptyConfigString(typed, "time", "time_format", "timeFormat")
-		rule.Sequence = firstNonEmptyConfigString(typed, "sequence", "seq")
-	case map[string]string:
-		rule.Prefix = strings.TrimSpace(typed["prefix"])
-		rule.TimePart = firstNonEmptyString(typed["time"], typed["time_format"], typed["timeFormat"])
-		rule.Sequence = firstNonEmptyString(typed["sequence"], typed["seq"])
-	case bool:
-		if !typed {
-			return autoCodeRule{}, false
+		value, err := GeneratedCodeValue(field.GeneratedCode, id, created)
+		if err != nil {
+			return nil, err
 		}
-	case string:
-		if strings.TrimSpace(typed) == "" || strings.TrimSpace(typed) == "false" {
-			return autoCodeRule{}, false
+		if expected == nil {
+			expected = make(map[string]string)
 		}
-		rule.Prefix = strings.TrimSpace(typed)
-	default:
-		if raw == nil {
-			return autoCodeRule{}, false
-		}
+		expected[field.Key] = value
+		data[field.Key] = value
 	}
-	if rule.Prefix == "" {
-		rule.Prefix = strings.TrimSpace(fmt.Sprint(config["prefix"]))
-	}
-	if rule.TimePart == "" {
-		rule.TimePart = "20060102"
-	}
-	return rule, true
-}
-
-func generateAutoCodeValue(rule autoCodeRule, recordID string) string {
-	now := time.Now().UTC()
-	timePart := now.Format(rule.TimePart)
-	sequence := strings.TrimSpace(rule.Sequence)
-	if sequence == "" {
-		sequence = compactAutoCodeSequence(recordID)
-	}
-	parts := []string{}
-	if strings.TrimSpace(rule.Prefix) != "" {
-		parts = append(parts, strings.TrimSpace(rule.Prefix))
-	}
-	if strings.TrimSpace(timePart) != "" {
-		parts = append(parts, strings.TrimSpace(timePart))
-	}
-	parts = append(parts, sequence)
-	return strings.Join(parts, "-")
-}
-
-func compactAutoCodeSequence(recordID string) string {
-	text := strings.TrimSpace(recordID)
-	if text == "" {
-		return fmt.Sprintf("%06d", time.Now().UnixNano()%1000000)
-	}
-	if len(text) <= 8 {
-		return text
-	}
-	return text[len(text)-8:]
-}
-
-func firstNonEmptyConfigString(config map[string]any, keys ...string) string {
-	for _, key := range keys {
-		if value := strings.TrimSpace(fmt.Sprint(config[key])); value != "" && value != "<nil>" {
-			return value
-		}
-	}
-	return ""
-}
-
-func firstNonEmptyString(values ...string) string {
-	for _, value := range values {
-		if text := strings.TrimSpace(value); text != "" {
-			return text
-		}
-	}
-	return ""
-}
-
-func recordAutoCodeValueEmpty(value any) bool {
-	if value == nil {
-		return true
-	}
-	text, ok := value.(string)
-	return ok && strings.TrimSpace(text) == ""
+	return expected, nil
 }

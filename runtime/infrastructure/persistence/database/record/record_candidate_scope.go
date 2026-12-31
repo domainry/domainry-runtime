@@ -66,6 +66,9 @@ func (r RecordStore) candidateScopeMatches(
 			remaining := expression
 			remaining.Path = append([]recordmodel.RecordScopePathSegment(nil), expression.Path[1:]...)
 			for _, record := range related {
+				if record.Deleted || record.TenantID != tenantID {
+					continue
+				}
 				matched, err := r.candidateScopeMatches(ctx, tenantID, record, remaining, planned)
 				if err != nil {
 					return false, err

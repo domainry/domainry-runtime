@@ -71,7 +71,7 @@ func Definitions() []Definition {
 	for i := 0; i < typeOfConfig.NumField(); i++ {
 		field := typeOfConfig.Field(i)
 		name := configEnvName(field.Name)
-		secret := strings.Contains(name, "SECRET") || strings.Contains(name, "PASSWORD") || strings.Contains(name, "TOKEN") || strings.Contains(name, "DSN") || name == "DATABASE_URL" || strings.Contains(name, "API_KEY") || strings.Contains(name, "ACCESS_TOKEN") || field.Name == "IntegrationDecryptOnlyKeys" || field.Name == "TelemetryHeaders" || field.Name == "RateLimitRedisURL" || field.Name == "PrincipalCacheRedisURL"
+		secret := field.Name == "LedgerSigningKey" || strings.Contains(name, "SECRET") || strings.Contains(name, "PASSWORD") || strings.Contains(name, "TOKEN") || strings.Contains(name, "DSN") || name == "DATABASE_URL" || strings.Contains(name, "API_KEY") || strings.Contains(name, "ACCESS_TOKEN") || field.Name == "IntegrationDecryptOnlyKeys" || field.Name == "TelemetryHeaders" || field.Name == "RateLimitRedisURL" || field.Name == "PrincipalCacheRedisURL"
 		defaultValue := valueOfDefaults.Field(i).Interface()
 		if secret {
 			defaultValue = "[REDACTED]"
@@ -506,7 +506,7 @@ func setConfigField(cfg *Config, definition Definition, raw string) error {
 }
 
 func configEnvName(field string) string {
-	overrides := map[string]string{"RuntimeVersion": "DOMAINRY_RUNTIME_VERSION", "RuntimeWorkerID": "DOMAINRY_INSTANCE_ID", "Environment": "APP_ENV", "AppLocale": "APP_LOCALE", "DatabaseDSN": "DATABASE_DSN", "DBPath": "APP_DB_PATH", "HTTPAPIKeyRateLimitPerMinute": "HTTP_API_KEY_RATE_LIMIT_PER_MINUTE", "IntegrationHealthGoogleHTTP429HourLimit": "INTEGRATION_HEALTH_GOOGLE_HTTP_429_HOUR_LIMIT", "IdentityRedirectURLs": "IDENTITY_REDIRECT_URLS", "MigrationSQL": "MIGRATION_SQL", "MigrationRestoreDrillSuccessAt": "MIGRATION_RESTORE_DRILL_LAST_SUCCESS_AT", "Port": "PORT"}
+	overrides := map[string]string{"LedgerSigningKey": "RUNTIME_LEDGER_SIGNING_KEY", "RuntimeVersion": "DOMAINRY_RUNTIME_VERSION", "RuntimeWorkerID": "DOMAINRY_INSTANCE_ID", "Environment": "APP_ENV", "AppLocale": "APP_LOCALE", "DatabaseDSN": "DATABASE_DSN", "DBPath": "APP_DB_PATH", "HTTPAPIKeyRateLimitPerMinute": "HTTP_API_KEY_RATE_LIMIT_PER_MINUTE", "IntegrationHealthGoogleHTTP429HourLimit": "INTEGRATION_HEALTH_GOOGLE_HTTP_429_HOUR_LIMIT", "IdentityRedirectURLs": "IDENTITY_REDIRECT_URLS", "MigrationSQL": "MIGRATION_SQL", "MigrationRestoreDrillSuccessAt": "MIGRATION_RESTORE_DRILL_LAST_SUCCESS_AT", "Port": "PORT"}
 	if value := overrides[field]; value != "" {
 		return value
 	}

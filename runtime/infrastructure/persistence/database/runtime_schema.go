@@ -20,6 +20,7 @@ import (
 )
 
 type RuntimeSchemaCapabilities struct {
+	Ledger              bool
 	Workflow            bool
 	Automation          bool
 	Uploads             bool
@@ -31,6 +32,8 @@ func (capabilities RuntimeSchemaCapabilities) IncludesTable(table string) bool {
 	switch strings.TrimSpace(table) {
 	case "_workflow_executions", "_workflow_process_instances", "_workflow_node_instances", "_workflow_tasks", "_workflow_process_events", "_workflow_route_steps":
 		return capabilities.Workflow
+	case runtimeschema.LedgerHeadsTable:
+		return capabilities.Ledger
 	case "_automation_runs":
 		return capabilities.Automation
 	case "_release_cohorts", "_release_instances":
@@ -41,7 +44,7 @@ func (capabilities RuntimeSchemaCapabilities) IncludesTable(table string) bool {
 }
 
 func FullRuntimeSchemaCapabilities() RuntimeSchemaCapabilities {
-	return RuntimeSchemaCapabilities{Workflow: true, Automation: true, Uploads: true, Lifecycle: true, ReleaseCoordination: true}
+	return RuntimeSchemaCapabilities{Ledger: true, Workflow: true, Automation: true, Uploads: true, Lifecycle: true, ReleaseCoordination: true}
 }
 
 const (
@@ -132,6 +135,14 @@ func (s *RuntimeStore) EnsureRuntimeSchemaFor(ctx context.Context, capabilities 
 		return err
 	}
 	if err := runtimeschema.EnsureTenantProvisioningSchema(ctx, s); err != nil {
+		return err
+	}
+	if capabilities.Ledger {
+		if err := runtimeschema.EnsureLedgerSchema(ctx, s); err != nil {
+			return err
+		}
+	}
+	if err := runtimeschema.EnsureBusinessNumberSchema(ctx, s); err != nil {
 		return err
 	}
 	if err := s.EnsureApplicationSchemaFor(ctx, capabilities); err != nil {

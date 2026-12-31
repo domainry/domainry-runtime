@@ -75,11 +75,11 @@ func TestRecordCreateAndDeleteErrorConversion(t *testing.T) {
 	}
 }
 
-func TestRecordDeleteIntAcceptedRepresentations(t *testing.T) {
+func TestRecordVersionAcceptedRepresentations(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		value any
-		want  int
+		want  int64
 		ok    bool
 	}{
 		{name: "int", value: 3, want: 3, ok: true},
@@ -89,10 +89,14 @@ func TestRecordDeleteIntAcceptedRepresentations(t *testing.T) {
 		{name: "trimmed string", value: " 7 ", want: 7, ok: true},
 		{name: "invalid json number", value: json.Number("6.5")},
 		{name: "invalid string", value: "six"},
+		{name: "fractional", value: 5.5},
+		{name: "unsafe float", value: float64(1 << 53)},
+		{name: "exact large JSON", value: json.Number("9007199254740993"), want: 9007199254740993, ok: true},
+		{name: "overflow", value: "9223372036854775808"},
 		{name: "unsupported", value: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, ok := recordDeleteInt(test.value)
+			got, ok := parseRecordVersion(test.value)
 			if got != test.want || ok != test.ok {
 				t.Fatalf("got=(%d,%v), want=(%d,%v)", got, ok, test.want, test.ok)
 			}
@@ -173,40 +177,5 @@ func TestRecordUpdateAndRestoreErrorConversion(t *testing.T) {
 				t.Fatalf("bad request err=%#v", err)
 			}
 		})
-	}
-}
-
-func TestRecordUpdateAndRestoreIntAcceptedRepresentations(t *testing.T) {
-	parsers := []struct {
-		name string
-		call func(any) (int, bool)
-	}{
-		{name: "update", call: recordUpdateInt},
-		{name: "restore", call: restoreInt},
-	}
-	values := []struct {
-		name  string
-		value any
-		want  int
-		ok    bool
-	}{
-		{name: "int", value: 3, want: 3, ok: true},
-		{name: "int64", value: int64(4), want: 4, ok: true},
-		{name: "float64", value: float64(5), want: 5, ok: true},
-		{name: "json number", value: json.Number("6"), want: 6, ok: true},
-		{name: "string", value: " 7 ", want: 7, ok: true},
-		{name: "invalid number", value: json.Number("6.5")},
-		{name: "invalid string", value: "six"},
-		{name: "unsupported", value: true},
-	}
-	for _, parser := range parsers {
-		for _, value := range values {
-			t.Run(parser.name+"/"+value.name, func(t *testing.T) {
-				got, ok := parser.call(value.value)
-				if got != value.want || ok != value.ok {
-					t.Fatalf("got=(%d,%v), want=(%d,%v)", got, ok, value.want, value.ok)
-				}
-			})
-		}
 	}
 }

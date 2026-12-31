@@ -145,10 +145,15 @@ func (e *businessActionExecution) CreateDerivedFile(ctx context.Context, request
 	if strings.TrimSpace(request.IdempotencyKey) == "" || strings.TrimSpace(request.ObjectKey) == "" || strings.TrimSpace(request.FieldKey) == "" || strings.TrimSpace(request.Filename) == "" || strings.TrimSpace(request.ContentType) == "" || request.Content == nil {
 		return runtimeext.DerivedFileEvidence{}, apperror.New(apperror.KindBadRequest, "backend.upload.derived_file_request_invalid", nil, nil)
 	}
+	request.ObjectKey, request.FieldKey = strings.TrimSpace(request.ObjectKey), strings.TrimSpace(request.FieldKey)
+	policy, err := e.uploadFieldPolicy(request.ObjectKey, request.FieldKey, true)
+	if err != nil {
+		return runtimeext.DerivedFileEvidence{}, err
+	}
 	if e.dependencies.CreateDerivedFile == nil {
 		return runtimeext.DerivedFileEvidence{}, missingExecutorPort("create_derived_file")
 	}
-	return e.dependencies.CreateDerivedFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.invocation.Principal, request)
+	return e.dependencies.CreateDerivedFile(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.invocation.Principal, request, policy)
 }
 
 func (e *businessActionExecution) ReadKnowledgeFile(ctx context.Context, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {

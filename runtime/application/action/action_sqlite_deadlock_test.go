@@ -84,7 +84,8 @@ func TestCreatePlanningDoesNotSelfDeadlockSharedSingleConnectionSQLitePool(t *te
 		phases: newActionExecutionPhaseMachine(),
 	}
 	execution := &businessActionExecution{
-		unitOfWork: unitOfWork,
+		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: "member", Operations: []string{"create"}}},
+		unitOfWork:   unitOfWork,
 		action: definitionmodel.ActionSchema{Key: "member.self_enroll", EffectSet: &definitionmodel.ActionEffectSet{
 			Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "member"}},
 		}},

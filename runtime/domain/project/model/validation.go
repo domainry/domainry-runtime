@@ -1,6 +1,7 @@
 package projectmodel
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,10 +9,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	definitioncontract "github.com/domainry/domainry-runtime/runtime/domain/definition/contract"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 var stableKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -54,13 +55,7 @@ func Validate(model Model, knownPermissions map[string]bool) error {
 	if mode := strings.TrimSpace(model.Project.SubjectErasureDefault); mode != "" && mode != "retain" && mode != "anonymize" && mode != "delete" {
 		add("project_model.subject_erasure_default_invalid", "/project/subject_erasure_default", "subject erasure default must be retain, anonymize, or delete")
 	}
-	zone := strings.TrimSpace(model.Project.TimeZone)
-	if zone == "" {
-		zone = "UTC"
-	}
-	if zone == "Local" {
-		add("project_model.time_zone_invalid", "/project/time_zone", "time zone must be UTC or a canonical IANA name")
-	} else if _, err := time.LoadLocation(zone); err != nil {
+	if err := (RuntimeModel{TimeZone: model.Project.TimeZone}).ValidateTimeZone(); err != nil {
 		add("project_model.time_zone_invalid", "/project/time_zone", err.Error())
 	}
 	for key, object := range model.Objects {
@@ -76,6 +71,11 @@ func Validate(model Model, knownPermissions map[string]bool) error {
 		}
 		validateDirectGrantCapabilities(object, path, add)
 		validateObjectFields(model, object, path, add)
+		validateRestorePolicy(object, path, add)
+		validateRecordRetention(model, object, path, add)
+		validateLedgerPolicy(model, object, path, add)
+		_, constraintIssues := object.compileConstraints(model.Objects)
+		issues = append(issues, constraintIssues...)
 		if parent := object.AuthorizationParent; parent != nil {
 			owner, found := model.Objects[parent.ObjectKey]
 			field, relationFound := object.Fields[parent.RelationField]
@@ -158,6 +158,8 @@ func validateDirectGrantCapabilities(object Object, path string, add func(string
 }
 
 func validateObjectFields(model Model, object Object, path string, add func(string, string, string)) {
+	validateFieldPolicies(model, object, path, add)
+	validateImportColumns(object, path, add)
 	if len(object.Fields) == 0 {
 		add("project_model.object_fields_required", path+"/fields", "object requires at least one field")
 	}
@@ -172,8 +174,22 @@ func validateObjectFields(model Model, object Object, path string, add func(stri
 		if strings.TrimSpace(field.Name) == "" {
 			add("project_model.field_name_required", fieldPath+"/name", "field name is required")
 		}
+		if field.DictionaryKey != "" && (!stableKeyPattern.MatchString(field.DictionaryKey) || (field.Type != "select" && field.Type != recordmodel.RecordMultiSelectFieldType) ||
+			len(field.Validation.Options) != 0 || len(field.Default) != 0 || object.runtimeOwnsField(key)) {
+			add("project_model.dictionary_invalid", fieldPath, "dictionary reference requires a business select without inline options or defaults")
+		}
+		if err := field.Validation.validateFor(field.Type); err != nil {
+			add("project_model.field_validation_invalid", fieldPath, err.Error())
+		}
 		if len(field.Default) != 0 && !json.Valid(field.Default) {
 			add("project_model.field_default_invalid", fieldPath+"/default", "field default must be valid JSON")
+		}
+		if field.Type == recordmodel.RecordMultiSelectFieldType {
+			if (len(field.Validation.Options) == 0 && field.DictionaryKey == "") || field.Unique || len(field.Default) > 0 || field.MaxItems < 0 || field.MaxItems > recordmodel.RecordMultiSelectMaximumItems {
+				add("project_model.multi_select_invalid", fieldPath, "multi_select needs options and a valid item bound, without uniqueness or defaults")
+			}
+		} else if field.MaxItems != 0 {
+			add("project_model.multi_select_invalid", fieldPath, "max_items requires multi_select")
 		}
 		if field.JSONShape != "" && (field.Type != "json" || (field.JSONShape != "object" && field.JSONShape != "array")) {
 			add("project_model.field_json_shape_invalid", fieldPath+"/json_shape", "json shape requires a json field and object or array")
@@ -191,6 +207,8 @@ func validateObjectFields(model Model, object Object, path string, add func(stri
 			}
 			if target == "" {
 				add("project_model.relation_target_required", fieldPath, "relation field requires a target object")
+			} else if model.Objects[target].LedgerPolicy != nil {
+				add("project_model.ledger_invalid", fieldPath, "a ledger cannot be queried through an ordinary relation")
 			} else if _, exists := model.Objects[target]; !exists && target != "identity_user" && target != "organization_unit" {
 				add("project_model.relation_target_unknown", fieldPath, fmt.Sprintf("relation target %q is not declared", target))
 			}
@@ -214,6 +232,55 @@ func validateObjectFields(model Model, object Object, path string, add func(stri
 			constraintFields[fieldKey] = true
 		}
 	}
+	for key, index := range object.Indexes {
+		indexPath := path + "/indexes/" + pointerToken(key)
+		if !stableKeyPattern.MatchString(key) || index.Key != key {
+			add("project_model.index_key_invalid", indexPath, "index key must be a stable lowercase identifier and match its map key")
+		}
+		if _, exists := object.UniqueConstraints[key]; exists {
+			add("project_model.index_key_duplicate", indexPath, "index key is already used by unique_constraints")
+		}
+		if _, exists := object.Constraints[key]; exists {
+			add("project_model.index_key_duplicate", indexPath, "index key is already used by constraints")
+		}
+		if len(index.Fields) < 2 {
+			add("project_model.index_fields_invalid", indexPath+"/fields", "ordinary index requires at least two fields")
+		}
+		seenFields := map[string]bool{}
+		for _, fieldKey := range index.Fields {
+			field, exists := object.Fields[fieldKey]
+			if !exists || seenFields[fieldKey] {
+				add("project_model.index_field_invalid", indexPath+"/fields", fmt.Sprintf("field %q must exist and occur once", fieldKey))
+				continue
+			}
+			seenFields[fieldKey] = true
+			if field.Unique || field.Type == "relation" || !supportsOrdinaryIndex(field.Type) {
+				add("project_model.index_field_invalid", indexPath+"/fields", fmt.Sprintf("field %q does not support an ordinary composite index", fieldKey))
+			}
+		}
+		for uniqueKey, constraint := range object.UniqueConstraints {
+			if orderedFieldsEqual(index.Fields, constraint.Fields) {
+				add("project_model.index_redundant", indexPath, fmt.Sprintf("index duplicates unique constraint %q", uniqueKey))
+			}
+		}
+		for otherKey, other := range object.Indexes {
+			if key < otherKey && orderedFieldsEqual(index.Fields, other.Fields) {
+				add("project_model.index_redundant", indexPath, fmt.Sprintf("index duplicates ordinary index %q", otherKey))
+			}
+		}
+	}
+}
+
+func orderedFieldsEqual(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func validateRoleObjectPolicies(model Model, role Role, path string, add func(string, string, string)) {
@@ -301,6 +368,13 @@ func relationFieldTarget(field Field) string {
 	return ""
 }
 
+func projectTimeZone(zone string) string {
+	if strings.TrimSpace(zone) == "" {
+		return "UTC"
+	}
+	return zone
+}
+
 // RuntimeObjects converts the closed project contract into Runtime's current
 // internal storage definition type. The conversion is one-way and never
 // exposes legacy generic Config fields in model.json.
@@ -323,11 +397,44 @@ func RuntimeObjects(model Model) ([]definitionmodel.ObjectSchema, error) {
 			field := object.Fields[fieldKey]
 			var defaultValue any
 			if len(field.Default) != 0 {
-				if err := json.Unmarshal(field.Default, &defaultValue); err != nil {
+				decoder := json.NewDecoder(bytes.NewReader(field.Default))
+				if field.Type == "integer" || field.Type == "percent" || field.Type == "decimal" || field.Type == "currency" {
+					decoder.UseNumber()
+				}
+				if err := decoder.Decode(&defaultValue); err != nil {
 					return nil, fmt.Errorf("decode default for %s.%s: %w", objectKey, fieldKey, err)
 				}
 			}
+			var code definitionmodel.GeneratedCode
 			config := map[string]any{}
+			if policy, found := object.FieldPolicies[fieldKey]; found {
+				compiled, err := policy.compile(field)
+				if err != nil {
+					return nil, fmt.Errorf("compile field policy for %s.%s: %w", objectKey, fieldKey, err)
+				}
+				if compiled.config != nil {
+					config = compiled.config
+				}
+				if compiled.generatedCode.Enabled() {
+					code = compiled.generatedCode
+					code.TimeZone = projectTimeZone(model.Project.TimeZone)
+				}
+				if compiled.decimalDefault != "" {
+					defaultValue = compiled.decimalDefault
+				}
+			}
+			if field.DictionaryKey != "" {
+				config["dictionary_key"] = field.DictionaryKey
+			}
+			if aliases := object.importAliases(fieldKey); len(aliases) > 0 {
+				config["import_aliases"] = aliases
+			}
+			if field.Unit != "" {
+				config["unit"] = field.Unit
+			}
+			if field.MaxItems != 0 {
+				config["max_items"] = field.MaxItems
+			}
 			if field.JSONShape != "" {
 				config["json_shape"] = field.JSONShape
 			}
@@ -351,8 +458,8 @@ func RuntimeObjects(model Model) ([]definitionmodel.ObjectSchema, error) {
 				config = nil
 			}
 			fields = append(fields, definitionmodel.FieldSchema{
-				Key: fieldKey, Name: field.Name, Description: field.Description, Type: field.Type, I18n: field.I18n,
-				Validation: definitionmodel.FieldValidation{MinLength: field.Validation.MinLength, MaxLength: field.Validation.MaxLength, Min: field.Validation.Min, Max: field.Validation.Max, Pattern: field.Validation.Pattern, Options: append([]string(nil), field.Validation.Options...), Target: runtimeRelationFieldTarget(model, field)},
+				Key: fieldKey, Name: field.Name, Description: field.Description, Type: field.Type, I18n: field.I18n, GeneratedCode: code,
+				Validation: definitionmodel.FieldValidation{MinLength: field.Validation.MinLength, MaxLength: field.Validation.MaxLength, Min: field.Validation.Min, Max: field.Validation.Max, MinExclusive: field.Validation.MinExclusive, MaxExclusive: field.Validation.MaxExclusive, Pattern: field.Validation.Pattern, Options: append([]string(nil), field.Validation.Options...), Target: runtimeRelationFieldTarget(model, field)},
 				Required:   field.Required, Unique: field.Unique, Default: defaultValue, Sensitive: field.Sensitive, Config: config,
 			})
 		}
@@ -366,6 +473,24 @@ func RuntimeObjects(model Model) ([]definitionmodel.ObjectSchema, error) {
 			constraint := object.UniqueConstraints[key]
 			validations = append(validations, definitionmodel.ValidationSchema{Key: key, ObjectKey: objectKey, Type: "composite_unique", Fields: append([]string(nil), constraint.Fields...)})
 		}
+		indexKeys := make([]string, 0, len(object.Indexes))
+		for key := range object.Indexes {
+			indexKeys = append(indexKeys, key)
+		}
+		sort.Strings(indexKeys)
+		for _, key := range indexKeys {
+			index := object.Indexes[key]
+			validations = append(validations, definitionmodel.ValidationSchema{Key: key, ObjectKey: objectKey, Type: "ordinary_index", Fields: append([]string(nil), index.Fields...)})
+		}
+		constraints, issues := object.compileConstraints(model.Objects)
+		if len(issues) > 0 {
+			return nil, &ValidationError{Issues: issues}
+		}
+		validations = append(validations, constraints...)
+		if object.LedgerPolicy != nil {
+			fields = append(fields, ledgerColumns()...)
+			validations = append(validations, definitionmodel.ValidationSchema{Key: "ledger_sequence", ObjectKey: objectKey, Type: "composite_unique", Fields: []string{"application_key", "sequence"}})
+		}
 		result = append(result, definitionmodel.ObjectSchema{
 			Key: objectKey, Name: object.Name, Description: object.Description, I18n: object.I18n, Fields: fields, Validations: validations,
 			Capabilities: object.Capabilities, DirectGrantCapabilities: object.DirectGrantCapabilities,
@@ -374,6 +499,8 @@ func RuntimeObjects(model Model) ([]definitionmodel.ObjectSchema, error) {
 			ExportAssurancePolicy: object.ExportAssurancePolicy,
 		})
 	}
+	attachRelationDependencies(result)
+	attachProjectRelations(result)
 	return result, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
+	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 )
 
 // CanonicalSchemaProvider exposes the immutable project schema to internal
@@ -23,12 +24,15 @@ type CanonicalSchemaProvider interface {
 	Schema() appschemamodel.ApplicationSchemaSnapshot
 }
 
-func newRecordValidationService(schema CanonicalSchemaProvider, repository recordrepository.RecordRepository, access pipelineRecordAccess, identity identitysdk.Projection) *recordservice.RecordValidationDomainService {
+func newRecordValidationService(schema CanonicalSchemaProvider, repository recordrepository.RecordRepository, access recordQueryPolicyAdapter, identity identitysdk.Projection, policies []definitionmodel.RecordPolicySet) *recordservice.RecordValidationDomainService {
 	object := func(_ context.Context, key string) (definitionmodel.ObjectSchema, bool) {
 		value, ok := schemaObjectMap(schema.Schema().Objects)[key]
 		return value, ok
 	}
+	dictionaries, _ := repository.(recordvalidation.DictionaryReader)
 	return recordservice.NewRecordValidationDomainService(recordservice.RecordValidationDependencies{
+		Dictionaries:    dictionaries,
+		ProjectPolicies: policies, CanAccessAction: access.service.CanAccessRecordAction,
 		Repository: repository, Object: object, CanAccess: access.canAccessRecord,
 		CanAccessPersisted: access.canAccessPersistedRecord, Identity: identity,
 	})

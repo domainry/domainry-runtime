@@ -208,3 +208,28 @@ func mutationPlanTestContext(t *testing.T, authority map[string][]string) Mutati
 	}
 	return context
 }
+
+func TestMutationPlanFreezesAggregateRuleAndStatusSet(t *testing.T) {
+	ctx := mutationPlanTestContext(t, map[string][]string{"refund": {"status"}})
+	rule := &definitionmodel.AggregateLimit{Parent: "payment", Child: "refund", IncludedStatuses: []string{"pending", "posted"}}
+	commit := RecordMutationCommit{
+		Operation: "update",
+		Object: definitionmodel.ObjectSchema{Key: "refund", Validations: []definitionmodel.ValidationSchema{
+			{Type: definitionmodel.RelatedAggregateValidation, AggregateLimit: rule},
+		}},
+		Record: recordmodel.Record{RecordID: "r", Data: map[string]any{"status": "posted"}},
+	}
+	plan, err := NewMutationPlan(ctx, commit, map[string]any{"status": "pending"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.Parent = "other"
+	rule.IncludedStatuses[0] = "void"
+	first := plan.CanonicalCommit().Object.Validations[0].AggregateLimit
+	first.Child = "other"
+	first.IncludedStatuses[1] = "void"
+	got := plan.CanonicalCommit().Object.Validations[0].AggregateLimit
+	if got.Parent != "payment" || got.Child != "refund" || !reflect.DeepEqual(got.IncludedStatuses, []string{"pending", "posted"}) {
+		t.Fatalf("mutable aggregate plan: %+v", got)
+	}
+}

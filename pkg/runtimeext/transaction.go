@@ -6,7 +6,10 @@ import "strings"
 // keys and values stop at generated code and are not exposed by generated
 // Action capabilities.
 type Record struct {
-	ID string
+	// LocaleSources is populated only for authorized display reads. Each
+	// visible translated field names its source locale or "base".
+	LocaleSources map[string]string
+	ID            string
 	// Cursor is retained for generated bindings that annotate the boundary row;
 	// new code should use RecordQueryResult.NextCursor.
 	Cursor    string
@@ -43,7 +46,17 @@ type Sort struct {
 	Direction string
 }
 
+// RecordLocale selects display text for a read. Filters and mutations still
+// refer to business values. Locale is required, FallbackLocale is optional.
+type RecordLocale struct {
+	Locale         string
+	FallbackLocale string
+}
+
 type RecordQuery struct {
+	// Display applies the caller's read scope and presentation masking.
+	// Display output is transient and excluded from stored Action receipts.
+	Display    *RecordLocale
 	Operation  QueryOperation
 	ObjectKey  string
 	RecordID   string
@@ -61,6 +74,9 @@ type RecordQuery struct {
 
 func (q RecordQuery) Valid() bool {
 	if strings.TrimSpace(q.ObjectKey) == "" {
+		return false
+	}
+	if q.Display != nil && (strings.TrimSpace(q.Display.Locale) == "" || q.Operation != QueryGet && q.Operation != QueryList) {
 		return false
 	}
 	if q.Limit < 0 {
@@ -128,7 +144,12 @@ type Arithmetic struct {
 	Operand   any
 }
 
+// RecordTranslations maps language tags to field overrides. Empty text
+// removes the override. Base fields remain in RecordMutation.Fields.
+type RecordTranslations map[string]map[string]string
+
 type RecordMutation struct {
+	Translations      RecordTranslations
 	Operation         MutationOperation
 	ObjectKey         string
 	RecordID          string
@@ -141,6 +162,9 @@ type RecordMutation struct {
 
 func (m RecordMutation) Valid() bool {
 	if strings.TrimSpace(m.ObjectKey) == "" {
+		return false
+	}
+	if len(m.Translations) > 0 && m.Operation != MutationCreate && m.Operation != MutationUpdate {
 		return false
 	}
 	hasRecordID := strings.TrimSpace(m.RecordID) != ""

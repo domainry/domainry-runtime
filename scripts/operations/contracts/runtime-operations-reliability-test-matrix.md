@@ -32,7 +32,7 @@ inside each package remains enabled.
 | three SQL dialects and two Runtime instances | `TestOperationsContractAcrossRealDialects` plus existing dialect lock/lease suites |
 | migration, checksum, lock and restore | Runtime migration tests plus the infrastructure-owned `RUNTIME_DRILL_DRIVER` receipt contract |
 | HTTP route/handler contracts and Runbook | HTTP and Operations boundary tests |
-| load, soak, retry storm, backlog recovery | Foundation capacity/rate-limit soak, PostgreSQL pool soak, record queue and integration pressure recovery tests |
+| load, soak, retry storm, backlog recovery | Foundation capacity/rate-limit soak, PostgreSQL pool soak, publication outbox restart, Data Exchange worker batch, expired lease and partial export recovery tests |
 | rolling deployment and restart | controlled two-instance drain and bounded Runtime shutdown tests |
 | telemetry, alert and audit | diagnostics/readiness, break-glass audit alert and mandatory-audit tests |
 
@@ -60,3 +60,24 @@ Failures from unrelated repository baselines are recorded separately from a
 gate regression; neither category permits deleting or weakening a test. Drill
 JSON is the source of actual RPO/RTO, data-count comparison and reconciliation
 actions. Evidence artifacts are uploaded even when the release workflow fails.
+
+## Evidence boundaries
+
+Run `GOWORK=off scripts/operations/verify_runtime_operations_reliability.sh deterministic`
+from the Runtime repository. The script resolves each Go test selection before
+executing the profile. An empty selection, a missing exact alternative or a
+package without a passing top-level test fails the gate. A filtered suite also
+fails on skipped top-level tests. The v2 summary records per-suite counts.
+Repeated tests across suites count as separate executions. Counts exclude
+subtests. JSON logs retain the underlying Go events.
+
+Schema identity comes from the rendered DDL for a particular dialect and set
+of capabilities. The suite has no global checksum. Its summary leaves the
+checksum null. Only drill and all profiles count restore receipts. Both
+require current SQLite, PostgreSQL and MySQL receipts with positive RTO,
+non-negative RPO and successful reconciliation checks. A deterministic run
+makes no claim about recovery times, throughput or external databases.
+
+Plane separately runs `scripts/quality/verify_published_runtime.sh` against
+its resolved package versions. That run cannot validate unpublished changes
+in this repository.

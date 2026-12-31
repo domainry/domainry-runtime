@@ -36,7 +36,11 @@ func RecordValidateImmutableAfterStatusPolicies(object definitionmodel.ObjectSch
 		}
 		for _, fieldKey := range fields {
 			fieldKey = strings.TrimSpace(fieldKey)
-			if fieldKey != "" && !RecordPolicyValuesEqual(before[fieldKey], next[fieldKey]) {
+			if fieldKey == "" {
+				continue
+			}
+			field, found := findFieldSchema(object, fieldKey)
+			if !found || !sameProtectedValue(field, before[fieldKey], next[fieldKey]) {
 				return stateMachineError(apperror.KindForbidden, messageCode(validation.Message, "backend.policy.immutable_after_status"), "policy", validation.Key, "field", fieldKey, "status", status)
 			}
 		}

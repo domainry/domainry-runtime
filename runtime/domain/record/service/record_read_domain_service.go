@@ -116,6 +116,9 @@ func (s *RecordReadDomainService) listRecords(ctx context.Context, objectKey str
 			return recordmodel.RecordPageResult{}, recordClassifyLeafRefusal(err)
 		}
 	}
+	if err := query.NormalizeContentLocales(); err != nil {
+		return recordmodel.RecordPageResult{}, recordServiceError(apperror.KindBadRequest, "backend.record.locale_invalid", err)
+	}
 	query = s.policy.NormalizeListQuery(object, query, principal)
 	if applyFieldPolicy {
 		query, err = recordAuthorizeReadQueryFields(principal, object, query)
@@ -129,7 +132,7 @@ func (s *RecordReadDomainService) listRecords(ctx context.Context, objectKey str
 	}
 	visible := make([]recordmodel.Record, 0, len(page.Items))
 	for _, record := range page.Items {
-		if query.ScopeExpression != nil || s.policy.CanAccessRecord(principal, object, record) {
+		if query.ScopeExpression != nil || s.policy.CanAccessRecord(principal, object, record.PolicyRecord()) {
 			visible = append(visible, record)
 		}
 	}
@@ -184,6 +187,10 @@ func (s *RecordReadDomainService) GetRecordForUpdateForAction(ctx context.Contex
 }
 
 func (s *RecordReadDomainService) getRecord(ctx context.Context, objectKey, recordID string, principal principalmodel.Principal, lockIntent string, applyFieldPolicy bool) (recordmodel.Record, error) {
+	return s.getRecordWithLocale(ctx, objectKey, recordID, principal, lockIntent, applyFieldPolicy, "", "")
+}
+
+func (s *RecordReadDomainService) getRecordWithLocale(ctx context.Context, objectKey, recordID string, principal principalmodel.Principal, lockIntent string, applyFieldPolicy bool, locale, fallback string) (recordmodel.Record, error) {
 	object, err := s.policy.ObjectForAction(principal, objectKey, "read")
 	if err != nil {
 		return recordmodel.Record{}, err
@@ -192,7 +199,11 @@ func (s *RecordReadDomainService) getRecord(ctx context.Context, objectKey, reco
 	if err := s.policy.EnsureReportSnapshotAccess(object, "read", principal); err != nil {
 		return recordmodel.Record{}, err
 	}
-	query := s.policy.NormalizeListQuery(object, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), Filters: map[string]any{"record_id__in": []any{recordID}}, LockIntent: lockIntent}, principal)
+	query := recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, 1), Filters: map[string]any{"record_id__in": []any{recordID}}, LockIntent: lockIntent, Locale: locale, FallbackLocale: fallback}
+	if err := query.NormalizeContentLocales(); err != nil {
+		return recordmodel.Record{}, recordServiceError(apperror.KindBadRequest, "backend.record.locale_invalid", err)
+	}
+	query = s.policy.NormalizeListQuery(object, query, principal)
 	page, err := s.repository.ListRecords(ctx, principal.TenantID, object, query)
 	if err != nil {
 		return recordmodel.Record{}, recordInternalError("get record", err)

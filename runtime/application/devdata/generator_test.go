@@ -1,7 +1,10 @@
 package devdata
 
 import (
+	"math/rand"
+	"strings"
 	"testing"
+	"time"
 
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 )
@@ -34,5 +37,30 @@ func TestDeterministicIDUsesSeed(t *testing.T) {
 	first := deterministicID(7, "customer", 1)
 	if first != deterministicID(7, "customer", 1) || first == deterministicID(8, "customer", 1) {
 		t.Fatalf("development IDs must be stable per seed: %q", first)
+	}
+}
+
+func TestGeneratedDataUsesRecordIdentityAndSkipsTransactionOnlyModels(t *testing.T) {
+	obj := definitionmodel.ObjectSchema{Key: "purchase", Fields: []definitionmodel.FieldSchema{
+		{Key: "reference", Type: "text", Required: true, Unique: true, GeneratedCode: definitionmodel.GeneratedCode{Prefix: "PO", TimeZone: "Asia/Shanghai"}},
+	}}
+	at := time.Date(2026, 1, 1, 16, 0, 0, 0, time.UTC)
+	generate := func(id string) string {
+		t.Helper()
+		row, err := generatedData(rand.New(rand.NewSource(42)), obj, 0, nil, id, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row["reference"].(string)
+	}
+	a := generate("a")
+	if !strings.HasPrefix(a, "PO-20260102-") || a != generate("a") || a == generate("b") {
+		t.Fatal(a)
+	}
+	for _, kind := range []string{definitionmodel.RelatedAggregateValidation, "temporal_exclusion"} {
+		obj.Validations = []definitionmodel.ValidationSchema{{Type: kind}}
+		if objectEligible(obj) {
+			t.Fatalf("independent seeds would bypass %s", kind)
+		}
 	}
 }

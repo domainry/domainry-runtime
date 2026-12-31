@@ -21,6 +21,9 @@ type AgentToolKnowledgePort interface {
 type AgentToolKnowledgeResult struct {
 	Output    any
 	Knowledge *agentmodel.AgentTaskKnowledgeEvidence
+	// TrustClass is data provenance. Knowledge results are always external
+	// content even after authorization and must never be treated as policy.
+	TrustClass string
 }
 
 func agentKnowledgeToolInput(tool string, input map[string]any) (string, string, error) {

@@ -343,3 +343,22 @@ func TestRelationValidatorPlannedScopeErrorAndDefaultAccess(t *testing.T) {
 		t.Fatalf("default access error=%v", err)
 	}
 }
+
+func TestAuthorizedRelationRequiresLiveTargetInActorTenant(t *testing.T) {
+	obj := definitionmodel.ObjectSchema{Key: "purchase", Fields: []definitionmodel.FieldSchema{{Key: "seller", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "supplier"}}}}
+	actor := principalmodel.Principal{Principal: identitysdk.Principal{TenantID: "tenant-a"}}
+	repo := &relationRepositoryProbe{found: true, record: recordmodel.Record{TenantID: "tenant-a", RecordID: "id"}}
+	validator := NewRecordRelationValidator(RecordRelationValidationDependencies{
+		Repository: repo, Object: func(context.Context, string) (definitionmodel.ObjectSchema, bool) {
+			return definitionmodel.ObjectSchema{Key: "supplier"}, true
+		},
+	})
+	for _, row := range []recordmodel.Record{
+		{TenantID: "tenant-b", RecordID: "id"},
+		{TenantID: "tenant-a", RecordID: "id", Deleted: true},
+	} {
+		ctx := RecordWithAuthorizedPlannedRelations(t.Context(), map[string]map[string]recordmodel.Record{"supplier": {"id": row}})
+		err := validator.Validate(ctx, obj, map[string]any{"seller": "id"}, actor)
+		assertRecordAppError(t, err, apperror.KindBadRequest, "backend.relation.record_missing", nil)
+	}
+}

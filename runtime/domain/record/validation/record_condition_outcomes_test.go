@@ -60,11 +60,11 @@ func TestRecordNormalizeConditionOutcomes(t *testing.T) {
 	}
 	_ = validateFieldType(definitionmodel.FieldSchema{Key: "flag", Type: "boolean"}, true)
 	for _, field := range []definitionmodel.FieldSchema{
-		{Key: "text", Type: "text", Config: map[string]any{"pattern": "["}},
-		{Key: "text", Type: "text", Config: map[string]any{"pattern": "^x$"}},
+		{Key: "text", Type: "text", Validation: definitionmodel.FieldValidation{Pattern: "["}},
+		{Key: "text", Type: "text", Validation: definitionmodel.FieldValidation{Pattern: "^x$"}},
 		{Key: "select", Type: "select"},
 		{Key: "select", Type: "select", Validation: definitionmodel.FieldValidation{Options: []string{"x"}}},
-		{Key: "number", Type: "number", Config: map[string]any{"min": 0, "max": 10}},
+		{Key: "number", Type: "number", Validation: definitionmodel.FieldValidation{Min: "0", Max: "10"}},
 	} {
 		_ = validateFieldRules(field, map[string]any{"text": "y", "select": "x", "number": 5}[field.Key])
 	}
@@ -175,7 +175,7 @@ func TestRecordObjectRuleConditionOutcomes(t *testing.T) {
 }
 
 func TestRecordNormalizationAndSegmentConditionOutcomes(t *testing.T) {
-	_ = validateFieldRules(definitionmodel.FieldSchema{Key: "text", Type: "text", Config: map[string]any{"pattern": "^x$"}}, "x")
+	_ = validateFieldRules(definitionmodel.FieldSchema{Key: "text", Type: "text", Validation: definitionmodel.FieldValidation{Pattern: "^x$"}}, "x")
 	_ = validateFieldRules(definitionmodel.FieldSchema{Key: "select", Type: "select"}, "x")
 	_ = validateFieldRules(definitionmodel.FieldSchema{Key: "select", Type: "select", Validation: definitionmodel.FieldValidation{Options: []string{"x"}}}, "x")
 	_ = validateFieldRules(definitionmodel.FieldSchema{Key: "n", Type: "number"}, 1)

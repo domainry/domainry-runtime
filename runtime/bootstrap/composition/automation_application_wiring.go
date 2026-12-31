@@ -9,12 +9,18 @@ import (
 	automationapplication "github.com/domainry/domainry-runtime/runtime/application/automation"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
 func assembleAutomationApplication(records *runtimeAssembly) *automationapplication.AutomationApplicationService {
 	metadata := records.applicationSchemaService
 	return automationapplication.NewAutomationApplicationService(automationapplication.AutomationApplicationDependencies{
+		Object: func(key string) definitionmodel.ObjectSchema {
+			records.mu.RLock()
+			defer records.mu.RUnlock()
+			return records.schema[key]
+		},
 		Rules:                 runtimeAutomationRuleRegistry{records: records},
 		Definitions:           records.automationDefinitionRepo,
 		Connectors:            records.connectorRegistry,

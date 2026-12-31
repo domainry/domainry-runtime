@@ -2,10 +2,11 @@ package record
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
+
 	"reflect"
-	"strconv"
+
 	"strings"
 	"time"
 
@@ -55,6 +56,15 @@ func changedRelationData(object definitionmodel.ObjectSchema, beforeData, nextDa
 			changed[field.Key] = next
 		}
 	}
+	// A guard applies to the resulting child, even when only its amount or
+	// status changed. Carry only its inputs alongside changed references.
+	for _, v := range object.Validations {
+		if g := v.RelationGuard; g != nil && g.Child == object.Key {
+			for _, key := range v.Fields {
+				changed[key] = nextData[key]
+			}
+		}
+	}
 	return changed
 }
 
@@ -91,23 +101,4 @@ func recordUpdateError(kind apperror.ErrorKind, code string, err error, params .
 		values = nil
 	}
 	return &apperror.AppError{Kind: kind, Code: code, Params: values, Err: err}
-}
-
-func recordUpdateInt(value any) (int, bool) {
-	switch typed := value.(type) {
-	case int:
-		return typed, true
-	case int64:
-		return int(typed), true
-	case float64:
-		return int(typed), true
-	case json.Number:
-		parsed, err := typed.Int64()
-		return int(parsed), err == nil
-	case string:
-		parsed, err := strconv.Atoi(strings.TrimSpace(typed))
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
 }

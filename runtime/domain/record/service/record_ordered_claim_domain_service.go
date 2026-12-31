@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -39,23 +40,16 @@ func RecordClaimFirstEligible(ctx context.Context, repository recordrepository.R
 	if request.Now.IsZero() {
 		request.Now = time.Now().UTC()
 	}
-	eligible := make([]any, 0, len(request.EligibleStatuses))
-	for _, status := range request.EligibleStatuses {
-		if status = strings.TrimSpace(status); status != "" {
-			eligible = append(eligible, status)
-		}
+	// This direct repository primitive is reserved for explicitly unrestricted
+	// owners. Project Actions use the same ordering with a scoped, locked
+	// selection and hand the write to the canonical Mutation Planner.
+	if request.Query.AuthorizationMode != recordmodel.RecordQueryAuthorizationUnrestricted || request.Query.ScopeExpression != nil || request.Query.AuthorizationDiagnostic != nil {
+		return recordmodel.Record{}, false, fmt.Errorf("direct claim requires explicit unrestricted owner authorization")
 	}
-	if len(eligible) == 0 {
-		return recordmodel.Record{}, false, fmt.Errorf("ordered claim eligible statuses are empty")
+	query, err := orderedClaimQuery(request.Query, request.StatusField, request.EligibleStatuses, request.PriorityField, request.SequenceField)
+	if err != nil {
+		return recordmodel.Record{}, false, err
 	}
-	query := request.Query
-	query.Pagination = recordmodel.CursorPage("", 1, false)
-	query.AuthorizationMode = recordmodel.RecordQueryAuthorizationUnrestricted
-	if query.Filters == nil {
-		query.Filters = map[string]any{}
-	}
-	query.Filters[request.StatusField+"__in"] = eligible
-	query.Sort = []recordmodel.RecordSortRule{{Field: request.PriorityField, Direction: "desc"}, {Field: request.SequenceField, Direction: "asc"}, {Field: "created_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"}}
 	for attempt := 0; attempt < 32; attempt++ {
 		page, err := repository.ListRecords(ctx, request.TenantID, request.Object, query)
 		if err != nil {
@@ -87,6 +81,29 @@ func RecordClaimFirstEligible(ctx context.Context, repository recordrepository.R
 		}
 	}
 	return recordmodel.Record{}, false, fmt.Errorf("ordered claim contention exceeded retry budget")
+}
+
+func orderedClaimQuery(base recordmodel.RecordListQuery, statusField string, statuses []string, priority, sequence string) (recordmodel.RecordListQuery, error) {
+	eligible := make([]any, 0, len(statuses))
+	for _, status := range statuses {
+		if value := strings.TrimSpace(status); value != "" {
+			eligible = append(eligible, value)
+		}
+	}
+	if len(eligible) == 0 {
+		return recordmodel.RecordListQuery{}, fmt.Errorf("ordered claim eligible statuses are empty")
+	}
+	base.Pagination = recordmodel.CursorPage("", 1, false)
+	base.Filters = maps.Clone(base.Filters)
+	if base.Filters == nil {
+		base.Filters = map[string]any{}
+	}
+	base.Filters[statusField+"__in"] = eligible
+	base.Sort = []recordmodel.RecordSortRule{
+		{Field: priority, Direction: "desc"}, {Field: sequence, Direction: "asc"},
+		{Field: "created_at", Direction: "asc"}, {Field: recordmodel.IDField, Direction: "asc"},
+	}
+	return base, nil
 }
 
 func valueOrDefaultString(value, fallback string) string {

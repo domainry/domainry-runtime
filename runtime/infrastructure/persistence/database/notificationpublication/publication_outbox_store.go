@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/domainry/domainry-foundation/entityid"
 	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-notification-sdk/modulehost"
 	"github.com/domainry/domainry-orm/query"
+	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 )
 
@@ -36,7 +36,7 @@ func (s PublicationOutboxStore) InsertIntentTx(ctx context.Context, executor mod
 	if intent.TenantID != scope.TenantID {
 		return "", fmt.Errorf("Notification SaaS publication tenant %q does not match bound tenant %q", intent.TenantID, scope.TenantID)
 	}
-	messageID, err := entityid.New("pubmsg")
+	messageID, err := publicationmodel.NotificationMessageID(scope.TenantID, scope.ApplicationKey, intent.SourceEventID)
 	if err != nil {
 		return "", fmt.Errorf("generate Notification SaaS publication identity: %w", err)
 	}

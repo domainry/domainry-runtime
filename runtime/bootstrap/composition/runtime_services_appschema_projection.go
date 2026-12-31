@@ -53,6 +53,7 @@ func (s *runtimeAssembly) applyProjectMetadata(model projectmodel.RuntimeModel, 
 			s.schema[key] = object
 		}
 	}
+	definitionmodel.BindStateMachineFields(s.schema, definitions.RecordPolicies)
 	for _, action := range actions {
 		if key := strings.TrimSpace(action.Key); key != "" {
 			s.actions[key] = action

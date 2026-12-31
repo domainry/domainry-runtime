@@ -18,6 +18,7 @@ import (
 )
 
 type RecordRelationValidationDependencies struct {
+	CanAccessAction          recordvalidation.RecordActionAccess
 	Repository               recordrepository.RecordRepository
 	Object                   func(context.Context, string) (definitionmodel.ObjectSchema, bool)
 	CanAccessRecord          func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool
@@ -26,6 +27,7 @@ type RecordRelationValidationDependencies struct {
 }
 
 type RecordRelationValidator struct {
+	accessAction             recordvalidation.RecordActionAccess
 	repository               recordrepository.RecordRepository
 	object                   func(context.Context, string) (definitionmodel.ObjectSchema, bool)
 	canAccessRecord          func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool
@@ -88,7 +90,8 @@ func RecordWithPlannedRelations(ctx context.Context, records map[string]map[stri
 // work. A later mutation may reference those exact staged records without a
 // second independent read grant: the records do not exist outside the unit of
 // work yet, and the successful plans are the authority for this intra-Action
-// relation only.
+// relation only. A relation guard always requires the caller's independent
+// read scope and clear field access, including for staged targets.
 func RecordWithAuthorizedPlannedRelations(ctx context.Context, records map[string]map[string]recordmodel.Record) context.Context {
 	ctx = RecordWithPlannedRelations(ctx, records)
 	if ctx == nil || len(records) == 0 {
@@ -169,6 +172,7 @@ func RecordPlannedRelations(ctx context.Context) map[string]map[string]recordmod
 
 func NewRecordRelationValidator(dependencies RecordRelationValidationDependencies) *RecordRelationValidator {
 	return &RecordRelationValidator{
+		accessAction:             dependencies.CanAccessAction,
 		repository:               dependencies.Repository,
 		object:                   dependencies.Object,
 		canAccessRecord:          dependencies.CanAccessRecord,
@@ -178,6 +182,12 @@ func NewRecordRelationValidator(dependencies RecordRelationValidationDependencie
 }
 
 func (s *RecordRelationValidator) Validate(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal) error {
+	_, err := s.Plan(ctx, object, data, principal)
+	return err
+}
+
+func (s *RecordRelationValidator) Plan(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
+	var versions []recordmodel.RelatedTargetVersion
 	for _, field := range object.Fields {
 		if field.Type != "relation" || recordvalidation.RecordIsEmptyValue(data[field.Key]) {
 			continue
@@ -192,68 +202,69 @@ func (s *RecordRelationValidator) Validate(ctx context.Context, object definitio
 				continue
 			}
 			if s.identity == nil {
-				return recordInternalError("check identity user relation", fmt.Errorf("identity projection is not configured"))
+				return nil, recordInternalError("check identity user relation", fmt.Errorf("identity projection is not configured"))
 			}
 			_, found, err := s.identity.FindUser(ctx, identitysdk.UserLookup{UserID: identitysdk.SubjectID(recordID)})
 			if err != nil {
-				return recordInternalError("check identity user relation", err)
+				return nil, recordInternalError("check identity user relation", err)
 			}
 			if !found {
-				return recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
+				return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
 			}
 			continue
 		}
 		if target == definitioncontract.IdentityOrganizationUnitObjectKey {
 			if s.identity == nil {
-				return recordInternalError("check identity organization unit relation", fmt.Errorf("identity projection is not configured"))
+				return nil, recordInternalError("check identity organization unit relation", fmt.Errorf("identity projection is not configured"))
 			}
 			_, found, err := s.identity.FindOrganizationUnit(ctx, identitysdk.OrganizationUnitLookup{OrgID: recordID})
 			if err != nil {
-				return recordInternalError("check identity organization unit relation", err)
+				return nil, recordInternalError("check identity organization unit relation", err)
 			}
 			if !found {
-				return recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
+				return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
 			}
 			continue
 		}
 		targetObject, ok := s.object(ctx, target)
 		if !ok {
-			return recordServiceError(apperror.KindBadRequest, "backend.relation.target_unavailable", nil, "field", field.Key, "object", target)
+			return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.target_unavailable", nil, "field", field.Key, "object", target)
 		}
-		if record, found := recordPlannedRelation(ctx, target, recordID); found {
-			if recordAuthorizedPlannedRelation(ctx, target, recordID) {
-				continue
-			}
-			allowed, err := s.canAccess(ctx, principal, targetObject, record)
+		record, staged := recordPlannedRelation(ctx, target, recordID)
+		found := staged
+		if !staged {
+			var err error
+			record, found, err = s.repository.GetRecord(ctx, principal.TenantID, targetObject, recordID)
 			if err != nil {
-				return err
+				return nil, recordInternalError("check relation field", err)
 			}
-			if !allowed {
-				// Writing a relation is gated by the caller's read access to the
-				// target record, which is a different grant from the one that
-				// authorised this write. Name the field and the object: without
-				// them a caller writing several relations cannot tell which one
-				// was refused, and the fix is on the target object's permission.
-				return recordServiceError(apperror.KindForbidden, "backend.record.outside_scope", nil, "field", field.Key, "object", target, "record_id", recordID)
+		}
+		if guards := recordmodel.RelationGuards(object, field.Key); len(guards) != 0 {
+			if !found || record.Deleted || record.TenantID != principal.TenantID || record.RecordID != recordID {
+				return nil, relationUnavailable()
 			}
+			if err := s.checkGuards(ctx, guards, object, targetObject, record, data, principal); err != nil {
+				return nil, err
+			}
+			versions = append(versions, recordmodel.RelatedTargetVersion{TenantID: principal.TenantID, Field: field.Key, Object: target, ID: recordID, UpdatedAt: record.UpdatedAt, Staged: staged})
 			continue
 		}
-		record, found, err := s.repository.GetRecord(ctx, principal.TenantID, targetObject, recordID)
-		if err != nil {
-			return recordInternalError("check relation field", err)
+		if !found || record.Deleted || record.TenantID != principal.TenantID {
+			return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
 		}
-		if !found {
-			return recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
+		if staged && recordAuthorizedPlannedRelation(ctx, target, recordID) {
+			continue
 		}
+		// The target's read grant is independent of the source's write grant.
 		allowed, err := s.canAccess(ctx, principal, targetObject, record)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !allowed {
-			return recordServiceError(apperror.KindForbidden, "backend.record.outside_scope", nil, "field", field.Key, "object", target, "record_id", recordID)
+			return nil, recordServiceError(apperror.KindForbidden, "backend.record.outside_scope", nil, "field", field.Key, "object", target, "record_id", recordID)
 		}
 	}
-	return nil
+	return versions, nil
 }
 
 func (s *RecordRelationValidator) canAccess(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record) (bool, error) {

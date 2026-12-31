@@ -65,6 +65,8 @@ type runtimeAssembly struct {
 	templateID, templateVersion, name, timeZone string
 	schemaGeneration                            uint64
 	productBrandName                            string
+	runtimeInstanceID                           string
+	applicationKey                              string
 	actionRuntimeRevision                       string
 	actionProjectRevision                       string
 	actionMetadataRevision                      string
@@ -149,12 +151,13 @@ type runtimeAssembly struct {
 	tenantIdentityUsageBinder           identitysdk.TenantIdentityUsageUnitOfWorkBinder
 	tenantIdentityUsageCursor           actionapplication.TenantIdentityUsageCursorCodec
 	actionAssuranceStore                actioncontract.ActionAssuranceStore
+	businessNumberAllocator             func(context.Context, runtimeext.BusinessNumberAllocation) (runtimeext.BusinessNumberResult, error)
 	workflowProcesses                   *workflowapplication.WorkflowProcessEngine
 	connectorRegistry                   *runtimeConnectorCatalog
 	verifyFileClean                     func(context.Context, string, runtimeext.FileVerificationRequest) (runtimeext.FileVerificationEvidence, error)
 	openVerifiedFile                    func(context.Context, string, runtimeext.VerifiedFileRequest) (runtimeext.VerifiedFile, error)
 	issueFileDownload                   func(context.Context, string, runtimeext.Principal, runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error)
-	createDerivedFile                   func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error)
+	createDerivedFile                   func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error)
 	ingestUploadedFile                  func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error)
 	inspectUploadedFile                 func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error)
 	readKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)

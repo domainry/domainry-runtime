@@ -5,6 +5,7 @@ import (
 	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	recordruntime "github.com/domainry/domainry-runtime/runtime/domain/record/runtime"
+	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
 	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -31,6 +32,12 @@ const recordImportMaxColumns = 128
 const recordImportBatchSize = 50
 
 type RecordImportDependencies struct {
+	Options           func(context.Context, string, string, RecordReferenceOptionRequest, principalmodel.Principal) (RecordReferenceOptionPage, error)
+	TranslationPolicy *recordservice.RecordContextualFieldPolicyDomainService
+	CreateBatch       func(context.Context, recordmodel.RecordImportApplyResult, recordmodel.RecordMutationClaimResult, principalmodel.Principal) error
+	PrepareImport     func(string, map[string]any, map[string]string) error
+	ValidateFiles     fileReferenceValidator
+	ValidateCandidate func(context.Context, definitionmodel.ObjectSchema, recordmodel.Record, principalmodel.Principal) error
 	Repository        recordrepository.RecordRepository
 	ObjectForAction   func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
 	CanWrite          func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
@@ -63,6 +70,7 @@ func (s *RecordImportApplicationService) Preview(ctx context.Context, objectKey 
 	if err != nil {
 		return recordmodel.RecordImportPreview{}, err
 	}
+	s.addDictionaryHints(ctx, object, preview, principal)
 	s.audit(ctx, "record_import_previewed", objectKey, "", principal, fmt.Sprintf("Previewed %d %s rows", len(preview.Rows), objectKey), nil, map[string]any{"rows": len(preview.Rows), "invalid_rows": preview.InvalidRows}, nil)
 	return preview, nil
 }
@@ -84,21 +92,11 @@ func (s *RecordImportApplicationService) Apply(ctx context.Context, objectKey st
 		s.audit(ctx, "record_import_rejected", objectKey, "", principal, "Import apply rejected by preview validation", nil, map[string]any{"invalid_rows": preview.InvalidRows, "duplicate_rows": preview.DuplicateRows}, nil)
 		return recordmodel.RecordImportApplyResult{}, recordImportError(apperror.KindBadRequest, "backend.import.invalid_rows", nil)
 	}
-	created := 0
-	for index, row := range preview.Rows {
-		if err := ctx.Err(); err != nil {
-			return recordmodel.RecordImportApplyResult{}, err
-		}
-		if _, err := s.dependencies.CreateRecord(ctx, object.Key, recordvalidation.RecordCloneData(row.Data), principal); err != nil {
-			return recordmodel.RecordImportApplyResult{}, err
-		}
-		created++
-		if err := recordImportBatchYield(ctx, index+1); err != nil {
-			return recordmodel.RecordImportApplyResult{}, err
-		}
+	result := recordmodel.RecordImportApplyResult{ObjectKey: object.Key, Created: len(preview.Rows), Preview: preview}
+	if err := s.applyRows(ctx, object, result, recordmodel.RecordMutationClaimResult{}, "", principal); err != nil {
+		return recordmodel.RecordImportApplyResult{}, err
 	}
-	result := recordmodel.RecordImportApplyResult{ObjectKey: object.Key, Created: created, Skipped: len(preview.Rows) - created, Preview: preview}
-	s.audit(ctx, "record_import_applied", object.Key, "", principal, fmt.Sprintf("Imported %d %s records", created, object.Key), nil, map[string]any{"created": created}, nil)
+	s.audit(ctx, "record_import_applied", object.Key, "", principal, fmt.Sprintf("Imported %d %s records", result.Created, object.Key), nil, map[string]any{"created": result.Created}, nil)
 	return result, nil
 }
 
@@ -123,6 +121,7 @@ func (s *RecordImportApplicationService) PreviewRows(ctx context.Context, object
 	if err != nil {
 		return recordmodel.RecordImportPreview{}, err
 	}
+	s.addDictionaryHints(ctx, object, preview, principal)
 	s.audit(ctx, "record_import_previewed", objectKey, "", principal, fmt.Sprintf("Previewed %d %s rows", len(preview.Rows), objectKey), nil, map[string]any{"rows": len(preview.Rows), "invalid_rows": preview.InvalidRows}, nil)
 	return preview, nil
 }
@@ -184,27 +183,70 @@ func (s *RecordImportApplicationService) applyIdempotent(ctx context.Context, ob
 		s.audit(ctx, "record_import_idempotent_replayed", object.Key, "", principal, "Replayed idempotent record import", nil, nil, idempotency.AuditMetadata(claimAuditFacts(claim, "record.import", "replayed")))
 		return cached, true, nil
 	}
-	defer func() { err = finalizeRecordMutationFailure(ctx, s.dependencies.Execution, claim, err) }()
-	for index, row := range preview.Rows {
-		if err := ctx.Err(); err != nil {
-			return recordmodel.RecordImportApplyResult{}, false, err
-		}
-		rowKey := strings.TrimSpace(operationKey) + ":row:" + strconv.Itoa(row.Row)
-		if _, _, err := s.dependencies.CreateIdempotent(ctx, object.Key, recordvalidation.RecordCloneData(row.Data), rowKey, principal); err != nil {
-			return recordmodel.RecordImportApplyResult{}, false, err
-		}
-		if err := recordImportBatchYield(ctx, index+1); err != nil {
-			return recordmodel.RecordImportApplyResult{}, false, err
-		}
+	if strings.TrimSpace(claim.Execution.OperationID) == "" {
+		return recordmodel.RecordImportApplyResult{}, false, recordImportError(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil)
 	}
+	defer func() { err = finalizeRecordMutationFailure(ctx, s.dependencies.Execution, claim, err) }()
 	result = recordmodel.RecordImportApplyResult{ObjectKey: object.Key, Created: len(preview.Rows), Preview: preview}
-	if err := s.dependencies.Execution.CompleteOperation(ctx, claim, result); err != nil {
+	if err := s.applyRows(ctx, object, result, claim, operationKey, principal); err != nil {
 		return recordmodel.RecordImportApplyResult{}, false, err
 	}
 	claim.Execution.OperationID = ""
 	logging.LogIdempotency(ctx, claimAuditFacts(claim, "record.import", "succeeded"), principal.RequestID)
 	s.audit(ctx, "record_import_applied", object.Key, "", principal, fmt.Sprintf("Imported %d %s records", result.Created, object.Key), nil, map[string]any{"created": result.Created}, idempotency.AuditMetadata(claimAuditFacts(claim, "record.import", "succeeded")))
 	return result, false, nil
+}
+
+// Translations, dictionaries and cross-record constraints require one atomic batch. The
+// ordinary import path keeps per-row progress when no such invariant applies.
+func importRequiresBatch(object definitionmodel.ObjectSchema, preview recordmodel.RecordImportPreview) bool {
+	if recordmodel.HasDictionary(object) {
+		return true
+	}
+	for _, v := range object.Validations {
+		if v.CrossRecordConstraint() {
+			return true
+		}
+	}
+	for _, row := range preview.Rows {
+		if len(row.Translations) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *RecordImportApplicationService) applyRows(ctx context.Context, object definitionmodel.ObjectSchema, result recordmodel.RecordImportApplyResult, claim recordmodel.RecordMutationClaimResult, operationKey string, principal principalmodel.Principal) error {
+	if importRequiresBatch(object, result.Preview) {
+		if s.dependencies.CreateBatch == nil {
+			return recordImportError(apperror.KindInternal, "backend.import.batch_writer_unavailable", nil)
+		}
+		return s.dependencies.CreateBatch(ctx, result, claim, principal)
+	}
+	idempotent := claim.Execution.OperationID != ""
+	for index, row := range result.Preview.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		data := recordvalidation.RecordCloneData(row.Data)
+		var err error
+		if idempotent {
+			rowKey := strings.TrimSpace(operationKey) + ":row:" + strconv.Itoa(row.Row)
+			_, _, err = s.dependencies.CreateIdempotent(ctx, object.Key, data, rowKey, principal)
+		} else {
+			_, err = s.dependencies.CreateRecord(ctx, object.Key, data, principal)
+		}
+		if err != nil {
+			return err
+		}
+		if err := recordImportBatchYield(ctx, index+1); err != nil {
+			return err
+		}
+	}
+	if idempotent {
+		return s.dependencies.Execution.CompleteOperation(ctx, claim, result)
+	}
+	return nil
 }
 
 func (s *RecordImportApplicationService) buildPreview(ctx context.Context, object definitionmodel.ObjectSchema, rawCSV []byte, principal principalmodel.Principal) (recordmodel.RecordImportPreview, error) {
@@ -256,20 +298,39 @@ func (s *RecordImportApplicationService) appendPreviewRow(ctx context.Context, o
 	row := recordmodel.RecordImportPreviewRow{Row: sourceRow.Number, Data: map[string]any{}, RawValues: map[string]string{}, Valid: true}
 	for columnIndex, rawHeader := range headers {
 		header := strings.TrimSpace(rawHeader)
+		alias, knownHeader := fieldByHeader[recordvalidation.RecordNormalizeImportHeaderAlias(header)]
+		if field, locale, translation := strings.Cut(header, "@"); translation && !knownHeader {
+			if err := recordvalidation.AddImportTranslation(&row, fieldByHeader, field, locale, rawRow[columnIndex]); err != nil {
+				row.Issues = append(row.Issues, importRowIssueFromError(header, err))
+			}
+			continue
+		}
 		if header == "" || strings.HasSuffix(header, "__display") {
 			continue
 		}
 		fieldKey := ""
-		if field, ok := fieldByHeader[recordvalidation.RecordNormalizeImportHeaderAlias(header)]; ok {
-			fieldKey = strings.TrimSpace(field.Key)
+		if knownHeader {
+			if alias.Key == "" {
+				row.Issues = append(row.Issues, importRowIssue(header, "error", "backend.import.ambiguous_column"))
+				continue
+			}
+			fieldKey = strings.TrimSpace(alias.Key)
 		}
 		if fieldKey == "" {
 			fieldKey = header
+		}
+		if _, duplicate := row.RawValues[fieldKey]; duplicate {
+			row.Issues = append(row.Issues, importRowIssue(fieldKey, "error", "backend.import.duplicate_column"))
+			continue
 		}
 		row.RawValues[fieldKey] = strings.TrimSpace(rawRow[columnIndex])
 		field, ok := fieldByHeader[fieldKey]
 		if !ok {
 			row.Issues = append(row.Issues, importRowIssue(fieldKey, "error", "backend.import.unknown_field"))
+			continue
+		}
+		if field.GeneratedCode.Enabled() {
+			row.Issues = append(row.Issues, importRowIssue(fieldKey, "error", recordvalidation.GeneratedCodeReadOnly, "field", fieldKey))
 			continue
 		}
 		value := strings.TrimSpace(rawRow[columnIndex])
@@ -283,6 +344,11 @@ func (s *RecordImportApplicationService) appendPreviewRow(ctx context.Context, o
 		}
 		row.Data[fieldKey] = coerced
 	}
+	if s.dependencies.PrepareImport != nil {
+		if err := s.dependencies.PrepareImport(object.Key, row.Data, row.RawValues); err != nil {
+			row.Issues = append(row.Issues, importRowIssueFromError("", err))
+		}
+	}
 	recordpolicy.RecordApplyFieldDefaults(object, row.Data)
 	normalized, err := recordvalidation.RecordNormalizeData(object, row.Data, false)
 	if err != nil {
@@ -290,13 +356,33 @@ func (s *RecordImportApplicationService) appendPreviewRow(ctx context.Context, o
 	} else {
 		row.Data = normalized
 	}
-	if err := recordvalidation.RecordValidateData(object, row.Data, false); err != nil {
+	if err := recordvalidation.RecordValidateImportData(object, row.Data); err != nil {
 		row.Issues = append(row.Issues, importRowIssueFromError("", err))
 	}
-	authorizationRecord := recordmodel.Record{Data: row.Data}
+	authorizationRecord := recordmodel.Record{TenantID: principal.TenantID, Data: row.Data}
 	recordpolicy.RecordApplyOwnerDefault(&authorizationRecord, principal)
+	if len(row.Translations) != 0 {
+		values, err := validatedTranslations(object, row.Translations)
+		if err == nil {
+			change := authorizationRecord.PolicyChange("create", nil, row.Data).WithTranslations(values)
+			err = checkTranslationAccess(ctx, s.dependencies.TranslationPolicy, principal, object, change)
+		}
+		if err != nil {
+			row.Issues = append(row.Issues, importRowIssueFromError("", err))
+		}
+	}
+	if len(row.Issues) == 0 && s.dependencies.ValidateCandidate != nil {
+		if err := s.dependencies.ValidateCandidate(ctx, object, authorizationRecord, principal); err != nil {
+			row.Issues = append(row.Issues, importRowIssueFromError("", err))
+		}
+	}
 	if s.dependencies.CanWrite != nil && !s.dependencies.CanWrite(principal, object, recordpolicy.RecordDataWithOwnerFacts(authorizationRecord)) {
 		row.Issues = append(row.Issues, importRowIssue("", "error", "backend.record.outside_scope"))
+	}
+	if len(row.Issues) == 0 {
+		if err := s.dependencies.ValidateFiles.validateClaims(ctx, object, nil, row.Data, principal); err != nil {
+			row.Issues = append(row.Issues, importRowIssueFromError("", err))
+		}
 	}
 	if s.dependencies.ValidateRelations != nil {
 		if err := s.dependencies.ValidateRelations(ctx, object, row.Data, principal); err != nil {
@@ -419,6 +505,9 @@ func importRowIssueFromError(field string, err error) recordmodel.RecordImportRo
 	}
 	if errors.As(err, &coded) {
 		code := recordvalidation.RecordPolicyMessageCode(coded.ErrorCode(), "backend.bad_request")
+		if field == "" {
+			field = coded.ErrorParams()["field"]
+		}
 		return recordmodel.RecordImportRowIssue{Field: field, Severity: "error", Message: code, Code: code, Params: coded.ErrorParams()}
 	}
 	return importRowIssue(field, "error", "backend.bad_request")

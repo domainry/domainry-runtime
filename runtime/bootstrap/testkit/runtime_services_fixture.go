@@ -67,11 +67,33 @@ func NewRuntimeServices(ctx context.Context, config RuntimeServicesConfig) *comp
 		}
 	}
 	if config.Store != nil && config.Store.NotificationTransactions() == nil {
-		if err := notificationsdkfixture.BindTransactions(config.Store); err != nil {
-			panic("bind Runtime testkit Notification transactions: " + err.Error())
+		if _, saas := config.Store.NotificationSaaSPublications(); !saas {
+			if err := notificationsdkfixture.BindTransactions(config.Store); err != nil {
+				panic("bind Runtime testkit Notification transactions: " + err.Error())
+			}
 		}
 	}
 	dependencies, reportBinding := focusedPersistenceDependencies(ctx, config)
+	dependencies.ApplicationKey = config.ProjectKey
+	dependencies.RuntimeInstanceID = strings.TrimSpace(config.RuntimeInstanceID)
+	if dependencies.RuntimeInstanceID == "" {
+		dependencies.RuntimeInstanceID = "runtime-testkit"
+	}
+	dependencies.ValidateFileReferences = config.ValidateFileReferences
+	dependencies.RecordNotificationCompiler = config.RecordNotificationCompiler
+	if registry := config.ProjectExtensions; registry != nil {
+		registry.Freeze()
+		actions, err := runtimeext.ProjectActionDefinitions(registry)
+		if err != nil {
+			panic("compile test project actions: " + err.Error())
+		}
+		config.Actions = actions
+		definitions = registry.ProjectDefinitions()
+		dependencies.ProjectExtensions = registry
+		dependencies.ActionRuntimeRevision = runtimeext.ContractVersion
+		dependencies.ActionProjectRevision = composition.ActionProjectRevision(model.ContentHash, registry)
+		dependencies.ActionMetadataRevision = model.ContentHash
+	}
 	if config.ApplicationSchemaRepository != nil {
 		dependencies.ApplicationSchema = config.ApplicationSchemaRepository
 	}
@@ -147,6 +169,7 @@ func focusedPersistenceDependencies(ctx context.Context, config RuntimeServicesC
 		AutomationDefinitions:               automationpersistence.NewAutomationRuleDefinitionStore(config.Store),
 		ActionExecutions:                    actionpersistence.NewActionBusinessExecutionStore(config.Store),
 		ActionAssurance:                     actionpersistence.NewActionAssuranceStore(config.Store),
+		BusinessNumberAllocator:             actionpersistence.NewBusinessNumberAllocator(config.Store).Allocate,
 		RuntimeStatus:                       deploymentpersistence.NewRuntimeStatusStore(config.Store),
 	}, reportBinding
 }

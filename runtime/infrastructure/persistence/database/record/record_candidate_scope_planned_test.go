@@ -9,7 +9,7 @@ import (
 
 func TestCandidateScopeMatchesRelationToRecordPlannedInSameAction(t *testing.T) {
 	order := recordmodel.Record{
-		RecordID: "repair-1",
+		RecordID: "repair-1", TenantID: "tenant-a",
 		Data: map[string]any{
 			"reporter_identity_user_id": "reporter-1",
 		},
@@ -18,7 +18,7 @@ func TestCandidateScopeMatchesRelationToRecordPlannedInSameAction(t *testing.T) 
 		"repair_order": {order.RecordID: order},
 	})
 	history := recordmodel.Record{
-		RecordID: "history-1",
+		RecordID: "history-1", TenantID: "tenant-a",
 		Data: map[string]any{
 			"repair_order_id": order.RecordID,
 		},

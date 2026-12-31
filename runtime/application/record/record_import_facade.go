@@ -36,6 +36,9 @@ func (s *RecordApplicationService) PlanUpdateMutation(ctx context.Context, objec
 }
 
 func (s *RecordUpdateApplicationService) PlanUpdateMutation(ctx context.Context, objectKey, recordID string, patch map[string]any, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+	return s.planUpdateMutation(ctx, objectKey, recordID, patch, nil, principal)
+}
+func (s *RecordUpdateApplicationService) planUpdateMutation(ctx context.Context, objectKey, recordID string, patch map[string]any, translations recordmodel.RecordTranslations, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 	if err := recordAuthorizeCommand(principal); err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -61,6 +64,7 @@ func (s *RecordUpdateApplicationService) PlanUpdateMutation(ctx context.Context,
 	if !found {
 		if planned := recordservice.RecordPlannedRelations(ctx); planned[objectKey] != nil {
 			record, found = planned[objectKey][recordID]
+			found = found && !record.Deleted
 		}
 	}
 	if !found {
@@ -76,7 +80,11 @@ func (s *RecordUpdateApplicationService) PlanUpdateMutation(ctx context.Context,
 	if !allowed {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, recordUpdateError(apperror.KindForbidden, "backend.record.outside_scope", nil)
 	}
-	planned, err := s.planUpdate(ctx, objectKey, object, record, patch, nil, nil, principal, authorizationPrincipal, authorizationScope)
+	values, err := validatedTranslations(object, translations)
+	if err != nil {
+		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
+	}
+	planned, err := s.planUpdate(ctx, objectKey, object, record, patch, values, nil, principal, authorizationPrincipal, authorizationScope)
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -219,7 +227,7 @@ func (s *RecordApplicationService) CreateLocalizedRecordIdempotentResult(ctx con
 	if err != nil {
 		return recordmodel.Record{}, false, err
 	}
-	localizedValues, err := recordmodel.RecordNormalizeTranslations(object, translations)
+	localizedValues, err := recordvalidation.RecordNormalizeTranslations(object, translations)
 	if err != nil {
 		return recordmodel.Record{}, false, apperror.New(apperror.KindBadRequest, "backend.record.localized_values_invalid", err, map[string]string{"detail": err.Error()})
 	}

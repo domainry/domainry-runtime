@@ -1,12 +1,12 @@
 package validation
 
 import (
-	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
-
+	"reflect"
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
 func RecordValidateStateMachinePolicies(object definitionmodel.ObjectSchema, before, next map[string]any, principal principalmodel.Principal) error {
@@ -20,7 +20,7 @@ func RecordValidateStateMachinePolicies(object definitionmodel.ObjectSchema, bef
 		if err := RecordValidateStateMachineEffectContract(validation); err != nil {
 			return err
 		}
-		fieldKey := strings.TrimSpace(validation.FieldKey)
+		fieldKey := RecordStateField(validation)
 		if fieldKey == "" {
 			continue
 		}
@@ -32,6 +32,9 @@ func RecordValidateStateMachinePolicies(object definitionmodel.ObjectSchema, bef
 		transition, allowed := RecordStateMachineTransition(validation, from, to)
 		if !allowed {
 			return stateMachineError(apperror.KindBadRequest, messageCode(validation.Message, "backend.transition.invalid_transition"), "field", fieldKey, "from", from, "to", to)
+		}
+		if err := validateTransitionInvariants(object, transition, before, next); err != nil {
+			return err
 		}
 		if err := validateStructuredTransition(transition, next, principal); err != nil {
 			return err
@@ -176,4 +179,43 @@ func stateMachineError(kind apperror.ErrorKind, code string, params ...string) e
 		values = nil
 	}
 	return &apperror.AppError{Kind: kind, Code: code, Params: values}
+}
+
+// A lock on the previous status cannot protect fields in the very request
+// entering that status. An edge can explicitly require them to remain unchanged.
+func validateTransitionInvariants(object definitionmodel.ObjectSchema, transition, before, next map[string]any) error {
+	raw, present := transition["unchanged_fields"]
+	if !present {
+		return nil
+	}
+	fields, err := jsonStringArray(raw)
+	if err != nil || len(fields) == 0 {
+		return stateMachineError(apperror.KindBadRequest, "backend.transition.unchanged_fields_invalid")
+	}
+	for _, key := range fields {
+		field, ok := findFieldSchema(object, strings.TrimSpace(key))
+		if !ok {
+			return stateMachineError(apperror.KindBadRequest, "backend.transition.unchanged_fields_invalid", "field", key)
+		}
+		if !sameProtectedValue(field, before[field.Key], next[field.Key]) {
+			return stateMachineError(apperror.KindForbidden, "backend.transition.field_changed", "field", field.Key)
+		}
+	}
+	return nil
+}
+
+// Preserve code points, int64 values and fixed-point amounts across the
+// storage/application boundary. Numeric-looking text is still text.
+func sameProtectedValue(field definitionmodel.FieldSchema, before, next any) bool {
+	oldValue, err := RecordNormalizeFieldValue(field, before)
+	if err != nil {
+		return false
+	}
+	newValue, err := RecordNormalizeFieldValue(field, next)
+	return err == nil && reflect.DeepEqual(oldValue, newValue)
+}
+
+// RecordStateField resolves the same state column for authorization, validation and effects.
+func RecordStateField(rule definitionmodel.ValidationSchema) string {
+	return recordValueOrDefault(policyConfigString(rule.Config["state_field"]), strings.TrimSpace(rule.FieldKey))
 }

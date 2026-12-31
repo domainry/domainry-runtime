@@ -21,7 +21,7 @@ import (
 
 // IngestUploaded stages external bytes using the Runtime field policy. The
 // existing Lifecycle queue and FileScanProcessor alone produce a verdict.
-// Unlike CreateDerived, this path never writes clean evidence itself.
+// Derived bytes use the same scanner synchronously before returning a receipt.
 func (s *FileCapabilityService) IngestUploaded(ctx context.Context, tenantID string, principal principalmodel.Principal, request runtimeext.UploadedFileRequest, policy recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error) {
 	if err := ctx.Err(); err != nil {
 		return runtimeext.FileVerificationEvidence{}, err

@@ -31,6 +31,14 @@ func (r RecordStore) ApplySubjectErasure(ctx context.Context, tenantID string, o
 		return err
 	}
 	defer tx.Rollback()
+	for _, change := range mutations {
+		if obj := byKey[change.ObjectKey]; obj.HasRecordRetention() {
+			if err := r.reserveInvariantWrite(ctx, tx, tenantID, obj.Key); err != nil {
+				return err
+			}
+			break
+		}
+	}
 	for _, mutation := range mutations {
 		object, found := byKey[mutation.ObjectKey]
 		if !found || strings.TrimSpace(mutation.RecordID) == "" || mutation.AfterUpdatedAt == "" || mutation.AfterUpdatedAt == mutation.BeforeUpdatedAt {
@@ -44,6 +52,9 @@ func (r RecordStore) ApplySubjectErasure(ctx context.Context, tenantID string, o
 		if err := tx.QueryRowContext(ctx, statement, args...).Scan(&rawUpdatedAt); errors.Is(err, sql.ErrNoRows) {
 			continue
 		} else if err != nil {
+			return err
+		}
+		if err := r.requireDestruction(ctx, tx, tenantID, object, mutation.RecordID, "erase", "lifecycle"); err != nil {
 			return err
 		}
 		updatedAt := recordTimestampValue(rawUpdatedAt)

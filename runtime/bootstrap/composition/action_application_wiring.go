@@ -89,10 +89,36 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 		Catalog:          catalog,
 		SystemOperations: systemExecutor,
 		BusinessHandlers: actionapplication.NewBusinessHandlerExecutor(actionapplication.BusinessHandlerExecutionDependencies{
+			ProjectKey:        func() string { records.mu.RLock(); defer records.mu.RUnlock(); return records.templateID },
+			RuntimeInstanceID: records.runtimeInstanceID,
+			ApplicationKey:    records.applicationKey,
+			OrderedClaims:     records.recordApplicationService,
+			RecordTimers:      records.recordTimerService,
+			ActionScopeAllows: func(ctx context.Context, actor principalmodel.Principal, action definitionmodel.ActionSchema, recordID string) (bool, error) {
+				resource, verb := definitionmodel.ActionPermissionSubject(action)
+				if resource != action.ObjectKey || verb == "" {
+					return false, nil
+				}
+				if recordID != "" {
+					return records.recordApplicationService.RecordScopeAllowsAction(ctx, resource, recordID, verb, actor)
+				}
+				// Full-stream reconciliation requires the Action's unrestricted
+				// data scope. An account owner's grant does not cover the stream.
+				object, err := records.RecordQueryPolicyDomainService.ObjectForAction(actor, resource, verb)
+				if err != nil {
+					return false, err
+				}
+				q := records.RecordQueryPolicyDomainService.NormalizeListQueryForAction(object, recordmodel.RecordListQuery{}, actor, verb)
+				return q.AuthorizationMode == recordmodel.RecordQueryAuthorizationUnrestricted && q.AuthorizationDiagnostic == nil, nil
+			},
 			RuntimeRevision:                   records.actionRuntimeRevision,
 			ProjectRevision:                   records.actionProjectRevision,
 			ApplicationSchemaRevision:         records.actionMetadataRevision,
 			ResolveApplicationConfiguration:   resolveActionApplicationConfiguration(records),
+			GetDisplayRecord:                  records.recordApplicationService.GetRecordLocalized,
+			ListDisplayRecords:                records.recordApplicationService.ListRecords,
+			PlanLocalizedCreate:               records.recordApplicationService.PlanLocalizedCreate,
+			PlanLocalizedUpdate:               records.recordApplicationService.PlanLocalizedUpdate,
 			GetRecord:                         records.recordApplicationService.GetRecordForAction,
 			GetRecordForUpdate:                records.recordApplicationService.GetRecordForUpdateForAction,
 			ListRecords:                       records.recordApplicationService.ListRecordsForAction,
@@ -209,6 +235,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 				}
 				return records.workflowApplicationService.ReadActionAgentTaskEvidence(ctx, request, workflowapplication.WorkflowActionAgentEvidenceScope{TenantID: invocation.Principal.TenantID, ProcessID: invocation.ProcessID, CurrentNodeID: invocation.NodeID, CurrentActionKey: invocation.ActionKey, ObjectKey: invocation.ObjectKey, RecordID: invocation.RecordID})
 			},
+			AllocateBusinessNumber: records.businessNumberAllocator,
 			StageWorkflowStart: func(ctx context.Context, request workflowmodel.WorkflowRouteStartRequest, principal principalmodel.Principal) (transactionmodel.WorkflowStartCommit, error) {
 				if records.workflowApplicationService == nil {
 					return transactionmodel.WorkflowStartCommit{}, apperror.New(apperror.KindInternal, "backend.action.workflow_start_unavailable", nil, nil)

@@ -82,6 +82,7 @@ type AgentToolInvocationRequest struct {
 
 type AgentToolInvocationResult struct {
 	Knowledge     *agentmodel.AgentTaskKnowledgeEvidence `json:"-"`
+	TrustClass    string                                 `json:"trust_class,omitempty"`
 	Status        string                                 `json:"status"`
 	Tool          string                                 `json:"tool"`
 	Output        any                                    `json:"output,omitempty"`
@@ -168,6 +169,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 				}
 			}
 			result.Output, result.Knowledge = knowledge.Output, knowledge.Knowledge.Clone()
+			result.TrustClass = "external_data"
 		}
 		result.Status = "executed"
 	case AgentToolQueryRecords:
@@ -179,6 +181,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 			return result, apperror.New(apperror.KindForbidden, "agent.tool.object_denied", nil, nil)
 		}
 		result.Output, err = g.dependencies.Queries.QueryAgentRecords(ctx, objectKey, agentToolMap(request.Input["query"]), AgentToolFieldScope{VisibleFields: authorization.VisibleFields}, authorization.Principal)
+		result.TrustClass = "authorized_runtime_data"
 		result.Status = "executed"
 	case AgentToolGetRecord:
 		if g.dependencies.Queries == nil {
@@ -189,6 +192,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 			return result, apperror.New(apperror.KindForbidden, "agent.tool.record_denied", nil, nil)
 		}
 		result.Output, err = g.dependencies.Queries.GetAgentRecord(ctx, objectKey, recordID, AgentToolFieldScope{VisibleFields: authorization.VisibleFields}, authorization.Principal)
+		result.TrustClass = "authorized_runtime_data"
 		result.Status = "executed"
 	case AgentToolInvokeAction:
 		actionKey, objectKey, recordID := agentToolString(request.Input, "action_key"), agentToolString(request.Input, "object_key"), agentToolString(request.Input, "record_id")
@@ -221,6 +225,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 				return result, apperror.New(apperror.KindUnavailable, "agent.tool.action_unavailable", nil, nil)
 			}
 			result.Output, err = g.dependencies.Actions.InvokeAgentAction(ctx, AgentToolActionInvocation{ActionKey: actionKey, ObjectKey: objectKey, RecordID: recordID, Input: data, Principal: authorization.Principal, RequestID: authorization.Principal.RequestID, IdempotencyKey: strings.TrimSpace(request.IdempotencyKey)})
+			result.TrustClass = "effect_result"
 			result.Status = "executed"
 		}
 	default:
@@ -232,7 +237,7 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 		}
 		return result, err
 	}
-	encoded, encodeErr := json.Marshal(map[string]any{"output": result.Output, "proposal": result.Proposal})
+	encoded, encodeErr := json.Marshal(map[string]any{"output": result.Output, "proposal": result.Proposal, "trust_class": result.TrustClass})
 	maxOutput := authorization.Task.ExecutionLimits.MaxOutputBytes
 	if maxOutput <= 0 {
 		maxOutput = 64 * 1024

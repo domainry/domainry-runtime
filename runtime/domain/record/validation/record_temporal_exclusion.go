@@ -3,6 +3,7 @@ package validation
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 )
@@ -48,14 +49,10 @@ func RecordTemporalExclusionCandidate(policy RecordTemporalExclusionPolicy, data
 	if !RecordValidationBlocks(policy.Definition) || !RecordPolicyAppliesToOperation(policy.Definition, operation) || !RecordPolicyConditionMatches(policy.Definition, data) {
 		return false, nil
 	}
-	if policy.StatusField != "" && RecordContainsText(policy.ExcludedStatuses, strings.TrimSpace(fmt.Sprint(data[policy.StatusField]))) {
-		return false, nil
-	}
-	_, _, ok, err := RecordTimeOverlapRange(data, policy.StartField, policy.EndField)
-	if err != nil {
+	if ok, err := policy.ValidRange(data); err != nil || !ok {
 		return false, err
 	}
-	if !ok {
+	if policy.Excludes(data) {
 		return false, nil
 	}
 	for _, field := range policy.ScopeFields {
@@ -83,4 +80,26 @@ func recordStringList(value any) []string {
 		}
 	}
 	return result
+}
+
+// ValidRange enforces the precision of persisted datetime columns before
+// checking occupancy. Cancellation releases the slot, not its data constraints.
+func (policy RecordTemporalExclusionPolicy) ValidRange(data map[string]any) (bool, error) {
+	start, end, ok, err := RecordTimeOverlapRange(data, policy.StartField, policy.EndField)
+	if err != nil || !ok {
+		return ok, err
+	}
+	if start.Nanosecond()%int(time.Millisecond) != 0 || end.Nanosecond()%int(time.Millisecond) != 0 {
+		return false, validationError("backend.policy.invalid_time_range", "start_field", policy.StartField, "end_field", policy.EndField, "precision", "milliseconds")
+	}
+	return true, nil
+}
+
+func (policy RecordTemporalExclusionPolicy) Excludes(data map[string]any) bool {
+	return policy.StatusField != "" && RecordContainsText(policy.ExcludedStatuses, strings.TrimSpace(fmt.Sprint(data[policy.StatusField])))
+}
+
+// A resource is the complete tuple, matching the tenant-scoped database predicate.
+func (policy RecordTemporalExclusionPolicy) SameResource(left, right map[string]any) bool {
+	return timeOverlapResourceGroupMatches(policy.ScopeFields, left, right)
 }

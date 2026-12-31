@@ -339,6 +339,12 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			lifecycleExecutorPorts = append(lifecycleExecutorPorts, notificationRetention)
 		}
 	}
+	if err := bindProjectRecordRetention(store, lifecycleBinding, projectModel.Objects); err != nil {
+		if lifecycleBinding != nil {
+			_ = lifecycleBinding.Close(context.WithoutCancel(ctx))
+		}
+		return runtimeServiceAssembly{}, err
+	}
 	workerDependencies = workerplatform.NormalizeDependencies(workerDependencies)
 	var lifecycleFileArtifacts lifecyclecontract.UploadFileArtifactStore
 	var fileScanProcessor *uploadapplication.FileScanProcessor
@@ -382,7 +388,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			_ = lifecycleBinding.Close(context.WithoutCancel(ctx))
 			return runtimeServiceAssembly{}, fmt.Errorf("initialize file download tickets: %w", ticketErr)
 		}
-		fileCapabilities, err = uploadapplication.NewFileCapabilityService(lifecycleFileArtifacts, fileScans, blobs, workerDependencies.Clock.Now, fileDownloadTickets)
+		fileCapabilities, err = uploadapplication.NewFileCapabilityService(lifecycleFileArtifacts, fileScans, blobs, fileScanner, workerDependencies.Clock.Now, fileDownloadTickets)
 		if err != nil {
 			_ = lifecycleBinding.Close(context.WithoutCancel(ctx))
 			return runtimeServiceAssembly{}, fmt.Errorf("initialize file capabilities: %w", err)
@@ -450,7 +456,8 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			}
 		}
 	}
-	projectRevision, metadataRevision := projectModel.ContentHash, projectModel.ContentHash
+	projectRevision := composition.ActionProjectRevision(projectModel.ContentHash, projectExtensions)
+	metadataRevision := projectModel.ContentHash
 	var accountErasures lifecyclecontract.AccountErasures
 	if lifecycleBinding != nil {
 		subjectEvidence := subjectevidence.New(store, recordSubjectLifecycle.SubjectRecordReferences, subjectEvidenceEvents(auditRepository))
@@ -504,7 +511,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 	var verifyFileClean func(context.Context, string, runtimeext.FileVerificationRequest) (runtimeext.FileVerificationEvidence, error)
 	var openVerifiedFile func(context.Context, string, runtimeext.VerifiedFileRequest) (runtimeext.VerifiedFile, error)
 	var issueFileDownload func(context.Context, string, runtimeext.Principal, runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error)
-	var createDerivedFile func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error)
+	var createDerivedFile func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error)
 	var ingestUploadedFile func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error)
 	var inspectUploadedFile func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error)
 	var readKnowledgeFile func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
@@ -546,6 +553,8 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		Actions: actionDefinitions, Integrations: integrations,
 		Dependencies: composition.RuntimeServicesDependencies{
 			ProductBrandName:                    cfg.EffectiveProductBrandName(),
+			RuntimeInstanceID:                   cfg.RuntimeInstanceID,
+			ApplicationKey:                      cfg.IdentityAudience,
 			IdentityPrincipals:                  identityPrincipals,
 			AgentTaskRunner:                     agentTaskRunner,
 			AgentScheduledTasks:                 agentScheduledTasks,
@@ -590,6 +599,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			AutomationDefinitions:               automationpersistence.NewAutomationRuleDefinitionStore(store),
 			ActionExecutions:                    actionpersistence.NewActionBusinessExecutionStore(store),
 			ActionAssurance:                     actionpersistence.NewActionAssuranceStore(store),
+			BusinessNumberAllocator:             actionpersistence.NewBusinessNumberAllocator(store).Allocate,
 			ProjectExtensions:                   projectExtensions,
 			TenantAggregateCatalog:              tenantAggregates,
 			TenantActiveResolver:                tenantAggregates,
@@ -682,6 +692,23 @@ func classifyKnowledgeFileError(err error) error {
 		return nil
 	}
 	return apperror.FromError(apperror.KindOf(err), err)
+}
+
+func bindProjectRecordRetention(store *persistence.RuntimeStore, binding lifecyclesdk.Binding, objects []definitionmodel.ObjectSchema) error {
+	for _, object := range objects {
+		if !object.HasRecordRetention() {
+			continue
+		}
+		if binding == nil {
+			return fmt.Errorf("project record retention requires Lifecycle")
+		}
+		port, ok := binding.(persistence.RecordRetention)
+		if !ok {
+			return fmt.Errorf("Lifecycle module lacks transactional record retention")
+		}
+		return store.BindRecordRetention(port)
+	}
+	return nil
 }
 
 func bindEmbeddedDataExchangeSubjectLifecyclePersistence(binding dataexchangesdk.Binding) error {

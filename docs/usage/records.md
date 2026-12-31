@@ -2,6 +2,22 @@
 
 Runtime owns ordinary persistence, typed validation, tenant isolation, record identity, ownership, versioning, and CRUD. The project Model declares only business Objects and business fields.
 
+See [project field settings and record policies](project-record-policies.md) for exact amounts, indexes, conditional requirements, transitions and locks.
+
+For an editable quote expiry, see [record deadlines and cancellation](project-record-timer.md).
+
+For a support queue, see [claiming the next authorized ticket](project-ordered-claim.md).
+
+For deletion under a published retention policy or legal hold, see [contract retention](project-record-retention.md).
+
+See [purchase and supplier constraints](project-related-constraints.md) for direct relation checks, per-purchase limits and blocking changes to the parent.
+
+See [dictionary options and import columns](project-dictionary-options.md) for single and multiple selections, retired codes and column mapping.
+
+See [translated record fields](project-localized-content.md) for language fallback, permissions, imports and Action examples.
+
+For append-only financial entries, see [wallet ledger Actions](project-ledger.md).
+
 ## Problems solved
 
 - Provides governed persistence, validation, relations, closed structured-field semantics, Tenant isolation, and ordinary CRUD without building a project-local data framework.
@@ -30,7 +46,7 @@ Declare the smallest Object and field set accepted by `model.schema.json`. Enabl
 
 Use the closed `file` type for one attachment and `file_list` for a bounded collection. A file field may declare `allowed_mime_types`, `max_size_bytes`, `max_files` for lists, and `scan_required`. Upload first, wait for a clean scan receipt when required, then save the structured reference containing `file_id`, `filename`, `content_type`, `size`, `content_sha256`, and the clean `scan_receipt`. Never store a download URL or an arbitrary filename in a text field.
 
-Use `multi_select` for an unordered set of stable option values. Declare top-level `options` as `{value,label}` objects and optionally set `config.max_items` (default `100`, maximum `1000`). Runtime trims, deduplicates, sorts, and stores the set as canonical JSON; `max_items` applies to that canonical set after deduplication. `eq` and `ne` compare the complete set; `in` and `not_in` compare the complete set against a list of candidate sets. They do not mean “contains one member”. Null checks are supported; membership, range, text search, sort, unique, and index semantics are intentionally absent. Report Object SQL rejects the type because portable set SQL has not been defined.
+Use `multi_select` for an unordered set of stable option values. In a project model, use the [compact declaration](project-record-policies.md#declare-the-stored-fields) such as `multi_select[a|b|c];max_items=2`. In a host field schema declare top-level `options` as `{value,label}` objects and optionally set `config.max_items` (default `100`, maximum `1000`). Runtime trims, deduplicates, sorts, and stores the set as canonical JSON; `max_items` applies to that canonical set after deduplication. `eq` and `ne` compare the complete set; `in` and `not_in` compare the complete set against a list of candidate sets. They do not mean “contains one member”. Null checks are supported; membership, range, text search, sort, unique, and index semantics are intentionally absent. Report Object SQL rejects the type because portable set SQL has not been defined.
 
 Use `json` only for a bounded opaque object or array whose members do not need Runtime filtering. `config.json_shape` is `object` by default and may be `array`; `config.max_json_bytes` defaults to 64 KiB and cannot exceed 1 MiB. Runtime also caps nesting depth and node count, preserves JSON numbers, and emits canonical JSON through CSV/Data Exchange. JSON supports null checks only and is not searchable, sortable, unique, or indexed. Report Object SQL rejects JSON explicitly instead of pretending its meaning is portable across databases.
 

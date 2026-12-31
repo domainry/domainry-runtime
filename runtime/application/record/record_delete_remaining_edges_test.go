@@ -72,7 +72,7 @@ func TestRecordDeleteRelationCycleAndSetNullPlannerFailure(t *testing.T) {
 	dependencies.Relations = recordservice.NewRecordDeleteRelationDomainService(repository, func() map[string]definitionmodel.ObjectSchema {
 		return map[string]definitionmodel.ObjectSchema{"root": root, "note": note}
 	})
-	dependencies.PlanUpdateReference = func(context.Context, recordservice.RecordDeleteReference, principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+	dependencies.PlanUpdateReference = func(context.Context, recordservice.RecordRelationClear, principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, plannerErr
 	}
 	if err := NewRecordDeleteApplicationService(dependencies).Delete(t.Context(), root.Key, "root-1", principal); !errors.Is(err, plannerErr) {

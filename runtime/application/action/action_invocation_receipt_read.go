@@ -64,6 +64,13 @@ func (s *ActionApplicationService) AgentSharedActionReceiptDefinition(ctx contex
 
 func (s *ActionApplicationService) authorizeInvocationReceiptOwner(ctx context.Context, in actionmodel.ActionInvocation, action definitionmodel.ActionSchema, ownerUserID string) error {
 	p := in.Principal
+	if s.dependencies.Catalog != nil {
+		if entry, ok := s.dependencies.Catalog.Entry(action.Key); ok && entry.Owner == ActionOwnerBusinessHandler && requiresScopedReceipt(entry.HandlerBinding.Descriptor) {
+			if err := s.authorizeScopedReceipt(ctx, in, action); err != nil {
+				return err
+			}
+		}
+	}
 	if !p.Known || p.UserID == "" || p.AccessBundle == nil || s.dependencies.Authorization.ObjectForAction == nil {
 		return receiptReadDenied()
 	}

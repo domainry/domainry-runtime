@@ -46,7 +46,7 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 		return nil, err
 	}
 	plan := recordSubjectErasurePlan{Version: 1, RequestID: requestID, TenantID: tenantID, SubjectID: subjectID, SchemaSHA256: s.subjectErasureSchemaHash(), Mutations: []recordmodel.SubjectErasureMutation{}, Files: []recordSubjectErasureFile{}}
-	after := time.Now().UTC().Format(time.RFC3339Nano)
+	after := time.Now().UTC()
 	seenFiles := map[string]bool{}
 	for _, object := range s.objects {
 		if err := recordpolicy.RecordValidateSubjectLifecycle(object); err != nil {
@@ -63,7 +63,7 @@ func (s *RecordSubjectLifecycleApplicationService) PrepareSubjectErasure(ctx con
 			}
 		}
 		for _, record := range matches[object.Key] {
-			mutation := recordmodel.SubjectErasureMutation{ObjectKey: object.Key, RecordID: record.RecordID, BeforeUpdatedAt: record.UpdatedAt, AfterUpdatedAt: after, Values: map[string]any{}}
+			mutation := recordmodel.SubjectErasureMutation{ObjectKey: object.Key, RecordID: record.RecordID, BeforeUpdatedAt: record.UpdatedAt, AfterUpdatedAt: recordCanonicalMutationTimestamp(after, record.UpdatedAt), Values: map[string]any{}}
 			for _, field := range object.Fields {
 				mode := recordpolicy.RecordSubjectEraseMode(field)
 				value := record.Data[field.Key]

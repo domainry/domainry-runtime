@@ -14,6 +14,7 @@ import (
 	"github.com/domainry/domainry-orm/query"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
+	persistencedriver "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/driver"
 	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/timevalue"
 )
 
@@ -68,6 +69,9 @@ func (s ApplicationSchemaStore) InitializeProjectModel(ctx context.Context, scop
 	if err != nil || matched {
 		return err
 	}
+	if err := s.checkProjectDecimalStorage(ctx, model); err != nil {
+		return err
+	}
 	if err := s.MaterializeProjectObjects(ctx, scope, model); err != nil {
 		return err
 	}
@@ -83,6 +87,18 @@ func (s ApplicationSchemaStore) InitializeProjectModel(ctx context.Context, scop
 func (s ApplicationSchemaStore) MaterializeProjectObjects(ctx context.Context, scope principalmodel.SystemScope, model projectmodel.RuntimeModel) error {
 	if err := requireMetadataInstallationScope(scope); err != nil {
 		return err
+	}
+	if _, ok := s.store.RuntimeEngine.(persistencedriver.InvariantWriteProfile); !ok {
+		for _, object := range model.Objects {
+			if object.HasRecordRetention() {
+				return fmt.Errorf("initialize project object %s: retention requires write reservation, unsupported by %s", object.Key, s.store.RuntimeEngine.Name())
+			}
+			for _, rule := range object.Validations {
+				if rule.Type == "temporal_exclusion" || rule.CrossRecordConstraint() {
+					return fmt.Errorf("initialize project object %s: %s requires write reservation, unsupported by %s", object.Key, rule.Type, s.store.RuntimeEngine.Name())
+				}
+			}
+		}
 	}
 	physicalSchema, err := s.loadPhysicalSchemaSnapshot(ctx, model.Objects)
 	if err != nil {

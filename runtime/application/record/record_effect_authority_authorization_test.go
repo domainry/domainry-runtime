@@ -113,6 +113,14 @@ func TestActionEffectAuthorityAllowsInternalUpdateWithoutObjectUpdatePermission(
 	dependencies.CanWrite = func(principal principalmodel.Principal, _ definitionmodel.ObjectSchema, _ map[string]any) bool {
 		return principal.HasPermission("order.update")
 	}
+	policyChecks := 0
+	dependencies.ValidatePolicies = func(_ context.Context, _ definitionmodel.ObjectSchema, _ recordmodel.PolicyChange, actor principalmodel.Principal) error {
+		policyChecks++
+		if actor.UserID != "approver" || !actor.HasPermission("order.approve") || actor.HasPermission("order.update") {
+			t.Fatal("policy evaluated with derived write authority")
+		}
+		return nil
+	}
 	service := NewRecordUpdateApplicationService(dependencies)
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "approver"}}, accessfixture.Bundle{
 		Key: "approver", Permissions: []string{"order.approve"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.approve"}, identitysdk.DataScopeAll),
@@ -122,7 +130,7 @@ func TestActionEffectAuthorityAllowsInternalUpdateWithoutObjectUpdatePermission(
 		Source: transactionmodel.MutationSourceAction, ActionKey: "order.approve", ActionResource: "order", ActionOperation: "approve", EffectAuthority: map[string][]string{"order": {"status"}},
 	})
 	updated, err := service.Update(ctx, object.Key, "order-1", map[string]any{"status": "approved"}, principal)
-	if err != nil || repository.commit.Record.Data["status"] != "approved" || principal.HasPermission("order.update") || repository.commit.Audit != nil {
+	if err != nil || policyChecks != 1 || repository.commit.Record.Data["status"] != "approved" || principal.HasPermission("order.update") || repository.commit.Audit != nil {
 		t.Fatalf("updated=%#v principal=%#v commit=%#v err=%v", updated, principal, repository.commit, err)
 	}
 

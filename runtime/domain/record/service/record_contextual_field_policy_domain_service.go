@@ -104,6 +104,10 @@ func (s *RecordContextualFieldPolicyDomainService) ApplyReadPage(ctx context.Con
 
 func (s *RecordContextualFieldPolicyDomainService) applyResolvedRead(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record, action string, predicateMatches map[string]map[string]bool) (recordmodel.Record, []RecordFieldPolicyDecision, error) {
 	out := map[string]any{}
+	var visibleSources map[string]bool
+	if record.Localization != nil {
+		visibleSources = make(map[string]bool, len(record.Localization.FieldSources))
+	}
 	denials := []RecordFieldPolicyDecision{}
 	for _, field := range object.Fields {
 		value, present := record.Data[field.Key]
@@ -116,6 +120,9 @@ func (s *RecordContextualFieldPolicyDomainService) applyResolvedRead(ctx context
 		}
 		switch decision.Effect {
 		case "allow":
+			if visibleSources != nil && record.Localization.FieldSources[field.Key] != "" {
+				visibleSources[field.Key] = true
+			}
 			out[field.Key] = value
 		case "mask":
 			out[field.Key] = RecordApplyMaskStrategy(field, value, decision.MaskStrategy)
@@ -128,7 +135,7 @@ func (s *RecordContextualFieldPolicyDomainService) applyResolvedRead(ctx context
 		}
 	}
 	record.Data = out
-	return record, denials, nil
+	return record.ProjectLocalization(func(key string) bool { return visibleSources[key] }), denials, nil
 }
 
 func (s *RecordContextualFieldPolicyDomainService) decideResolved(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record, fieldKey, action string, predicateMatches map[string]map[string]bool) (RecordFieldPolicyDecision, error) {
@@ -197,7 +204,7 @@ func (s *RecordContextualFieldPolicyDomainService) resolvePagePredicateMatches(c
 		if !sdkScopeExpressionHasRelation(expression) {
 			matches := make(map[string]bool, len(records))
 			for _, record := range records {
-				if directSDKScopeExpressionMatches(expression, record) {
+				if directSDKScopeExpressionMatches(expression, record.PolicyRecord()) {
 					matches[record.RecordID] = true
 				}
 			}

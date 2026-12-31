@@ -72,7 +72,7 @@ func TestFileCleanClaimRequiresAuthenticatedUploaderDespiteValidScanReceipt(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := NewFileCapabilityService(store, verifier, blobs, time.Now)
+	service, err := NewFileCapabilityService(store, verifier, blobs, NewBuiltinFileScanner(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

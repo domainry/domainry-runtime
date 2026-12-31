@@ -71,6 +71,13 @@ func NewMutationPlan(mutationContext MutationContext, commit RecordMutationCommi
 		return MutationPlan{}, mutationPlanError("mutation_context")
 	}
 	fields := mutationPlanFields(operation, commit.Record.Data, before)
+	if len(commit.LocalizedValues) > 0 {
+		for _, v := range commit.LocalizedValues {
+			fields = append(fields, v.FieldKey)
+		}
+		slices.Sort(fields)
+		fields = slices.Compact(fields)
+	}
 	if mutationContext.HasEffectAuthority() {
 		for _, field := range fields {
 			if !mutationContext.AllowsEffect(objectKey, field) {
@@ -187,6 +194,7 @@ func mutationCloneCommit(commit RecordMutationCommit) RecordMutationCommit {
 		result.WorkflowIntents[index].Payload = mutationCloneMap(commit.WorkflowIntents[index].Payload)
 		result.WorkflowIntents[index].Result = mutationCloneMap(commit.WorkflowIntents[index].Result)
 	}
+	result.RelatedVersions = slices.Clone(commit.RelatedVersions)
 	result.LocalizedValues = append([]recordmodel.RecordLocalizedValueMutation(nil), commit.LocalizedValues...)
 	return result
 }
@@ -208,6 +216,16 @@ func mutationCloneAuthorizationScope(scope *recordmodel.RecordScopeExpression) *
 
 func mutationCloneObjectSchema(object definitionmodel.ObjectSchema) definitionmodel.ObjectSchema {
 	result := object
+	if object.LifecyclePolicy != nil {
+		p := *object.LifecyclePolicy
+		p.ImmutableStates = slices.Clone(p.ImmutableStates)
+		if p.Retention != nil {
+			binding := *p.Retention
+			p.Retention = &binding
+		}
+		result.LifecyclePolicy = &p
+	}
+	result.ProjectRelations = slices.Clone(object.ProjectRelations)
 	result.I18n = mutationCloneLocalizedText(object.I18n)
 	result.Config = mutationCloneMap(object.Config)
 	result.Fields = append(result.Fields[:0:0], object.Fields...)
@@ -221,6 +239,8 @@ func mutationCloneObjectSchema(object definitionmodel.ObjectSchema) definitionmo
 	}
 	result.Validations = append(result.Validations[:0:0], object.Validations...)
 	for index := range result.Validations {
+		result.Validations[index].RelationGuard = object.Validations[index].RelationGuard.Clone()
+		result.Validations[index].AggregateLimit = object.Validations[index].AggregateLimit.Clone()
 		result.Validations[index].Fields = slices.Clone(object.Validations[index].Fields)
 		result.Validations[index].I18n = mutationCloneLocalizedText(object.Validations[index].I18n)
 		result.Validations[index].Config = mutationCloneMap(object.Validations[index].Config)

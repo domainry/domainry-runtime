@@ -5,7 +5,7 @@
 
 Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `optimistic_only`, `not_applicable`.
 
-## HTTP mutation routes (50)
+## HTTP mutation routes (52)
 
 | Owner | Entrypoint | Decision | Key/source | Source |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `automation` | `PUT /automation/rules/{ruleKey}/draft` | `natural_key` | tenant plus stable path resource | `runtime/transport/http/automation/automation_routes.go` |
 | `dispatch` | `POST /dispatch/executions` | `system_key_required` | upstream operation and resolved target identity | `runtime/transport/http/dispatch/dispatch_routes.go` |
 | `lifecycle` | `POST /operations/lifecycle/cleanup/jobs/{jobID}/run` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/lifecycle/lifecycle_routes.go` |
+| `operations` | `DELETE /operations/security/ip-blocks` | `optimistic_only` | tenant plus resource identity and expected version | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/break-glass-grants` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/break-glass-grants/{grantID}/revoke` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/database-retirements` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
@@ -29,6 +30,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `operations` | `POST /operations/idempotency/receipts/{owner}/{receiptID}/reset` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/idempotency/receipts/{owner}/{receiptID}/retry` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `POST /operations/leases/{owner}/{resourceID}/force-release` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
+| `operations` | `POST /operations/security/ip-blocks` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/operations/operations_routes.go` |
 | `operations` | `PUT /operations/controls/{controlKind}/{owner}` | `natural_key` | tenant plus stable path resource | `runtime/transport/http/operations/operations_routes.go` |
 | `records` | `DELETE /records/{objectKey}/items/{recordID}` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |
 | `records` | `PATCH /records/{objectKey}/items/{recordID}` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/records/records_routes.go` |

@@ -16,6 +16,7 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordtimercontract "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/contract"
+	recordtimermodel "github.com/domainry/domainry-runtime/runtime/domain/recordtimer/model"
 )
 
 type SchemaProvider interface {
@@ -23,6 +24,7 @@ type SchemaProvider interface {
 }
 
 type RecordTimerExecution struct {
+	ProjectDispatch                             *recordtimermodel.Dispatch
 	TimerID, TenantID, ObjectKey, RecordID      string
 	TargetType, TargetKey                       string
 	WorkloadKey, WorkloadDefinitionVersionID    string

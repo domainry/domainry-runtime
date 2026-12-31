@@ -208,21 +208,7 @@ func AutomationValidateTriggerFilters(trigger automationmodel.AutomationTriggerS
 	if trigger.Operation != "transition" {
 		return nil
 	}
-	var stateField definitionmodel.FieldSchema
-	for _, key := range []string{"status", "state", "stage"} {
-		if field, exists := fields[key]; exists && len(field.Validation.Options) > 0 {
-			stateField = field
-			break
-		}
-	}
-	if stateField.Key == "" {
-		for _, field := range object.Fields {
-			if field.Type == "select" && len(field.Validation.Options) > 0 {
-				stateField = field
-				break
-			}
-		}
-	}
+	stateField := fields[object.TransitionField()]
 	options := map[string]bool{}
 	for _, option := range stateField.Validation.Options {
 		options[strings.TrimSpace(option)] = true

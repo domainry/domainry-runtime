@@ -2,11 +2,11 @@ package service
 
 import (
 	"errors"
-	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	"strings"
 	"testing"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
 	automationprojection "github.com/domainry/domainry-runtime/runtime/domain/automation/projection"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -89,7 +89,7 @@ func TestMatchingRulesChangedFieldsAndStableOrder(t *testing.T) {
 	rules[0].Key, rules[0].Priority, rules[0].Trigger.ChangedFields = "z", 20, []string{"status"}
 	rules[1].Key, rules[1].Priority, rules[1].Trigger.ChangedFields = "a", 10, nil
 	rules[2].Key, rules[2].Priority, rules[2].Trigger.ChangedFields = "b", 10, nil
-	matched := MatchingRules(rules, "order", "after", "update", map[string]any{"status": "new", "unchanged": true}, map[string]any{"status": "paid", "unchanged": true})
+	matched := MatchingRules(rules, definitionmodel.ObjectSchema{Key: "order"}, "after", "update", map[string]any{"status": "new", "unchanged": true}, map[string]any{"status": "paid", "unchanged": true})
 	if len(matched) != 3 || matched[0].Key != "a" || matched[1].Key != "b" || matched[2].Key != "z" {
 		t.Fatalf("matched=%#v", matched)
 	}

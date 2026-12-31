@@ -114,12 +114,12 @@ func TestRecordUpdateSecondPassFailuresAndValidationEdges(t *testing.T) {
 	repository = &updateEdgeRepository{found: true, record: baseRecord}
 	dependencies = recordUpdateEdgeDependencies(repository)
 	relationCalls := 0
-	dependencies.ValidateRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error {
+	dependencies.PlanRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
 		relationCalls++
 		if relationCalls == 2 {
-			return edgeErr
+			return nil, edgeErr
 		}
-		return nil
+		return nil, nil
 	}
 	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error) {
 		return true, nil
@@ -138,12 +138,12 @@ func TestRecordUpdateSecondPassFailuresAndValidationEdges(t *testing.T) {
 
 	service := NewRecordUpdateApplicationService(RecordUpdateDependencies{})
 	required := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text", Required: true}}}
-	if err := service.validateCandidate(t.Context(), required.Key, required, recordmodel.Record{RecordID: "customer-1"}, map[string]any{}, map[string]any{}, map[string]any{}, principal, principal, true); apperror.CodeOf(err) == "" {
+	if _, err := service.validateCandidate(t.Context(), required, recordmodel.Record{RecordID: "customer-1"}.PolicyChange("update", map[string]any{}, map[string]any{}), map[string]any{}, principal, principal); apperror.CodeOf(err) == "" {
 		t.Fatalf("direct candidate validation error = %v", err)
 	}
 	service.dependencies.CanWrite = nil
 	valid := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}
-	if err := service.validateCandidate(t.Context(), valid.Key, valid, recordmodel.Record{RecordID: "customer-1"}, map[string]any{}, map[string]any{"name": "ok"}, map[string]any{}, principal, principal, false); err != nil {
+	if _, err := service.validateCandidate(t.Context(), valid, recordmodel.Record{RecordID: "customer-1"}.PolicyChange("update", map[string]any{}, map[string]any{"name": "ok"}), map[string]any{}, principal, principal); err != nil {
 		t.Fatalf("nil write guard validation error = %v", err)
 	}
 
@@ -166,14 +166,14 @@ func TestRecordUpdateRelationValidationOnlyReceivesChangedReferences(t *testing.
 		CanAccessScope: func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record, bool) (bool, error) {
 			return true, nil
 		},
-		ValidateRelations: func(_ context.Context, _ definitionmodel.ObjectSchema, data map[string]any, _ principalmodel.Principal) error {
+		PlanRelations: func(_ context.Context, _ definitionmodel.ObjectSchema, data map[string]any, _ principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
 			validated = data
-			return nil
+			return nil, nil
 		},
 	})
 	before := map[string]any{"created_by_identity_user_id": "manager_demo", "status": "draft"}
 	unchangedRelation := map[string]any{"created_by_identity_user_id": "manager_demo", "status": "paid"}
-	if err := service.validateCandidate(t.Context(), object.Key, object, recordmodel.Record{RecordID: "order-1"}, before, unchangedRelation, map[string]any{"status": "paid"}, principal, principal, false); err != nil {
+	if _, err := service.validateCandidate(t.Context(), object, recordmodel.Record{RecordID: "order-1"}.PolicyChange("update", before, unchangedRelation), map[string]any{"status": "paid"}, principal, principal); err != nil {
 		t.Fatal(err)
 	}
 	if len(validated) != 0 {
@@ -181,10 +181,71 @@ func TestRecordUpdateRelationValidationOnlyReceivesChangedReferences(t *testing.
 	}
 
 	changedRelation := map[string]any{"created_by_identity_user_id": "other_manager", "status": "paid"}
-	if err := service.validateCandidate(t.Context(), object.Key, object, recordmodel.Record{RecordID: "order-1"}, before, changedRelation, map[string]any{"created_by_identity_user_id": "other_manager"}, principal, principal, false); err != nil {
+	if _, err := service.validateCandidate(t.Context(), object, recordmodel.Record{RecordID: "order-1"}.PolicyChange("update", before, changedRelation), map[string]any{"created_by_identity_user_id": "other_manager"}, principal, principal); err != nil {
 		t.Fatal(err)
 	}
 	if got := validated["created_by_identity_user_id"]; got != "other_manager" || len(validated) != 1 {
 		t.Fatalf("changed relation validation data=%#v", validated)
+	}
+}
+
+func TestUpdateChecksNormalizedFinalImageWithoutReplayingSideEffects(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		repo := &updateEdgeRepository{found: true, record: recordmodel.Record{RecordID: "r1", Data: map[string]any{"age": float64(10)}}}
+		deps := recordUpdateEdgeDependencies(repo)
+		before, effects, checks, messages, commits := 0, 0, 0, 0, 0
+		repo.onCommit = func() { commits++ }
+		deps.RunBefore = func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error {
+			before++
+			return nil
+		}
+		deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
+			effects++
+			next["age"] = "20"
+			return true, nil
+		}
+		denied := errors.New("final value exceeds permitted limit")
+		deps.ValidatePolicies = func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, p principalmodel.Principal) error {
+			prev, next := change.Before, change.Candidate.Data
+			checks++
+			if prev["age"] != float64(10) || p.UserID != "admin" {
+				t.Fatal("lost original state or actor")
+			}
+			if checks == 2 {
+				if next["age"] != float64(20) {
+					t.Fatalf("not normalized: %#v", next)
+				}
+				if reject {
+					return denied
+				}
+			}
+			return nil
+		}
+		deps.AfterOutbox = func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error) {
+			messages++
+			return nil, nil
+		}
+		_, err := NewRecordUpdateApplicationService(deps).Update(t.Context(), "customer", "r1", map[string]any{"age": 15}, recordUpdateFinalPrincipal())
+		if checks != 2 || before != 1 || effects != 1 {
+			t.Fatalf("checks=%d before=%d effects=%d", checks, before, effects)
+		}
+		if reject {
+			if !errors.Is(err, denied) || messages != 0 || commits != 0 {
+				t.Fatalf("denied: err=%v messages=%d commits=%d", err, messages, commits)
+			}
+		} else if err != nil || messages != 1 || commits != 1 || repo.commit.Record.Data["age"] != float64(20) {
+			t.Fatalf("accepted: err=%v messages=%d commits=%d data=%v", err, messages, commits, repo.commit.Record.Data)
+		}
+	}
+}
+
+func TestUpdateRejectsAmbiguousExpectedVersion(t *testing.T) {
+	for _, value := range []any{7.5, float64(1 << 53), "7.5", "9223372036854775808"} {
+		repo := &updateEdgeRepository{found: true, record: recordmodel.Record{RecordID: "r1", Data: map[string]any{"version": 7}}}
+		svc := NewRecordUpdateApplicationService(recordUpdateEdgeDependencies(repo))
+		_, err := svc.Update(t.Context(), "customer", "r1", map[string]any{"expected_version": value, "name": "next"}, recordUpdateFinalPrincipal())
+		if apperror.CodeOf(err) != "backend.record.expected_version_invalid" || repo.commit.Operation != "" {
+			t.Fatalf("expected_version=%v err=%v commit=%s", value, err, repo.commit.Operation)
+		}
 	}
 }

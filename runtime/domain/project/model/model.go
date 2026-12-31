@@ -33,7 +33,11 @@ type Object struct {
 	Description             string                                     `json:"description,omitempty"`
 	I18n                    localizationmodel.LocalizedTextMap         `json:"i18n,omitempty"`
 	Fields                  map[string]Field                           `json:"fields"`
+	ImportColumns           map[string]string                          `json:"import_columns,omitempty"`
+	FieldPolicies           map[string]FieldPolicy                     `json:"field_policies,omitempty"`
+	Indexes                 map[string]OrdinaryIndex                   `json:"indexes,omitempty"`
 	AuthorizationParent     *definitionmodel.ObjectAuthorizationParent `json:"authorization_parent,omitempty"`
+	Constraints             map[string]Constraint                      `json:"constraints,omitempty"`
 	UniqueConstraints       map[string]UniqueConstraint                `json:"unique_constraints,omitempty"`
 	Capabilities            *definitionmodel.ObjectCapabilitySet       `json:"capabilities,omitempty"`
 	DirectGrantCapabilities *definitionmodel.ObjectCapabilitySet       `json:"direct_grant_capabilities,omitempty"`
@@ -44,18 +48,21 @@ type Object struct {
 
 // Field is the normalized Runtime representation, not the JSON authoring shape.
 type Field struct {
-	Key         string                             `json:"key,omitempty"`
-	Name        string                             `json:"name"`
-	Description string                             `json:"description,omitempty"`
-	Type        string                             `json:"type"`
-	I18n        localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
-	Validation  FieldValidation                    `json:"validation,omitempty"`
-	Relation    *Relation                          `json:"relation,omitempty"`
-	Required    bool                               `json:"required"`
-	Unique      bool                               `json:"unique,omitempty"`
-	Default     json.RawMessage                    `json:"default,omitempty"`
-	Sensitive   bool                               `json:"sensitive,omitempty"`
-	JSONShape   string                             `json:"json_shape,omitempty"`
+	Key           string                             `json:"key,omitempty"`
+	Name          string                             `json:"name"`
+	Description   string                             `json:"description,omitempty"`
+	Type          string                             `json:"type"`
+	I18n          localizationmodel.LocalizedTextMap `json:"i18n,omitempty"`
+	Validation    FieldValidation                    `json:"validation,omitempty"`
+	Relation      *Relation                          `json:"relation,omitempty"`
+	Required      bool                               `json:"required"`
+	Unique        bool                               `json:"unique,omitempty"`
+	Default       json.RawMessage                    `json:"default,omitempty"`
+	Sensitive     bool                               `json:"sensitive,omitempty"`
+	Unit          string                             `json:"unit,omitempty"`
+	DictionaryKey string                             `json:"dictionary_key,omitempty"`
+	MaxItems      int                                `json:"max_items,omitempty"`
+	JSONShape     string                             `json:"json_shape,omitempty"`
 	// Subject lifecycle policy is authored only through the compact field
 	// declaration. These normalized values compile into the Runtime definition
 	// Config consumed by the generic subject lifecycle engine.
@@ -66,12 +73,14 @@ type Field struct {
 }
 
 type FieldValidation struct {
-	MinLength int      `json:"min_length,omitempty"`
-	MaxLength int      `json:"max_length,omitempty"`
-	Min       *float64 `json:"min,omitempty"`
-	Max       *float64 `json:"max,omitempty"`
-	Pattern   string   `json:"pattern,omitempty"`
-	Options   []string `json:"options,omitempty"`
+	MinLength    int         `json:"min_length,omitempty"`
+	MaxLength    int         `json:"max_length,omitempty"`
+	Min          json.Number `json:"min,omitempty"`
+	Max          json.Number `json:"max,omitempty"`
+	MinExclusive bool        `json:"min_exclusive,omitempty"`
+	MaxExclusive bool        `json:"max_exclusive,omitempty"`
+	Pattern      string      `json:"pattern,omitempty"`
+	Options      []string    `json:"options,omitempty"`
 }
 
 type Relation struct {
@@ -79,6 +88,14 @@ type Relation struct {
 }
 
 type UniqueConstraint struct {
+	Key    string   `json:"key,omitempty"`
+	Fields []string `json:"fields"`
+}
+
+// OrdinaryIndex declares a non-unique, tenant-scoped access path for a
+// bounded business query. Runtime prepends tenant_id to the physical index so
+// the declaration cannot weaken tenant isolation or require project SQL.
+type OrdinaryIndex struct {
 	Key    string   `json:"key,omitempty"`
 	Fields []string `json:"fields"`
 }

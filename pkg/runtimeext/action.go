@@ -151,6 +151,9 @@ type HandlerDescriptor struct {
 	ConcurrencyField         string
 	AssurancePolicy          *definitionmodel.ActionAssurancePolicy
 	HandlerRevision          string
+	OrderedClaim             *OrderedClaimCapability   `json:"OrderedClaim,omitempty"`
+	RecordTimer              *RecordTimerCapability    `json:"RecordTimer,omitempty"`
+	BusinessNumber           *BusinessNumberCapability `json:"BusinessNumber,omitempty"`
 	ObjectCapabilities       []ActionObjectCapability
 	ConnectorCapabilities    []ActionConnectorCapability
 	FileCapabilities         []string
@@ -193,6 +196,9 @@ func (d HandlerDescriptor) Validate() error {
 	default:
 		return ErrHandlerCapabilityInvalid
 	}
+	if !d.validOrderedClaim() || !d.validRecordTimer() || !d.validBusinessNumber() {
+		return ErrHandlerCapabilityInvalid
+	}
 	if d.RecordTimerReplaySafe && (strings.TrimSpace(d.Kind) != HandlerKindRecordOperation || strings.TrimSpace(d.PermissionGrantMode) != PermissionGrantInternal) {
 		return ErrHandlerCapabilityInvalid
 	}
@@ -202,6 +208,7 @@ func (d HandlerDescriptor) Validate() error {
 		ObjectCapabilityList: true, ObjectCapabilityExists: true, ObjectCapabilityCount: true,
 		ObjectCapabilityCreate: true, ObjectCapabilityUpdate: true, ObjectCapabilityConditionalUpdate: true,
 		ObjectCapabilityDelete: true, ObjectCapabilityRestore: true, ObjectCapabilityConditionalUpdateMany: true,
+		ObjectCapabilityLedgerPost: true, ObjectCapabilityLedgerReverse: true, ObjectCapabilityLedgerReplay: true, ObjectCapabilityLedgerBalance: true,
 		RecordNotificationRecipientOperation: true,
 		RecordManagerRecipientOperation:      true,
 	}

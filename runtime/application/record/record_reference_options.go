@@ -23,8 +23,9 @@ const (
 // RecordReferenceOption is the stable projection consumed by relation input
 // components. Raw records and authorization metadata never cross this boundary.
 type RecordReferenceOption struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	Disabled bool   `json:"disabled,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
 }
 
 type RecordReferenceOptionPage struct {
@@ -33,6 +34,7 @@ type RecordReferenceOptionPage struct {
 }
 
 type RecordReferenceOptionRequest struct {
+	RecordID       string
 	Query          string
 	Page           int
 	Limit          int
@@ -49,6 +51,9 @@ func (s *RecordApplicationService) ReferenceOptions(ctx context.Context, sourceO
 	source, relation, target, err := s.resolveReferenceOptionContract(sourceObjectKey, relationFieldKey)
 	if err != nil {
 		return RecordReferenceOptionPage{}, err
+	}
+	if recordmodel.DictionaryKey(relation) != "" {
+		return s.dictionaryOptions(ctx, source, relation, request, principal)
 	}
 	displayFields, err := recordReferenceDisplayFields(principal, source, relation, target)
 	if err != nil {
@@ -104,6 +109,9 @@ func (s *RecordApplicationService) resolveReferenceOptionContract(sourceObjectKe
 			relation = field
 			break
 		}
+	}
+	if recordmodel.DictionaryKey(relation) != "" {
+		return source, relation, definitionmodel.ObjectSchema{}, nil
 	}
 	if relation.Key == "" || strings.TrimSpace(relation.Type) != "relation" {
 		return definitionmodel.ObjectSchema{}, definitionmodel.FieldSchema{}, definitionmodel.ObjectSchema{}, apperror.New(apperror.KindBadRequest, "backend.reference.relation_field_invalid", nil, map[string]string{"object_key": sourceObjectKey, "field_key": relationFieldKey})
@@ -237,17 +245,6 @@ func (s *RecordApplicationService) foundationReferenceOptions(ctx context.Contex
 		return RecordReferenceOptionPage{}, apperror.New(apperror.KindInternal, "backend.reference.lookup_failed", err, map[string]string{"target_object_key": targetObjectKey})
 	}
 	needle := strings.ToLower(strings.TrimSpace(request.Query))
-	limit := request.Limit
-	if limit <= 0 {
-		limit = recordReferenceDefaultLimit
-	}
-	if limit > recordReferenceMaximumLimit {
-		limit = recordReferenceMaximumLimit
-	}
-	page := request.Page
-	if page <= 0 {
-		page = 1
-	}
 	matched := make([]RecordReferenceOption, 0, len(users))
 	for _, user := range users {
 		name := strings.TrimSpace(user.Name)
@@ -260,13 +257,5 @@ func (s *RecordApplicationService) foundationReferenceOptions(ctx context.Contex
 		matched = append(matched, RecordReferenceOption{ID: user.UserID, Name: name})
 	}
 	_ = displayFields
-	start := (page - 1) * limit
-	if start >= len(matched) {
-		return RecordReferenceOptionPage{Items: []RecordReferenceOption{}}, nil
-	}
-	end := start + limit
-	if end > len(matched) {
-		end = len(matched)
-	}
-	return RecordReferenceOptionPage{Items: matched[start:end], HasMore: end < len(matched)}, nil
+	return referenceOptionPage(matched, request), nil
 }

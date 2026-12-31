@@ -168,6 +168,7 @@ type Config struct {
 	HTTPPublicOrigins                               []string
 	HTTPManagementOrigins                           []string
 	HTTPOpsOrigins                                  []string
+	HTTPTrustedProxyCIDRs                           []string
 	RuntimeAllowDevIdentityHeaders                  bool
 	AuditExportTokenKey                             string
 	IdentityRedirectURLs                            []string
@@ -176,6 +177,7 @@ type Config struct {
 	IdentityAudience                                string
 	NotificationTenantID                            string
 	NotificationApplicationKey                      string
+	LedgerSigningKey                                string `json:"-"`
 	IntegrationSecretKey                            string
 	IntegrationActiveKeyID                          string
 	IntegrationDecryptOnlyKeys                      map[string]string
@@ -363,6 +365,7 @@ func FromEnv() Config {
 		HTTPPublicOrigins:                               csvEnv("HTTP_PUBLIC_ORIGINS", nil),
 		HTTPManagementOrigins:                           csvEnv("HTTP_MANAGEMENT_ORIGINS", nil),
 		HTTPOpsOrigins:                                  csvEnv("HTTP_OPS_ORIGINS", nil),
+		HTTPTrustedProxyCIDRs:                           csvEnv("HTTP_TRUSTED_PROXY_CIDRS", nil),
 		RuntimeAllowDevIdentityHeaders:                  boolEnv("RUNTIME_ALLOW_DEV_IDENTITY_HEADERS", false),
 		AuditExportTokenKey:                             env("AUDIT_EXPORT_TOKEN_KEY", DevAuditExportTokenKey),
 		IdentityRedirectURLs:                            csvEnv("IDENTITY_REDIRECT_URLS", []string{"http://localhost:3100/auth/callback"}),
@@ -371,6 +374,7 @@ func FromEnv() Config {
 		IdentityAudience:                                env("IDENTITY_AUDIENCE", "domainry-runtime"),
 		NotificationTenantID:                            strings.TrimSpace(os.Getenv("NOTIFICATION_TENANT_ID")),
 		NotificationApplicationKey:                      env("NOTIFICATION_APPLICATION_KEY", "domainry-runtime"),
+		LedgerSigningKey:                                strings.TrimSpace(os.Getenv("RUNTIME_LEDGER_SIGNING_KEY")),
 		IntegrationSecretKey:                            env("INTEGRATION_SECRET_KEY", DevIntegrationSecret),
 		IntegrationActiveKeyID:                          env("INTEGRATION_ACTIVE_KEY_ID", "dev-v1"),
 		IntegrationDecryptOnlyKeys:                      keyMapEnv("INTEGRATION_DECRYPT_ONLY_KEYS"),

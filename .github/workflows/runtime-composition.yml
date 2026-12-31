@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
   schedule:
     - cron: "17 18 * * *"
 
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   pr-smoke:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +34,16 @@ jobs:
           go env -w GONOSUMDB=github.com/domainry/*
           go env -w GONOPROXY=github.com/domainry/*
       - run: ./scripts/ci/verify_runtime_composition.sh pr
+      - name: Keep public project evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-project-capabilities-${{ github.sha }}
+          path: .artifacts/runtime-composition/pr/project-capabilities.json
+          include-hidden-files: true
+          if-no-files-found: error
 
   main-nightly-heavy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref_type != 'tag'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -79,3 +87,10 @@ jobs:
           go env -w GONOSUMDB=github.com/domainry/*
           go env -w GONOPROXY=github.com/domainry/*
       - run: ./scripts/ci/verify_runtime_composition.sh heavy
+      - name: Keep public project evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-project-capabilities-${{ github.sha }}
+          path: .artifacts/runtime-composition/heavy/project-capabilities.json
+          include-hidden-files: true
+          if-no-files-found: error

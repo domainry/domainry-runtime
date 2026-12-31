@@ -14,14 +14,16 @@ func TestRuntimeSchemaOwnershipMatchesEveryFreshTableAndPrimaryKey(t *testing.T)
 	if err := schemaownership.ValidateAll(tables); err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 16 {
-		t.Fatalf("Runtime owned table count=%d, want 16", len(tables))
+	if len(tables) != 18 {
+		t.Fatalf("Runtime owned table count=%d, want 18", len(tables))
 	}
 	engine := sqlite.NewEngine()
 	database := &schemaCaptureDB{}
 	store := &schemaCaptureStore{db: database, driver: "sqlite", profile: engine, renderer: engine.SQLDialect().WithSchema("")}
 	for _, ensure := range []func() error{
 		func() error { return EnsureTenantProvisioningSchema(t.Context(), store) },
+		func() error { return EnsureLedgerSchema(t.Context(), store) },
+		func() error { return EnsureBusinessNumberSchema(t.Context(), store) },
 		func() error { return EnsureApplicationSchema(t.Context(), store) },
 		func() error { return EnsureEvidenceSchema(t.Context(), store) },
 		func() error { return EnsureWorkflowProcessSchema(t.Context(), store) },

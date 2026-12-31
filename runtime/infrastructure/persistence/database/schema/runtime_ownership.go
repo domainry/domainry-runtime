@@ -24,6 +24,12 @@ var runtimeCoreSchemaOwnership = []schemaownership.Table{
 		DeletionPolicy:   "terminal runs follow operational retention; subject erasure redacts subject-linked trace and result state",
 	},
 	{
+		Name: BusinessNumberSequencesTable, Owner: "runtime/action", Kind: schemaownership.KindState, TenantScope: schemaownership.ScopeTenant,
+		RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"},
+		BoundedQueryPath: "exact tenant, application, object, prefix and period sequence lookup",
+		DeletionPolicy:   "sequence heads are retained with the business database and are never exposed to project writes",
+	},
+	{
 		Name: ManagedDatabaseCohortTable, Owner: "runtime/schema", Kind: schemaownership.KindInfrastructure, TenantScope: schemaownership.ScopeInstallation,
 		RetentionClass: schemaownership.RetentionInstallation, PrimaryKey: []string{"id"},
 		BoundedQueryPath: "fixed marker_id=1 lookup for the managed physical database installation identity",
@@ -47,6 +53,12 @@ var runtimeCoreSchemaOwnership = []schemaownership.Table{
 		RetentionClass: schemaownership.RetentionTechnicalTTL, PrimaryKey: []string{"id"},
 		BoundedQueryPath: "exact canonical bucket key for atomic window increment and expiry replacement",
 		DeletionPolicy:   "expired buckets are overwritten or physically purged after their enforcement window",
+	},
+	{
+		Name: LedgerHeadsTable, Owner: "runtime/record", Kind: schemaownership.KindState, TenantScope: schemaownership.ScopeTenant,
+		RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"},
+		BoundedQueryPath: "exact tenant, application and ledger object identity for serialized posting and replay",
+		DeletionPolicy:   "preserved for the lifetime of the append-only ledger",
 	},
 	{
 		Name: "_record_localized_values", Owner: "runtime/record", Kind: schemaownership.KindDependent, TenantScope: schemaownership.ScopeTenant,

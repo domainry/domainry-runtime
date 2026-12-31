@@ -40,12 +40,13 @@ type RecordCreateDependencies struct {
 	CanWrite              func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
 	CanWriteCandidate     func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) (bool, error)
 	ValidatePipeline      func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error
-	ValidateFiles         func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
+	ValidateFiles         fileReferenceValidator
 	ApplyPipelineDefaults func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error
 	FindReplay            func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) (recordmodel.Record, bool, error)
 	RunBefore             func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
-	ValidateRelations     func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
-	ValidatePolicies      func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error
+	PlanRelations         recordRelationPlanner
+	PrepareInput          recordInputPreparation
+	ValidatePolicies      recordPolicyValidator
 	ValidateUnique        func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
 	ValidateDuplicate     func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
 	AfterOutbox           func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
@@ -87,6 +88,9 @@ func (s *RecordCreateApplicationService) CreateClaimedLocalized(ctx context.Cont
 }
 
 func (s *RecordCreateApplicationService) PlanCreateMutation(ctx context.Context, objectKey string, data map[string]any, recordID string, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+	return s.planCreateMutation(ctx, objectKey, data, recordID, nil, principal)
+}
+func (s *RecordCreateApplicationService) planCreateMutation(ctx context.Context, objectKey string, data map[string]any, recordID string, translations recordmodel.RecordTranslations, principal principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 	if err := recordAuthorizeCommand(principal); err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -121,7 +125,11 @@ func (s *RecordCreateApplicationService) PlanCreateMutation(ctx context.Context,
 			return transactionmodel.MutationPlan{}, recordmodel.Record{}, recordCreateError(apperror.KindInternal, "backend.record.id_generation_failed", err)
 		}
 	}
-	planned, err := s.planCreate(ctx, objectKey, object, data, input, recordID, nil, recordmodel.RecordMutationClaimResult{}, principal, authorizationPrincipal)
+	values, err := validatedTranslations(object, translations)
+	if err != nil {
+		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
+	}
+	planned, err := s.planCreate(ctx, objectKey, object, data, input, recordID, values, recordmodel.RecordMutationClaimResult{}, principal, authorizationPrincipal)
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -145,7 +153,7 @@ func (s *RecordCreateApplicationService) create(ctx context.Context, objectKey s
 	if err := recordpolicy.RecordValidateRuntimeOwnedCRUD(object, "create"); err != nil {
 		return recordmodel.Record{}, err
 	}
-	localizedValues, err := recordmodel.RecordNormalizeTranslations(object, translations)
+	localizedValues, err := recordvalidation.RecordNormalizeTranslations(object, translations)
 	if err != nil {
 		return recordmodel.Record{}, recordCreateError(apperror.KindBadRequest, "backend.record.localized_values_invalid", err, "detail", err.Error())
 	}
@@ -221,8 +229,23 @@ type recordCreatePlannedMutation struct {
 }
 
 func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectKey string, object definitionmodel.ObjectSchema, data, inputData map[string]any, recordID string, localizedValues []recordmodel.RecordLocalizedValueMutation, claim recordmodel.RecordMutationClaimResult, principal, authorizationPrincipal principalmodel.Principal) (recordCreatePlannedMutation, error) {
+	// Defaults belong to the candidate. Mutating the caller's payload changes
+	// the fingerprint when it retries with the same input and idempotency key.
+	if err := recordvalidation.RecordValidateGeneratedInput(object, inputData); err != nil {
+		return recordCreatePlannedMutation{}, recordCreateErrorFrom(apperror.KindBadRequest, err)
+	}
+	data = recordvalidation.RecordCloneData(data)
+	if s.dependencies.PrepareInput != nil {
+		if err := s.dependencies.PrepareInput(objectKey, data, true); err != nil {
+			return recordCreatePlannedMutation{}, err
+		}
+	}
 	recordpolicy.RecordApplyFieldDefaults(object, data)
-	recordpolicy.RecordApplyAutoCodeDefaults(object, data, recordID)
+	created := s.now()
+	generated, err := recordpolicy.RecordGenerateCodes(object, data, recordID, created)
+	if err != nil {
+		return recordCreatePlannedMutation{}, recordCreateError(apperror.KindInternal, "backend.record.code_generation_failed", err)
+	}
 	normalized, err := recordvalidation.RecordNormalizeData(object, data, false)
 	if err != nil {
 		return recordCreatePlannedMutation{}, recordCreateErrorFrom(apperror.KindBadRequest, err)
@@ -241,7 +264,7 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 			return recordCreatePlannedMutation{}, err
 		}
 	}
-	candidate := recordmodel.Record{RecordID: recordID, Data: data}
+	candidate := recordmodel.Record{TenantID: principal.TenantID, RecordID: recordID, Data: data}
 	recordpolicy.RecordApplyOwnerDefault(&candidate, principal)
 	ownedParentID := ""
 	if object.AuthorizationParent != nil {
@@ -296,8 +319,11 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 	if err := ctx.Err(); err != nil {
 		return recordCreatePlannedMutation{}, err
 	}
-	data, err = recordvalidation.RecordNormalizeData(object, data, false)
+	data, err = s.dependencies.PrepareInput.normalizeCandidate(object, data)
 	if err != nil {
+		return recordCreatePlannedMutation{}, recordCreateErrorFrom(apperror.KindBadRequest, err)
+	}
+	if err := recordvalidation.RecordValidateGeneratedValues(generated, data); err != nil {
 		return recordCreatePlannedMutation{}, recordCreateErrorFrom(apperror.KindBadRequest, err)
 	}
 	if err := recordvalidation.RecordValidateData(object, data, false); err != nil {
@@ -315,18 +341,19 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 			return recordCreatePlannedMutation{}, ownedRecordEffectDenied()
 		}
 	}
-	if s.dependencies.ValidateFiles != nil {
-		if err := s.dependencies.ValidateFiles(ctx, object, data, principal); err != nil {
-			return recordCreatePlannedMutation{}, err
-		}
+	if err := s.dependencies.ValidateFiles.validateClaims(ctx, object, nil, data, principal); err != nil {
+		return recordCreatePlannedMutation{}, err
 	}
-	if s.dependencies.ValidateRelations != nil {
-		if err := s.dependencies.ValidateRelations(ctx, object, data, principal); err != nil {
-			return recordCreatePlannedMutation{}, err
+	var versions []recordmodel.RelatedTargetVersion
+	if s.dependencies.PlanRelations != nil {
+		var relationErr error
+		versions, relationErr = s.dependencies.PlanRelations(ctx, object, data, principal)
+		if relationErr != nil {
+			return recordCreatePlannedMutation{}, relationErr
 		}
 	}
 	if s.dependencies.ValidatePolicies != nil {
-		if err := s.dependencies.ValidatePolicies(ctx, object, nil, data, "", "create", principal); err != nil {
+		if err := s.dependencies.ValidatePolicies(ctx, object, candidate.PolicyChange("create", nil, data).WithTranslations(localizedValues), principal); err != nil {
 			return recordCreatePlannedMutation{}, err
 		}
 	}
@@ -340,7 +367,7 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 			return recordCreatePlannedMutation{}, err
 		}
 	}
-	now := recordCanonicalMutationTimestamp(s.now(), "")
+	now := recordCanonicalMutationTimestamp(created, "")
 	record := recordmodel.Record{
 		TenantID:  principal.TenantID,
 		RecordID:  recordID,
@@ -356,7 +383,7 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 	// the canonical commit back to the actor Organization.
 	record.OwnerUserID = candidate.OwnerUserID
 	record.OwnerOrgID = candidate.OwnerOrgID
-	commit := transactionmodel.RecordMutationCommit{Operation: "create", Object: object, Record: record, LocalizedValues: localizedValues}
+	commit := transactionmodel.RecordMutationCommit{RelatedVersions: versions, Operation: "create", Object: object, Record: record, LocalizedValues: localizedValues}
 	if s.dependencies.BuildAudit != nil {
 		var metadata map[string]any
 		if strings.TrimSpace(claim.Execution.OperationID) != "" {

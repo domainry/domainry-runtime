@@ -57,7 +57,7 @@ func executeRecordTimer(ctx context.Context, execution recordtimerapplication.Re
 			resolved.RequestID = requestcontext.RequestIDOrNew(ctx)
 			executionPrincipal = resolved
 		}
-		_, err := actionService.Invoke(ctx, actionmodel.ActionSourceRecordTimer, actionmodel.ActionInvocation{PreventExecutionReclaim: true, ActionKey: execution.TargetKey, ObjectKey: execution.ObjectKey, RecordID: execution.RecordID, Input: execution.Payload, Principal: executionPrincipal, Actor: executionPrincipal, IdempotencyKey: execution.IdempotencyKey})
+		_, err := actionService.Invoke(ctx, actionmodel.ActionSourceRecordTimer, actionmodel.ActionInvocation{TimerDispatch: execution.ProjectDispatch, PreventExecutionReclaim: true, ActionKey: execution.TargetKey, ObjectKey: execution.ObjectKey, RecordID: execution.RecordID, Input: execution.Payload, Principal: executionPrincipal, Actor: executionPrincipal, IdempotencyKey: execution.IdempotencyKey})
 		return err
 	default:
 		return fmt.Errorf("unsupported record timer target type %q", execution.TargetType)
