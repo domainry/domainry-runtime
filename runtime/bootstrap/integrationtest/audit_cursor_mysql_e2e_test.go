@@ -71,16 +71,19 @@ func TestAuditCursorSchemaAndPaginationOnRealMySQL(t *testing.T) {
 		t.Fatalf("audit cursor indexes=%v want=%v", gotIndexes, wantIndexes)
 	}
 
-	columnRows, err := store.DB().QueryContext(t.Context(), `SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '_audit_events' AND COLUMN_NAME IN ('audit_event_id', 'record_id', 'actor_id')`)
+	columnRows, err := store.DB().QueryContext(t.Context(), `SELECT COLUMN_NAME, CHARACTER_SET_NAME, COLLATION_NAME, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '_audit_events' AND COLUMN_NAME IN ('audit_event_id', 'record_id', 'actor_id')`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	type charsetState struct{ charset, collation string }
+	type charsetState struct {
+		charset, collation string
+		length             int
+	}
 	charsets := map[string]charsetState{}
 	for columnRows.Next() {
 		var name string
 		var state charsetState
-		if err := columnRows.Scan(&name, &state.charset, &state.collation); err != nil {
+		if err := columnRows.Scan(&name, &state.charset, &state.collation, &state.length); err != nil {
 			_ = columnRows.Close()
 			t.Fatal(err)
 		}
@@ -93,14 +96,12 @@ func TestAuditCursorSchemaAndPaginationOnRealMySQL(t *testing.T) {
 	if err := columnRows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, column := range []string{"audit_event_id"} {
-		if state := charsets[column]; state.charset != "ascii" || state.collation != "ascii_bin" {
-			t.Fatalf("cursor column %s charset=%+v", column, state)
-		}
-	}
-	for _, column := range []string{"record_id", "actor_id"} {
-		if state := charsets[column]; state.charset != "utf8mb4" {
-			t.Fatalf("filter column %s did not retain utf8mb4: %+v", column, state)
+	// Audit uses TextKey for these identifiers, so they inherit the test
+	// database's binary collation. The pagination tie-breaker is the bigint id.
+	for column, length := range map[string]int{"audit_event_id": 96, "record_id": 191, "actor_id": 191} {
+		want := charsetState{charset: "utf8mb4", collation: "utf8mb4_bin", length: length}
+		if got := charsets[column]; got != want {
+			t.Fatalf("audit identifier %s got=%+v want=%+v", column, got, want)
 		}
 	}
 	var createdAtType string
