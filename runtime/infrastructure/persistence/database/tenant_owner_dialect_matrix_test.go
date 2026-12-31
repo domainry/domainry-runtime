@@ -154,6 +154,8 @@ func tenantMatrixValue(column, databaseType, tenant, identity string) any {
 	switch column {
 	case "tenant_id":
 		return tenant
+	case "run_kind":
+		return "rule"
 	case "id", "request_id":
 		return identity
 	}
