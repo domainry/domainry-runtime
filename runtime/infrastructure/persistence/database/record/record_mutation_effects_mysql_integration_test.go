@@ -37,7 +37,7 @@ func TestInsertPublicationHandoffPersistsExplicitIntentOnMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	var intentJSON string
-	if err := tx.QueryRowContext(t.Context(), "SELECT intent_json FROM "+store.Identifier("_publication_outbox")+" WHERE tenant_id = "+store.Placeholder(1)+" AND id = "+store.Placeholder(2), message.TenantID, message.MessageID).Scan(&intentJSON); err != nil {
+	if err := tx.QueryRowContext(t.Context(), "SELECT intent_json FROM "+store.Identifier("_publication_outbox")+" WHERE tenant_id = "+store.Placeholder(1)+" AND message_id = "+store.Placeholder(2), message.TenantID, message.MessageID).Scan(&intentJSON); err != nil {
 		t.Fatal(err)
 	}
 	if intentJSON != "{}" {
