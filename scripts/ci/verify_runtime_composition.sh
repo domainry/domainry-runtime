@@ -104,7 +104,7 @@ export RUNTIME_REQUIRE_REAL_DIALECTS=1
 
 suite race-host -race -p=1 -count=1 -timeout=20m "${host_packages[@]}"
 suite race-transactions -race -p=1 -count=1 -timeout=20m "${transaction_packages[@]}" \
-  -run '^(TestBusinessActionExecutionStoreHundredConcurrentClaimsHaveOneOwner|TestRelayFencesConcurrentDuplicateWorkers|TestSQLUnitOfWorkRollsBackCancellationBeforeCommit|TestWorkflowExecutionReceiptStoreHundredConcurrentClaimsHaveOneOwner)$'
+  -run '^(TestBusinessActionExecutionStoreHundredConcurrentClaimsHaveOneOwner|TestRecordMutationExecutionHundredConcurrentClaimsHaveOneOwner|TestRecordMutationHundredConcurrentUpdatesHaveNoLostUpdateOrPartialCommit|TestResourceLinkRollbackAfterPublicationInsert|TestRelayFencesConcurrentDuplicateWorkers|TestSQLUnitOfWorkRollsBackCancellationBeforeCommit|TestWorkflowExecutionReceiptStoreHundredConcurrentClaimsHaveOneOwner)$'
 suite tenant-owners -p=1 -count=1 -timeout=20m ./runtime/infrastructure/persistence/database \
   -run '^(TestTenantOwnerPhysicalIsolationAcrossDialects|TestLifecyclePersistenceAcrossRealDialects)$'
 suite persistence -p=1 -count=1 -timeout=30m "${transaction_packages[@]}" \
