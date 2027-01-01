@@ -198,13 +198,27 @@ func (s *WorkflowApplicationService) processDueWorkflowExecutions(ctx context.Co
 				}
 			}
 			workCtx, stopHeartbeat := s.workflowExecutionHeartbeat(ctx, claimed)
-			executionPrincipal, principalErr := s.agentTaskContinuationPrincipal(workCtx, previous, process, principal)
+			var executionPrincipal principalmodel.Principal
+			var principalErr error
+			var waiting []string
+			if previous.Trigger == eventContinuation {
+				waiting = process.CurrentNodeIDs
+				if process.Status != "running" || process.ProcessID != previous.ProcessID || process.WorkflowKey != previous.WorkflowKey || process.TenantID != previous.TenantID {
+					principalErr = conflict("backend.workflow.event_not_waiting")
+				} else if process.InitiatorID == "" || process.InitiatorID != previous.ActorID {
+					principalErr = conflict("backend.workflow.event_not_waiting")
+				} else {
+					executionPrincipal, principalErr = s.processEngine.resolveWorkflowInitiator(workCtx, process, principal)
+				}
+			} else {
+				executionPrincipal, principalErr = s.agentTaskContinuationPrincipal(workCtx, previous, process, principal)
+			}
 			var continued workflowmodel.WorkflowProcessInstance
 			var runErr error
 			if principalErr != nil {
 				runErr = principalErr
 			} else {
-				continued, runErr = s.processEngine.RunWithContext(workCtx, process, nodeIDs, nil, executionPrincipal)
+				continued, runErr = s.processEngine.RunWithContext(workCtx, process, nodeIDs, waiting, executionPrincipal)
 			}
 			heartbeatErr := stopHeartbeat()
 			claimed.Attempt = nextAttempt

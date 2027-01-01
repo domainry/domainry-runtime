@@ -224,7 +224,13 @@ func (g *AgentToolGateway) Invoke(ctx context.Context, request AgentToolInvocati
 			if g.dependencies.Actions == nil {
 				return result, apperror.New(apperror.KindUnavailable, "agent.tool.action_unavailable", nil, nil)
 			}
-			result.Output, err = g.dependencies.Actions.InvokeAgentAction(ctx, AgentToolActionInvocation{ActionKey: actionKey, ObjectKey: objectKey, RecordID: recordID, Input: data, Principal: authorization.Principal, RequestID: authorization.Principal.RequestID, IdempotencyKey: strings.TrimSpace(request.IdempotencyKey)})
+			var actionResult AgentToolActionInvocationResult
+			actionResult, err = g.dependencies.Actions.InvokeAgentAction(ctx, AgentToolActionInvocation{ActionKey: actionKey, ObjectKey: objectKey, RecordID: recordID, Input: data, Principal: authorization.Principal, RequestID: authorization.Principal.RequestID, IdempotencyKey: strings.TrimSpace(request.IdempotencyKey)})
+			if err != nil {
+				result.Status = "failed"
+				break
+			}
+			result.Output = actionResult
 			result.TrustClass = "effect_result"
 			result.Status = "executed"
 		}

@@ -11,6 +11,7 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
+	workflowpolicy "github.com/domainry/domainry-runtime/runtime/domain/workflow/policy"
 	workflowvalidation "github.com/domainry/domainry-runtime/runtime/domain/workflow/validation"
 )
 
@@ -209,7 +210,7 @@ func (s *WorkflowApplicationService) validateWorkflowDefinition(ctx context.Cont
 	if workflow.Graph != nil && workflow.Graph.Version == 0 {
 		workflow.Graph.Version = 2
 	}
-	if err := workflowvalidation.WorkflowValidateGraph(workflow.Graph); err != nil {
+	if err := workflowpolicy.WorkflowValidateProcessGraph(workflow); err != nil {
 		code, diagnostic := valueOrDefault(apperror.CodeOf(err), "backend.workflow.graph_invalid"), err.Error()
 		report.Issues = append(report.Issues, workflowvalidation.WorkflowValidationIssueFromError(err, code, diagnostic))
 	}

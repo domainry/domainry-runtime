@@ -60,7 +60,7 @@ func (r RecordStore) checkAggregateTarget(ctx context.Context, tx TransactionExe
 	}
 	if !ok {
 		// Do not leak an old parent ID, an inaccessible row, a limit or a total.
-		return mutation.PolicyConflict("backend.policy.related_aggregate_invariant", a.Child, "", a.Key)
+		return mutation.PolicyConflict(recordmodel.AggregateConflictCode, a.Child, "", a.Key)
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
 # Translate individual record fields
 
-This guide uses the unpublished Runtime workspace contract `runtimeext-v75`. Plane currently selects Runtime `v0.1.389` with `runtimeext-v69`. That release lacks the project declaration and Action types below. Check a generated project's dependency with `GOWORK=off go list -m github.com/domainry/domainry-runtime` before adoption.
+Plane selects Runtime `v0.1.392` with `runtimeext-v77`, including the project declaration and Action types below. The workspace also fixes the formatting of `updated_at` on replay. Verify your project's dependency with `GOWORK=off go list -m github.com/domainry/domainry-runtime`.
 
 ## Declare fields in model.json
 
@@ -115,7 +115,8 @@ Translated rows are planned together and committed in one batch. Invalid input r
 export GOWORK=off
 go test -count=1 -run '^Test(CheckModelLocalized|LocalizedRecordContract)' ./pkg/runtimehost ./pkg/runtimeext
 go test -count=1 -run '^TestProject(BusinessEntrypoints|Localized)' ./runtime/bootstrap/integrationtest
+go test -count=1 -run '^TestLocalizedEntryPoints$' ./runtime/bootstrap/transport
 go test -count=1 -run '^Test(RecordLocalization|CreateRecordHTTPAcceptsLocalized|Localized)' ./runtime/infrastructure/persistence/database/record ./runtime/transport/http/records
 ```
 
-The [record scenarios](../../runtime/bootstrap/integrationtest/project_localized_test.go) use a compiled model and SQLite. The [HTTP tests](../../runtime/transport/http/records/records_localized_test.go) cover request handling with an injected repository. These checks cover neither external database engines nor a deployed authentication gateway.
+The [HTTP scenarios](../../runtime/bootstrap/integrationtest/project_localized_http_test.go) use registered routes, an injected principal and SQLite. They reuse a replayed `updated_at` in `If-Match`, reject a stale write and check field visibility on both detail and list responses. The [Action scenarios](../../runtime/bootstrap/transport/project_localized_entrypoints_test.go) check validation, replay and fallback through HTTP, Agent, Workflow and Scheduler. The tests run locally without an external database or authentication gateway.

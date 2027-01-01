@@ -268,7 +268,6 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		},
 		ScopeForAction:      service.queryPolicy.MutationScopeExpression,
 		LoadTargetForAction: recordRepositoryMutationTargetLoader(dependencies.Repository),
-		CanWrite:            service.queryPolicy.CanWriteRecordScope,
 		RunBefore: func(ctx context.Context, objectKey, operation, recordID string, input, before, candidate map[string]any, principal principalmodel.Principal) error {
 			return dependencies.RunBefore(ctx, objectKey, operation, recordID, input, before, candidate, principal)
 		},

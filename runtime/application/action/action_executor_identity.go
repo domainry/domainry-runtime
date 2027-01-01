@@ -11,7 +11,6 @@ import (
 	uploadapplication "github.com/domainry/domainry-runtime/runtime/application/upload"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func (e *BusinessHandlerExecutor) ValidationErrors() []error {
@@ -78,12 +77,8 @@ func (e *businessActionExecution) OpenVerifiedFile(ctx context.Context, request 
 	if objectKey == "" || recordID == "" || fieldKey == "" || strings.TrimSpace(request.FileID) == "" || strings.TrimSpace(request.ContentSHA256) == "" || strings.TrimSpace(request.ScanReceipt) == "" {
 		return runtimeext.VerifiedFile{}, apperror.New(apperror.KindBadRequest, "backend.upload.file_open_request_invalid", nil, nil)
 	}
-	result, err := e.QueryRecords(ctx, runtimeext.RecordQuery{Operation: runtimeext.QueryGet, ObjectKey: objectKey, RecordID: recordID})
-	if err != nil {
+	if err := e.authorizeFileBinding(ctx, objectKey, recordID, fieldKey, request.FileID); err != nil {
 		return runtimeext.VerifiedFile{}, err
-	}
-	if !e.fileBindingMatches(result, objectKey, fieldKey, request.FileID) {
-		return runtimeext.VerifiedFile{}, apperror.New(apperror.KindForbidden, "backend.upload.file_record_binding_denied", nil, map[string]string{"object": objectKey, "record_id": recordID, "field": fieldKey})
 	}
 	if e.dependencies.OpenVerifiedFile == nil {
 		return runtimeext.VerifiedFile{}, missingExecutorPort("open_verified_file")
@@ -100,12 +95,8 @@ func (e *businessActionExecution) IssueFileDownload(ctx context.Context, request
 	if objectKey == "" || recordID == "" || fieldKey == "" || strings.TrimSpace(request.FileID) == "" || strings.TrimSpace(request.ContentSHA256) == "" || strings.TrimSpace(request.ScanReceipt) == "" || strings.TrimSpace(e.principal.UserID) == "" {
 		return runtimeext.FileDownloadTicket{}, apperror.New(apperror.KindBadRequest, "backend.upload.download_ticket_request_invalid", nil, nil)
 	}
-	result, err := e.QueryRecords(ctx, runtimeext.RecordQuery{Operation: runtimeext.QueryGet, ObjectKey: objectKey, RecordID: recordID})
-	if err != nil {
+	if err := e.authorizeFileBinding(ctx, objectKey, recordID, fieldKey, request.FileID); err != nil {
 		return runtimeext.FileDownloadTicket{}, err
-	}
-	if !e.fileBindingMatches(result, objectKey, fieldKey, request.FileID) {
-		return runtimeext.FileDownloadTicket{}, apperror.New(apperror.KindForbidden, "backend.upload.file_record_binding_denied", nil, map[string]string{"object": objectKey, "record_id": recordID, "field": fieldKey})
 	}
 	if e.dependencies.IssueFileDownload == nil {
 		return runtimeext.FileDownloadTicket{}, missingExecutorPort("issue_file_download")
@@ -113,29 +104,38 @@ func (e *businessActionExecution) IssueFileDownload(ctx context.Context, request
 	return e.dependencies.IssueFileDownload(e.unitOfWork.executionContext(ctx), e.tenant.ID, e.principal, request)
 }
 
-func (e *businessActionExecution) fileBindingMatches(result runtimeext.RecordQueryResult, objectKey, fieldKey, fileID string) bool {
-	if len(result.Records) != 1 || e.dependencies.ObjectForKey == nil {
-		return false
+func (e *businessActionExecution) authorizeFileBinding(ctx context.Context, objectKey, recordID, fieldKey, fileID string) error {
+	result, err := e.QueryRecords(ctx, runtimeext.RecordQuery{Operation: runtimeext.QueryGet, ObjectKey: objectKey, RecordID: recordID})
+	if err != nil {
+		return err
+	}
+	denied := func() error {
+		return apperror.New(apperror.KindForbidden, "backend.upload.file_record_binding_denied", nil, map[string]string{"object": objectKey, "record_id": recordID, "field": fieldKey})
+	}
+	if len(result.Records) != 1 || result.Records[0].ID != recordID || e.dependencies.ObjectForKey == nil {
+		return denied()
 	}
 	object, found := e.dependencies.ObjectForKey(objectKey)
 	if !found {
-		return false
+		return denied()
 	}
 	field, found := actionOutputObjectField(object, fieldKey)
 	if !found {
-		return false
+		return denied()
 	}
-	references, err := recordmodel.RecordFileReferences(field, result.Records[0].Fields[fieldKey])
-	if err != nil {
-		return false
+	// QueryGet observes the authorized record before projecting it into the
+	// public Action type, which omits the internal deletion flag.
+	record, observed := e.observedRecords[objectKey+"\x00"+recordID]
+	if _, bound := record.BoundFile(field, fileID); !observed || !bound {
+		return denied()
 	}
-	fileID = strings.TrimSpace(fileID)
-	for _, reference := range references {
-		if reference.FileID == fileID {
-			return true
+	// A pending mutation can revoke a binding, never grant access by itself.
+	if pending, exists := e.plannedRecords()[objectKey][recordID]; exists {
+		if _, bound := pending.BoundFile(field, fileID); !bound {
+			return denied()
 		}
 	}
-	return false
+	return nil
 }
 
 func (e *businessActionExecution) CreateDerivedFile(ctx context.Context, request runtimeext.DerivedFileRequest) (runtimeext.DerivedFileEvidence, error) {

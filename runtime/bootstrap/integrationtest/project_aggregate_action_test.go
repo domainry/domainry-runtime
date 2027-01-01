@@ -71,11 +71,13 @@ func TestProjectAggregateActionChecksFinalSetBeforeReceipt(t *testing.T) {
 			}
 			first, err := invoke()
 			if tc.reject {
-				if apperror.CodeOf(err) != aggregateConflict {
-					t.Fatalf("want aggregate conflict, got %q %v", apperror.CodeOf(err), err)
-				}
-				if result, err := invoke(); err == nil {
-					t.Fatalf("failed execution gave success receipt: %+v", result)
+				requireRefundLimit(t, err, "paid_limit")
+				second, err := invoke()
+				requireRefundLimit(t, err, "paid_limit")
+				for _, result := range []actionmodel.ActionInvocationResult{first, second} {
+					if result.Status != "failed" || result.Retryable || result.Record != nil || result.Output != nil || result.Object != nil {
+						t.Fatalf("failed execution gave success receipt: %+v", result)
+					}
 				}
 				f.expect("refund", release, "status", "pending")
 				if len(f.rows("refund_log")) != 0 || len(f.rows("refund")) != 2 {

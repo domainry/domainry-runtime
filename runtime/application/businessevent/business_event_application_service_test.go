@@ -64,7 +64,7 @@ func TestBusinessEventServicePublishesSafeTenantSignal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if event.ID != "1" || event.TenantID != "tenant-a" || event.ObjectKey != "customer" || event.Reason != "mutation" || event.OccurredAt.IsZero() {
+	if event.ID == "" || event.TenantID != "tenant-a" || event.ObjectKey != "customer" || event.Reason != "mutation" || event.OccurredAt.IsZero() {
 		t.Fatalf("unexpected event: %+v", event)
 	}
 	if _, err := service.Publish(t.Context(), "", "customer", "mutation"); apperror.CodeOf(err) != "backend.event_stream.tenant_required" {

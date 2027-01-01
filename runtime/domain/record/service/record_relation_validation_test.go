@@ -362,3 +362,42 @@ func TestAuthorizedRelationRequiresLiveTargetInActorTenant(t *testing.T) {
 		assertRecordAppError(t, err, apperror.KindBadRequest, "backend.relation.record_missing", nil)
 	}
 }
+
+func TestDeleteReferenceRequiresExactAuthorizedSnapshot(t *testing.T) {
+	records := map[string]map[string]recordmodel.Record{
+		"line": {
+			"removed":  {TenantID: "tenant-a", RecordID: "removed", Deleted: true},
+			"live":     {TenantID: "tenant-a", RecordID: "live"},
+			"mismatch": {TenantID: "tenant-a", RecordID: "another", Deleted: true},
+		},
+	}
+	authorized := RecordWithAuthorizedPlannedRelations(t.Context(), records)
+	plan := plannedRelationsFrom(authorized)
+	for _, tc := range []struct {
+		tenant, object, id string
+		want               bool
+	}{
+		{"tenant-a", "line", "removed", true},
+		{"tenant-b", "line", "removed", false},
+		{"tenant-a", "other", "removed", false},
+		{"tenant-a", "line", "mismatch", false},
+		{"tenant-a", "line", "live", false},
+		{"tenant-a", "line", "unknown", false},
+		{"", "line", "removed", false},
+	} {
+		if got := plan.removes(tc.tenant, tc.object, tc.id); got != tc.want {
+			t.Errorf("removes(%+v)=%v", tc, got)
+		}
+	}
+	ordinary := plannedRelationsFrom(RecordWithPlannedRelations(authorized, records))
+	if ordinary.authorized || ordinary.removes("tenant-a", "line", "removed") {
+		t.Fatal("nested ordinary batch inherited Action authorization")
+	}
+	if cleared := plannedRelationsFrom(RecordWithPlannedRelations(authorized, nil)); cleared.authorized || len(cleared.records) != 0 {
+		t.Fatal("empty nested batch inherited an Action snapshot")
+	}
+	delete(records["line"], "removed")
+	if !plan.removes("tenant-a", "line", "removed") {
+		t.Fatal("caller mutated the authorized snapshot")
+	}
+}

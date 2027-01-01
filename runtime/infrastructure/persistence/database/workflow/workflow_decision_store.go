@@ -164,6 +164,18 @@ func (r WorkflowDecisionStore) CommitWorkflowState(ctx context.Context, commit t
 		return fmt.Errorf("begin workflow state commit: %w", err)
 	}
 	defer tx.Rollback()
+	if expected := commit.ExpectedWaitingRevision; expected != "" {
+		p := commit.Process
+		if p == nil || p.TenantID != tenantID || p.Status != "running" {
+			return fmt.Errorf("invalid workflow wait target")
+		}
+		if p.ProcessID == "" || p.UpdatedAt == "" || timevalue.Millis(p.UpdatedAt) <= timevalue.Millis(expected) {
+			return fmt.Errorf("invalid workflow wait claim")
+		}
+		if err := r.claimWaitingRevision(ctx, tx, tenantID, p.ProcessID, expected, p.UpdatedAt); err != nil {
+			return err
+		}
+	}
 	for _, node := range commit.InsertNodes {
 		node.TenantID = tenantID
 		if err := r.insertNodeTx(ctx, tx, node); err != nil {

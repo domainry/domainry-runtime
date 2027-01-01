@@ -15,19 +15,19 @@ func RecordValidateData(object definitionmodel.ObjectSchema, data map[string]any
 // RecordValidateDataWithPrev validates data for an update, using prev as the current stored record
 // values. This is required for state_machine validations.
 func RecordValidateDataWithPrev(object definitionmodel.ObjectSchema, data map[string]any, prev map[string]any, partial bool) error {
-	return validateData(object, data, prev, partial, false)
+	return validateData(object, data, prev, partial, nil)
 }
 
 // RecordValidateImportData checks the values the importer can provide. Only
 // the create planner has a durable ID and creation instant for generated codes.
-func RecordValidateImportData(object definitionmodel.ObjectSchema, data map[string]any) error {
-	if err := RecordValidateGeneratedInput(object, data); err != nil {
+func RecordValidateImportData(object definitionmodel.ObjectSchema, row recordmodel.RecordImportPreviewRow) error {
+	if err := RecordValidateGeneratedInput(object, row.Data); err != nil {
 		return err
 	}
-	return validateData(object, data, nil, false, true)
+	return validateData(object, row.Data, nil, false, &row)
 }
 
-func validateData(object definitionmodel.ObjectSchema, data, prev map[string]any, partial, preview bool) error {
+func validateData(object definitionmodel.ObjectSchema, data, prev map[string]any, partial bool, preview *recordmodel.RecordImportPreviewRow) error {
 	// hasPrev distinguishes an update from a create: exempt upgrade rules only
 	// relax the required check for rows that already existed without the field.
 	hasPrev := prev != nil
@@ -59,7 +59,7 @@ func validateData(object definitionmodel.ObjectSchema, data, prev map[string]any
 	for _, field := range object.Fields {
 		value, present := data[field.Key]
 		if field.GeneratedCode.Enabled() {
-			if preview {
+			if preview != nil {
 				continue
 			}
 			if hasPrev && value != prev[field.Key] {
@@ -79,6 +79,9 @@ func validateData(object definitionmodel.ObjectSchema, data, prev map[string]any
 			empty = recordCollectionEmpty(value)
 		}
 		if field.Required && empty {
+			if preview != nil && preview.FailedConversion(field.Key) {
+				continue
+			}
 			if hasPrev && field.FieldExemptsExistingRows() && RecordIsEmptyValue(prev[field.Key]) {
 				continue
 			}

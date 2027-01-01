@@ -151,7 +151,6 @@ func TestDeleteServiceOwnsSoftDeleteTransaction(t *testing.T) {
 			return object, nil
 		},
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
-		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 		RunBefore: func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error {
 			automationCalled = true
 			return nil

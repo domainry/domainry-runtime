@@ -36,6 +36,34 @@ func TestRecordFileReferenceNormalizesClosedSingleAndListContracts(t *testing.T)
 	}
 }
 
+func TestBoundFileRejectsAmbiguousNamesAndDeletedRecords(t *testing.T) {
+	field := definitionmodel.FieldSchema{Key: "proof", Type: RecordFileListFieldType}
+	first := RecordFileReference{
+		FileID: "first", Filename: "same.pdf", ContentType: "application/pdf", Size: 1,
+		ContentSHA256: strings.Repeat("a", 64), ScanReceipt: "receipt",
+	}
+	second := first
+	second.FileID = "second"
+	r := Record{Data: map[string]any{field.Key: []any{first, second}}}
+	if _, ok := r.BoundFileNamed(field, first.Filename); ok {
+		t.Fatal("ambiguous filename resolved")
+	}
+	if ref, ok := r.BoundFile(field, second.FileID); !ok || ref != second {
+		t.Fatalf("unambiguous file ID rejected: %+v", ref)
+	}
+	r.Data[field.Key] = []any{first}
+	if _, ok := r.BoundFileNamed(field, first.Filename); !ok {
+		t.Fatal("unique filename rejected")
+	}
+	r.Deleted = true
+	if _, ok := r.BoundFileNamed(field, first.Filename); ok {
+		t.Fatal("filename on a deleted record resolved")
+	}
+	if _, ok := r.BoundFile(field, first.FileID); ok {
+		t.Fatal("ID on a deleted record resolved")
+	}
+}
+
 func TestRecordFileReferenceRejectsUnknownFieldsMIMEAndInvalidPolicy(t *testing.T) {
 	field := definitionmodel.FieldSchema{Key: "attachment", Type: RecordFileFieldType, Config: map[string]any{"allowed_mime_types": []string{"application/pdf"}}}
 	valid := map[string]any{"file_id": "file-1", "filename": "asset.pdf", "content_type": "text/plain", "size": 7, "content_sha256": strings.Repeat("a", 64), "scan_receipt": "receipt"}

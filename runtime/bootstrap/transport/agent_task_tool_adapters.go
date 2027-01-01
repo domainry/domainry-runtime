@@ -164,7 +164,10 @@ func (a agentTaskToolActionAdapter) InvokeAgentAction(ctx context.Context, reque
 		return agentapplication.AgentToolActionInvocationResult{}, apperror.New(apperror.KindUnavailable, "agent.tool.action_unavailable", nil, nil)
 	}
 	result, err := a.actions.Invoke(ctx, actionmodel.ActionSourceAgent, actionmodel.ActionInvocation{ActionKey: request.ActionKey, ObjectKey: request.ObjectKey, RecordID: request.RecordID, Input: request.Input, Principal: request.Principal, Actor: request.Principal, RequestID: request.RequestID, IdempotencyKey: request.IdempotencyKey})
-	return agentapplication.AgentToolActionInvocationResult{Record: result.Record, Object: result.Object}, err
+	if err != nil {
+		return agentapplication.AgentToolActionInvocationResult{}, err
+	}
+	return agentapplication.AgentToolActionInvocationResult{Record: result.Record, Object: result.Object}, nil
 }
 
 type agentTaskToolRiskAdapter struct {

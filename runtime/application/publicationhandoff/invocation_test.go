@@ -62,6 +62,9 @@ func TestInvocationOrigin(t *testing.T) {
 		}
 	}
 	check(fixture(), p, true)
+	missingTenant := p
+	missingTenant.TenantID = ""
+	check(fixture(), missingTenant, false)
 	for _, kind := range []string{"operation-v1", "development-capture-v1"} {
 		f := fixture()
 		f.message = publicationmodel.Message{}
@@ -77,6 +80,8 @@ func TestInvocationOrigin(t *testing.T) {
 	check(fixture(), user("integration.invocations.list", "pitch.invite"), false)
 	for name, change := range map[string]func(*originFixture){
 		"tenant":               func(f *originFixture) { f.inv.TenantID = "tenant-b" },
+		"handoff tenant":       func(f *originFixture) { f.message.TenantID = "tenant-b" },
+		"record tenant":        func(f *originFixture) { f.row.TenantID = "tenant-b" },
 		"actor":                func(f *originFixture) { f.cmd.RequestedBy = "user-b" },
 		"handoff actor":        func(f *originFixture) { f.message.CreatedBy = "user-b" },
 		"not committed":        func(f *originFixture) { f.cmd.Status = "failed" },

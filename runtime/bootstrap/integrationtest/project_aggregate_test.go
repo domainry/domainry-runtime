@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/idempotency"
 )
 
 const refundProject = `{
@@ -122,15 +123,43 @@ func TestProjectAggregateExactAmountsAndReplay(t *testing.T) {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	f.create("refund", refundRow(id, "0.001"))
-	for i := range 2 {
+	for range 2 {
 		_, err = f.app.Records.CreateRecordIdempotent(ctx, "refund", refundRow(id, "0.001"), "over", f.user)
-		if err == nil || i == 0 && apperror.CodeOf(err) != aggregateConflict {
-			t.Fatalf("overflow %d: %q %v", i, apperror.CodeOf(err), err)
-		}
+		requireRefundLimit(t, err, "paid_limit")
 	}
 	if rows := f.rows("refund"); len(rows) != 2 {
 		t.Fatalf("stored %d refunds", len(rows))
 	}
+}
+
+func requireRefundLimit(t *testing.T, err error, rule string) {
+	t.Helper()
+	params := apperror.ParamsOf(err)
+	if apperror.KindOf(err) != apperror.KindConflict || apperror.CodeOf(err) != aggregateConflict ||
+		params["policy"] != "refund.related_aggregate."+rule || params["object"] != "refund" || len(params) != 2 {
+		t.Fatalf("expected refund %s conflict, got %q params=%v", rule, apperror.CodeOf(err), params)
+	}
+}
+
+func TestProjectAggregateParentLimitFailureReplay(t *testing.T) {
+	f := newProjectWriteFixture(t, refundProject)
+	id := f.create("payment", map[string]any{"paid": "100", "capacity": 2})
+	f.create("refund", refundRow(id, "30"))
+	release := f.create("refund", refundRow(id, "40"))
+	reduce := func(key string) error {
+		_, err := f.app.Records.UpdateRecordIdempotent(t.Context(), "payment", id, map[string]any{"capacity": 1}, key, f.user)
+		return err
+	}
+	requireRefundLimit(t, reduce("reduce"), "count_limit")
+	if err := f.update("refund", release, map[string]any{"status": "void"}); err != nil {
+		t.Fatal(err)
+	}
+	requireRefundLimit(t, reduce("reduce"), "count_limit")
+	f.expect("payment", id, "capacity", int64(2))
+	if err := reduce("fresh"); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("payment", id, "capacity", int64(1))
 }
 
 func TestProjectAggregateImportRollsBackAndReplaysBatch(t *testing.T) {
@@ -144,9 +173,15 @@ func TestProjectAggregateImportRollsBackAndReplaysBatch(t *testing.T) {
 	if apperror.CodeOf(err) != aggregateConflict || len(f.rows("refund")) != 0 {
 		t.Fatalf("ordinary over-limit import: %v", err)
 	}
-	_, ok, err := f.app.Records.ApplyImportIdempotent(ctx, "refund", csv("50"), "over", f.user)
-	if ok || apperror.CodeOf(err) != aggregateConflict || len(f.rows("refund")) != 0 {
-		t.Fatalf("idempotent over-limit import: %v %v", ok, err)
+	for range 2 {
+		result, ok, err := f.app.Records.ApplyImportIdempotent(ctx, "refund", csv("50"), "over", f.user)
+		requireRefundLimit(t, err, "paid_limit")
+		if ok || result.Created != 0 || len(f.rows("refund")) != 0 {
+			t.Fatalf("failed import returned or stored rows: %+v replay=%v", result, ok)
+		}
+	}
+	if _, _, err := f.app.Records.ApplyImportIdempotent(ctx, "refund", csv("40"), "over", f.user); apperror.CodeOf(err) != idempotency.ErrorCodeKeyReused {
+		t.Fatalf("changed batch reused a failed receipt: %q", apperror.CodeOf(err))
 	}
 	for i := range 2 {
 		result, replayed, err := f.app.Records.ApplyImportIdempotent(ctx, "refund", csv("40"), "fits", f.user)

@@ -332,6 +332,7 @@ func WorkflowReservedInputs(mode WorkflowEntryMode) map[string]bindingcontract.V
 		reserved["agent_interactive_run_id"] = bindingcontract.TypeText
 	case WorkflowEntryIntegrationEvent:
 		reserved["integration_event_id"] = bindingcontract.TypeText
+		reserved["integration_idempotency_key"] = bindingcontract.TypeText
 		reserved["integration_provider"] = bindingcontract.TypeText
 		reserved["integration_event_type"] = bindingcontract.TypeText
 		reserved["integration_external_id"] = bindingcontract.TypeText

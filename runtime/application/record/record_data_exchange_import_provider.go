@@ -13,9 +13,8 @@ import (
 )
 
 // recordDataExchangeImportProvider is the anti-corruption boundary between the
-// generic file engine and Record-owned import semantics. One instance serves
-// one job, so cross-batch validation state is isolated and discarded after the
-// worker attempt.
+// generic file engine and Record-owned import semantics. Each chunk gets a
+// fresh principal. Only duplicate identities are shared across validation chunks.
 type recordDataExchangeImportProvider struct {
 	service   *RecordImportApplicationService
 	principal principalmodel.Principal

@@ -6,7 +6,12 @@ import (
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
 	"github.com/domainry/domainry-foundation/apperror"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
+
+func sensitiveDownloadDenied(objectKey string, record recordmodel.Record, principal principalmodel.Principal) bool {
+	return objectKey == "document" && uploadRecordBoolean(record.Data["sensitive"]) && !principal.HasExactPermission("document.sensitive.read")
+}
 
 func (s *UploadAccessApplicationService) authorizeRecordDownload(ctx context.Context, objectKey, fieldKey, recordID, filename string, principal principalmodel.Principal) error {
 	if recordID == "" {
@@ -21,7 +26,7 @@ func (s *UploadAccessApplicationService) authorizeRecordDownload(ctx context.Con
 	}
 	object := s.catalog.ObjectMap(ctx)[objectKey]
 	field, found := uploadField(object, fieldKey)
-	reference, matches := uploadFileMatchesRecord(filename, field, record.Data[fieldKey])
+	reference, matches := record.BoundFile(field, filename)
 	if !found || !matches {
 		return s.denyDownload(ctx, objectKey, fieldKey, recordID, filename, principal, "File download filename mismatch", "mismatch", apperror.KindForbidden, "backend.upload.permission_denied")
 	}
@@ -32,7 +37,7 @@ func (s *UploadAccessApplicationService) authorizeRecordDownload(ctx context.Con
 			return s.denyDownload(ctx, objectKey, fieldKey, recordID, filename, principal, "File upload subject does not own the record", "upload_subject", apperror.KindForbidden, "backend.upload.permission_denied")
 		}
 	}
-	if objectKey == "document" && uploadRecordBoolean(record.Data["sensitive"]) && !principal.HasExactPermission("document.sensitive.read") {
+	if sensitiveDownloadDenied(objectKey, record, principal) {
 		s.audit.AppendWithMetadata(ctx, auditmodel.EventFamilyRuntimeUpload, "sensitive_file_download_denied", objectKey, recordID, principal, "Sensitive document download denied", nil, nil, map[string]any{"filename": filename, "field_key": fieldKey, "reason": "sensitive"})
 		return uploadAccessError(apperror.KindForbidden, "backend.upload.permission_denied")
 	}

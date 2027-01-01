@@ -345,6 +345,10 @@ func (e *businessActionExecution) withPlannedRelationRecords(ctx context.Context
 	if e == nil || len(e.plans) == 0 {
 		return ctx
 	}
+	return recordservice.RecordWithAuthorizedPlannedRelations(ctx, e.plannedRecords())
+}
+
+func (e *businessActionExecution) plannedRecords() map[string]map[string]recordmodel.Record {
 	records := map[string]map[string]recordmodel.Record{}
 	for _, plan := range e.plans {
 		commit := plan.CanonicalCommit()
@@ -364,7 +368,7 @@ func (e *businessActionExecution) withPlannedRelationRecords(ctx context.Context
 		record.RecordID = recordID
 		records[objectKey][recordID] = record
 	}
-	return recordservice.RecordWithAuthorizedPlannedRelations(ctx, records)
+	return records
 }
 
 func plannedRelationRecordIdentity(commit transactionmodel.RecordMutationCommit) (string, string, bool) {

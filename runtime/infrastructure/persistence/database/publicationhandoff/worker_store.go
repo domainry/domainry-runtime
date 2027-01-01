@@ -40,11 +40,12 @@ func (s WorkerStore) ListDueOutbox(ctx context.Context, scope principalmodel.Sys
 	if now = strings.TrimSpace(now); now == "" {
 		now = time.Now().UTC().Format(time.RFC3339)
 	}
-	tenants, err := s.store.WorkerQueueScopePage(ctx, s.db, "runtime_publication_outbox", min(256, max(32, limit*2)))
+	tenants, err := s.store.WorkerQueueScopeWindow(ctx, s.db, database.WorkerScopeOwnerRuntimePublicationOutbox, min(256, max(32, limit*2)), limit)
 	if err != nil {
 		return nil, err
 	}
 	values := []publicationmodel.Message{}
+	active := 0
 	for _, tenantID := range tenants {
 		tenantCtx := publicationWorkerContext(ctx, tenantID, "runtime-publication-worker")
 		queryValue, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).Columns(publicationColumns...).Where(publicationDuePredicate(now)).OrderBy(query.Ascending("created_at"), query.Ascending("id")).Limit(limit).Build()
@@ -55,6 +56,7 @@ func (s WorkerStore) ListDueOutbox(ctx context.Context, scope principalmodel.Sys
 		if err != nil {
 			return nil, fmt.Errorf("list due Runtime publications for tenant %s: %w", tenantID, err)
 		}
+		before := len(values)
 		for rows.Next() {
 			value, scanErr := scanPublication(rows)
 			if scanErr != nil {
@@ -68,6 +70,13 @@ func (s WorkerStore) ListDueOutbox(ctx context.Context, scope principalmodel.Sys
 			return nil, err
 		}
 		_ = rows.Close()
+		if len(values) > before {
+			active++
+			// Every slot now has a distinct tenant in the first round.
+			if active == limit {
+				break
+			}
+		}
 	}
 	return workerplatform.FairOrder(values, limit, func(value publicationmodel.Message) string { return value.TenantID }), nil
 }

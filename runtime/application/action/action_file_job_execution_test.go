@@ -46,13 +46,18 @@ func TestOpenVerifiedFileRequiresExactReadableRecordBinding(t *testing.T) {
 }
 
 func TestIssueFileDownloadRequiresGrantAndExactReadableRecordBinding(t *testing.T) {
-	issueCalls := 0
+	issueCalls, openCalls := 0, 0
+	source := recordmodel.Record{RecordID: "source-1", Data: map[string]any{"file_id": verifiedFileReference("file-1")}}
 	object := definitionmodel.ObjectSchema{Key: "document_source", Fields: []definitionmodel.FieldSchema{{Key: "file_id", Type: recordmodel.RecordFileFieldType}}}
 	execution := &businessActionExecution{
 		objectGrants: []runtimeext.ActionObjectCapability{{ObjectKey: object.Key, Operations: []string{"get"}}},
 		dependencies: BusinessHandlerExecutionDependencies{
 			GetRecord: func(context.Context, string, string, principalmodel.Principal) (recordmodel.Record, error) {
-				return recordmodel.Record{RecordID: "source-1", Data: map[string]any{"file_id": verifiedFileReference("file-1")}}, nil
+				return source, nil
+			},
+			OpenVerifiedFile: func(context.Context, string, runtimeext.VerifiedFileRequest) (runtimeext.VerifiedFile, error) {
+				openCalls++
+				return runtimeext.VerifiedFile{}, nil
 			},
 			IssueFileDownload: func(_ context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.FileDownloadRequest) (runtimeext.FileDownloadTicket, error) {
 				issueCalls++
@@ -75,7 +80,33 @@ func TestIssueFileDownloadRequiresGrantAndExactReadableRecordBinding(t *testing.
 	if _, err := execution.IssueFileDownload(t.Context(), request); apperror.CodeOf(err) != runtimeext.FileActionGrantDeniedErrorCode || issueCalls != 0 {
 		t.Fatalf("missing grant code=%q issue calls=%d err=%v", apperror.CodeOf(err), issueCalls, err)
 	}
-	execution.fileGrants = []string{runtimeext.FileOperationIssueDownload}
+	execution.fileGrants = []string{runtimeext.FileOperationIssueDownload, runtimeext.FileOperationOpenVerified}
+	open := runtimeext.VerifiedFileRequest{FileVerificationRequest: request.FileVerificationRequest, Binding: request.Binding}
+	for _, state := range []string{"deleted", "staged_delete", "staged_unlink", "wrong_record"} {
+		t.Run(state, func(t *testing.T) {
+			original := source
+			defer func() { source, execution.plans = original, nil }()
+			switch state {
+			case "deleted":
+				source.Deleted = true
+			case "staged_delete":
+				execution.plans = []transactionmodel.MutationPlan{actionMutationEdgePlan(t, "delete", object.Key, source.RecordID)}
+			case "staged_unlink":
+				execution.plans = []transactionmodel.MutationPlan{actionMutationEdgePlan(t, "update", object.Key, source.RecordID)}
+			case "wrong_record":
+				source.RecordID = "source-2"
+			}
+			if _, err := execution.IssueFileDownload(t.Context(), request); apperror.CodeOf(err) != "backend.upload.file_record_binding_denied" || issueCalls != 0 {
+				t.Errorf("issue calls=%d err=%v", issueCalls, err)
+			}
+			if _, err := execution.OpenVerifiedFile(t.Context(), open); apperror.CodeOf(err) != "backend.upload.file_record_binding_denied" || openCalls != 0 {
+				t.Errorf("open calls=%d err=%v", openCalls, err)
+			}
+		})
+	}
+	if _, err := execution.OpenVerifiedFile(t.Context(), open); err != nil || openCalls != 1 {
+		t.Fatalf("open calls=%d err=%v", openCalls, err)
+	}
 	ticket, err := execution.IssueFileDownload(t.Context(), request)
 	if err != nil || ticket.ProtectedDownload == "" || issueCalls != 1 {
 		t.Fatalf("ticket=%+v issue calls=%d err=%v", ticket, issueCalls, err)

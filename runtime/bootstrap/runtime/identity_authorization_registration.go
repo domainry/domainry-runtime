@@ -18,6 +18,7 @@ import (
 	operationsprojection "github.com/domainry/domainry-runtime/runtime/domain/operations/projection"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
+	"github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/sqlite"
 )
 
 // reconcileRuntimeIdentityAuthorization registers the Runtime application and
@@ -160,7 +161,9 @@ func reconcileRuntimePermissionRegistries(ctx context.Context, permissions ident
 	}
 	sort.Strings(owners)
 	previousDefinitionsByOwner := make(map[string][]identitysdk.PermissionDefinition, len(owners))
-	previousSnapshotHashes := make(map[string]string, len(owners))
+	// Prepare every owner before the first write. A malformed later
+	// definition must not leave earlier owners partially updated.
+	requests := make([]identitysdk.PermissionReconcileRequest, 0, len(owners))
 	for _, owner := range owners {
 		request := identitysdk.PermissionSourceSnapshotRequest{SourceOwner: owner}
 		snapshot, err := snapshotReader.CurrentSourceSnapshot(ctx, request)
@@ -170,26 +173,54 @@ func reconcileRuntimePermissionRegistries(ctx context.Context, permissions ident
 		if err := snapshot.ValidateFor(request); err != nil {
 			return fmt.Errorf("validate current Runtime Identity permissions for %q: %w", owner, err)
 		}
-		previousSnapshotHashes[owner] = strings.TrimSpace(snapshot.SnapshotHash)
-		previousDefinitionsByOwner[owner] = append([]identitysdk.PermissionDefinition(nil), snapshot.Definitions...)
-	}
-	applied := make([]identitysdk.PermissionReconcileRequest, 0, len(owners))
-	for _, owner := range owners {
-		request, err := identitysdk.NewPermissionReconcileRequest(owner, previousSnapshotHashes[owner], nextDefinitionsByOwner[owner])
+		forward, err := identitysdk.NewPermissionReconcileRequest(owner, snapshot.SnapshotHash, nextDefinitionsByOwner[owner])
 		if err != nil {
 			return fmt.Errorf("build Runtime Identity permission snapshot for %q: %w", owner, err)
 		}
-		receipt, err := permissions.Reconcile(ctx, request)
+		previousDefinitionsByOwner[owner] = append([]identitysdk.PermissionDefinition(nil), snapshot.Definitions...)
+		requests = append(requests, forward)
+	}
+	applied := make([]identitysdk.PermissionReconcileRequest, 0, len(requests))
+	for _, request := range requests {
+		receipt, err := writePermissionSnapshot(ctx, permissions, request)
 		if err != nil {
-			forwardErr := fmt.Errorf("reconcile Runtime Identity permissions for %q: %w", owner, err)
+			forwardErr := fmt.Errorf("reconcile Runtime Identity permissions for %q: %w", request.SourceOwner, err)
 			return errors.Join(forwardErr, compensateRuntimePermissionReconcileBounded(ctx, permissions, previousDefinitionsByOwner, applied))
 		}
-		applied = append(applied, request)
-		if err := receipt.ValidateFor(request); err != nil {
-			return errors.Join(err, compensateRuntimePermissionReconcileBounded(ctx, permissions, previousDefinitionsByOwner, applied))
+		receiptErr := receipt.ValidateFor(request)
+		// Identity can acknowledge an already-applied snapshot after a
+		// concurrent publisher won the CAS. Never undo that publisher's work.
+		if request.SnapshotHash != request.PreviousSnapshotHash && (receiptErr != nil || receipt.PreviousSnapshotHash != request.SnapshotHash) {
+			applied = append(applied, request)
+		}
+		if receiptErr != nil {
+			forwardErr := fmt.Errorf("validate Runtime Identity permission receipt for %q: %w", request.SourceOwner, receiptErr)
+			return errors.Join(forwardErr, compensateRuntimePermissionReconcileBounded(ctx, permissions, previousDefinitionsByOwner, applied))
 		}
 	}
 	return nil
+}
+
+// SQLite can reject a deferred transaction upgrading its read snapshot to
+// a writer while another embedded module is committing. Each SDK call owns
+// its transaction. Retry only this immutable CAS, never the whole publication
+// or an updated baseline that could overwrite a competing publisher.
+func writePermissionSnapshot(ctx context.Context, permissions identitysdk.PermissionRegistry, request identitysdk.PermissionReconcileRequest) (identitysdk.PermissionReconcileReceipt, error) {
+	const maxAttempts = 5
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return identitysdk.PermissionReconcileReceipt{}, err
+		}
+		receipt, err := permissions.Reconcile(ctx, request)
+		if err == nil || attempt >= maxAttempts || !sqlite.IsBusy(err) {
+			return receipt, err
+		}
+		select {
+		case <-ctx.Done():
+			return identitysdk.PermissionReconcileReceipt{}, ctx.Err()
+		case <-time.After(time.Duration(attempt) * 5 * time.Millisecond):
+		}
+	}
 }
 
 func compensateRuntimePermissionReconcileBounded(ctx context.Context, permissions identitysdk.PermissionRegistry, previousDefinitionsByOwner map[string][]identitysdk.PermissionDefinition, applied []identitysdk.PermissionReconcileRequest) error {
@@ -207,7 +238,7 @@ func compensateRuntimePermissionReconcile(ctx context.Context, permissions ident
 			result = errors.Join(result, fmt.Errorf("build Runtime Identity permission compensation for %q: %w", forward.SourceOwner, err))
 			continue
 		}
-		receipt, err := permissions.Reconcile(ctx, rollback)
+		receipt, err := writePermissionSnapshot(ctx, permissions, rollback)
 		if err != nil {
 			result = errors.Join(result, fmt.Errorf("compensate Runtime Identity permissions for %q: %w", forward.SourceOwner, err))
 			continue

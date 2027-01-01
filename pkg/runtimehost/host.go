@@ -136,6 +136,7 @@ func (r bootstrapRuntimeProcess) connectorGateway() runtimeConnectorGateway {
 }
 
 type serverRunDependencies struct {
+	developmentHTTP      func(http.Handler) error
 	loadConfig           func() (config.Config, config.Snapshot, error)
 	loadProjectConfig    func(string) (config.Config, config.Snapshot, error)
 	configureProjectI18n func(string) error
@@ -239,15 +240,18 @@ func (a *runtimeActivator) Activate() (err error) {
 	return nil
 }
 
-func (a *runtimeActivator) Close() {
+func (a *runtimeActivator) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.connectorGateway != nil {
 		a.connectorGateway.unbind()
 	}
-	if a.runtime != nil {
-		_ = a.closeRuntime(a.runtime)
+	if a.runtime == nil {
+		return nil
 	}
+	process := a.runtime
+	a.runtime = nil
+	return a.closeRuntime(process)
 }
 
 type runtimeHTTPListener struct {
@@ -318,7 +322,7 @@ func prepareConnectorProviders(options Options) (*connector.Registry, error) {
 	return registry, nil
 }
 
-func runWithDependencies(options Options, dependencies serverRunDependencies) error {
+func runWithDependencies(options Options, dependencies serverRunDependencies) (runErr error) {
 	checkedProject, err := prepareCheckedProject(options, dependencies.readFile)
 	if err != nil {
 		return fmt.Errorf("check project model and code definitions: %w", err)
@@ -370,6 +374,11 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 	// module factory is called. NewRuntime normalizes the same config again, but
 	// Knowledge and other independently composed modules are opened first.
 	cfg = runtimebootstrap.NormalizeConfig(cfg)
+	if dependencies.developmentHTTP != nil {
+		if err := validateDevelopmentHTTP(cfg); err != nil {
+			return err
+		}
+	}
 	// Runtime-owned record timer storage is code-owned infrastructure. It is
 	// always materialized with the project model, but never authored in
 	// model.json and never participates in the project content hash.
@@ -412,6 +421,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 		if closer, ok := modulePrincipalCache.(interface{ Close() error }); ok {
 			if err := closer.Close(); err != nil {
 				logging.FromContext(context.WithoutCancel(lifecycleCtx)).Warn("dependency_call_failed", logging.ErrorFields(err, logging.Failure{Stage: "principal_cache_close", Dependency: "identity_principal_cache"})...)
+				runErr = errors.Join(runErr, fmt.Errorf("close Identity principal cache: %w", err))
 			}
 		}
 	}()
@@ -430,7 +440,9 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 		return fmt.Errorf("prepare project database: %w", err)
 	}
 	defer func() {
-		_ = projectDatabase.CloseContext(context.WithoutCancel(lifecycleCtx))
+		if err := projectDatabase.CloseContext(context.WithoutCancel(lifecycleCtx)); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close project database: %w", err))
+		}
 	}()
 	businessProfileProjection := newRuntimeBusinessProfileProjection(projectDatabase)
 	tenantManager, err := newProjectTenantManager(context.WithoutCancel(lifecycleCtx), cfg, identityFactory, projectDatabase, projectIdentityDatabaseHandle(projectDatabase, cfg.DBPath, businessProfileProjection, projectIdentityUsageOptions{
@@ -445,6 +457,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 		defer cancel()
 		if err := tenantManager.Close(closeCtx); err != nil {
 			logging.FromContext(closeCtx).Error("dependency_call_failed", logging.ErrorFields(err, logging.Failure{Stage: "identity_close", Dependency: "identity"})...)
+			runErr = errors.Join(runErr, fmt.Errorf("close Identity: %w", err))
 		}
 	}()
 
@@ -477,7 +490,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 	activator := &runtimeActivator{
 		handlers: handlers, connectorGateway: connectorGateway,
 		close: closeRuntime,
-		start: func() (runtimeProcess, error) {
+		start: func() (ready runtimeProcess, startErr error) {
 			if err := tenantManager.Activate(context.WithoutCancel(lifecycleCtx), runtimeModel, projectExtensions.TenantBootstrapParticipant(), projectExtensions.BusinessHandlerDescriptors()...); err != nil {
 				return nil, err
 			}
@@ -564,6 +577,20 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 			if runtime == nil {
 				return nil, errors.New("Runtime bootstrap returned no process")
 			}
+			// Until startup returns a process, this scope owns cleanup, including
+			// failures while validating project routes before workers start.
+			bound := false
+			defer func() {
+				if ready != nil {
+					return
+				}
+				if bound {
+					connectorGateway.unbind()
+				}
+				if err := closeRuntime(runtime); err != nil {
+					startErr = errors.Join(startErr, fmt.Errorf("close Runtime during startup: %w", err))
+				}
+			}()
 			moduleAdapters := append([]modulehttp.Adapter(nil), tenantManager.Adapters()...)
 			moduleAdapters = append(moduleAdapters, browserAdapters...)
 			runtimeModuleAdapters := []modulehttp.Adapter{}
@@ -584,30 +611,23 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 					return nil, fmt.Errorf("mount module HTTP adapters on %s listener: %w", group, err)
 				}
 			}
-			bound, started := false, false
-			defer func() {
-				if started {
-					return
-				}
-				if bound {
-					connectorGateway.unbind()
-				}
-				_ = closeRuntime(runtime)
-			}()
 			if bindErr := connectorGateway.bind(runtime.connectorGateway()); bindErr != nil {
 				return nil, bindErr
 			}
 			bound = true
 			runtime.StartWorkers(lifecycleCtx)
 			businessProfileProjection.Publish(runtimeModel.Objects, runtimeModel.IdentityProfiles)
-			started = true
 			return runtime, nil
 		},
 	}
+	defer func() {
+		if err := activator.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close Runtime: %w", err))
+		}
+	}()
 	if err := activator.Activate(); err != nil {
 		return err
 	}
-	defer activator.Close()
 
 	servers := make([]*http.Server, 0, len(listenerDefinitions))
 	for _, listener := range listenerDefinitions {
@@ -633,6 +653,18 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) er
 			IdleTimeout:       cfg.HTTPIdleTimeout,
 			MaxHeaderBytes:    cfg.HTTPMaxHeaderBytes,
 		})
+	}
+	if exercise := dependencies.developmentHTTP; exercise != nil {
+		// The same middleware, routes and tenant authorization run synchronously.
+		// Cancel the workers before the deferred module and database shutdown.
+		defer stop()
+		if err := lifecycleCtx.Err(); err != nil {
+			return err
+		}
+		if err := exercise(servers[0].Handler); err != nil {
+			return err
+		}
+		return lifecycleCtx.Err()
 	}
 	listeners, err := bindHTTPListeners(servers, dependencies.listen)
 	if err != nil {

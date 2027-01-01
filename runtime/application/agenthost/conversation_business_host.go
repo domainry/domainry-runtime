@@ -78,15 +78,23 @@ func compileConversationToolAuthorizationCatalog(product []agentsdk.Conversation
 	definitions = append(definitions, toolsdk.AnalysisDefinitions()...)
 	definitions = append(definitions, toolsdk.MCPDefinitions()...)
 	definitions = append(definitions, product...)
+	return newToolAuthorizationCatalog(definitions)
+}
+
+func newToolAuthorizationCatalog(definitions []agentsdk.ConversationToolDefinition) conversationToolAuthorizationCatalog {
 	contracts := make(map[conversationToolAuthorizationContract]struct{}, len(definitions))
-	for _, definition := range definitions {
-		contracts[conversationToolAuthorizationContract{key: definition.Key, actionKey: definition.ActionKey, version: definition.Version}] = struct{}{}
+	for _, d := range definitions {
+		contracts[toolContract(d)] = struct{}{}
 	}
 	return conversationToolAuthorizationCatalog{contracts: contracts}
 }
 
+func toolContract(d agentsdk.ConversationToolDefinition) conversationToolAuthorizationContract {
+	return conversationToolAuthorizationContract{key: d.Key, actionKey: d.ActionKey, version: d.Version}
+}
+
 func (catalog conversationToolAuthorizationCatalog) contains(definition agentsdk.ConversationToolDefinition) bool {
-	_, found := catalog.contracts[conversationToolAuthorizationContract{key: definition.Key, actionKey: definition.ActionKey, version: definition.Version}]
+	_, found := catalog.contracts[toolContract(definition)]
 	return found
 }
 

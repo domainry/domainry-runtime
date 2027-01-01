@@ -19,7 +19,9 @@ import (
 // InitializeExternalInstallation records technical installation authority without
 // creating an account or promoting the first external user to administrator.
 func InitializeExternalInstallation(ctx context.Context, store *database.RuntimeStore, configuredTenantID ...string) (Installation, error) {
-	if err := store.EnsureRuntimeSchema(ctx); err != nil {
+	// The host has already selected the project's optional tables. Installing
+	// the tenant must not expand that selection on first open or on restart.
+	if err := store.EnsureRuntimeSchemaFor(ctx, store.RuntimeSchemaCapabilities()); err != nil {
 		return Installation{}, err
 	}
 	if existing, found, err := LoadInstallation(ctx, store); err != nil || found {

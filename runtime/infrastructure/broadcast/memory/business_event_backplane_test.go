@@ -9,25 +9,28 @@ import (
 
 func TestBusinessEventBackplaneIsolatesTenantsAndBoundsReplay(t *testing.T) {
 	backplane := NewBusinessEventBackplane(2, 2)
+	var cursors []string
 	for _, objectKey := range []string{"one", "two", "three"} {
-		if _, err := backplane.Publish(t.Context(), businesseventmodel.BusinessEvent{TenantID: "tenant-a", Type: businesseventmodel.EventTypeRefresh, ObjectKey: objectKey}); err != nil {
-			t.Fatal(err)
+		event, err := backplane.Publish(t.Context(), businesseventmodel.BusinessEvent{TenantID: "tenant-a", Type: businesseventmodel.EventTypeRefresh, ObjectKey: objectKey})
+		if err != nil || event.ID == "" {
+			t.Fatalf("empty cursor or publish error: %v", err)
 		}
+		cursors = append(cursors, event.ID)
 	}
-	if event, err := backplane.Publish(t.Context(), businesseventmodel.BusinessEvent{TenantID: "tenant-b", Type: businesseventmodel.EventTypeRefresh}); err != nil || event.ID != "1" {
+	if event, err := backplane.Publish(t.Context(), businesseventmodel.BusinessEvent{TenantID: "tenant-b", Type: businesseventmodel.EventTypeRefresh}); err != nil || event.ID == "" || event.ID == cursors[0] {
 		t.Fatalf("tenant-b cursor=%q err=%v", event.ID, err)
 	}
 
-	evicted, err := backplane.Open(t.Context(), "tenant-a", "1")
+	evicted, err := backplane.Open(t.Context(), "tenant-a", cursors[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer evicted.Close()
-	if !evicted.NeedsResync || evicted.CurrentEvent != "3" || len(evicted.Replay) != 0 {
+	if !evicted.NeedsResync || evicted.CurrentEvent != cursors[2] || len(evicted.Replay) != 0 {
 		t.Fatalf("unexpected evicted replay: %+v", evicted)
 	}
 
-	replayed, err := backplane.Open(t.Context(), "tenant-a", "2")
+	replayed, err := backplane.Open(t.Context(), "tenant-a", cursors[1])
 	if err != nil {
 		t.Fatal(err)
 	}

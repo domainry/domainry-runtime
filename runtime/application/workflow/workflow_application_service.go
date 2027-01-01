@@ -229,8 +229,11 @@ func (s *WorkflowApplicationService) RunAgentWorkflow(ctx context.Context, workf
 	return s.runInvokedWorkflow(ctx, workflowKey, payload, principal, invocationcontract.WorkflowEntryAgent, "agent", "")
 }
 
-func (s *WorkflowApplicationService) RunIntegrationWorkflow(ctx context.Context, workflowKey string, payload map[string]any, principal principalmodel.Principal) (workflowmodel.WorkflowRunResult, error) {
-	return s.runInvokedWorkflow(ctx, workflowKey, payload, principal, invocationcontract.WorkflowEntryIntegrationEvent, "integration_event", "")
+func (s *WorkflowApplicationService) RunIntegrationWorkflow(ctx context.Context, workflowKey string, payload map[string]any, principal principalmodel.Principal, deliveryKey string) (workflowmodel.WorkflowRunResult, error) {
+	if strings.TrimSpace(deliveryKey) == "" {
+		return workflowmodel.WorkflowRunResult{}, badRequest("backend.workflow.integration_key_required")
+	}
+	return s.runInvokedWorkflow(ctx, workflowKey, payload, principal, invocationcontract.WorkflowEntryIntegrationEvent, "integration_event", deliveryKey)
 }
 
 func (s *WorkflowApplicationService) runInvokedWorkflow(ctx context.Context, workflowKey string, payload map[string]any, principal principalmodel.Principal, mode invocationcontract.WorkflowEntryMode, trigger, callerKey string) (workflowmodel.WorkflowRunResult, error) {
@@ -256,7 +259,27 @@ func (s *WorkflowApplicationService) runInvokedWorkflow(ctx context.Context, wor
 	}
 	var execution workflowmodel.WorkflowExecution
 	var err error
-	if strings.TrimSpace(callerKey) == "" {
+	if mode == invocationcontract.WorkflowEntryIntegrationEvent {
+		target, signal, targetErr := eventTarget(workflow, executionPayload)
+		if targetErr != nil {
+			return workflowmodel.WorkflowRunResult{}, targetErr
+		}
+		if signal {
+			return s.receiveIntegrationEvent(ctx, workflow, target, executionPayload, principal, callerKey)
+		}
+		// A project may already group several deliveries by a business key.
+		// Otherwise deduplicate on Integration's stable event+mapping key,
+		// independently of mapped fields. Fingerprint the entire input so
+		// changed content cannot silently replay the earlier result.
+		key := workflowCommandKey("integration.callback", workflow.Key, callerKey, nil)
+		if len(workflow.IdempotencyKeys) > 0 {
+			key = workflowpolicy.WorkflowIdempotencyKey(workflow, executionPayload)
+		}
+		if key == "" {
+			return workflowmodel.WorkflowRunResult{}, badRequest("backend.workflow.integration_key_required")
+		}
+		execution, err = s.executeWorkflowAttemptWithIdempotencyKey(ctx, workflow, executionPayload, principal, trigger, key, 1, false, true)
+	} else if strings.TrimSpace(callerKey) == "" {
 		execution, err = s.executeWorkflow(ctx, workflow, executionPayload, principal, trigger)
 	} else {
 		execution, err = s.executeWorkflowWithIdempotencyKey(ctx, workflow, executionPayload, principal, trigger, callerKey)

@@ -36,7 +36,8 @@ import (
 const filePolicySource = `{
  "schema_version":"1",
  "project":{"key":"orders","name":"Orders","time_zone":"UTC","initial_tenant_administrator_role":"admin"},
- "objects":{"purchase":{"name":"Purchase","fields":{"note":"text","contract":"file","proof":"file_list"},
+ "objects":{"purchase":{"name":"Purchase","fields":{"note":"text","contract":"file","proof":"file_list","status":"select![active|deleted]=active","deleted_at":"datetime","deleted_by":"text"},
+ "lifecycle_policy":{"mode":"soft_delete_only","restore_status":"active"},
  "field_policies":{"contract":{"file":{"max_size_bytes":16,"allowed_mime_types":["text/plain"]}},
  "proof":{"file":{"max_size_bytes":16,"allowed_mime_types":["text/plain"],"max_files":1}}}}},
  "roles":{"admin":{"name":"Admin","permissions":[]}}}`
@@ -198,13 +199,59 @@ func TestProjectFilePolicyWithLifecycleAndHTTP(t *testing.T) {
 	if r := get(); r.Code != 200 || r.Body.String() != content {
 		t.Fatalf("download: %d %s", r.Code, r.Body)
 	}
+	attachments := upload.NewAgentTaskAttachmentFileService(subjects, verifier, files)
+	attach := func(field, filename string, limit int64) (upload.AgentTaskAttachmentFile, error) {
+		return attachments.Open(ctx, app.Records, actor, upload.AgentTaskAttachmentFileRequest{
+			ObjectKey: obj.Key, RecordID: order.RecordID, FieldKey: field, Filename: filename, MaxBytes: limit,
+		})
+	}
+	t.Run("agent_attachment", func(t *testing.T) {
+		file, err := attach("contract", ref.Filename, 16)
+		if err != nil || string(file.Data) != content || file.SHA256 != ref.ContentSHA256 || file.Bytes != ref.Size {
+			t.Fatalf("agent attachment: %+v %v", file, err)
+		}
+		for _, test := range []struct {
+			field, name string
+			limit       int64
+		}{{"contract", "other.txt", 16}, {"proof", ref.Filename, 16}, {"note", ref.Filename, 16}, {"contract", ref.Filename, ref.Size - 1}} {
+			if got, err := attach(test.field, test.name, test.limit); err == nil || len(got.Data) != 0 {
+				t.Fatalf("agent accepted %+v: %v", test, err)
+			}
+		}
+	})
+	t.Run("record_lifecycle", func(t *testing.T) {
+		if err := app.Records.DeleteRecord(ctx, obj.Key, order.RecordID, actor); err != nil {
+			t.Fatal(err)
+		}
+		if r := get(); r.Code != http.StatusForbidden || strings.Contains(r.Body.String(), content) {
+			t.Errorf("download after deletion: %d %s", r.Code, r.Body)
+		}
+		if got, err := attach("contract", ref.Filename, 16); apperror.CodeOf(err) != "agent.task.attachment_source_denied" || len(got.Data) != 0 {
+			t.Errorf("agent attachment after deletion: %v", err)
+		}
+		if _, err := app.Records.RestoreRecord(ctx, obj.Key, order.RecordID, actor); err != nil {
+			t.Fatal(err)
+		}
+		if r := get(); r.Code != http.StatusOK || r.Body.String() != content {
+			t.Fatalf("download after restore: %d %s", r.Code, r.Body)
+		}
+		if got, err := attach("contract", ref.Filename, 16); err != nil || string(got.Data) != content {
+			t.Fatalf("agent attachment after restore: %v", err)
+		}
+	})
 	actor = projectFieldActor(obj, "tenant-other")
 	if r := get(); r.Code == 200 {
 		t.Fatal("download remained accessible after tenant switch")
 	}
+	if got, err := attach("contract", ref.Filename, 16); err == nil || len(got.Data) != 0 {
+		t.Fatal("agent attachment after tenant switch")
+	}
 	actor = accessfixture.Attach(owner, accessfixture.Bundle{Key: "revoked"})
 	if r := get(); r.Code != http.StatusForbidden {
 		t.Fatalf("download after revocation: %d %s", r.Code, r.Body)
+	}
+	if got, err := attach("contract", ref.Filename, 16); err == nil || len(got.Data) != 0 {
+		t.Fatal("agent attachment after revocation")
 	}
 	actor = owner
 	csvData := func(values ...recordmodel.RecordFileReference) []byte {
@@ -268,11 +315,17 @@ func TestProjectFilePolicyWithLifecycleAndHTTP(t *testing.T) {
 	if _, err := app.Records.UpdateRecord(ctx, obj.Key, order.RecordID, map[string]any{"proof": []any{proof}}, actor); err != nil {
 		t.Fatal(err)
 	}
+	if got, err := attach("proof", proof.Filename, 16); err != nil || string(got.Data) != "summary" {
+		t.Fatalf("agent attachment from file list: %v", err)
+	}
 	if _, err := app.Records.UpdateRecord(ctx, obj.Key, order.RecordID, map[string]any{"contract": nil}, actor); err != nil {
 		t.Fatal(err)
 	}
 	if r := get(); r.Code != http.StatusForbidden {
 		t.Fatalf("download after unlink: %d", r.Code)
+	}
+	if got, err := attach("contract", ref.Filename, 16); err == nil || len(got.Data) != 0 {
+		t.Fatal("agent attachment after unlink")
 	}
 	tenantDigest := sha256.Sum256([]byte(actor.TenantID))
 	path := filepath.Join(root, "tenant-"+hex.EncodeToString(tenantDigest[:16]), ref.Filename)

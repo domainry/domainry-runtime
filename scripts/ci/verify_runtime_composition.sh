@@ -15,16 +15,20 @@ case "${profile}" in
     ;;
 esac
 
-printf '==> verify pinned module graph\n'
-go mod verify
-go mod tidy -diff
-
 # Use the same Go discovery and top-level result checks as the Operations gate.
 # Every required package must execute tests, including under -race.
 evidence_dir="${RUNTIME_COMPOSITION_EVIDENCE_DIR:-${repo_root}/.artifacts/runtime-composition}/${profile}"
+# The report path belongs to this script. Runtime rejects unknown RUNTIME_*
+# settings, including CI-only variables inherited by configuration tests.
+unset RUNTIME_COMPOSITION_EVIDENCE_DIR
 mkdir -p "${evidence_dir}"
 evidence_dir="$(cd "${evidence_dir}" && pwd)"
-rm -f "${evidence_dir}/authoring.json" "${evidence_dir}/project-capabilities.json"
+rm -f "${evidence_dir}/authoring.json" "${evidence_dir}/project-capabilities.json" \
+  "${evidence_dir}/project-entrypoints.json" \
+  "${evidence_dir}/module-set.json" "${evidence_dir}/composition.log" "${evidence_dir}/trade-examples.log"
+printf '==> verify pinned module graph\n'
+go mod verify
+go mod tidy -diff
 go list -mod=readonly -m -f '{{.Path}} {{.Version}} {{.Sum}}' github.com/domainry/... > "${evidence_dir}/modules.txt"
 
 suite() {
@@ -36,9 +40,19 @@ suite() {
   python3 -B scripts/operations/reliability_checks.py execute "${log}" "$@"
 }
 
+composition_suite() {
+  local name="$1"
+  shift
+  suite "${name}" "$@" -count=1 -timeout=10m \
+    ./runtime/bootstrap/runtime ./runtime/application/agenthost ./runtime/transport/http \
+    -run '^(TestFullModuleComposition|TestFullModulePermissionCompensation|TestPermissionSnapshotBusyRetry|TestIntegrationCallbackReplay|TestIntegrationCallbackIdentityAndScope|TestTenantEventReplay|TestConversationSourcePolicy|TestConversationSourcePolicyRejectsInvalidBatches)$'
+}
+
 host_packages=(
   ./runtime/bootstrap/runtime
   ./runtime/bootstrap/integrationtest
+  ./runtime/bootstrap/transport
+  ./runtime/infrastructure/persistence/database/tenantprovision
   ./runtime/application/businessevent
   ./runtime/transport/http/businessevents
   ./runtime/application/report/export/application
@@ -47,7 +61,9 @@ policy_packages=(
   ./runtime/platform/config
   ./runtime/infrastructure/persistence/database/schema
   ./runtime/application/action
+  ./runtime/application/agenthost
   ./pkg/runtimeext
+  ./pkg/runtimeext/recordop
   ./runtime/domain/automation/service
   ./runtime/domain/automation/validation
   ./runtime/domain/project/model
@@ -85,8 +101,21 @@ transaction_packages=(
 # never opt into them by inheriting a heavy job's environment.
 (
   unset RUNTIME_POSTGRES_TEST_DSN RUNTIME_MYSQL_TEST_DSN RUNTIME_REQUIRE_REAL_DIALECTS
+  RUNTIME_OBSERVED_MODULE_SET="${evidence_dir}/module-set.json" composition_suite composition
+  cmp config/runtime-module-set.lock.json "${evidence_dir}/module-set.json"
+  if [[ "${profile}" == "heavy" ]]; then
+    composition_suite race-composition -race -p=1
+  fi
   RUNTIME_PROJECT_AUDIT_FILE="${evidence_dir}/authoring.json" suite host -count=1 -timeout=10m "${host_packages[@]}"
-  suite external-project -count=1 -timeout=10m ./pkg/runtimehost -run '^Test(ProjectMainCompilesUsing|CheckProject|CheckModel)'
+  suite external-project -count=1 -timeout=10m ./pkg/runtimehost -run '^Test(ProjectMainCompilesUsing|CheckProject|CheckModel|DevelopmentHTTP)'
+  suite trade-examples -count=1 -timeout=10m \
+    ./examples/procurement ./examples/inventory/trade ./examples/procurement/cmd/review ./examples/procurement/reviewdata \
+    -run '^(TestPublicProjectCheck|TestTradeProject|TestLocalEnvironment|TestOfflineReviewCommands|TestTradeReviewIdentityAndKey|TestEverySidecarMovesWithPrivateData|TestOrphanedSidecarCannotInitializeAnotherDatabase|TestUploadTreeCannotImpersonateDatabaseOrKey|TestUnsafeDataNeverMoves)$'
+  (
+    cd examples/procurement/scripts
+    bash -n review.sh
+    python3 -B -m unittest test_bundle test_trade_evidence
+  )
   suite project-policies -count=1 -timeout=10m "${policy_packages[@]}"
   suite transaction -count=1 -timeout=10m "${transaction_packages[@]}"
 )

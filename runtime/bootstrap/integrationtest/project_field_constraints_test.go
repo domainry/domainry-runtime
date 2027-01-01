@@ -38,6 +38,11 @@ func projectApplicationFixture(t *testing.T, source string, extensions runtimeex
 
 func projectApplicationWithStore(t *testing.T, source string, extensions runtimeext.ProjectExtensions) (composition.RuntimeApplications, []definitionmodel.ObjectSchema, *persistence.RuntimeStore) {
 	t.Helper()
+	return projectApplicationAtSQLite(t, source, extensions, filepath.Join(t.TempDir(), "constraints.db"))
+}
+
+func projectApplicationAtSQLite(t *testing.T, source string, extensions runtimeext.ProjectExtensions, path string) (composition.RuntimeApplications, []definitionmodel.ObjectSchema, *persistence.RuntimeStore) {
+	t.Helper()
 	model, err := projectmodel.Decode([]byte(source))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +60,14 @@ func projectApplicationWithStore(t *testing.T, source string, extensions runtime
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	store, err := persistence.OpenContext(ctx, config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "constraints.db")})
+	cfg := config.Config{DatabaseDriver: "sqlite", DBPath: path}
+	for _, object := range compiled.Objects {
+		if object.LedgerPolicy != nil {
+			cfg.LedgerSigningKey = ledgerTestKey
+			break
+		}
+	}
+	store, err := persistence.OpenContext(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

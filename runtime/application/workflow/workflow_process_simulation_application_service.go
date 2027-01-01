@@ -19,7 +19,7 @@ func (e *WorkflowProcessEngine) Simulate(ctx context.Context, workflow definitio
 		return nil, err
 	}
 	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
-	if err := workflowpolicy.WorkflowValidateGraph(workflow.Graph); err != nil {
+	if err := workflowpolicy.WorkflowValidateProcessGraph(workflow); err != nil {
 		return nil, err
 	}
 	process := workflowmodel.WorkflowProcessInstance{
@@ -114,6 +114,13 @@ func (e *WorkflowProcessEngine) simulateNode(ctx context.Context, process workfl
 		preview.ResolvedAssignees = resolvedAssigneeUserIDs(assignees)
 		preview.Details = map[string]any{"resolved_assignees": assignees}
 		return preview, []string{"success"}, nil
+	case "wait_event":
+		if node.Contract == nil || node.Contract.WaitEvent == nil {
+			return preview, nil, badRequest("backend.workflow.event_wait_invalid")
+		}
+		preview.Outcome = "waiting"
+		preview.Details = map[string]any{"timeout_seconds": node.Contract.WaitEvent.TimeoutSeconds}
+		return preview, []string{"received", "timeout"}, nil
 	case "wait_until", "wait_duration", "timer":
 		contract := workflowpolicy.WorkflowTimerNodeContract(node)
 		preview.Outcome = "scheduled"

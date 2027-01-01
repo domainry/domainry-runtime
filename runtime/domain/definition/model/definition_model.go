@@ -549,7 +549,19 @@ type WorkflowGraphNode struct {
 	Contract *WorkflowNodeContract              `json:"contract,omitempty"`
 }
 
+// WorkflowEventWaitContract binds one verified Integration mapping to a
+// waiting execution. Delivery carries wait_execution_id and the same
+// project correlation value that was present at the start of the wait.
+type WorkflowEventWaitContract struct {
+	MappingKey       string `json:"mapping_key"`
+	Provider         string `json:"provider"`
+	EventType        string `json:"event_type"`
+	CorrelationField string `json:"correlation_field"`
+	TimeoutSeconds   int64  `json:"timeout_seconds"`
+}
+
 type WorkflowNodeContract struct {
+	WaitEvent *WorkflowEventWaitContract          `json:"wait_event,omitempty"`
 	Condition *WorkflowConditionContract          `json:"condition,omitempty"`
 	Approval  *WorkflowApprovalNodeContract       `json:"approval,omitempty"`
 	Action    *WorkflowBusinessActionNodeContract `json:"action,omitempty"`

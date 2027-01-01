@@ -17,6 +17,7 @@ import (
 	actioncontract "github.com/domainry/domainry-runtime/runtime/domain/action/contract"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
@@ -354,6 +355,10 @@ func executionServiceError(operation string, err error) error {
 	}
 	var businessConflict *mutation.PolicyConflictError
 	if errors.As(err, &businessConflict) {
+		if businessConflict.Code == recordmodel.AggregateConflictCode {
+			params := recordmodel.AggregateConflictParams(businessConflict.Code, businessConflict.Field)
+			return apperror.New(apperror.KindConflict, businessConflict.Code, err, params)
+		}
 		return apperror.New(apperror.KindConflict, businessConflict.Code, err, map[string]string{"resource": businessConflict.Resource, "identifier": businessConflict.Identifier, "field": businessConflict.Field})
 	}
 	var conflict *mutation.MutationConflictError

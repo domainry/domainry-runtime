@@ -1,116 +1,116 @@
 {
   "contract_version": "domainry-runtime-module-set-v1",
-  "set_sha256": "3d6009cf696fc036982453c936efe65521c63d0e2367be1018cf48b25123044f",
+  "set_sha256": "75f3588ac9ce6f470d57c681abf1914a37d0e4f6d9eeb6b2f26b4e1cd8037300",
   "modules": [
     {
       "key": "agent",
       "implementation": "github.com/domainry/domainry-agent",
-      "implementation_version": "v0.1.29",
-      "implementation_sum": "h1:QG9YuqNt2vKByyu/KV3beiK5oRM2oQLkAEbR2JnzQWo=",
+      "implementation_version": "v0.1.166",
+      "implementation_sum": "h1:LMeuk2a48fZVRMWN/J634ovWz93bWzX93QqZHwPtE7Q=",
       "sdk": "github.com/domainry/domainry-agent-sdk",
-      "sdk_version": "v0.1.18",
-      "sdk_sum": "h1:Ur4312a0sCYXEz2YB1eCrr4YQvUr7Gj3srHSkgQiilk=",
-      "capability_contract_sha256": "6defd05357777d89c80980b086d25fa692784b2c9f04564e1e7b4d308a6e69d0"
+      "sdk_version": "v0.1.93",
+      "sdk_sum": "h1:Qn3lE73wJ1vcwFa1jYTTvrjrfelVe422HCZUGkEGVoE=",
+      "capability_contract_sha256": "48d592b3fb32bb922828cce7b0b20f93113cb68c7aa3cbe6215b8f3daa0868ac"
     },
     {
       "key": "audit",
       "implementation": "github.com/domainry/domainry-audit",
-      "implementation_version": "v0.1.13",
-      "implementation_sum": "h1:k8A2lOsessmnE+cMqOv+SGQXvLa5AQSkbbHdQjXj3SA=",
+      "implementation_version": "v0.1.56",
+      "implementation_sum": "h1:ud7056VDiv/9I/9F9oNt9f/alAgYAJjdF40buxWsZM4=",
       "sdk": "github.com/domainry/domainry-audit-sdk",
-      "sdk_version": "v0.1.5",
-      "sdk_sum": "h1:aZohNPwsLT6XEfK+GrT8tQMXqF3Ih8P5LevS1wFAHGU=",
-      "capability_contract_sha256": "b2a87322fbe639024c31c65d68b09dbef811cf55d9af55bed9cffb4cc38ac9f6"
+      "sdk_version": "v0.1.27",
+      "sdk_sum": "h1:kavB/kkvgxXP2jjU7H6YYy1E0Z6QGb0dTmBb8USGmxw=",
+      "capability_contract_sha256": "442ba80b4aab2091a669f1ac45ed933d328aa195751545a0b590e522ee3e0087"
     },
     {
       "key": "data_exchange",
       "implementation": "github.com/domainry/domainry-data-exchange",
-      "implementation_version": "v0.3.12",
-      "implementation_sum": "h1:U9zj/writWxMRu7F3+lfeBR00GMx9F/dkoeo1CUR96M=",
+      "implementation_version": "v0.3.50",
+      "implementation_sum": "h1:EP+rAA6hfzT5uJkYQoH9XVfQ8l4kQvfLE0CeD+T5yWA=",
       "sdk": "github.com/domainry/domainry-data-exchange-sdk",
-      "sdk_version": "v0.3.7",
-      "sdk_sum": "h1:15DeHMrP9M0QKYKUzG6188wqV5QMlcJTdB/qeJ+VcY4=",
-      "capability_contract_sha256": "8531681da551ee3b8ace1f31d388c90185a2fd0e812f528cb84814005074e16c"
+      "sdk_version": "v0.3.26",
+      "sdk_sum": "h1:uC+ryLdm6WVWP06Zt7nKkAN4fmhPfvKu+yop79V1fk8=",
+      "capability_contract_sha256": "1fef202973e7c62d4ca61ec2e09bf4becac61bdcb527754b50fbfaf8ebacd84a"
     },
     {
       "key": "identity",
       "implementation": "github.com/domainry/domainry-identity",
-      "implementation_version": "v0.2.16",
-      "implementation_sum": "h1:DXu8c6pnXC/dAojYr9LBlZmXMQVGYE/fha5BCjKI/VQ=",
+      "implementation_version": "v0.2.137",
+      "implementation_sum": "h1:eJ46ZvYPiLa4vLnT1vbXwYJhVH4X8OKKn/6OHQzXNKI=",
       "sdk": "github.com/domainry/domainry-identity-sdk",
-      "sdk_version": "v0.1.13",
-      "sdk_sum": "h1:4HTrCi4dVtjhkSkV3wnbLevojOp34NXPEfRse1NC52I=",
-      "capability_contract_sha256": "517ce88cb344eaf3824d349286f51c2e329aa028415c720f2a572793e09871c5"
+      "sdk_version": "v0.1.67",
+      "sdk_sum": "h1:EN3a4p3pnVYKrOlt8h7UiXb5Aw39hkRNXElpmU7qFpA=",
+      "capability_contract_sha256": "9e2f3b074c68626c32828f6af8ceab42d19639a0ffab2e314b10e6297b6bd33a"
     },
     {
       "key": "integration",
       "implementation": "github.com/domainry/domainry-integration",
-      "implementation_version": "v0.1.21",
-      "implementation_sum": "h1:2hW2Ans+SHEQKTqyG/a4u1zOv1eGE+p2O+oGeehU3nA=",
+      "implementation_version": "v0.1.93",
+      "implementation_sum": "h1:1BZTXdWzBTryck6oDGjesp7E97RC41lqPD5+TDKniXE=",
       "sdk": "github.com/domainry/domainry-integration-sdk",
-      "sdk_version": "v0.1.7",
-      "sdk_sum": "h1:LS/ve4T+izsPuGLkqkcYiRB1MvoBNuqCeNE3BZatzdI=",
-      "capability_contract_sha256": "4c7224897fb68c37304ee611201c51afd1bf6697e52b905e9953afd07775ed4d"
+      "sdk_version": "v0.1.39",
+      "sdk_sum": "h1:X+z1gWtzCXv6kXL8S1R99w6SKXMPu4aKcnPtVxESROQ=",
+      "capability_contract_sha256": "58e9b2b67664107ea806029e6afbf5d21b2be227bcc54a228666f26afad906f5"
     },
     {
       "key": "lifecycle",
       "implementation": "github.com/domainry/domainry-lifecycle",
-      "implementation_version": "v0.1.14",
-      "implementation_sum": "h1:VSLMR457jbsWTIo7U/HYaDlMNKsxa7bGC82QDUXdGNs=",
+      "implementation_version": "v0.1.53",
+      "implementation_sum": "h1:HIJyYoK0Ytpvv+QxINEtxMSX39UU/e3BLRSz8K9zbXw=",
       "sdk": "github.com/domainry/domainry-lifecycle-sdk",
-      "sdk_version": "v0.1.12",
-      "sdk_sum": "h1:ObsKmkyv0ptybZfqaqc95JrWr37DlhrQQeeou7DJTHE=",
-      "capability_contract_sha256": "47e694bed5d55d43709cf94850466264e1b4353f775ae3d8563f60b827b192f3"
+      "sdk_version": "v0.1.38",
+      "sdk_sum": "h1:7Xf+oNCX0BpBq2WK+6w93+BqRqSoAJ7bzabyo/Cnuv0=",
+      "capability_contract_sha256": "affdb7b8379c60c0b086c3dfd0e50ddea083ead72b6d753c25d109c8085705f0"
     },
     {
       "key": "metadata",
       "implementation": "github.com/domainry/domainry-metadata",
-      "implementation_version": "v0.1.9",
-      "implementation_sum": "h1:TuQAkWd0L8IY4Ap7IH4E3gfVPCn04fXRGj+YhldQAAg=",
+      "implementation_version": "v0.1.48",
+      "implementation_sum": "h1:k/YIdu+/biHnTKDGIZtUMXM/2+/okCTAi2ulUuKFaoo=",
       "sdk": "github.com/domainry/domainry-metadata-sdk",
-      "sdk_version": "v0.1.3",
-      "sdk_sum": "h1:kWnqtMrLyoZ4JR4Lc8D9nPi0+Y6xoOc3SVPtzfwqNzU=",
-      "capability_contract_sha256": "54b787aa7ed601da62d3bb211dec4fbd304e1e44d2be6b0f55de4024223d3525"
+      "sdk_version": "v0.1.24",
+      "sdk_sum": "h1:byT64UCYl8a921JRs3ndV6fLqgn5QT1b6gVCo8GmKYA=",
+      "capability_contract_sha256": "8906431c7bfbd90224187744e3cafaf6bbcff9483eadb66704a21ced3daf27b8"
     },
     {
       "key": "monitoring",
       "implementation": "github.com/domainry/domainry-monitoring",
-      "implementation_version": "v0.1.11",
-      "implementation_sum": "h1:zLEoMMTpMeAdmDqoM1IcDme/2yOX2eH/qLlxplLz6gM=",
+      "implementation_version": "v0.2.62",
+      "implementation_sum": "h1:vZ61k8NK11/GpYj5F+xPqg7KDLkeZE0InbSQrYZfL7s=",
       "sdk": "github.com/domainry/domainry-monitoring-sdk",
-      "sdk_version": "v0.1.3",
-      "sdk_sum": "h1:/LmXCqT0WgIRiftHn2pzgyQ6m2qAUsgF3+YN60FcthA=",
-      "capability_contract_sha256": "8b145ac9d0b7422284bac1683c58d4a8d4663e3576593008bbed3112b90a26a9"
+      "sdk_version": "v0.2.12",
+      "sdk_sum": "h1:oH+PoyvVmo4XG3b9x7AeAsWjTVMgU7smarHv6fIBPcg=",
+      "capability_contract_sha256": "41baeca59dcf893f0ecc4abfb19e4d80a83d716051eb66a1dc2f2c8ea72d0f23"
     },
     {
       "key": "notification",
       "implementation": "github.com/domainry/domainry-notification",
-      "implementation_version": "v0.1.6",
-      "implementation_sum": "h1:Ik0RXS6jk0DYD+4negSxMChHVgZfRm+GfVXMoaR7LqM=",
+      "implementation_version": "v0.1.54",
+      "implementation_sum": "h1:1AyEKS2cUrpRXqE40PibjLg5cQQDjCcjo9rM4GKQNJI=",
       "sdk": "github.com/domainry/domainry-notification-sdk",
-      "sdk_version": "v0.1.2",
-      "sdk_sum": "h1:cbtYTBochv83QNmEzbivUoVxWkv6xw7h4lTUPoSjC7g=",
-      "capability_contract_sha256": "847399c6bd3370acbebd29e5014e8d981f385c84af4bb3608db9c71b3457eca0"
+      "sdk_version": "v0.1.32",
+      "sdk_sum": "h1:2x8fg6ALSrLzZpXmCohx0Inw5LofbvSBR5YaVjZ/K/s=",
+      "capability_contract_sha256": "c8a6f5c0dac20ab57fb718f8ac8c951c1977ec4f8ace133b9f923074cec1ea30"
     },
     {
       "key": "report",
       "implementation": "github.com/domainry/domainry-report",
-      "implementation_version": "v0.1.17",
-      "implementation_sum": "h1:SDL6TwQRAgxVHbvSC4qni5yAKUJGRITYjp2LX5Lj6Hw=",
+      "implementation_version": "v0.1.56",
+      "implementation_sum": "h1:++K8uYuAXtSECYqKCWr24QFuulizved42JiHh+1x3Gc=",
       "sdk": "github.com/domainry/domainry-report-sdk",
-      "sdk_version": "v0.1.11",
-      "sdk_sum": "h1:IWDuebRiFECUZhErey4XHhzbGe6/GXGktTdRCktoW98=",
-      "capability_contract_sha256": "f84f512f15c8afdaecddc94043d80fa9e7629694bfb03409e3b620231bf92c06"
+      "sdk_version": "v0.1.36",
+      "sdk_sum": "h1:axQZ5bUm+lKKdUn6PU2o2ZtHFWFdcmPr7ClSvcvYGM4=",
+      "capability_contract_sha256": "e2645ccab8b60befc10f3a2055fad7d6103edc4302372db28de4ff0c12519249"
     },
     {
       "key": "scheduler",
       "implementation": "github.com/domainry/domainry-scheduler",
-      "implementation_version": "v0.1.13",
-      "implementation_sum": "h1:lFpB/fonWg8fmXLZkHXztauc5n6Up1mV5hCsPascK5k=",
+      "implementation_version": "v0.1.62",
+      "implementation_sum": "h1:VYL0dQh5TuZTIzii966GNEr+vweOsG3UaOIio5/vNYg=",
       "sdk": "github.com/domainry/domainry-scheduler-sdk",
-      "sdk_version": "v0.1.9",
-      "sdk_sum": "h1:RxClJbRFBfTq7YJHwRjJ6n1mtbPzYnCOJFFTarYllkk=",
-      "capability_contract_sha256": "0e093901eae9e3e23844766ce21faaa6b93f0255ef621a6555c440e3f878b1a3"
+      "sdk_version": "v0.1.35",
+      "sdk_sum": "h1:NcdGAbB1yIHFs705sLRqNhKQiQsVqG7F1kSygluXfxE=",
+      "capability_contract_sha256": "185dfcd0fd6c18500a82728933d1413b3641117540975c13ca91cbed3ba14150"
     }
   ]
 }

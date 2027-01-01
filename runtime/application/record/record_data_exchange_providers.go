@@ -13,6 +13,7 @@ import (
 
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	"github.com/domainry/domainry-data-exchange-sdk/modulehost"
+	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/requestcontext"
 	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -28,7 +29,7 @@ type DataExchangeProviders struct {
 	importer        *RecordImportApplicationService
 	exporter        *RecordExportApplicationService
 	resolve         func(context.Context, string, string) principalmodel.Principal
-	imports         map[string]recordDataExchangeImportAttempt
+	imports         map[recordImportJob]*recordDataExchangeImportAttempt
 	importProviders map[string]modulehost.ImportProvider
 	exportProviders map[string]modulehost.ExportProvider
 	notify          func(context.Context, notificationmodel.NotificationIntent) error
@@ -46,13 +47,21 @@ var (
 
 var dataExchangeProviderKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]*$`)
 
+type recordImportJob struct {
+	tenantID, jobID string
+}
+
+// Keep duplicate detection local to one worker attempt. Identity and field
+// permissions must be resolved again for every chunk.
 type recordDataExchangeImportAttempt struct {
-	attempt  int
-	provider *recordDataExchangeImportProvider
+	mu                          sync.Mutex
+	attempt                     int
+	actorID, roleKey, objectKey string
+	seen                        map[string]int
 }
 
 func NewDataExchangeProviders(resolve func(context.Context, string, string) principalmodel.Principal) *DataExchangeProviders {
-	return &DataExchangeProviders{resolve: resolve, imports: map[string]recordDataExchangeImportAttempt{}, importProviders: map[string]modulehost.ImportProvider{}, exportProviders: map[string]modulehost.ExportProvider{}}
+	return &DataExchangeProviders{resolve: resolve, imports: map[recordImportJob]*recordDataExchangeImportAttempt{}, importProviders: map[string]modulehost.ImportProvider{}, exportProviders: map[string]modulehost.ExportProvider{}}
 }
 
 // RegisterImportProvider attaches an application-owned atomic or row-batch
@@ -177,8 +186,11 @@ func (p *DataExchangeProviders) principal(ctx context.Context, scope dataexchang
 	// Identity must receive the trusted tenant before resolving the subject.
 	ctx = requestcontext.WithTenantID(ctx, strings.TrimSpace(scope.TenantID))
 	ctx = requestcontext.WithActorID(ctx, strings.TrimSpace(scope.ActorID))
-	if p.resolve != nil {
-		value = p.resolve(ctx, scope.ActorID, scope.RoleKey)
+	p.mu.Lock()
+	resolve := p.resolve
+	p.mu.Unlock()
+	if resolve != nil {
+		value = resolve(ctx, scope.ActorID, scope.RoleKey)
 	}
 	value.TenantID, value.UserID, value.RequestID = scope.TenantID, scope.ActorID, scope.RequestID
 	return value
@@ -198,27 +210,38 @@ func (p dataExchangeImportProvider) ProjectDataExchangeJob(_ context.Context, jo
 }
 
 func (p dataExchangeImportProvider) ValidateImportBatch(ctx context.Context, b dataexchange.ImportBatch) (dataexchange.ImportBatchResult, error) {
-	attempt := b.Attempt
-	if attempt <= 0 {
-		attempt = 1
+	key := recordImportJob{tenantID: b.Scope.TenantID, jobID: b.JobID}
+	owner := p.owner
+	owner.mu.Lock()
+	importer := owner.importer
+	entry := owner.imports[key]
+	attempt := max(1, b.Attempt)
+	if importer != nil && (entry == nil || attempt > entry.attempt) {
+		entry = &recordDataExchangeImportAttempt{
+			attempt: attempt, actorID: b.Scope.ActorID, roleKey: b.Scope.RoleKey, objectKey: b.ObjectKey,
+			seen: map[string]int{},
+		}
+		owner.imports[key] = entry
 	}
-	p.owner.mu.Lock()
-	entry := p.owner.imports[b.JobID]
-	if (entry.provider == nil || entry.attempt != attempt) && p.owner.importer != nil {
-		entry = recordDataExchangeImportAttempt{attempt: attempt, provider: newRecordDataExchangeImportProvider(p.owner.importer, p.owner.principal(ctx, b.Scope))}
-		p.owner.imports[b.JobID] = entry
-	}
-	p.owner.mu.Unlock()
-	if entry.provider == nil {
+	owner.mu.Unlock()
+	if importer == nil {
 		return dataexchange.ImportBatchResult{}, fmt.Errorf("Record import provider is unavailable")
 	}
-	result, err := entry.provider.ValidateImportBatch(ctx, b)
+	if entry.attempt != attempt || entry.actorID != b.Scope.ActorID || entry.roleKey != b.Scope.RoleKey || entry.objectKey != b.ObjectKey {
+		return dataexchange.ImportBatchResult{}, apperror.New(apperror.KindForbidden, "backend.data_exchange.import_scope_mismatch", nil, nil)
+	}
+
+	// Never hold the provider registry lock during Identity or database I/O.
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	provider := recordDataExchangeImportProvider{service: importer, principal: owner.principal(ctx, b.Scope), seen: entry.seen}
+	result, err := provider.ValidateImportBatch(ctx, b)
 	if b.Final {
-		p.owner.mu.Lock()
-		if current := p.owner.imports[b.JobID]; current.provider == entry.provider {
-			delete(p.owner.imports, b.JobID)
+		owner.mu.Lock()
+		if owner.imports[key] == entry {
+			delete(owner.imports, key)
 		}
-		p.owner.mu.Unlock()
+		owner.mu.Unlock()
 	}
 	return result, err
 }

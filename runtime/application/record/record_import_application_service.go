@@ -204,7 +204,9 @@ func importRequiresBatch(object definitionmodel.ObjectSchema, preview recordmode
 		return true
 	}
 	for _, v := range object.Validations {
-		if v.CrossRecordConstraint() {
+		// Uniqueness and overlap can fail after earlier rows have passed
+		// preview. They need the same commit boundary as relation guards.
+		if v.CrossRecordConstraint() || v.Type == "conditional_unique" || v.Type == "composite_unique" || v.Type == "temporal_exclusion" {
 			return true
 		}
 	}
@@ -355,9 +357,11 @@ func (s *RecordImportApplicationService) appendPreviewRow(ctx context.Context, o
 		row.Issues = append(row.Issues, importRowIssueFromError("", err))
 	} else {
 		row.Data = normalized
-	}
-	if err := recordvalidation.RecordValidateImportData(object, row.Data); err != nil {
-		row.Issues = append(row.Issues, importRowIssueFromError("", err))
+		// Field rules operate on canonical values. Revalidating the raw row
+		// after normalization failed can report the same conversion twice.
+		if err := recordvalidation.RecordValidateImportData(object, row); err != nil {
+			row.Issues = append(row.Issues, importRowIssueFromError("", err))
+		}
 	}
 	authorizationRecord := recordmodel.Record{TenantID: principal.TenantID, Data: row.Data}
 	recordpolicy.RecordApplyOwnerDefault(&authorizationRecord, principal)

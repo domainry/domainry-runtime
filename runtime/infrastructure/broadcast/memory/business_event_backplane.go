@@ -2,7 +2,7 @@ package memory
 
 import (
 	"context"
-	"strconv"
+	"crypto/rand"
 	"strings"
 	"sync"
 
@@ -11,7 +11,6 @@ import (
 )
 
 type tenantState struct {
-	sequence    uint64
 	events      []businesseventmodel.BusinessEvent
 	subscribers map[uint64]chan businesseventmodel.BusinessEvent
 }
@@ -42,11 +41,12 @@ func (b *BusinessEventBackplane) Mode(context.Context) string {
 }
 
 func (b *BusinessEventBackplane) Publish(_ context.Context, event businesseventmodel.BusinessEvent) (businesseventmodel.BusinessEvent, error) {
+	// A process-local sequence can match a cursor from another tenant
+	// or a previous process. Unknown cursors must always request resync.
+	event.ID = rand.Text()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	state := b.tenant(strings.TrimSpace(event.TenantID))
-	state.sequence++
-	event.ID = strconv.FormatUint(state.sequence, 10)
 	state.events = append(state.events, event)
 	if len(state.events) > b.replayLimit {
 		state.events = append([]businesseventmodel.BusinessEvent(nil), state.events[len(state.events)-b.replayLimit:]...)

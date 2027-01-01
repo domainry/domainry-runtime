@@ -21,21 +21,10 @@ import (
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 	persistence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 	recordstore "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/record"
+	"github.com/domainry/domainry-runtime/testsupport/contractproject"
 )
 
-const contractModel = `{
- "schema_version":"1",
- "project":{"key":"agreements","name":"Agreements","time_zone":"UTC","initial_tenant_administrator_role":"admin"},
- "objects":{
-  "contract":{"name":"Contract","fields":{
-    "subject":"text!;lifecycle_subject_identity;lifecycle_erase=retain","contact":"text;lifecycle_erase=delete"},
-    "lifecycle_policy":{"mode":"mutable","retention":{"policy_key":"record.contract.v1"}}},
-  "notice":{"name":"Notice","fields":{
-    "title":"text!","status":"select![active|deleted]=active","deleted_by":"text","deleted_at":"datetime"},
-    "lifecycle_policy":{"mode":"soft_delete_only","retention":{"policy_key":"record.contract.v1"}}}
- },
- "roles":{"admin":{"name":"Admin","permissions":[]}}
-}`
+const contractModel = contractproject.Model
 
 type retentionFixture struct {
 	projectWriteFixture

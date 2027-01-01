@@ -6,6 +6,7 @@ import (
 
 	integrationsdk "github.com/domainry/domainry-integration-sdk"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
+	actionpolicy "github.com/domainry/domainry-runtime/runtime/domain/action/policy"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
 	automationvalidation "github.com/domainry/domainry-runtime/runtime/domain/automation/validation"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -227,7 +228,12 @@ func ValidateComposition(model projectmodel.Model, registry *runtimeext.ProjectE
 		path := "/definitions/schedules/" + schedule.Key + "/target"
 		switch schedule.Target.Owner {
 		case "business_action":
-			validateOperationReference(schedule.Target.Operation, schedule.Target.ObjectKey, handlers, model, path, add)
+			handler, found := validateOperationReference(schedule.Target.Operation, schedule.Target.ObjectKey, handlers, model, path, add)
+			// The scheduler dispatches an object Action. Its payload is input
+			// only and cannot supply a trusted record target.
+			if found && !actionpolicy.ActionIsObjectKind(handler.Kind) {
+				add("project_definition.schedule_action_scope_invalid", path+"/operation", fmt.Sprintf("scheduled handler %q must be an object action", handler.ActionKey))
+			}
 			if !roles[schedule.Target.RunAsRole] {
 				add("project_definition.schedule_role_unknown", path+"/run_as_role", fmt.Sprintf("schedule references unknown role %q", schedule.Target.RunAsRole))
 			}
@@ -293,8 +299,7 @@ func ValidateComposition(model projectmodel.Model, registry *runtimeext.ProjectE
 		path := "/definitions/integration_mappings/" + mapping.Key
 		switch mapping.TargetType {
 		case "action":
-			validateOperationReference(mapping.ActionKey, mapping.ObjectKey, handlers, model, path, add)
-			if handler, found := handlers[strings.TrimSpace(mapping.ActionKey)]; found {
+			if handler, found := validateOperationReference(mapping.ActionKey, mapping.ObjectKey, handlers, model, path, add); found {
 				hasRecordID := strings.TrimSpace(mapping.RecordID) != "" || strings.TrimSpace(mapping.RecordIDPath) != ""
 				switch handler.Kind {
 				case runtimeext.HandlerKindObjectCreate, runtimeext.HandlerKindObjectOperation, runtimeext.HandlerKindBulkOperation:
@@ -363,24 +368,22 @@ func validateAutomationMappingInput(mapping integrationsdk.EventMappingRequireme
 	}
 }
 
-func validateOperationReference(actionKey, objectKey string, handlers map[string]runtimeext.HandlerDescriptor, model projectmodel.Model, pointer string, add func(string, string, string)) {
+func validateOperationReference(actionKey, objectKey string, handlers map[string]runtimeext.HandlerDescriptor, model projectmodel.Model, pointer string, add func(string, string, string)) (runtimeext.HandlerDescriptor, bool) {
 	handler, found := handlers[strings.TrimSpace(actionKey)]
 	if !found {
 		add("project_definition.operation_unknown", pointer, fmt.Sprintf("definition references unknown handler %q", actionKey))
-		return
+		return runtimeext.HandlerDescriptor{}, false
 	}
 	if objectKey != "" {
 		if _, found := model.Objects[objectKey]; !found {
 			add("project_definition.operation_object_unknown", pointer, fmt.Sprintf("definition references unknown object %q", objectKey))
-		}
-		matched := false
-		for _, capability := range handler.ObjectCapabilities {
-			matched = matched || capability.ObjectKey == objectKey
-		}
-		if !matched {
-			add("project_definition.operation_object_undeclared", pointer, fmt.Sprintf("handler %q does not declare object %q", actionKey, objectKey))
+		} else if handler.ObjectKey != objectKey {
+			// ObjectCapabilities govern effects inside the handler. They do
+			// not change which object can invoke it.
+			add("project_definition.operation_object_undeclared", pointer, fmt.Sprintf("handler %q targets %q but the invocation references %q", actionKey, handler.ObjectKey, objectKey))
 		}
 	}
+	return handler, true
 }
 
 func configString(config map[string]any, key string) string {

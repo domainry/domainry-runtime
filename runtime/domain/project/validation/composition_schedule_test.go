@@ -10,6 +10,50 @@ import (
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 )
 
+type scheduledAction struct {
+	runtimeext.BusinessHandler
+}
+
+func (h scheduledAction) Descriptor() runtimeext.HandlerDescriptor {
+	d := h.BusinessHandler.Descriptor()
+	d.ObjectCapabilities = []runtimeext.ActionObjectCapability{{ObjectKey: "attendee", Operations: []string{runtimeext.ObjectCapabilityGet}}}
+	return d
+}
+
+func TestScheduleChecksInvocationTargetNotEffectGrants(t *testing.T) {
+	model, err := projectmodel.Decode([]byte(`{
+ "schema_version":"1","project":{"key":"calendar","name":"Calendar","time_zone":"UTC","initial_tenant_administrator_role":"admin"},
+ "objects":{"meeting":{"name":"Meeting","fields":{"title":"text!"}},"attendee":{"name":"Attendee","fields":{"name":"text!"}}},
+ "roles":{"admin":{"name":"Admin","permissions":[]},"sync":{"name":"Sync","permissions":[],"audience":"service","assignment_mode":"system_managed"}}
+}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, kind, target, want string }{
+		{"declared_target", runtimeext.HandlerKindObjectOperation, "meeting", ""},
+		{"effect_only", runtimeext.HandlerKindObjectOperation, "attendee", "project_definition.operation_object_undeclared"},
+		{"record_action", runtimeext.HandlerKindRecordOperation, "meeting", "project_definition.schedule_action_scope_invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			registry := runtimeext.NewProjectExtensionRegistry()
+			if err := registry.RegisterProjectExtensions(runtimeext.ProjectExtensions{
+				BusinessHandlers: []runtimeext.BusinessHandler{scheduledAction{integrationMappingHandler(t, tc.kind)}},
+				Definitions: runtimeext.ProjectDefinitions{Schedules: []schedulersdk.Definition{{
+					Key: "sync", Revision: "1", Schedule: schedulersdk.Schedule{Type: "interval", IntervalSeconds: 300},
+					Target: schedulersdk.TargetRef{Type: "runtime_operation", Owner: "business_action", Operation: "meeting.ingest", ObjectKey: tc.target, RunAsRole: "sync"},
+				}}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			registry.Freeze()
+			err := ValidateComposition(model, registry, nil)
+			if (tc.want == "" && err != nil) || (tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want))) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestValidateCompositionResolvesScheduledWorkflowTargetPrefix(t *testing.T) {
 	model, err := projectmodel.Decode([]byte(`{
   "schema_version":"1",

@@ -126,14 +126,17 @@ type WorkflowDecisionCommit struct {
 // not itself a new task decision, such as restoring a failed decision attempt
 // or resolving an operator-visible process failure.
 type WorkflowStateCommit struct {
-	TenantID          string                                 `json:"tenant_id"`
-	Process           *workflowmodel.WorkflowProcessInstance `json:"process,omitempty"`
-	InsertNodes       []workflowmodel.WorkflowNodeInstance   `json:"insert_nodes,omitempty"`
-	UpdateNodes       []workflowmodel.WorkflowNodeInstance   `json:"update_nodes,omitempty"`
-	UpdateTasks       []workflowmodel.WorkflowTask           `json:"update_tasks,omitempty"`
-	Events            []workflowmodel.WorkflowProcessEvent   `json:"events,omitempty"`
-	WorkflowExecution *workflowmodel.WorkflowExecution       `json:"workflow_execution,omitempty"`
-	InsertExecutions  []workflowmodel.WorkflowExecution      `json:"insert_executions,omitempty"`
+	// Set for a transition which competes with withdrawal or another
+	// completion of the same waiting process.
+	ExpectedWaitingRevision string                                 `json:"expected_waiting_revision,omitempty"`
+	TenantID                string                                 `json:"tenant_id"`
+	Process                 *workflowmodel.WorkflowProcessInstance `json:"process,omitempty"`
+	InsertNodes             []workflowmodel.WorkflowNodeInstance   `json:"insert_nodes,omitempty"`
+	UpdateNodes             []workflowmodel.WorkflowNodeInstance   `json:"update_nodes,omitempty"`
+	UpdateTasks             []workflowmodel.WorkflowTask           `json:"update_tasks,omitempty"`
+	Events                  []workflowmodel.WorkflowProcessEvent   `json:"events,omitempty"`
+	WorkflowExecution       *workflowmodel.WorkflowExecution       `json:"workflow_execution,omitempty"`
+	InsertExecutions        []workflowmodel.WorkflowExecution      `json:"insert_executions,omitempty"`
 }
 
 // WorkflowWithdrawalCommit compares the observed process revision and cancels

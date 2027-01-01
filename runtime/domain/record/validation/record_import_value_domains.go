@@ -27,10 +27,12 @@ func coerceImportValue(objectKey string, field definitionmodel.FieldSchema, valu
 	}
 	if field.Type == recordmodel.RecordMultiSelectFieldType {
 		decoded, err := recordmodel.RecordDecodeStructuredFieldValue(field, value)
-		if err != nil {
+		// Blank cells were omitted by the row reader. A supplied JSON null
+		// decodes successfully but is not a multi-select array.
+		values, ok := decoded.([]string)
+		if err != nil || !ok {
 			return nil, "backend.import.invalid_multi_select"
 		}
-		values := decoded.([]string)
 		mapped := make([]string, 0, len(values))
 		for _, item := range values {
 			if option, ok := importValueDomainValue(objectKey, field, item); ok {

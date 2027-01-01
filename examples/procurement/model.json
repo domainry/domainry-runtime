@@ -1,0 +1,116 @@
+{
+  "schema_version": "1",
+  "project": {"key": "procurement", "name": "采购申请", "time_zone": "Asia/Shanghai", "initial_tenant_administrator_role": "buyer"},
+  "objects": {
+    "purchase": {
+      "name": "采购单",
+      "fields": {
+        "supplier": "text!;max_length=120",
+        "applicant": "text!",
+        "quote": "relation->purchase_quote",
+        "contract_version": "relation->purchase_contract",
+        "delivery_at": "datetime",
+        "rule_version": "integer;min=1",
+        "limit_cents": "integer;min=1",
+        "status": "select![draft|pending_review|pending_manager|approved|deleted]=draft",
+        "revision": "integer!;min=1",
+        "line_count": "integer!;min=1;max=100",
+        "total_cents": "integer!;min=1",
+        "deleted_at": "datetime",
+        "deleted_by": "text"
+      },
+      "lifecycle_policy": {"mode": "soft_delete_only", "restore_status": "draft"}
+    },
+    "purchase_quote": {
+      "name": "供应商报价单",
+      "fields": {
+        "supplier": "text!;max_length=120",
+        "document": "file!"
+      },
+      "field_policies": {
+        "document": {"file": {"max_size_bytes": 1048576, "allowed_mime_types": ["text/plain", "application/pdf"]}}
+      },
+      "lifecycle_policy": {"mode": "append_only"}
+    },
+    "purchase_contract": {
+      "name": "采购合同版本",
+      "fields": {
+        "supplier": "text!;max_length=120",
+        "contract_no": "text!;max_length=64",
+        "edition": "text!;max_length=40",
+        "valid_from": "datetime!",
+        "valid_until": "datetime!",
+        "terms": "text!;max_length=2000",
+        "published_by": "text!",
+        "published_at": "datetime!"
+      },
+      "lifecycle_policy": {"mode": "append_only"},
+      "unique_constraints": {"edition_identity": {"fields": ["supplier", "contract_no", "edition"]}},
+      "indexes": {"contract_period": {"fields": ["supplier", "contract_no", "valid_from"]}},
+      "constraints": {
+        "valid_period": {"temporal_exclusion": {"scope_fields": ["supplier", "contract_no"], "start_field": "valid_from", "end_field": "valid_until"}}
+      }
+    },
+    "purchase_rule": {
+      "name": "采购审批门槛",
+      "fields": {
+        "rule_version": "integer!;unique;min=1",
+        "limit_cents": "integer!;min=1",
+        "published_by": "text!",
+        "effective_at": "datetime!"
+      }
+    },
+    "purchase_decision": {
+      "name": "采购审批记录",
+      "fields": {
+        "purchase": "relation!->purchase",
+        "revision": "integer!;min=1",
+        "applicant": "text!",
+        "actor": "text!",
+        "before_status": "text!",
+        "after_status": "text!",
+        "total_cents": "integer!;min=1",
+        "rule_version": "integer!;min=1",
+        "limit_cents": "integer!;min=1",
+        "decided_at": "datetime!"
+      }
+    },
+    "purchase_line": {
+      "name": "采购明细",
+      "fields": {
+        "purchase": "relation!->purchase",
+        "sku": "text!;max_length=64",
+        "quantity": "integer!;min=1",
+        "unit_cents": "integer!;min=1"
+      },
+      "constraints": {
+        "line_limit": {"related_aggregate": {"relation_field": "purchase", "aggregate": "count", "limit_field": "line_count"}}
+      }
+    }
+  },
+  "roles": {
+    "buyer": {
+      "name": "采购员",
+      "permissions": ["purchase.read;all", "purchase_line.read;all", "purchase_quote.create;owner", "purchase_quote.read;owner", "purchase.open_draft;all", "purchase.open_contract_draft;all", "purchase_contract.read;all", "purchase_contract.as_of;all", "purchase.amend_draft;all", "purchase.discard_draft;all", "purchase.submit;all", "purchase_rule.read;all", "purchase_decision.read;all"]
+    },
+    "contract_admin": {"name": "采购合同管理员", "permissions": ["purchase_contract.read;all", "purchase_contract.publish;all", "purchase_contract.as_of;all"]},
+    "rule_admin": {"name": "规则管理员", "permissions": ["purchase_rule.read;all", "purchase.publish_rule;all"]},
+    "reviewer": {"name": "复核员", "permissions": ["purchase.read;all", "purchase_line.read;all", "purchase_decision.read;all", "purchase_contract.read;all", "purchase.review;all"]},
+    "manager": {"name": "采购经理", "permissions": ["purchase.read;all", "purchase_line.read;all", "purchase_decision.read;all", "purchase_contract.read;all", "purchase.approve;all"]},
+    "buyer_manager": {
+      "name": "兼任采购的经理",
+      "permissions": ["purchase.read;all", "purchase_line.read;all", "purchase.open_draft;all", "purchase.submit;all", "purchase_decision.read;all", "purchase_rule.read;all", "purchase.approve;all"]
+    },
+    "viewer": {
+      "name": "查阅人",
+      "permissions": ["purchase.read;all", "purchase_line.read;all"],
+      "field_permissions": [
+        {"object_key":"purchase","field_key":"limit_cents","read":false,"write":false,"export":false},
+        {"object_key":"purchase","field_key":"rule_version","read":false,"write":false,"export":false},
+        {"object_key":"purchase","field_key":"contract_version","read":false,"write":false,"export":false},
+        {"object_key":"purchase","field_key":"quote","read":false,"write":false,"export":false},
+        {"object_key":"purchase","field_key":"deleted_by","read":false,"write":false,"export":false}
+      ]
+    }
+  }
+}

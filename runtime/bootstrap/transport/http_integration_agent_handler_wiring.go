@@ -131,7 +131,7 @@ func BindAgentApplicationHost(dependencies AgentApplicationHostDependencies) err
 		return connectionAccountSubjectForPrincipal(principal, action)
 	}
 	followUps := agentFollowUpNotificationPublisher{runtimeID: dependencies.RuntimeID, application: dependencies.Application, principals: dependencies.Principals, publish: dependencies.NotificationEvents}
-	if err := binder.BindApplicationHost(runtimeAgentApplicationHost{interactive: interactive, task: task, proposal: proposal, audit: audit, analysis: analysis, conversations: conversations, followUps: followUps, accounts: accounts, accountReads: accountReads, accountWrites: accountWrites, accountSubject: subject, codeRuntime: dependencies.ConversationCodeRuntime, codingRuntime: dependencies.ConversationCodingRuntime, conversationToolsFactory: dependencies.ConversationToolsFactory}); err != nil {
+	if err := binder.BindApplicationHost(&runtimeAgentApplicationHost{interactive: interactive, task: task, proposal: proposal, audit: audit, analysis: analysis, conversations: conversations, followUps: followUps, accounts: accounts, accountReads: accountReads, accountWrites: accountWrites, accountSubject: subject, codeRuntime: dependencies.ConversationCodeRuntime, codingRuntime: dependencies.ConversationCodingRuntime, conversationToolsFactory: dependencies.ConversationToolsFactory}); err != nil {
 		return fmt.Errorf("bind Agent application host: %w", err)
 	}
 	if err := validateAgentAuthorizationProjection(dependencies.Binding); err != nil {
@@ -217,6 +217,7 @@ func (a *httpServerAssembly) bindAgentApplicationHost() {
 }
 
 type runtimeAgentApplicationHost struct {
+	*agentapplication.ConversationSourcePolicy
 	codeRuntime              agentsdk.ConversationCodeRuntime
 	codingRuntime            agentsdk.ConversationCodingRuntime
 	conversations            *agentapplication.ConversationBusinessHost
@@ -565,31 +566,9 @@ func (h runtimeAgentInteractiveHost) ResolveTaskAttachmentSource(ctx context.Con
 	if err != nil {
 		return agentsdk.TaskAttachment{}, runtimeAgentSDKError(err)
 	}
-	objectKey, recordID, fieldKey := strings.TrimSpace(source.ObjectKey), strings.TrimSpace(source.RecordID), strings.TrimSpace(source.FieldKey)
-	if !principal.Known || objectKey == "" || recordID == "" || fieldKey == "" || strings.TrimSpace(source.Filename) == "" {
-		return agentsdk.TaskAttachment{}, runtimeAgentSDKError(apperror.New(apperror.KindBadRequest, "agent.task.attachment_source_invalid", nil, nil))
-	}
-	record, err := h.records.GetRecord(ctx, objectKey, recordID, principal)
-	if err != nil {
-		return agentsdk.TaskAttachment{}, runtimeAgentSDKError(err)
-	}
-	fileID, ok := record.Data[fieldKey].(string)
-	fileID = strings.TrimSpace(fileID)
-	if !ok || record.Deleted || record.RecordID != recordID || record.TenantID != principal.TenantID || fileID == "" {
-		return agentsdk.TaskAttachment{}, runtimeAgentSDKError(apperror.New(apperror.KindForbidden, "agent.task.attachment_source_denied", nil, nil))
-	}
-	filename := strings.TrimSpace(source.Filename)
-	if recorded, exists := record.Data["filename"]; exists {
-		authoritative, valid := recorded.(string)
-		authoritative = strings.TrimSpace(authoritative)
-		if !valid || authoritative == "" || authoritative != filename {
-			return agentsdk.TaskAttachment{}, runtimeAgentSDKError(apperror.New(apperror.KindForbidden, "agent.task.attachment_source_mismatch", nil, nil))
-		}
-	}
-	resolved, err := h.attachmentFiles.Open(ctx, uploadapplication.AgentTaskAttachmentFileRequest{
-		TenantID: principal.TenantID, OwnerUserID: record.OwnerUserID,
-		ObjectKey: objectKey, RecordID: recordID, FieldKey: fieldKey, FileID: fileID,
-		Filename: filename, MaxBytes: agentsdk.TaskAttachmentMaxBytes,
+	resolved, err := h.attachmentFiles.Open(ctx, h.records, principal, uploadapplication.AgentTaskAttachmentFileRequest{
+		ObjectKey: source.ObjectKey, RecordID: source.RecordID, FieldKey: source.FieldKey,
+		Filename: source.Filename, MaxBytes: agentsdk.TaskAttachmentMaxBytes,
 	})
 	if err != nil {
 		return agentsdk.TaskAttachment{}, runtimeAgentSDKError(err)

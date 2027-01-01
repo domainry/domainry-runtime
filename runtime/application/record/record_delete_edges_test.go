@@ -60,7 +60,6 @@ func recordDeleteEdgeDependencies(repository recordrepository.RecordRepository, 
 			return object, nil
 		},
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
-		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
 	}
 }
 
@@ -156,7 +155,9 @@ func TestSoftDeleteFailureEdges(t *testing.T) {
 				repository.record.Data["status"] = "deleted"
 				wantCode = "backend.record.already_deleted"
 			case "write scope":
-				dependencies.CanWrite = func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return false }
+				dependencies.CanAccessScope = func(_ context.Context, _ principalmodel.Principal, _ definitionmodel.ObjectSchema, candidate recordmodel.Record, _ bool) (bool, error) {
+					return candidate.Data["status"] != "deleted", nil
+				}
 				wantCode = "backend.record.owner_write_denied"
 			case "policy":
 				dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {

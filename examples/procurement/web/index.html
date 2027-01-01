@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>采购验收 · Domainry</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div class="bar">
+    <div class="brand"><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><path fill="#255abc" fill-rule="evenodd" d="M2 2H16A14 14 0 0 1 16 30H2V20H9V23H16A7 7 0 0 0 16 9H9V12H2Z"/><path fill="#149587" d="M2 14H16V18H2Z"/></svg>Domainry<span>采购验收</span></div>
+    <div id="identity"></div>
+  </div></header>
+  <main>
+    <section id="auth" class="login">
+      <div class="intro">
+        <small class="eyebrow">采购审批 · 本地演示</small>
+        <h1>从建单到审批</h1>
+        <p>换用不同账号操作同一张采购单，核对审批去向、权限边界和规则变化。</p>
+        <svg class="drawing" viewBox="0 0 414 204" fill="none" aria-hidden="true">
+          <defs><pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#b4d4cc"/></pattern></defs>
+          <rect x="0" y="9" width="406" height="173" fill="url(#dots)"/>
+          <g stroke="#478c84" stroke-width="1.5">
+            <path d="M37 57l120-33 34 134-123 32z" fill="#d5ebe6"/>
+            <path d="M64 33l123-10 11 144-123 10z" fill="#e8f6f2"/>
+            <path d="M87 13h100l26 26v122H87z" fill="white"/>
+            <path d="M187 13v26h26" fill="#a8d9cb"/>
+            <path d="M101 72h97M101 92h97M101 112h97M147 72v40M171 72v40" stroke="#abd4cb"/>
+            <path d="M170 137h24M103 53h40" stroke="#116960" stroke-width="5" stroke-linecap="round"/>
+            <path d="M103 36h14" stroke="#255abc" stroke-width="8"/>
+            <path d="M213 92h39q9 0 9-9V58q0-9 9-9h37M261 81v48q0 9 9 9h37" stroke-dasharray="4 4" stroke-width="2"/>
+            <circle cx="261" cy="92" r="6" fill="white"/>
+            <circle cx="332" cy="49" r="25" fill="#116960"/>
+            <circle cx="332" cy="138" r="25" fill="white"/>
+            <path d="M322 49l7 7 13-15" stroke="white" stroke-width="3"/>
+            <path d="M332 124v15l8 5" stroke="#116960" stroke-width="3"/>
+          </g>
+        </svg>
+        <ol>
+          <li>先用规则管理员发布 5,000 元门槛。</li>
+          <li>采购员建单并提交，试试多加一分钱。</li>
+          <li>换复核员或采购经理，查看并处理待办。</li>
+        </ol>
+      </div>
+      <form id="login">
+        <h2>选择验收账号</h2>
+        <div id="actors"></div>
+        <label>登录邮箱<input name="login" type="email" autocomplete="username" required></label>
+        <label>密码<input name="password" type="password" placeholder="输入本地演示密码" autocomplete="current-password" required></label>
+        <p id="loginError" role="alert"></p>
+        <button class="primary wide" type="submit">登录并开始验收　→</button>
+      </form>
+    </section>
+    <section id="work" hidden>
+      <div class="toolbar">
+        <div><h1 id="title" tabindex="-1"></h1><p id="hint"></p></div>
+        <div class="actions">
+          <button data-act="refresh">刷新</button>
+          <button class="primary" data-act="new" hidden>＋ 新建采购单</button>
+        </div>
+      </div>
+      <details id="guide"><summary>操作指引与角色边界</summary><div id="steps"></div></details>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <div id="surface"></div>
+    </section>
+    <noscript>请启用 JavaScript 进行采购验收。</noscript>
+  </main>
+  <footer>本机 SQLite · 操作会写入演示库，切换账号后保留业务记录。</footer>
+</body>
+</html>

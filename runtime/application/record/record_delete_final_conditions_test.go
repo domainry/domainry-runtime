@@ -61,7 +61,6 @@ func TestRecordSoftDeleteMissingOptionalFieldsAndPorts(t *testing.T) {
 	repository := &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active"}}}
 	dependencies := recordDeleteEdgeDependencies(repository, object)
 	dependencies.CanAccess = nil
-	dependencies.CanWrite = nil
 	dependencies.UpdatedTriggers = func(string, map[string]any, map[string]any) []string {
 		return []string{"record_updated:customer.status"}
 	}

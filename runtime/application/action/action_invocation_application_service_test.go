@@ -11,6 +11,7 @@ import (
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/mutation"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -39,6 +40,36 @@ func TestActionInvocationNormalizationAndProjection(t *testing.T) {
 	objectOutput := ActionObjectInvocationOutput(actionmodel.ActionObjectResult{ActionKey: "create", Output: map[string]any{"ok": true}})
 	if objectOutput["action_key"] != "create" || objectOutput["data"] == nil {
 		t.Fatalf("object output=%#v", objectOutput)
+	}
+}
+
+func TestFailedInvocationDropsUncommittedResult(t *testing.T) {
+	staged := actionmodel.ActionInvocationResult{
+		InvocationID: "review", Source: actionmodel.ActionSourceAgent, Status: "success",
+		Record: &actionmodel.ActionResult{RecordID: "one"}, Object: &actionmodel.ActionObjectResult{},
+		Output: map[string]any{"created": "one"}, RecordVersions: map[string]string{"one": "v2"},
+		OutboxIDs: []string{"message"}, AuditEvent: "order.created", NoStore: true,
+		AuditEvidence: map[string]string{"reconcile_external": "provider-receipt"},
+	}
+	conflict := apperror.New(apperror.KindConflict, recordmodel.RelatedConflictCode, nil, nil)
+	got, err := failInvocation(staged, conflict)
+	if !errors.Is(err, conflict) || got.Status != "failed" || got.Retryable || got.ErrorCode != recordmodel.RelatedConflictCode ||
+		got.InvocationID != staged.InvocationID || got.Source != staged.Source || !got.NoStore || got.AuditEvidence["reconcile_external"] != "provider-receipt" {
+		t.Fatalf("missing failure information: %+v %v", got, err)
+	}
+	if got.Record != nil || got.Object != nil || got.Output != nil || got.RecordVersions != nil || got.OutboxIDs != nil || got.AuditEvent != "" {
+		t.Fatalf("failure retained uncommitted data: %+v", got)
+	}
+}
+
+func TestAggregateInvocationConflictExposesOnlyRule(t *testing.T) {
+	const key = "purchase.related_aggregate.open_total"
+	conflict := mutation.PolicyConflict(recordmodel.AggregateConflictCode, "purchase", "private-id", key)
+	result, err := failInvocation(actionmodel.ActionInvocationResult{}, conflict)
+	params := apperror.ParamsOf(err)
+	if result.Retryable || result.ErrorCode != recordmodel.AggregateConflictCode || apperror.KindOf(err) != apperror.KindConflict ||
+		len(params) != 2 || params["policy"] != key || params["object"] != "purchase" {
+		t.Fatalf("unexpected aggregate failure: %+v %v", result, params)
 	}
 }
 

@@ -197,6 +197,28 @@ func TestImportServiceBuildsRowLevelDuplicatePreview(t *testing.T) {
 	}
 }
 
+func TestStructuredImportReportsConversionOnceAndKeepsIndependentIssues(t *testing.T) {
+	object := definitionmodel.ObjectSchema{Key: "expense", Fields: []definitionmodel.FieldSchema{
+		{Key: "amount", Type: "currency", Required: true, Config: map[string]any{"precision": 4, "scale": 2}},
+	}}
+	service := NewRecordImportApplicationService(RecordImportDependencies{
+		ObjectForAction: func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error) {
+			return object, nil
+		},
+	})
+	preview, err := service.PreviewRows(t.Context(), object.Key, []string{"amount", "extra"}, []dataexchange.ImportRow{
+		{Number: 2, Values: []string{"100.00", "unexpected"}},
+	}, recordImportEdgePrincipal())
+	if err != nil || preview.CanApply || preview.InvalidRows != 1 || len(preview.ErrorRows) != 1 {
+		t.Fatalf("preview=%+v err=%v", preview, err)
+	}
+	issues := preview.ErrorRows[0].Issues
+	if len(issues) != 2 || issues[0].Field != "extra" || issues[0].Code != "backend.import.unknown_field" ||
+		issues[1].Field != "amount" || issues[1].Code != "backend.decimal.precision_overflow" {
+		t.Fatalf("expected one issue per invalid column: %+v", issues)
+	}
+}
+
 func TestImportServiceConsumesStructuredDataExchangeRowsWithoutCSVRoundTrip(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{
 		{Key: "name", Name: "Name", Type: "text", Required: true, Unique: true},

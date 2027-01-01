@@ -13,6 +13,8 @@ infrastructure-owned executable configured by `RUNTIME_DRILL_DRIVER`.
 | `deterministic` | local Go toolchain and SQLite | correctness, worker recovery, HTTP route/handler contracts, Runbook, migration and bounded-capacity logs | deterministic mock and local database contract |
 | `race` | race-capable Go platform | worker, metrics/capacity/cache, lifecycle, Operations and Runtime drain logs | no detected shared-memory race in the reviewed operational paths |
 | `real-dialects` | real PostgreSQL and MySQL DSNs; SQLite is created locally | serialized cross-package logs; concurrent tests still run inside packages | the same idempotency, fencing, migration and tenant contracts hold on all three SQL dialects |
+| `sqlite-load` | local Go toolchain, SQLite | tenant contention, long export, killed worker, real lease expiry, per-message reconciliation | local process recovery with an idempotent test receiver |
+| `load` | real PostgreSQL DSN plus SQLite | `sqlite-load` and PostgreSQL pool soak | local recovery and an independent pool exercise |
 | `drill` | absolute executable `RUNTIME_DRILL_DRIVER`, real PostgreSQL and MySQL DSNs | per-engine restore JSON with actual RPO/RTO plus lifecycle-retention logs | backup/restore remains infrastructure-owned while Runtime verifies migrations and restored module state |
 | `ci` | release workflow PostgreSQL 16 and MySQL 8.4 services | one versioned gate summary and all logs | mandatory precondition of Runtime release artifact construction |
 
@@ -20,6 +22,36 @@ infrastructure-owned executable configured by `RUNTIME_DRILL_DRIVER`.
 skip into a failure. Real-dialect packages are serialized because they share
 one schema and contain destructive migration/retirement contracts; concurrency
 inside each package remains enabled.
+
+## Reproducing the SQLite run
+
+From Runtime run `./scripts/operations/verify_runtime_operations_reliability.sh sqlite-load`.
+Plane delegates this through `make runtime-sqlite-load`. The scheduled Runtime
+workflow archives `.artifacts/runtime-operations-reliability/sqlite-load/`.
+Allow over five minutes. Read `gate-summary.json` and its Go JSON logs together.
+
+* Nine concurrent producers submit 384 orders from one tenant and four from
+  each of eight others. They share business keys across tenants. Each producer
+  also resubmits one order with a fresh transport ID. The enqueue percentiles
+  cover all 425 calls to the application service, measured in nanoseconds.
+* A single-slot child worker must serve every tenant in the first nine slots.
+  The parent kills only that child, after its thirteenth local receiver write
+  has synced and before Runtime stores the receipt. A fresh eight-slot worker
+  reopens the same SQLite file. Timings start at the kill request. Runnable
+  backlog drain excludes the leased row. Recovery includes the real remaining
+  lease and polling delay. Total duration includes enqueue and reconciliation.
+* The independent journal implements tenant-scoped delivery deduplication.
+  Expect one repeated delivery, 416 distinct effects and no missing rows,
+  duplicate writes or successful foreign reads. A stale lease must fail.
+  The ordinary Go and race tests advance only the recovery clock. The profile
+  rejects clock-advanced evidence, missing metrics and inconsistent counts.
+* The separate Data Exchange test streams 128 pages through the module, fails
+  page 65 once, then verifies 16,384 ordered CSV rows and a single retry.
+  The module's own expired cursor and partial chunk tests run separately.
+
+The measurements apply to this workload on the recorded machine. External
+providers, sustained production capacity, PostgreSQL/MySQL recovery and
+backup restore RPO/RTO require their own runs.
 
 ## Requirement mapping
 

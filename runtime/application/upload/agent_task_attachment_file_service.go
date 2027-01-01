@@ -10,21 +10,24 @@ import (
 	"github.com/domainry/domainry-foundation/apperror"
 	lifecyclecontract "github.com/domainry/domainry-lifecycle-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 )
 
-// AgentTaskAttachmentFileRequest is the already-authorized record-file
-// identity that Runtime may materialize for one Agent task. The caller first
-// proves read access to the exact business record and field; this service then
-// proves upload ownership, clean scan state, and byte identity.
+type AgentAttachmentRecords interface {
+	RecordQueryPort
+	ObjectForAction(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
+}
+
+// The Agent supplies a record location and filename only. File identity and
+// ownership are derived from the caller's authorized record projection.
 type AgentTaskAttachmentFileRequest struct {
-	TenantID    string
-	OwnerUserID string
-	ObjectKey   string
-	RecordID    string
-	FieldKey    string
-	FileID      string
-	Filename    string
-	MaxBytes    int64
+	ObjectKey string
+	RecordID  string
+	FieldKey  string
+	Filename  string
+	MaxBytes  int64
 }
 
 type AgentTaskAttachmentFile struct {
@@ -45,42 +48,53 @@ func NewAgentTaskAttachmentFileService(subjects *UploadSubjectRegistry, scans *F
 	return &AgentTaskAttachmentFileService{subjects: subjects, scans: scans, files: files}
 }
 
-func (s *AgentTaskAttachmentFileService) Open(ctx context.Context, request AgentTaskAttachmentFileRequest) (AgentTaskAttachmentFile, error) {
-	request.TenantID = strings.TrimSpace(request.TenantID)
-	request.OwnerUserID = strings.TrimSpace(request.OwnerUserID)
+func (s *AgentTaskAttachmentFileService) Open(ctx context.Context, records AgentAttachmentRecords, principal principalmodel.Principal, request AgentTaskAttachmentFileRequest) (AgentTaskAttachmentFile, error) {
+	if s == nil || s.subjects == nil || s.scans == nil || s.files == nil || records == nil {
+		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindUnavailable, "agent.task.attachment_source_unavailable", nil, nil)
+	}
 	request.ObjectKey = strings.TrimSpace(request.ObjectKey)
 	request.RecordID = strings.TrimSpace(request.RecordID)
 	request.FieldKey = strings.TrimSpace(request.FieldKey)
-	request.FileID = strings.TrimSpace(request.FileID)
 	request.Filename = strings.TrimSpace(request.Filename)
-	if s == nil || s.subjects == nil || s.scans == nil || s.files == nil {
-		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindUnavailable, "agent.task.attachment_source_unavailable", nil, nil)
-	}
-	requiredIdentity := []string{request.TenantID, request.OwnerUserID, request.ObjectKey, request.RecordID, request.FieldKey, request.FileID, request.Filename}
-	for _, value := range requiredIdentity {
-		if value == "" {
-			return AgentTaskAttachmentFile{}, apperror.New(apperror.KindBadRequest, "agent.task.attachment_source_invalid", nil, nil)
-		}
-	}
-	if filepath.Base(request.Filename) != request.Filename || request.MaxBytes < 1 {
+	if !principal.Known || principal.TenantID == "" || request.ObjectKey == "" || request.RecordID == "" || request.FieldKey == "" ||
+		request.Filename == "" || filepath.Base(request.Filename) != request.Filename || request.MaxBytes < 1 {
 		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindBadRequest, "agent.task.attachment_source_invalid", nil, nil)
 	}
-	if err := s.subjects.Authorize(ctx, request.TenantID, request.OwnerUserID, request.FileID); err != nil {
+	object, err := records.ObjectForAction(principal, request.ObjectKey, "read")
+	if err != nil {
 		return AgentTaskAttachmentFile{}, err
 	}
-	evidence, err := s.scans.Status(ctx, request.TenantID, request.FileID)
+	field, found := uploadField(object, request.FieldKey)
+	if !found || !recordpolicy.RecordCanReadObjectFieldForPrincipal(principal, object, field) {
+		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindForbidden, "agent.task.attachment_source_denied", nil, nil)
+	}
+	record, err := records.GetRecord(ctx, request.ObjectKey, request.RecordID, principal)
+	if err != nil {
+		return AgentTaskAttachmentFile{}, err
+	}
+	ref, bound := record.BoundFileNamed(field, request.Filename)
+	if !bound || record.RecordID != request.RecordID || record.TenantID != principal.TenantID || record.OwnerUserID == "" ||
+		sensitiveDownloadDenied(request.ObjectKey, record, principal) {
+		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindForbidden, "agent.task.attachment_source_denied", nil, nil)
+	}
+	if err := s.subjects.Authorize(ctx, principal.TenantID, record.OwnerUserID, ref.FileID); err != nil {
+		return AgentTaskAttachmentFile{}, err
+	}
+	evidence, err := s.scans.Status(ctx, principal.TenantID, ref.FileID)
 	if err != nil {
 		return AgentTaskAttachmentFile{}, err
 	}
 	if evidence.Status != lifecyclecontract.FileScanClean {
 		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindForbidden, "backend.upload.scan_not_clean", nil, nil)
 	}
-	if strings.TrimSpace(evidence.ObjectKey) != request.ObjectKey || strings.TrimSpace(evidence.FieldKey) != request.FieldKey || evidence.Size < 1 || evidence.Size > request.MaxBytes {
+	if evidence.TenantID != principal.TenantID || evidence.ObjectKey != request.ObjectKey || evidence.FieldKey != request.FieldKey ||
+		evidence.ArtifactID != ref.FileID || evidence.Filename != ref.Filename || evidence.Size != ref.Size || evidence.Size > request.MaxBytes ||
+		!strings.EqualFold(evidence.ContentType, ref.ContentType) || !strings.EqualFold(evidence.SHA256, ref.ContentSHA256) {
 		return AgentTaskAttachmentFile{}, apperror.New(apperror.KindForbidden, "agent.task.attachment_source_mismatch", nil, nil)
 	}
-	verified, err := s.files.OpenVerified(ctx, request.TenantID, runtimeext.VerifiedFileRequest{
+	verified, err := s.files.OpenVerified(ctx, principal.TenantID, runtimeext.VerifiedFileRequest{
 		FileVerificationRequest: runtimeext.FileVerificationRequest{
-			FileID: request.FileID, ContentSHA256: evidence.SHA256, ScanReceipt: evidence.Receipt,
+			FileID: ref.FileID, ContentSHA256: ref.ContentSHA256, ScanReceipt: ref.ScanReceipt,
 		},
 		Binding: runtimeext.FileRecordBinding{ObjectKey: request.ObjectKey, RecordID: request.RecordID, FileIDField: request.FieldKey},
 	})

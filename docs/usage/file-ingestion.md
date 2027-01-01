@@ -70,6 +70,20 @@ evidence through `IssueFileDownload`; inspection does not grant byte access.
 The product BFF verifies the customer session or Case context and proxies the
 protected download without exposing its Integration credential to the browser.
 
+## Record attachments
+
+Use the structured reference returned by Runtime in a `file` or `file_list`
+field. An Agent `runtime_record_file` source selects the authorized record,
+field and exact reference filename. A missing or ambiguous match is denied.
+The [attachment service](../../runtime/application/upload/agent_task_attachment_file_service.go)
+checks the record owner, upload field, scan receipt, size and content digest.
+
+Soft deletion prevents ordinary downloads, Agent attachment reads and new
+Action opens or tickets. Restoration makes the original binding eligible for
+authorization again. An Action that has already staged a delete or unlink
+cannot use the previous binding. A previously issued download ticket retains
+its two-minute lifetime. Deletion does not revoke it early.
+
 ## Verification
 
 Tests cover native stream exclusion from JSON, exact Action/Object grants,

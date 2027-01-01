@@ -40,6 +40,7 @@ func (p *integrationActionProbe) Invoke(_ context.Context, source actionmodel.Ac
 }
 
 type integrationWorkflowProbe struct {
+	callerKey string
 	key       string
 	payload   map[string]any
 	principal principalmodel.Principal
@@ -57,7 +58,8 @@ func (p *integrationAutomationProbe) RunWebhookAutomation(_ context.Context, req
 	return automationprojection.AutomationRuleTrace{ExecutionID: "automation-1", RuleKey: request.RuleKey, Status: "succeeded"}, nil
 }
 
-func (p *integrationWorkflowProbe) RunIntegrationWorkflow(_ context.Context, key string, payload map[string]any, principal principalmodel.Principal) (workflowmodel.WorkflowRunResult, error) {
+func (p *integrationWorkflowProbe) RunIntegrationWorkflow(_ context.Context, key string, payload map[string]any, principal principalmodel.Principal, callerKey string) (workflowmodel.WorkflowRunResult, error) {
+	p.callerKey = callerKey
 	p.key, p.payload, p.principal = key, payload, principal
 	return workflowmodel.WorkflowRunResult{Status: "succeeded", Execution: workflowmodel.WorkflowExecution{ExecutionID: "workflow-1", Status: "succeeded"}}, nil
 }
@@ -85,13 +87,20 @@ func TestRuntimeIntegrationTriggerSinkExecutesOnlyRuntimeOwnedTargets(t *testing
 
 	workflowRequest := actionRequest
 	workflowRequest.EventID, workflowRequest.MappingKey, workflowRequest.IdempotencyKey = "event-2", "mapping-b", "event-2:mapping-b"
-	workflowRequest.Target = integrationsdk.TriggerTarget{Type: "workflow", WorkflowKey: "contact-sync", Input: map[string]any{"name": "Ada"}}
+	workflowRequest.Source = integrationsdk.TriggerSource{Provider: "support", EventType: "contact", ExternalID: "ext-2"}
+	workflowRequest.Target = integrationsdk.TriggerTarget{Type: "workflow", WorkflowKey: "contact-sync", Input: map[string]any{
+		"name": "Ada", "integration_event_id": "untrusted", "integration_mapping_key": "untrusted", "integration_idempotency_key": "untrusted",
+		"integration_provider": "untrusted", "integration_event_type": "untrusted", "integration_external_id": "untrusted",
+	}}
 	receipt, err = sink.Trigger(t.Context(), workflowRequest)
 	if err != nil || receipt.ExecutionID != "workflow-1" || workflows.key != "contact-sync" {
 		t.Fatalf("receipt=%#v workflow=%#v err=%v", receipt, workflows, err)
 	}
 	if workflows.payload["integration_event_id"] != "event-2" || workflows.payload["integration_mapping_key"] != "mapping-b" || workflows.payload["integration_idempotency_key"] != "event-2:mapping-b" {
 		t.Fatalf("workflow payload=%#v", workflows.payload)
+	}
+	if workflows.callerKey != workflowRequest.IdempotencyKey || workflows.payload["integration_provider"] != "support" || workflows.payload["integration_event_type"] != "contact" || workflows.payload["integration_external_id"] != "ext-2" || workflows.payload["name"] != "Ada" || workflowRequest.Target.Input["integration_event_id"] != "untrusted" {
+		t.Fatalf("unverified or mutated workflow input: %+v", workflows.payload)
 	}
 	if !workflows.principal.HasExactPermission("workflow.contact-sync.run") || workflows.principal.HasPermission("anything.execute") {
 		t.Fatalf("workflow principal=%#v", workflows.principal)

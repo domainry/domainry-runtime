@@ -251,7 +251,8 @@ func TestUploadAccessPolicyHelpers(t *testing.T) {
 		value any
 		want  bool
 	}{{nil, false}, {uploadAccessFileReference("file-a", "a.pdf"), true}, {"/uploads/file-a", false}, {uploadAccessFileReference("file-b", "b.pdf"), false}} {
-		_, got := uploadFileMatchesRecord("file-a", field, test.value)
+		record := recordmodel.Record{Data: map[string]any{field.Key: test.value}}
+		_, got := record.BoundFile(field, "file-a")
 		if got != test.want {
 			t.Fatalf("fileMatchesRecord(%v)=%v", test.value, got)
 		}

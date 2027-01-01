@@ -48,6 +48,33 @@ func TestRestoredSQLiteLoadsTheOriginalInitialTenant(t *testing.T) {
 	}
 }
 
+func TestExternalInstallationPreservesProjectCapabilities(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.OpenContext(ctx, config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "external.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	selected := database.RuntimeSchemaCapabilities{Lifecycle: true}
+	if err := store.EnsureRuntimeSchemaFor(ctx, selected); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		installation, err := InitializeExternalInstallation(ctx, store, "tenant-primary")
+		if err != nil || installation.TenantID != "tenant-primary" {
+			t.Fatalf("initialization: %+v %v", installation, err)
+		}
+		if got := store.RuntimeSchemaCapabilities(); got != selected {
+			t.Errorf("installation changed the project capabilities: %+v", got)
+		}
+		for _, table := range []string{"_workflow_executions", "_automation_runs", "_release_cohorts"} {
+			if exists, err := store.RuntimeTableExists(ctx, table); err != nil || exists {
+				t.Errorf("unselected table %s exists=%v: %v", table, exists, err)
+			}
+		}
+	}
+}
+
 func TestInitializeExternalInstallationUsesConfiguredTenantAuthority(t *testing.T) {
 	store, err := database.OpenContext(t.Context(), config.Config{DatabaseDriver: "sqlite", DBPath: filepath.Join(t.TempDir(), "external.db")})
 	if err != nil {

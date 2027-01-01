@@ -1,6 +1,6 @@
 # Bind record options to published dictionaries
 
-This guide covers R09 in the Runtime working tree. Plane's selected release `v0.1.389` lacks this project syntax. Check your dependency with `GOWORK=off go list -m github.com/domainry/domainry-runtime`. Adopt the feature in a generated project after a release containing these changes.
+Plane's selected Runtime `v0.1.392` supports multi-select limits and dictionary references. The workspace adds malformed cell diagnostics and fresh authorization for every validation chunk. Check the version selected by a generated project with `GOWORK=off go list -m github.com/domainry/domainry-runtime`.
 
 ## Project model
 
@@ -104,13 +104,31 @@ North,phone
 
 Import apply rebuilds the preview. Even after planning succeeds, the record transaction reloads the current Metadata definition through the same database executor. It compares updates to the persisted row before writing. A late failure rolls back the batch including earlier rows. One Data Exchange batch is the atomic unit. Reuse the request key for retries. Stored receipts contain the outcome of successful imports.
 
+For a multi-select column, send a JSON array of codes inside one CSV cell.
+Whitespace and duplicates are removed before enforcing `max_items`. A blank
+cell omits the field. An empty array fails a required collection. A literal
+`null` or a non-string member yields `backend.import.invalid_multi_select`
+on that row and field. The invalid batch writes no records.
+
+```csv
+客户,来源,Lead tags
+Acme,web,"[""a"",""b"",""a""]"
+```
+
+Data Exchange reauthorizes each chunk during validation and again at apply.
+The provider tracks unique values within the same tenant, job and attempt.
+Disabling a code blocks new selections. Retrying a committed chunk returns
+its original receipt. Restoring a soft-deleted record preserves its existing
+codes, including retired ones.
+
 ## Verify in the Runtime repository
 
 ```sh
 export GOWORK=off
-go test -count=1 -run '^TestCheckModelDictionary' ./pkg/runtimehost
-go test -count=1 -run '^TestProject(BusinessEntrypoints|Dictionary|ImportColumn)' ./runtime/bootstrap/integrationtest
-go test -count=1 -run '^TestDictionaryDataExchange' ./runtime/application/record
+go test -count=1 -run '^TestCheckModel(Dictionary|MultiSelect)' ./pkg/runtimehost
+go test -count=1 -run '^TestProject(BusinessEntrypoints|Dictionary|ImportColumn|MultiSelect)' ./runtime/bootstrap/integrationtest
+go test -count=1 -run '^Test(DictionaryDataExchange|RecordImportProvider)' ./runtime/application/record
+go test -count=1 -run '^TestChoice' ./runtime/bootstrap/transport
 ```
 
-The [HTTP test](../../runtime/bootstrap/integrationtest/project_dictionary_http_test.go) injects the caller at the router and uses real Metadata and SQLite. The [commit tests](../../runtime/bootstrap/integrationtest/project_dictionary_test.go) change published revisions after planning. The [Data Exchange provider test](../../runtime/application/record/record_dictionary_import_test.go) uses a controlled dictionary reader. External databases, a deployed identity gateway and a separately running Data Exchange worker remain unverified.
+The [HTTP test](../../runtime/bootstrap/integrationtest/project_dictionary_http_test.go) injects the caller at the router and uses real Metadata and SQLite. The [commit tests](../../runtime/bootstrap/integrationtest/project_dictionary_test.go) change published revisions after planning. The [provider test](../../runtime/bootstrap/transport/project_choice_exchange_test.go) submits structured chunks to the registered Record provider with a compiled project, Metadata and SQLite. External databases, a deployed identity gateway and a separately running Data Exchange worker remain unverified.

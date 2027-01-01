@@ -110,6 +110,7 @@ func NewRuntimeServices(ctx context.Context, config RuntimeServicesConfig) *comp
 	dependencies.IdentityProjection = config.IdentityProjection
 	dependencies.IdentityPrincipals = config.IdentityPrincipals
 	dependencies.DataExchange = config.DataExchange
+	dependencies.DataExchangeProviders = config.DataExchangeProviders
 	services := composition.NewRuntimeServices(ctx, composition.RuntimeServicesConfig{
 		ProjectModel: model, ProjectDefinitions: definitions,
 		Actions: config.Actions, Integrations: config.Integrations, Dependencies: dependencies,

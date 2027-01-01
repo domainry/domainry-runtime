@@ -178,7 +178,7 @@ func projectCheckDiagnostics(err error) []ProjectCheckDiagnostic {
 			owner, category := projectIssueOwnerAndCategory(issue.Code)
 			diagnostics = append(diagnostics, ProjectCheckDiagnostic{
 				Code: issue.Code, Severity: "error", Path: issue.Pointer, Message: issue.Message,
-				Owner: owner, Category: category,
+				Owner: owner, Category: category, Remediation: projectIssueRemediation(issue.Code),
 			})
 		}
 		return diagnostics
@@ -209,6 +209,21 @@ func projectCheckDiagnostics(err error) []ProjectCheckDiagnostic {
 		Code: "runtime_project.check_failed", Severity: "error", Path: "/", Message: err.Error(),
 		Owner: "runtime_host", Category: "internal",
 	}}
+}
+
+// Report the repair location without selecting a privileged role or
+// expanding the project's grants on its behalf.
+func projectIssueRemediation(code string) string {
+	switch code {
+	case "project_model.initial_admin_role_invalid":
+		return "Set project.initial_tenant_administrator_role to the intended key under roles in model.json and rerun check."
+	case "project_model.permission_unknown":
+		return "Check the permission key against the published object and registered Action keys, then rerun check."
+	case "project_model.data_policy_ambiguous":
+		return "Keep exactly one of data_scope and data_policy for this permission, then rerun check."
+	default:
+		return ""
+	}
 }
 
 func projectIssueOwnerAndCategory(code string) (string, string) {

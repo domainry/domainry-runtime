@@ -36,7 +36,30 @@ type RecordRelationValidator struct {
 }
 
 type recordPlannedRelationsContextKey struct{}
-type recordAuthorizedPlannedRelationsContextKey struct{}
+
+// Bind authority to the exact immutable plan snapshot. A nested ordinary
+// batch must never inherit a previous Action's authorization by record ID.
+type plannedRelations struct {
+	records    map[string]map[string]recordmodel.Record
+	authorized bool
+}
+
+func plannedRelationsFrom(ctx context.Context) plannedRelations {
+	if ctx == nil {
+		return plannedRelations{}
+	}
+	plan, _ := ctx.Value(recordPlannedRelationsContextKey{}).(plannedRelations)
+	return plan
+}
+
+func (p plannedRelations) removes(tenantID, objectKey, recordID string) bool {
+	if !p.authorized || tenantID == "" || objectKey == "" || recordID == "" {
+		return false
+	}
+	row, found := p.records[objectKey][recordID]
+	return found && row.Deleted && row.TenantID == tenantID && row.RecordID == recordID
+}
+
 type recordPlannedIdentityUsersContextKey struct{}
 
 // RecordWithPlannedIdentityUsers marks exact Identity users that a trusted
@@ -70,8 +93,18 @@ func recordPlannedIdentityUser(ctx context.Context, userID string) bool {
 // canonical mutation batch. It permits ordered intra-batch references without
 // weakening normal repository-backed relation validation.
 func RecordWithPlannedRelations(ctx context.Context, records map[string]map[string]recordmodel.Record) context.Context {
-	if ctx == nil || len(records) == 0 {
-		return ctx
+	return withPlannedRelations(ctx, records, false)
+}
+
+func withPlannedRelations(ctx context.Context, records map[string]map[string]recordmodel.Record, authorized bool) context.Context {
+	if ctx == nil {
+		return nil
+	}
+	if len(records) == 0 {
+		if len(plannedRelationsFrom(ctx).records) == 0 {
+			return ctx
+		}
+		return context.WithValue(ctx, recordPlannedRelationsContextKey{}, plannedRelations{})
 	}
 	cloned := make(map[string]map[string]recordmodel.Record, len(records))
 	for objectKey, values := range records {
@@ -82,7 +115,7 @@ func RecordWithPlannedRelations(ctx context.Context, records map[string]map[stri
 			cloned[objectKey][recordID] = copyRecord
 		}
 	}
-	return context.WithValue(ctx, recordPlannedRelationsContextKey{}, cloned)
+	return context.WithValue(ctx, recordPlannedRelationsContextKey{}, plannedRelations{records: cloned, authorized: authorized})
 }
 
 // RecordWithAuthorizedPlannedRelations exposes records whose canonical
@@ -92,49 +125,15 @@ func RecordWithPlannedRelations(ctx context.Context, records map[string]map[stri
 // work yet, and the successful plans are the authority for this intra-Action
 // relation only. A relation guard always requires the caller's independent
 // read scope and clear field access, including for staged targets.
+// Staged deletes only suppress matching references during delete planning.
+// They are never valid targets for a new relation.
 func RecordWithAuthorizedPlannedRelations(ctx context.Context, records map[string]map[string]recordmodel.Record) context.Context {
-	ctx = RecordWithPlannedRelations(ctx, records)
-	if ctx == nil || len(records) == 0 {
-		return ctx
-	}
-	authorized := make(map[string]map[string]bool, len(records))
-	for objectKey, values := range records {
-		objectKey = strings.TrimSpace(objectKey)
-		if objectKey == "" {
-			continue
-		}
-		for recordID, record := range values {
-			recordID = strings.TrimSpace(recordID)
-			if recordID == "" || record.Deleted || strings.TrimSpace(record.RecordID) != recordID {
-				continue
-			}
-			if authorized[objectKey] == nil {
-				authorized[objectKey] = map[string]bool{}
-			}
-			authorized[objectKey][recordID] = true
-		}
-	}
-	if len(authorized) == 0 {
-		return ctx
-	}
-	return context.WithValue(ctx, recordAuthorizedPlannedRelationsContextKey{}, authorized)
+	return withPlannedRelations(ctx, records, true)
 }
 
 func recordPlannedRelation(ctx context.Context, objectKey, recordID string) (recordmodel.Record, bool) {
-	if ctx == nil {
-		return recordmodel.Record{}, false
-	}
-	records, _ := ctx.Value(recordPlannedRelationsContextKey{}).(map[string]map[string]recordmodel.Record)
-	record, found := records[strings.TrimSpace(objectKey)][strings.TrimSpace(recordID)]
+	record, found := plannedRelationsFrom(ctx).records[strings.TrimSpace(objectKey)][strings.TrimSpace(recordID)]
 	return record, found
-}
-
-func recordAuthorizedPlannedRelation(ctx context.Context, objectKey, recordID string) bool {
-	if ctx == nil {
-		return false
-	}
-	authorized, _ := ctx.Value(recordAuthorizedPlannedRelationsContextKey{}).(map[string]map[string]bool)
-	return authorized[strings.TrimSpace(objectKey)][strings.TrimSpace(recordID)]
 }
 
 // RecordPlannedRelations returns a defensive copy of records already staged in
@@ -145,7 +144,7 @@ func RecordPlannedRelations(ctx context.Context) map[string]map[string]recordmod
 	if ctx == nil {
 		return nil
 	}
-	records, _ := ctx.Value(recordPlannedRelationsContextKey{}).(map[string]map[string]recordmodel.Record)
+	records := plannedRelationsFrom(ctx).records
 	if len(records) == 0 {
 		return nil
 	}
@@ -252,7 +251,7 @@ func (s *RecordRelationValidator) Plan(ctx context.Context, object definitionmod
 		if !found || record.Deleted || record.TenantID != principal.TenantID {
 			return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
 		}
-		if staged && recordAuthorizedPlannedRelation(ctx, target, recordID) {
+		if staged && recordID != "" && record.RecordID == recordID && plannedRelationsFrom(ctx).authorized {
 			continue
 		}
 		// The target's read grant is independent of the source's write grant.

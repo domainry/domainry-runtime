@@ -420,7 +420,7 @@ func recordCreateCommitError(err error) error {
 	}
 	var businessConflict *mutation.PolicyConflictError
 	if errors.As(err, &businessConflict) {
-		return recordCreateError(apperror.KindConflict, businessConflict.Code, err, "object", businessConflict.Resource, "record_id", businessConflict.Identifier, "policy", businessConflict.Field)
+		return recordPolicyConflictError(err, businessConflict)
 	}
 	var conflict *mutation.MutationConflictError
 	if errors.As(err, &conflict) {

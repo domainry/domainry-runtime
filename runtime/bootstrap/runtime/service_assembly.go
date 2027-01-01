@@ -695,6 +695,8 @@ func classifyKnowledgeFileError(err error) error {
 	return apperror.FromError(apperror.KindOf(err), err)
 }
 
+var errMissingRecordRetentionPort = errors.New("Lifecycle module lacks transactional record retention")
+
 func bindProjectRecordRetention(store *persistence.RuntimeStore, binding lifecyclesdk.Binding, objects []definitionmodel.ObjectSchema) error {
 	for _, object := range objects {
 		if !object.HasRecordRetention() {
@@ -705,7 +707,7 @@ func bindProjectRecordRetention(store *persistence.RuntimeStore, binding lifecyc
 		}
 		port, ok := binding.(persistence.RecordRetention)
 		if !ok {
-			return fmt.Errorf("Lifecycle module lacks transactional record retention")
+			return errMissingRecordRetentionPort
 		}
 		return store.BindRecordRetention(port)
 	}

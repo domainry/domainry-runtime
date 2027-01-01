@@ -12,6 +12,7 @@ import (
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
+	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
 )
 
 type projectCheckBusinessHandler struct {
@@ -170,5 +171,23 @@ func TestCheckProjectRequiresGatewayForExternalAuthorizationActions(t *testing.T
 	withGateway := CheckProject(options)
 	if withGateway.State != projectCheckStateValid || len(withGateway.Diagnostics) != 0 {
 		t.Fatalf("gateway result=%#v", withGateway)
+	}
+}
+
+func TestProjectCheckRoleDiagnosticsDescribeRepairs(t *testing.T) {
+	for code, want := range map[string]string{
+		"project_model.initial_admin_role_invalid": "under roles",
+		"project_model.permission_unknown":         "registered Action keys",
+		"project_model.data_policy_ambiguous":      "data_scope and data_policy",
+		"project_model.unknown":                    "",
+	} {
+		diagnostics := projectCheckDiagnostics(&projectmodel.ValidationError{Issues: []projectmodel.Issue{{Code: code, Pointer: "/p"}}})
+		if len(diagnostics) != 1 || diagnostics[0].Code != code || diagnostics[0].Path != "/p" || diagnostics[0].Owner != "project_model" {
+			t.Fatalf("diagnostic: %+v", diagnostics)
+		}
+		hint := diagnostics[0].Remediation
+		if want == "" && hint != "" || want != "" && (!strings.Contains(hint, want) || !strings.Contains(hint, "rerun check")) {
+			t.Fatalf("%s: %q", code, hint)
+		}
 	}
 }

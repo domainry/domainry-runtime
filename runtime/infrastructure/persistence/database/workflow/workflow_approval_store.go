@@ -54,9 +54,13 @@ func (r WorkflowDecisionStore) guardApprovalSnapshotTx(ctx context.Context, tx *
 	if process == nil || process.ProcessID != commit.DecidedTask.ProcessID || process.UpdatedAt == commit.ExpectedProcessUpdatedAt {
 		return fmt.Errorf("workflow decision requires an advanced process snapshot")
 	}
-	statement, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", commit.TenantID).
-		Set("updated_at", timevalue.Millis(process.UpdatedAt)).
-		Where(query.And(query.Equal("process_id", process.ProcessID), query.Equal("updated_at", timevalue.Millis(commit.ExpectedProcessUpdatedAt)), query.Equal("status", "waiting"))).Build()
+	return r.claimWaitingRevision(ctx, tx, commit.TenantID, process.ProcessID, commit.ExpectedProcessUpdatedAt, process.UpdatedAt)
+}
+
+func (r WorkflowDecisionStore) claimWaitingRevision(ctx context.Context, tx *sql.Tx, tenantID, processID, expected, next string) error {
+	statement, args, err := query.NewTenantUpdateBuilder(r.store.SQLRenderer, "_workflow_process_instances", tenantID).
+		Set("updated_at", timevalue.Millis(next)).
+		Where(query.And(query.Equal("process_id", processID), query.Equal("updated_at", timevalue.Millis(expected)), query.Equal("status", "waiting"))).Build()
 	if err != nil {
 		return err
 	}

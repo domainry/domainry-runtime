@@ -98,6 +98,46 @@ func TestRecordMutationFailureCompletionIsSanitizedAndTerminalReplayPreservesHTT
 	}
 }
 
+func TestRecordMutationAggregateFailureStoresOnlyCompiledPolicy(t *testing.T) {
+	const code = recordmodel.AggregateConflictCode
+	const key = "refund.related_aggregate.paid_limit"
+	store := &mutationExecutionStoreStub{}
+	runtime := NewRecordMutationExecutionRuntime(store)
+	claim := recordmodel.RecordMutationClaimResult{Execution: recordmodel.RecordMutationExecution{OperationID: "limit"}}
+	for _, tc := range []struct {
+		name  string
+		cause error
+		want  string
+	}{
+		{"typed", mutation.PolicyConflict(code, "refund", "private-id", key), key},
+		{"untyped", errors.New("private detail"), ""},
+		{"wrong_child", mutation.PolicyConflict(code, "payment", "", key), ""},
+		{"invalid_key", mutation.PolicyConflict(code, "refund", "", key+" 100.00"), ""},
+		{"wrong_code", mutation.PolicyConflict("backend.policy.other", "refund", "", key), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			failure := apperror.New(apperror.KindConflict, code, tc.cause, map[string]string{
+				"policy": key, "amount": "100.00", "parent": "private-id",
+			})
+			if err := runtime.Fail(t.Context(), claim, failure); err != nil {
+				t.Fatal(err)
+			}
+			result := store.completion.Result.(map[string]any)
+			if (tc.want == "" && len(result) != 0) || (tc.want != "" && (len(result) != 1 || result["policy"] != tc.want)) {
+				t.Fatalf("unexpected receipt: %#v", result)
+			}
+		})
+	}
+	for _, policy := range []any{key + ".private", 123, nil} {
+		err := replayRecordMutationFailure(recordmodel.RecordMutationExecution{
+			ResponseStatus: 409, ErrorCode: code, OperationResult: map[string]any{"policy": policy, "amount": "100.00"},
+		})
+		if apperror.CodeOf(err) != code || len(apperror.ParamsOf(err)) != 0 {
+			t.Fatalf("invalid receipt metadata escaped: %v", err)
+		}
+	}
+}
+
 func TestRecordMutationTransientFailureIsReclaimableAndUnknownCommitIsNotOverwritten(t *testing.T) {
 	claim := recordmodel.RecordMutationClaimResult{Execution: recordmodel.RecordMutationExecution{OperationID: "record_mutation:retry", TenantID: "tenant-primary", LeaseOwner: "request-a", FencingToken: 2}}
 	store := &mutationExecutionStoreStub{}

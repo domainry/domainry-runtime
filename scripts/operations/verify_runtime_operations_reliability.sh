@@ -5,12 +5,17 @@ export GOWORK=off
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 profile="${1:-deterministic}"
-evidence_dir="${RUNTIME_OPERATIONS_EVIDENCE_DIR:-${repo_root}/.artifacts/runtime-operations-reliability}"
+default_evidence="${repo_root}/.artifacts/runtime-operations-reliability"
+if [[ "${profile}" == sqlite-load ]]; then
+  default_evidence+="/sqlite-load"
+  unset RUNTIME_POSTGRES_TEST_DSN RUNTIME_MYSQL_TEST_DSN RUNTIME_REQUIRE_REAL_DIALECTS
+fi
+evidence_dir="${RUNTIME_OPERATIONS_EVIDENCE_DIR:-${default_evidence}}"
 run_started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 case "${profile}" in
-  deterministic|race|real-dialects|load|drill|ci|all) ;;
+  deterministic|race|real-dialects|sqlite-load|load|drill|ci|all) ;;
   *)
-    printf 'unknown profile %q; use deterministic, race, real-dialects, load, drill, ci, or all\n' "${profile}" >&2
+    printf 'unknown profile %q; use deterministic, race, real-dialects, sqlite-load, load, drill, ci, or all\n' "${profile}" >&2
     exit 2
     ;;
 esac
@@ -94,6 +99,8 @@ race_gate() {
     ./runtime/application/publicationhandoff \
     ./runtime/infrastructure/persistence/database/operations \
     ./runtime/infrastructure/persistence/database/publicationhandoff
+  run_test race-publication-recovery -race -count=1 -timeout=5m \
+    ./runtime/bootstrap/integrationtest/publication -run '^TestSQLitePublicationRecovery$'
   run_test race-runtime-lifecycle -race -count=1 -timeout=5m \
     -run 'TestRuntimeStopWorkers|TestControlledWorkers|TestControlledInstance' \
     ./runtime/bootstrap/runtime
@@ -115,8 +122,11 @@ real_dialect_gate() {
     ./runtime/infrastructure/persistence/database/record
 }
 
-load_soak_gate() {
-  : "${RUNTIME_POSTGRES_TEST_DSN:?RUNTIME_POSTGRES_TEST_DSN is required}"
+sqlite_load_gate() {
+  run_test publication-queue -count=1 -timeout=2m \
+    ./runtime/application/publicationhandoff \
+    ./runtime/infrastructure/persistence/database/publicationhandoff \
+    -run '^(TestRecoveryRefillsOnlyAfterProgressAndDoesNotSpin|TestOutboxRollsBackWhenScopeRegistrationFails|TestOutboxRecoveryRotatesTenantsAcrossFullBatches)$'
   run_test state-soak -count=1 -timeout=5m \
     github.com/domainry/domainry-foundation/capacity \
     -run '^TestBoundedFoundationStateSoakDoesNotGrow$'
@@ -126,6 +136,15 @@ load_soak_gate() {
   run_test data-exchange-recovery -count=1 -timeout=5m \
     github.com/domainry/domainry-data-exchange/module \
     -run '^(TestWorkerBatchSizeClaimsMultipleJobsPerPoll|TestExpiredLeaseResumesCanonicalArtifactFromByteCursor|TestWorkerRecoversPartialExportWithoutDuplicatingCommittedChunks)$'
+  run_test long-batch -count=1 -timeout=2m \
+    ./runtime/bootstrap/runtime -run '^TestDataExchangeLongBatchResumesCommittedPages$'
+  RUNTIME_SQLITE_REAL_LEASE=1 run_test sqlite-publication -count=1 -timeout=8m \
+    ./runtime/bootstrap/integrationtest/publication -run '^TestSQLitePublicationRecovery$'
+}
+
+load_soak_gate() {
+  : "${RUNTIME_POSTGRES_TEST_DSN:?RUNTIME_POSTGRES_TEST_DSN is required}"
+  sqlite_load_gate
   RUNTIME_REQUIRE_REAL_DIALECTS=1 run_test postgres-pool-soak -count=1 -timeout=10m \
     ./runtime/infrastructure/persistence/database/dialecttest \
     -run '^TestPostgresPoolSoakHasNoLeakIdleTransactionsOrRetryStorm$'
@@ -158,6 +177,9 @@ run_profile() {
     real-dialects)
       real_dialect_gate
       ;;
+    sqlite-load)
+      sqlite_load_gate
+      ;;
     load)
       load_soak_gate
       ;;
@@ -180,6 +202,8 @@ run_profile() {
 }
 
 # Resolve the complete profile before clearing evidence or calling a drill driver.
+initial_revision="$(PYTHONPATH=scripts/operations python3 -B -c 'import json; from pathlib import Path; from reliability_checks import runtime_revision; print(json.dumps(runtime_revision(Path.cwd())))')"
+export RUNTIME_OPERATIONS_INITIAL_REVISION="${initial_revision}"
 phase=preflight
 run_profile
 rm -f "${evidence_dir}"/*.log "${evidence_dir}/gate-summary-${profile}.json" "${evidence_dir}/gate-summary.json"
@@ -202,7 +226,7 @@ import platform
 import subprocess
 from datetime import date
 from pathlib import Path
-from reliability_checks import check_results, recovery_drills
+from reliability_checks import check_results, recovery_drills, runtime_revision, sqlite_load
 
 root = Path.cwd()
 evidence = Path(os.environ["RUNTIME_OPERATIONS_GATE_EVIDENCE"])
@@ -231,6 +255,10 @@ for entry in flaky["entries"]:
     if date.fromisoformat(entry["expires_on"]) < date.today():
         raise SystemExit(f"flaky-test registry entry expired: {entry['test']}")
 
+initial = json.loads(os.environ["RUNTIME_OPERATIONS_INITIAL_REVISION"])
+final = runtime_revision(root)
+if initial != final:
+    raise SystemExit(f"Runtime source changed during verification: {initial} -> {final}")
 drills = recovery_drills(evidence, os.environ["RUNTIME_OPERATIONS_GATE_PROFILE"])
 
 summary = {
@@ -239,7 +267,8 @@ summary = {
     "status": "passed",
     "started_at": os.environ["RUNTIME_OPERATIONS_GATE_STARTED"],
     "completed_at": os.environ["RUNTIME_OPERATIONS_GATE_COMPLETED"],
-    "commit": output("git", "rev-parse", "HEAD"),
+    "commit": initial["commit"],
+    "source": {"started": initial, "completed": final},
     "runtime_version": output("git", "describe", "--always", "--dirty"),
     "dirty_worktree": bool(output("git", "status", "--porcelain")),
     "schema_identity": {"source": "rendered_ddl_by_dialect_and_capability", "checksum": None},
@@ -266,6 +295,7 @@ summary = {
     "flaky_tests": flaky["entries"],
     "baseline_policy": "scripts/operations/contracts/runtime-operations-reliability-baseline.md",
     "recovery_drills": drills,
+    "sqlite_load": sqlite_load(evidence, os.environ["RUNTIME_OPERATIONS_GATE_PROFILE"]),
 }
 serialized = json.dumps(summary, indent=2, sort_keys=True) + "\n"
 (evidence / f"gate-summary-{summary['profile']}.json").write_text(serialized)

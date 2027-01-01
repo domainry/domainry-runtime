@@ -38,7 +38,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: runtime-project-capabilities-${{ github.sha }}
-          path: .artifacts/runtime-composition/pr/project-capabilities.json
+          path: |
+            .artifacts/runtime-composition/pr/project-capabilities.json
+            .artifacts/runtime-composition/pr/project-entrypoints.json
+            .artifacts/runtime-composition/pr/module-set.json
+            .artifacts/runtime-composition/pr/composition.log
+            .artifacts/runtime-composition/pr/trade-examples.log
           include-hidden-files: true
           if-no-files-found: error
 
@@ -86,11 +91,28 @@ jobs:
           go env -w GOPRIVATE=github.com/domainry/*
           go env -w GONOSUMDB=github.com/domainry/*
           go env -w GONOPROXY=github.com/domainry/*
+      - name: Exercise SQLite backlog and real lease recovery
+        if: github.event_name == 'schedule'
+        run: ./scripts/operations/verify_runtime_operations_reliability.sh sqlite-load
+      - name: Keep SQLite recovery evidence
+        if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlite-recovery-${{ github.sha }}
+          path: .artifacts/runtime-operations-reliability/sqlite-load/
+          include-hidden-files: true
+          if-no-files-found: error
       - run: ./scripts/ci/verify_runtime_composition.sh heavy
       - name: Keep public project evidence
         uses: actions/upload-artifact@v4
         with:
           name: runtime-project-capabilities-${{ github.sha }}
-          path: .artifacts/runtime-composition/heavy/project-capabilities.json
+          path: |
+            .artifacts/runtime-composition/heavy/project-capabilities.json
+            .artifacts/runtime-composition/heavy/project-entrypoints.json
+            .artifacts/runtime-composition/heavy/module-set.json
+            .artifacts/runtime-composition/heavy/composition.log
+            .artifacts/runtime-composition/heavy/trade-examples.log
+            .artifacts/runtime-composition/heavy/race-composition.log
           include-hidden-files: true
           if-no-files-found: error

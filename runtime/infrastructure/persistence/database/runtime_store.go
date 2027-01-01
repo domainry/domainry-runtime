@@ -243,6 +243,12 @@ func (s *RuntimeStore) RegisterWorkerQueueScope(ctx context.Context, executor Wo
 }
 
 func (s *RuntimeStore) WorkerQueueScopePage(ctx context.Context, queryer WorkerScopeQueryer, queueKind string, limit int) ([]string, error) {
+	return s.WorkerQueueScopeWindow(ctx, queryer, queueKind, limit, limit)
+}
+
+// WorkerQueueScopeWindow lets a dispatcher look past idle tenants without
+// skipping busy tenants when it can serve fewer scopes than it inspected.
+func (s *RuntimeStore) WorkerQueueScopeWindow(ctx context.Context, queryer WorkerScopeQueryer, queueKind string, limit, advance int) ([]string, error) {
 	if s == nil || queryer == nil {
 		return nil, fmt.Errorf("worker queue scope store is required")
 	}
@@ -285,13 +291,34 @@ func (s *RuntimeStore) WorkerQueueScopePage(ctx context.Context, queryer WorkerS
 	if err != nil {
 		return nil, err
 	}
-	if len(values) > limit {
-		values = values[:limit]
-		cursor.after = values[len(values)-1]
-		return values, nil
+	if advance <= 0 || advance > limit {
+		advance = limit
+	}
+	// A short tail must not make a dispatcher go idle while the first
+	// tenants still have work. Never include a scope twice in one window.
+	if advance < limit && after != "" && len(values) < limit {
+		head, err := workerScopes.ScopeKeys(ctx, queryer, sharedworkerscope.ScopeQuery{Owner: queueKind, Order: sharedworkerscope.ScopeKeyAscending, Limit: limit - len(values)})
+		if err != nil {
+			return nil, err
+		}
+		// Key ordering belongs to the database collation. Stop at the
+		// previous cursor or the first overlap if that key was removed.
+		tail := values
+		for _, key := range head {
+			if len(tail) != 0 && key == tail[0] {
+				break
+			}
+			values = append(values, key)
+			if key == after {
+				break
+			}
+		}
 	}
 	cursor.after = ""
-	return values, nil
+	if len(values) > advance {
+		cursor.after = values[advance-1]
+	}
+	return values[:min(len(values), limit)], nil
 }
 
 func OpenContext(ctx context.Context, cfg config.Config) (*RuntimeStore, error) {

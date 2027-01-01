@@ -316,6 +316,10 @@ func recordMutationExecution(record sharedoperation.Record) (recordmodel.RecordM
 	if err := database.UnmarshalTimeJSON(record.ResultJSON, &value.Result); err != nil {
 		return recordmodel.RecordMutationExecution{}, fmt.Errorf("decode record mutation result: %w", err)
 	}
+	// Replay must expose the same optimistic version as a record row. The
+	// generic time decoder pads fractions, but If-Match compares exact strings.
+	value.Result.CreatedAt = recordTimestampValue(value.Result.CreatedAt)
+	value.Result.UpdatedAt = recordTimestampValue(value.Result.UpdatedAt)
 	_ = database.UnmarshalTimeJSON(record.ResultJSON, &value.OperationResult)
 	return value, nil
 }

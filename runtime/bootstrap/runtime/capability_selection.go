@@ -17,7 +17,7 @@ import (
 
 func ProjectSchemaCapabilities(model projectmodel.RuntimeModel, extensions *runtimeext.ProjectExtensionRegistry) persistence.RuntimeSchemaCapabilities {
 	if extensions == nil {
-		return persistence.RuntimeSchemaCapabilities{Ledger: projectUsesLedger(model)}
+		return projectSchemaCapabilities(model, runtimeext.ProjectDefinitions{}, nil)
 	}
 	return projectSchemaCapabilities(model, extensions.ProjectDefinitions(), extensions.BusinessHandlerDescriptors())
 }
@@ -48,6 +48,13 @@ func projectSchemaCapabilities(model projectmodel.RuntimeModel, definitions runt
 }
 
 func projectUsesLifecycle(model projectmodel.RuntimeModel, handlers []runtimeext.HandlerDescriptor) bool {
+	// A retention declaration needs the owner even when nobody in the
+	// project can administer policies or holds.
+	for _, object := range model.Objects {
+		if object.HasRecordRetention() {
+			return true
+		}
+	}
 	for _, role := range model.Roles {
 		for _, permission := range role.Permissions {
 			if strings.HasPrefix(strings.TrimSpace(permission.PermissionKey), "lifecycle.") {

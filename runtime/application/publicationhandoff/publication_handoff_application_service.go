@@ -197,11 +197,14 @@ func (s *PublicationHandoffApplicationService) StartWorker(ctx context.Context, 
 	if limit <= 0 {
 		limit = 25
 	}
-	return workerplatform.StartWakeableDispatcherWithExecutors(ctx, workerplatform.DispatcherExecutorConfig{Owner: "runtime", Name: queueKind, Concurrency: min(limit, 8)}, interval, s.wakeups, s.recoverLocators, func(executeCtx context.Context, locator workerplatform.DurableTaskLocator) (workerplatform.TickResult, error) {
+	recovery := &recoveryBatch{service: s}
+	return workerplatform.StartWakeableDispatcherWithExecutors(ctx, workerplatform.DispatcherExecutorConfig{Owner: "runtime", Name: queueKind, Concurrency: min(limit, 8)}, interval, s.wakeups, recovery.poll, func(executeCtx context.Context, locator workerplatform.DurableTaskLocator) (workerplatform.TickResult, error) {
 		result := workerplatform.TickResult{}
 		var executeErr error
 		if !s.worker.Control.RunIfAccepting(func() {
-			_, executeErr = s.process(executeCtx, Locator{TenantID: locator.TenantID, MessageID: locator.TaskID})
+			message, err := s.process(executeCtx, Locator{TenantID: locator.TenantID, MessageID: locator.TaskID})
+			executeErr = err
+			recovery.finish(executeCtx, locator, err == nil && message.Status == "accepted")
 			result = workerplatform.TickResult{Worked: executeErr == nil, ProcessedCount: 1}
 		}) {
 			return workerplatform.TickResult{}, nil

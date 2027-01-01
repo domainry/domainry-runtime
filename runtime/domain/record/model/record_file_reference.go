@@ -179,6 +179,40 @@ func RecordNormalizeFileFieldValue(field definitionmodel.FieldSchema, value any)
 	return result, nil
 }
 
+// BoundFile resolves a file on a readable record. Soft deletion retains the
+// field for restoration but suspends access through this record.
+func (r Record) BoundFile(field definitionmodel.FieldSchema, fileID string) (RecordFileReference, bool) {
+	fileID = strings.TrimSpace(fileID)
+	return r.boundFile(field, func(ref RecordFileReference) bool { return ref.FileID == fileID })
+}
+
+// BoundFileNamed rejects ambiguous names when a caller cannot supply a file ID.
+func (r Record) BoundFileNamed(field definitionmodel.FieldSchema, filename string) (RecordFileReference, bool) {
+	filename = strings.TrimSpace(filename)
+	return r.boundFile(field, func(ref RecordFileReference) bool { return ref.Filename == filename })
+}
+
+func (r Record) boundFile(field definitionmodel.FieldSchema, matches func(RecordFileReference) bool) (RecordFileReference, bool) {
+	if r.Deleted {
+		return RecordFileReference{}, false
+	}
+	references, err := RecordFileReferences(field, r.Data[field.Key])
+	if err != nil {
+		return RecordFileReference{}, false
+	}
+	var found RecordFileReference
+	for _, reference := range references {
+		if !matches(reference) {
+			continue
+		}
+		if found.FileID != "" {
+			return RecordFileReference{}, false
+		}
+		found = reference
+	}
+	return found, found.FileID != ""
+}
+
 func RecordFileReferences(field definitionmodel.FieldSchema, value any) ([]RecordFileReference, error) {
 	normalized, err := RecordNormalizeFileFieldValue(field, value)
 	if err != nil || normalized == nil {

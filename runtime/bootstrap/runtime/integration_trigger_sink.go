@@ -54,7 +54,7 @@ type runtimeIntegrationTriggerSink struct {
 		Invoke(context.Context, actionmodel.ActionSource, actionmodel.ActionInvocation) (actionmodel.ActionInvocationResult, error)
 	}
 	workflows interface {
-		RunIntegrationWorkflow(context.Context, string, map[string]any, principalmodel.Principal) (workflowmodel.WorkflowRunResult, error)
+		RunIntegrationWorkflow(context.Context, string, map[string]any, principalmodel.Principal, string) (workflowmodel.WorkflowRunResult, error)
 	}
 	automations interface {
 		RunWebhookAutomation(context.Context, automationmodel.AutomationWebhookTriggerRequest, principalmodel.Principal) (automationprojection.AutomationRuleTrace, error)
@@ -109,11 +109,16 @@ func (s runtimeIntegrationTriggerSink) Trigger(ctx context.Context, request inte
 			return runtimeIntegrationReceipt(request, "", "failed", "backend.integration.runtime_workflow_unavailable"), err
 		}
 		payload := cloneIntegrationTriggerInput(request.Target.Input)
-		setIntegrationTriggerDefault(payload, "integration_event_id", request.EventID)
-		setIntegrationTriggerDefault(payload, "integration_mapping_key", request.MappingKey)
-		setIntegrationTriggerDefault(payload, "integration_idempotency_key", request.IdempotencyKey)
+		// These fields belong to the verified envelope, never to mapped
+		// business input. A replay must carry the same source and identity.
+		payload["integration_event_id"] = request.EventID
+		payload["integration_mapping_key"] = request.MappingKey
+		payload["integration_idempotency_key"] = request.IdempotencyKey
+		payload["integration_provider"] = request.Source.Provider
+		payload["integration_event_type"] = request.Source.EventType
+		payload["integration_external_id"] = request.Source.ExternalID
 		executionPrincipal := principal.WithExactSystemCapabilities(workflowcontract.RunActionKey(request.Target.WorkflowKey))
-		result, runErr := s.workflows.RunIntegrationWorkflow(ctx, request.Target.WorkflowKey, payload, executionPrincipal)
+		result, runErr := s.workflows.RunIntegrationWorkflow(ctx, request.Target.WorkflowKey, payload, executionPrincipal, request.IdempotencyKey)
 		receipt := runtimeIntegrationReceipt(request, result.Execution.ExecutionID, result.Status, "")
 		if runErr != nil {
 			receipt.Status, receipt.ErrorCode = "failed", apperror.CodeOf(runErr)
@@ -241,6 +246,12 @@ func (s runtimeIntegrationTriggerSink) principal(ctx context.Context, request in
 	resolution, err := s.principals.Resolve(requestcontext.WithTenantID(ctx, request.TenantID), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(actorID), RoleKey: strings.TrimSpace(request.Principal.RoleKey)})
 	if err != nil {
 		return principalmodel.Principal{}, fmt.Errorf("resolve Integration actor %q: %w", actorID, err)
+	}
+	if !resolution.Principal.Known || strings.TrimSpace(resolution.Principal.UserID) != actorID {
+		return principalmodel.Principal{}, fmt.Errorf("Integration actor %q did not resolve to the same current user", actorID)
+	}
+	if expected := strings.TrimSpace(request.Principal.RoleKey); expected != "" && strings.TrimSpace(resolution.Principal.RoleKey) != expected {
+		return principalmodel.Principal{}, fmt.Errorf("Integration actor %q did not resolve to the requested role", actorID)
 	}
 	if tenantID := strings.TrimSpace(resolution.Principal.TenantID); tenantID != "" && tenantID != strings.TrimSpace(request.TenantID) {
 		return principalmodel.Principal{}, fmt.Errorf("Integration actor tenant %q does not match trigger tenant %q", tenantID, request.TenantID)
@@ -376,10 +387,4 @@ func cloneIntegrationTriggerInput(input map[string]any) map[string]any {
 		result[key] = value
 	}
 	return result
-}
-
-func setIntegrationTriggerDefault(input map[string]any, key, value string) {
-	if _, exists := input[key]; !exists {
-		input[key] = value
-	}
 }

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1",
+  "project": {"key": "service_desk", "name": "售后工单", "time_zone": "Asia/Shanghai", "initial_tenant_administrator_role": "dispatcher"},
+  "objects": {
+    "work_order": {
+      "name": "维修工单",
+      "fields": {
+        "customer": "text!;max_length=120",
+        "equipment": "text!;max_length=120",
+        "technician": "text",
+        "status": "select![pending|assigned|finished]=pending",
+        "revision": "integer!;min=1"
+      }
+    }
+  },
+  "roles": {
+    "dispatcher": {"name": "报修登记员", "permissions": ["work_order.read;all","work_order.open;all"]},
+    "technician": {"name": "维修员", "permissions": ["work_order.read;all","work_order.claim;all","work_order.release;all","work_order.finish;all"]},
+    "viewer": {"name": "查看人", "permissions": ["work_order.read;all"]}
+  }
+}

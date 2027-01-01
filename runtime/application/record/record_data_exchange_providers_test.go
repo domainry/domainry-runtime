@@ -8,6 +8,7 @@ import (
 
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	"github.com/domainry/domainry-data-exchange-sdk/modulehost"
+	"github.com/domainry/domainry-foundation/apperror"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -142,7 +143,8 @@ func TestDataExchangeProviderRegistryRejectsInvalidDuplicateReservedAndLateRegis
 	}
 }
 
-func TestRecordImportProviderResetsAndReleasesAttemptState(t *testing.T) {
+func recordImportAttemptFixture(t *testing.T) (*DataExchangeProviders, modulehost.ImportProvider, dataexchange.ImportBatch) {
+	t.Helper()
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text", Required: true, Unique: true}}}
 	importer := NewRecordImportApplicationService(RecordImportDependencies{
 		Repository: &importRepositoryProbe{existing: map[string]bool{}},
@@ -163,6 +165,60 @@ func TestRecordImportProviderResetsAndReleasesAttemptState(t *testing.T) {
 		Scope: dataexchange.Scope{TenantID: "tenant", ActorID: "actor"}, ObjectKey: object.Key, JobID: "job", ChunkID: "job:1",
 		Attempt: 1, Headers: []string{"name"}, Rows: []dataexchange.ImportRow{{Number: 2, Values: []string{"Acme"}}},
 	}
+	return providers, provider, batch
+}
+
+func TestRecordImportProviderIsolatesScopeAndSerializesDuplicates(t *testing.T) {
+	providers, provider, batch := recordImportAttemptFixture(t)
+	// Two chunks in a validation pass race to claim the same unique name.
+	type outcome struct {
+		result dataexchange.ImportBatchResult
+		err    error
+	}
+	start := make(chan struct{})
+	results := make(chan outcome, 2)
+	for _, key := range []string{"job:1", "job:2"} {
+		chunk := batch
+		chunk.ChunkID = key
+		go func() {
+			<-start
+			result, err := provider.ValidateImportBatch(t.Context(), chunk)
+			results <- outcome{result, err}
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if a.err != nil || b.err != nil || a.result.Accepted+b.result.Accepted != 1 || a.result.Rejected+b.result.Rejected != 1 {
+		t.Fatalf("duplicate results: %+v %+v", a, b)
+	}
+	for _, change := range []func(*dataexchange.ImportBatch){
+		func(b *dataexchange.ImportBatch) { b.Scope.ActorID = "other" },
+		func(b *dataexchange.ImportBatch) { b.Scope.RoleKey = "other" },
+		func(b *dataexchange.ImportBatch) { b.ObjectKey = "other" },
+	} {
+		other := batch
+		other.Final = true
+		change(&other)
+		if _, err := provider.ValidateImportBatch(t.Context(), other); apperror.CodeOf(err) != "backend.data_exchange.import_scope_mismatch" {
+			t.Fatalf("changed attempt binding: %v", err)
+		}
+	}
+	tenant := batch
+	tenant.Scope.TenantID, tenant.Final = "other", true
+	if r, err := provider.ValidateImportBatch(t.Context(), tenant); err != nil || r.Accepted != 1 {
+		t.Fatalf("another tenant reused this attempt's identities: %+v %v", r, err)
+	}
+	batch.Final = true
+	if r, err := provider.ValidateImportBatch(t.Context(), batch); err != nil || r.Rejected != 1 {
+		t.Fatalf("another scope cleared the original duplicate state: %+v %v", r, err)
+	}
+	if len(providers.imports) != 0 {
+		t.Fatal("completed attempts retained")
+	}
+}
+
+func TestRecordImportProviderResetsAndReleasesAttemptState(t *testing.T) {
+	providers, provider, batch := recordImportAttemptFixture(t)
 	first, err := provider.ValidateImportBatch(t.Context(), batch)
 	if err != nil || first.Accepted != 1 || first.Rejected != 0 {
 		t.Fatalf("first attempt result=%+v err=%v", first, err)

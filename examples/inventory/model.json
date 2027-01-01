@@ -1,0 +1,63 @@
+{
+  "schema_version": "1",
+  "project": {"key": "inventory", "name": "库存预占", "time_zone": "Asia/Shanghai", "initial_tenant_administrator_role": "keeper"},
+  "objects": {
+    "stock": {
+      "name": "库存",
+      "fields": {
+        "sku": "text!;unique;max_length=64",
+        "initial": "integer!;min=0",
+        "received": "integer!;min=0",
+        "available": "integer!;min=0",
+        "held": "integer!;min=0",
+        "consumed": "integer!;min=0",
+        "unit_cents": "integer!;min=1"
+      }
+    },
+    "stock_hold": {
+      "name": "预占单",
+      "fields": {
+        "stock": "relation!->stock",
+        "request_no": "text!;max_length=64",
+        "quantity": "integer!;min=1",
+        "returned": "integer!;min=0",
+        "reserved_by": "text!",
+        "expires_at": "datetime!",
+        "ttl_seconds": "integer!;min=1;max=86400",
+        "state": "select![held|consumed|released|expired]=held",
+        "hold_entry": "text!"
+      },
+      "unique_constraints": {"request_per_stock": {"fields": ["stock", "request_no"]}}
+    },
+    "stock_move": {
+      "name": "库存流水",
+      "fields": {
+        "stock": "relation!->stock",
+        "request_no": "text!;max_length=64",
+        "state": "select![held|consumed|released|expired|received|returned]",
+        "source_id": "text;max_length=64",
+        "quantity": "integer!;min=1",
+        "actor": "text!",
+        "business_at": "datetime!",
+        "entry": "text!",
+        "cost_entry": "text"
+      },
+      "lifecycle_policy": {"mode": "append_only"},
+      "unique_constraints": {"movement_per_request": {"fields": ["stock", "request_no", "state"]}}
+    },
+    "stock_value": {
+      "name": "库存金额账本",
+      "fields": {"amount": "currency!"},
+      "capabilities": {},
+      "lifecycle_policy": {"mode": "append_only"},
+      "ledger_policy": {"account_object": "stock", "integrity": "sha256_chain", "signature": "hmac_sha256"},
+      "field_policies": {"amount": {"numeric": {"precision": 21, "scale": 2, "currency_code": "CNY"}}}
+    }
+  },
+  "roles": {
+    "keeper": {"name": "仓管员", "permissions": ["stock.read;all","stock.open;all","stock.return;all"]},
+    "clerk": {"name": "申请人", "permissions": ["stock.read;all","stock.reserve;all","stock.confirm;all","stock.release;all"]},
+    "expiry": {"name": "过期处理员", "permissions": ["stock.read;all","stock.expire;all"]},
+    "auditor": {"name": "对账员", "permissions": ["stock.read;all","stock_hold.read;all","stock_move.read;all","stock.reconcile;all"]}
+  }
+}

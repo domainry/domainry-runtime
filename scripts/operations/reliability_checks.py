@@ -1,10 +1,26 @@
 """Validate the selected Go tests and restore evidence before claiming a pass."""
 
+import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+
+def runtime_revision(root):
+    """Bind the run to the actual Runtime sources, including uncommitted Go files."""
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    files = [root / "go.mod", root / "go.sum"]
+    for directory in ("runtime", "pkg", "testsupport"):
+        files.extend((root / directory).rglob("*.go"))
+    files.extend(path for path in (root / "scripts/operations").rglob("*")
+                 if path.is_file() and path.suffix in {".py", ".sh", ".json", ".md"})
+    digest = hashlib.sha256()
+    for path in sorted(files):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return {"commit": commit, "runtime_inputs_sha256": digest.hexdigest()}
 
 
 def selected_tests(args):
@@ -15,9 +31,24 @@ def selected_tests(args):
         index = args.index("-run")
         pattern = args[index + 1]
         del args[index:index + 2]
-    output = subprocess.check_output(
-        ["go", "test", "-mod=readonly", "-json", "-list", pattern, *args], text=True
-    )
+    try:
+        output = subprocess.check_output(
+            ["go", "test", "-mod=readonly", "-json", "-list", pattern, *args], text=True
+        )
+    except subprocess.CalledProcessError as exc:
+        # Go sends compiler diagnostics to JSON stdout even when listing tests.
+        for line in (exc.stdout or "").splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                print(line, file=sys.stderr)
+                continue
+            message = event.get("Output", "").strip()
+            if message and not re.fullmatch(r"Test\w*", message):
+                print(message, file=sys.stderr)
+            if event.get("Action") in {"fail", "build-fail"}:
+                print(line, file=sys.stderr)
+        raise
     names = set()
     packages = set()
     for line in output.splitlines():
@@ -87,6 +118,69 @@ def recovery_drills(evidence, profile):
             result[key] = value
         results.append(result)
     return results
+
+
+def sqlite_load(evidence, profile):
+    """Only a real lease and the receipt from this run's passing Go test count."""
+    if profile not in {"sqlite-load", "load", "all"}:
+        return None
+    log = evidence / "sqlite-publication.log"
+    test = "TestSQLitePublicationRecovery"
+    package = "github.com/domainry/domainry-runtime/runtime/bootstrap/integrationtest/publication"
+    with log.open() as stream:
+        events = [event for event in map(json.loads, stream)
+                  if event.get("Test") == test and event.get("Package") == package]
+    if [e["Action"] for e in events if e["Action"] != "output"] != ["run", "pass"]:
+        raise ValueError(f"{log}: expected one passing {test}")
+    # test2json can split one long receipt across several Output events.
+    output = "".join(event.get("Output", "") for event in events)
+    marker = "sqlite-publication-recovery "
+    receipts = [line.partition(marker)[2] for line in output.splitlines() if marker in line]
+    if len(receipts) != 1:
+        raise ValueError(f"{log}: expected one recovery receipt")
+    item = json.loads(receipts[0])
+    if not isinstance(item, dict) or not isinstance(item.get("audit"), dict) or not isinstance(item.get("enqueue"), dict):
+        raise ValueError(f"{log}: incomplete recovery receipt")
+
+    def integer(obj, key, expected=None):
+        value = obj.get(key)
+        if type(value) is not int or (value != expected if expected is not None else value <= 0):
+            raise ValueError(f"{log}: invalid {key}")
+        return value
+
+    if (item.get("real_lease") is not True
+            or item.get("interruption") != "process_kill_before_completion"
+            or item.get("receiver") != "local_idempotent_journal"
+            or not re.fullmatch(r"modernc\.org/sqlite@v[0-9]+\.[0-9]+\.[0-9]+", str(item.get("database")))):
+        raise ValueError(f"{log}: unverified process, lease, receiver or SQLite driver")
+    tenants = integer(item, "tenants")
+    hot = integer(item, "hot_rows")
+    small = integer(item, "rows_per_small_tenant")
+    messages = integer(item, "messages", hot + (tenants - 1) * small)
+    slots = integer(item, "recovery_slots")
+    crash = integer(item, "effects_at_kill")
+    integer(item, "producers", tenants)
+    integer(item, "first_round_tenants", tenants)
+    if not (tenants > slots and hot > (tenants - 1) * small and tenants <= crash < messages - slots):
+        raise ValueError(f"{log}: insufficient backlog or tenant contention")
+    load = item["enqueue"]
+    integer(load, "requests", messages + tenants)
+    integer(load, "errors", 0)
+    if type(load.get("error_rate")) not in (float, int) or load["error_rate"] != 0:
+        raise ValueError(f"{log}: enqueue errors")
+    if not (integer(load, "p50_ns") <= integer(load, "p95_ns") <= integer(load, "p99_ns")
+            <= integer(load, "duration_ns")):
+        raise ValueError(f"{log}: invalid enqueue percentiles")
+    if not (integer(item, "backlog_drained_ns") < integer(item, "lease_remaining_ns")
+            <= integer(item, "recovery_ns") <= integer(item, "duration_ns") - load["duration_ns"]):
+        raise ValueError(f"{log}: inconsistent recovery timings")
+    audit = item["audit"]
+    for key in ("accepted", "effects", "foreign_reads_attempted"):
+        integer(audit, key, messages)
+    integer(audit, "replayed_deliveries", 1)
+    for key in ("foreign_reads_returned", "missing_messages", "duplicate_writes"):
+        integer(audit, key, 0)
+    return item
 
 
 def execute(log, args):

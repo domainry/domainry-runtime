@@ -131,6 +131,14 @@ func TestProjectRecordPoliciesThroughActionAndSQLite(t *testing.T) {
 			if err != nil || len(empty.Items) != 0 {
 				t.Fatalf("import left %d rows: %v", len(empty.Items), err)
 			}
+			valid := []byte("amount,free,units\n10.00,false,0\n")
+			if result, err := app.Records.ApplyImport(ctx, "purchase", valid, employee); err != nil || result.Created != 1 {
+				t.Fatalf("import without explicit status: %v %v", result, err)
+			}
+			imported, err := app.Records.ListRecords(ctx, "purchase", recordmodel.RecordListQuery{}, employee)
+			if err != nil || len(imported.Items) != 1 || imported.Items[0].Data["status"] != "draft" {
+				t.Fatalf("expected the initial status: %v %v", imported.Items, err)
+			}
 			order, err := create(map[string]any{"free": false, "units": 0, "supplier": "Vendor"})
 			if err != nil || order.Data["status"] != "draft" {
 				t.Fatalf("draft: %+v, %v", order, err)

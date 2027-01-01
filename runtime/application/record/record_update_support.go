@@ -11,12 +11,23 @@ import (
 	"time"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/mutation"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordruntime "github.com/domainry/domainry-runtime/runtime/domain/record/runtime"
 )
 
 const recordMutationFailureCompletionTimeout = 5 * time.Second
+
+func recordPolicyConflictError(err error, conflict *mutation.PolicyConflictError) error {
+	var params map[string]string
+	if conflict.Code == recordmodel.AggregateConflictCode {
+		params = recordmodel.AggregateConflictParams(conflict.Code, conflict.Field)
+	} else {
+		params = map[string]string{"object": conflict.Resource, "record_id": conflict.Identifier, "policy": conflict.Field}
+	}
+	return apperror.New(apperror.KindConflict, conflict.Code, err, params)
+}
 
 func finalizeRecordMutationFailure(ctx context.Context, execution *recordruntime.RecordMutationExecutionRuntime, claim recordmodel.RecordMutationClaimResult, failure error) error {
 	if failure == nil || execution == nil || strings.TrimSpace(claim.Execution.OperationID) == "" {

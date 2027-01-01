@@ -132,14 +132,28 @@ func (s PublicationStore) InsertOutbox(ctx context.Context, tenantID string, val
 	}
 	columns := []string{"message_id", "trace_execution_id", "publication_type", "intent_json", "operation_id", "connector_key", "connection_key", "operation", "status", "payload_json", "event_id", "request_ref", "dedup_key", "request_fingerprint", "response_ref", "error", "last_error", "attempt_count", "next_attempt_at", "last_attempt_at", "lease_owner", "lease_expires_at", "fencing_token", "created_by", "created_at", "updated_at"}
 	values := []any{value.MessageID, value.TraceExecutionID, "integration.connector", "{}", value.OperationID, value.ConnectorKey, value.ConnectionKey, value.Operation, value.Status, string(payload), value.EventID, value.RequestRef, value.DedupKey, value.RequestFingerprint, value.ResponseRef, value.Error, "", value.AttemptCount, timevalue.Millis(value.NextAttemptAt), timevalue.Millis(value.LastAttemptAt), value.LeaseOwner, timevalue.Millis(value.LeaseExpiresAt), value.FencingToken, value.CreatedBy, timevalue.Millis(value.CreatedAt), timevalue.Millis(value.UpdatedAt)}
-	if err := s.store.GuardSubjectEvidenceWrite(ctx, s.db, tenantID, "_publication_outbox", columns, values); err != nil {
+	builder, err := s.store.SubjectEvidenceInsertBuilder(tenantID, "_publication_outbox", columns, values)
+	if err != nil {
 		return publicationmodel.Message{}, err
 	}
-	queryValue, args, err := query.NewTenantInsertBuilder(s.store.SQLRenderer, "_publication_outbox", tenantID).Columns(columns...).Values(values...).Build()
+	queryValue, args, err := builder.Build()
 	if err != nil {
 		return publicationmodel.Message{}, fmt.Errorf("build Runtime publication insert: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, queryValue, args...); err != nil {
+	// Durable discovery must commit with the message. A process can disappear
+	// before the in-memory wakeup, including on the tenant's first publication.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return publicationmodel.Message{}, fmt.Errorf("begin Runtime publication: %w", err)
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, queryValue, args...)
+	if err != nil {
+		// Release the failed transaction before reading the winning insert.
+		// The SQLite pool may have a single connection.
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return publicationmodel.Message{}, errors.Join(err, rollbackErr)
+		}
 		existing, found, readErr := s.findByDedup(ctx, value)
 		if readErr == nil && found {
 			if existing.RequestFingerprint != value.RequestFingerprint {
@@ -154,8 +168,16 @@ func (s PublicationStore) InsertOutbox(ctx context.Context, tenantID string, val
 		}
 		return publicationmodel.Message{}, fmt.Errorf("insert Runtime publication: %w", err)
 	}
-	if err := registerPublicationWorkerScope(ctx, s.store, s.db, tenantID, now); err != nil {
+	if count, err := result.RowsAffected(); err != nil {
 		return publicationmodel.Message{}, err
+	} else if count != 1 {
+		return publicationmodel.Message{}, errors.New("runtime.subject_erased")
+	}
+	if err := registerPublicationWorkerScope(ctx, s.store, tx, tenantID, now); err != nil {
+		return publicationmodel.Message{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return publicationmodel.Message{}, fmt.Errorf("commit Runtime publication: %w", err)
 	}
 	return value, nil
 }

@@ -4,6 +4,7 @@ package record
 import (
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -45,6 +46,7 @@ func (r *restoreRepositoryProbe) CommitRecordMutation(_ context.Context, _ strin
 func TestRestoreServiceOwnsCompleteRestoreTransaction(t *testing.T) {
 	object := restoreTestObject()
 	repository := &restoreRepositoryProbe{found: true, record: recordmodel.Record{
+		OwnerUserID: "u1", OwnerOrgID: "team",
 		RecordID: "customer-1", UpdatedAt: "before", Data: map[string]any{
 			"status": "deleted", "deleted_at": "2026-07-01", "deleted_by": "u0", "version": "2", "name": "Acme",
 		},
@@ -57,7 +59,10 @@ func TestRestoreServiceOwnsCompleteRestoreTransaction(t *testing.T) {
 			return object, nil
 		},
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
-		CanWrite:  func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
+		CanWrite: func(_ principalmodel.Principal, _ definitionmodel.ObjectSchema, candidate map[string]any) bool {
+			return candidate[recordpolicy.RecordOwnerUserIDSystemField] == "u1" &&
+				candidate[recordpolicy.RecordOwnerOrgIDSystemField] == "team" && candidate["status"] == "active"
+		},
 		PlanRelations: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {
 			return nil, nil
 		},

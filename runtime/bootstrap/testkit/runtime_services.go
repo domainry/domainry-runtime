@@ -7,6 +7,7 @@ import (
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
+	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
@@ -57,4 +58,5 @@ type RuntimeServicesConfig struct {
 	IdentityProjection          identitysdk.Projection
 	IdentityPrincipals          identitysdk.PrincipalResolver
 	DataExchange                dataexchange.Binding
+	DataExchangeProviders       *recordapplication.DataExchangeProviders
 }

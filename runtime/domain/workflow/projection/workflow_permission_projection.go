@@ -88,6 +88,10 @@ func workflowNodeBusinessSummary(node definitionmodel.WorkflowGraphNode, actions
 		summary["action_key"] = contract.NotificationActionKey
 		summary["notification_name"], summary["notification_name_key"], summary["impact_summary"], summary["impact_summary_key"] = workflowActionBusinessDescription(contract.NotificationActionKey, actions)
 		summary["recipient_summary_keys"] = workflowAssigneeBusinessSummaryKeys(contract.Resolvers)
+	case "wait_event":
+		if node.Contract != nil && node.Contract.WaitEvent != nil {
+			summary["timeout_seconds"] = node.Contract.WaitEvent.TimeoutSeconds
+		}
 	case "wait_until", "wait_duration", "timer":
 		contract := workflowpolicy.WorkflowTimerNodeContract(node)
 		summary["business_summary_key"] = "workflow.node.timer.summary"

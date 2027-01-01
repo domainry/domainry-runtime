@@ -100,6 +100,7 @@ func (s *RecordDeleteRelationDomainService) References(ctx context.Context, tena
 	}
 	sort.Strings(keys)
 
+	plan := plannedRelationsFrom(ctx)
 	references := []RecordDeleteReference{}
 	for _, key := range keys {
 		object := schema[key]
@@ -121,6 +122,12 @@ func (s *RecordDeleteRelationDomainService) References(ctx context.Context, tena
 					}
 					if record.TenantID != "" && record.TenantID != tenantID {
 						return nil, recordInternalError("unexpected relation tenant", nil)
+					}
+					// The database still contains earlier explicit deletes until
+					// Action commit. Only the exact authorized child can be skipped.
+					// Persistence checks all surviving links after the writes.
+					if plan.removes(tenantID, object.Key, record.RecordID) {
+						continue
 					}
 					references = append(references, RecordDeleteReference{Object: object, Field: field, Record: record})
 				}

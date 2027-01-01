@@ -1,6 +1,8 @@
 package runtimehost_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +16,7 @@ import (
 func TestProjectMainCompilesUsingOnlyGeneratedCompositionAndRuntimehost(t *testing.T) {
 	repositoryRoot := externalProjectRepositoryRoot(t)
 	externalRoot := t.TempDir()
-	writePinnedExternalProjectGoMod(
+	candidate := writePinnedExternalProjectGoMod(
 		t,
 		repositoryRoot,
 		externalRoot,
@@ -110,13 +112,13 @@ func newAgentFactory() *agentmodule.Factory {
 		t.Fatal(err)
 	}
 	writeExternalProjectMain(t, externalRoot, "example.com/domainry-project/generated/composition")
-	compileExternalProject(t, repositoryRoot, externalRoot, "external Module project")
+	compileExternalProject(t, repositoryRoot, externalRoot, candidate, "external Module project")
 }
 
 func TestProjectMainCompilesUsingSaaSFactoryWithoutIdentityModule(t *testing.T) {
 	repositoryRoot := externalProjectRepositoryRoot(t)
 	externalRoot := t.TempDir()
-	writePinnedExternalProjectGoMod(
+	candidate := writePinnedExternalProjectGoMod(
 		t,
 		repositoryRoot,
 		externalRoot,
@@ -201,7 +203,32 @@ func (generatedMonitoringBinding) Close(context.Context) error { return nil }
 		t.Fatal(err)
 	}
 	writeExternalProjectMain(t, externalRoot, "example.com/domainry-saas-project/generated/composition")
-	compileExternalProject(t, repositoryRoot, externalRoot, "external supported-SaaS project")
+	compileExternalProject(t, repositoryRoot, externalRoot, candidate, "external supported-SaaS project")
+}
+
+func TestDevelopmentHTTPExternalProject(t *testing.T) {
+	const consumer = "example.com/purchase"
+	root, project := externalProjectRepositoryRoot(t), t.TempDir()
+	candidate := writePinnedExternalProjectGoMod(t, root, project, consumer)
+	source, err := os.ReadFile(filepath.Join("testdata", "consumer", "purchase_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "purchase_test.go"), source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	output := compileExternalProject(t, root, project, candidate, "external purchase project")
+	required := map[string]bool{"TestPurchaseReopen": true, "TestHostShutdown/success": true,
+		"TestHostShutdown/callback": true, "TestHostShutdown/mount": true}
+	for line := range bytes.Lines(output) {
+		var event struct{ Action, Package, Test string }
+		if json.Unmarshal(line, &event) == nil && event.Action == "pass" && event.Package == consumer {
+			delete(required, event.Test)
+		}
+	}
+	for test := range required {
+		t.Errorf("missing %s pass in %s", test, consumer)
+	}
 }
 
 func externalProjectRepositoryRoot(t *testing.T) string {
@@ -213,7 +240,7 @@ func externalProjectRepositoryRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(currentFile), "..", ".."))
 }
 
-func writePinnedExternalProjectGoMod(t *testing.T, repositoryRoot, externalRoot, modulePath string, additionalModules ...map[string]string) {
+func writePinnedExternalProjectGoMod(t *testing.T, repositoryRoot, externalRoot, modulePath string, additionalModules ...map[string]string) packagedRuntime {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot, "go.mod"))
 	if err != nil {
@@ -230,7 +257,8 @@ func writePinnedExternalProjectGoMod(t *testing.T, repositoryRoot, externalRoot,
 	if err := generated.AddGoStmt("1.26.0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := generated.AddRequire("github.com/domainry/domainry-runtime", "v0.0.0"); err != nil {
+	candidate := packageRuntime(t, repositoryRoot, raw)
+	if err := generated.AddRequire(runtimeModulePath, candidate.Version); err != nil {
 		t.Fatal(err)
 	}
 	for _, requirement := range pinned.Require {
@@ -249,11 +277,6 @@ func writePinnedExternalProjectGoMod(t *testing.T, repositoryRoot, externalRoot,
 			}
 		}
 	}
-	// Only Runtime itself is under test; dependencies remain package based.
-
-	if err := generated.AddReplace("github.com/domainry/domainry-runtime", "", repositoryRoot, ""); err != nil {
-		t.Fatal(err)
-	}
 	formatted, err := generated.Format()
 	if err != nil {
 		t.Fatal(err)
@@ -267,9 +290,12 @@ func writePinnedExternalProjectGoMod(t *testing.T, repositoryRoot, externalRoot,
 	if err != nil {
 		t.Fatal(err)
 	}
+	sums = append(sums, []byte(runtimeModulePath+" "+candidate.Version+" "+candidate.Sum+"\n"+
+		runtimeModulePath+" "+candidate.Version+"/go.mod "+candidate.GoModSum+"\n")...)
 	if err := os.WriteFile(filepath.Join(externalRoot, "go.sum"), sums, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return candidate
 }
 
 func writeExternalProjectMain(t *testing.T, externalRoot, compositionImport string) {
@@ -284,11 +310,16 @@ func writeExternalProjectMain(t *testing.T, externalRoot, compositionImport stri
 	}
 }
 
-func compileExternalProject(t *testing.T, repositoryRoot, externalRoot, label string) {
+func compileExternalProject(t *testing.T, repositoryRoot, externalRoot string, candidate packagedRuntime, label string) []byte {
 	t.Helper()
 	runExternalGoCommand(t, externalRoot, label+" dependency normalization", "mod", "tidy")
 	assertExternalProjectUsesPinnedDomainryModules(t, repositoryRoot, externalRoot, label)
-	runExternalGoCommand(t, externalRoot, label+" compile", "test", "-mod=readonly", "./...")
+	selected := runExternalGoCommand(t, externalRoot, label+" runtime version", "list", "-mod=readonly", "-m",
+		"-f={{.Version}} {{.Sum}} {{if .Replace}}replaced{{end}}", runtimeModulePath)
+	if strings.TrimSpace(string(selected)) != candidate.Version+" "+candidate.Sum {
+		t.Fatalf("%s selected the wrong Runtime: %s", label, selected)
+	}
+	return runExternalGoCommand(t, externalRoot, label+" compile", "test", "-mod=readonly", "-count=1", "-json", "./...")
 }
 
 func assertExternalProjectUsesPinnedDomainryModules(t *testing.T, repositoryRoot, externalRoot, label string) {

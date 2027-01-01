@@ -18,7 +18,7 @@ func (h runtimeAgentApplicationHost) ConversationToolDefinitions() []agent.Conve
 	})
 }
 
-func (h runtimeAgentApplicationHost) AssembleConversationTools(base agent.ConversationToolHost) (agent.ConversationToolHost, error) {
+func (h *runtimeAgentApplicationHost) AssembleConversationTools(base agent.ConversationToolHost) (agent.ConversationToolHost, error) {
 	authorizer := h.conversationToolAuthorizer()
 	input := toolsdk.ConversationToolAssembly{
 		Base: base,
@@ -44,7 +44,15 @@ func (h runtimeAgentApplicationHost) AssembleConversationTools(base agent.Conver
 			Subject:  toolsdk.ConnectionAccountSubjectResolver(h.accountSubject),
 		}
 	}
-	return h.conversationToolsFactory.AssembleConversationTools(input)
+	assembled, err := h.conversationToolsFactory.AssembleConversationTools(input)
+	if err != nil {
+		return nil, err
+	}
+	// The Agent owns its base tools. Only the selected product tools and
+	// their assembled result policy can authorize stored product output.
+	results, _ := assembled.(agent.ConversationToolResultAuthorizer)
+	h.ConversationSourcePolicy = h.conversations.NewConversationSourcePolicy(authorizer.definitions, results)
+	return assembled, nil
 }
 
 func (h runtimeAgentApplicationHost) hasConversationAccountReads() bool {

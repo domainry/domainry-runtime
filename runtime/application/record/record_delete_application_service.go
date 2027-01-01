@@ -41,7 +41,6 @@ type RecordDeleteDependencies struct {
 	CanAccessScope      func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record, bool) (bool, error)
 	ScopeForAction      RecordMutationScopeResolver
 	LoadTargetForAction RecordMutationTargetLoader
-	CanWrite            func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
 	RunBefore           func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
 	ValidatePolicies    recordPolicyValidator
 	AfterOutbox         func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
@@ -254,7 +253,7 @@ func (s *RecordDeleteApplicationService) planDelete(ctx context.Context, objectK
 		return err
 	}
 	if recordpolicy.RecordUsesSoftDelete(object) {
-		return s.planSoftDelete(ctx, objectKey, recordID, expectedUpdatedAt, object, record, beforeData, principal, authorizationScope, group)
+		return s.planSoftDelete(ctx, objectKey, recordID, expectedUpdatedAt, object, record, beforeData, principal, authorizationPrincipal, authorizationScope, group)
 	}
 	return s.planHardDelete(ctx, objectKey, recordID, expectedUpdatedAt, object, record, beforeData, principal, authorizationScope, group)
 }
@@ -266,7 +265,7 @@ func (s *RecordDeleteApplicationService) canAccessScope(ctx context.Context, pri
 	return s.dependencies.CanAccess == nil || s.dependencies.CanAccess(principal, object, record), nil
 }
 
-func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, objectKey, recordID, expectedUpdatedAt string, object definitionmodel.ObjectSchema, record recordmodel.Record, beforeData map[string]any, principal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression, group *recordDeletePlanGroup) error {
+func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, objectKey, recordID, expectedUpdatedAt string, object definitionmodel.ObjectSchema, record recordmodel.Record, beforeData map[string]any, principal, authorizationPrincipal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression, group *recordDeletePlanGroup) error {
 	readRevision := record.UpdatedAt
 	if fmt.Sprint(beforeData["status"]) == "deleted" {
 		return recordDeleteError(apperror.KindBadRequest, "backend.record.already_deleted", nil)
@@ -290,7 +289,15 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 	if err := recordvalidation.RecordValidateDataWithPrev(object, nextData, beforeData, false); err != nil {
 		return recordDeleteErrorFrom(apperror.KindBadRequest, err)
 	}
-	if s.dependencies.CanWrite != nil && !s.dependencies.CanWrite(principal, object, nextData) {
+	// A soft delete persists as an update, but both scope checks belong to
+	// delete. Keep the owner and relation facts and the action-derived grant
+	// for authorization only. Audit, policy hooks and planning use the actor.
+	record.Data = nextData
+	allowed, err := s.canAccessScope(ctx, authorizationPrincipal, object, record)
+	if err != nil {
+		return err
+	}
+	if !allowed {
 		return recordDeleteError(apperror.KindForbidden, "backend.record.owner_write_denied", nil)
 	}
 	if s.dependencies.ValidatePolicies != nil {
@@ -298,7 +305,6 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 			return err
 		}
 	}
-	record.Data = nextData
 	record.UpdatedAt = deletedAt
 	record.Deleted = true
 	record.UpdateBy = principal.UserID
@@ -381,7 +387,7 @@ func recordDeleteInternalError(operation string, err error) error {
 	}
 	var policy *mutation.PolicyConflictError
 	if errors.As(err, &policy) {
-		return recordDeleteError(apperror.KindConflict, policy.Code, err, "object", policy.Resource, "record_id", policy.Identifier, "policy", policy.Field)
+		return recordPolicyConflictError(err, policy)
 	}
 	return recordDeleteError(apperror.KindInternal, "backend.internal", err, "operation", operation)
 }

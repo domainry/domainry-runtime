@@ -93,8 +93,9 @@ func TestAgentTaskActionRiskProposalAndPrimitiveBranches(t *testing.T) {
 	if _, err := (agentTaskToolActionAdapter{}).InvokeAgentAction(t.Context(), request); apperror.CodeOf(err) != "agent.tool.action_unavailable" {
 		t.Fatalf("err=%v", err)
 	}
-	if _, err := (agentTaskToolActionAdapter{actions: agentTaskActionStub{err: wantErr}}).InvokeAgentAction(t.Context(), request); !errors.Is(err, wantErr) {
-		t.Fatalf("err=%v", err)
+	failed := agentTaskActionStub{err: wantErr, result: actionmodel.ActionInvocationResult{Record: &actionmodel.ActionResult{RecordID: "rollback"}}}
+	if got, err := (agentTaskToolActionAdapter{actions: failed}).InvokeAgentAction(t.Context(), request); !errors.Is(err, wantErr) || got.Record != nil || got.Object != nil {
+		t.Fatalf("failed action returned %+v, err=%v", got, err)
 	}
 	if _, err := (agentTaskToolActionAdapter{actions: agentTaskActionStub{}}).InvokeAgentAction(t.Context(), request); err != nil {
 		t.Fatal(err)

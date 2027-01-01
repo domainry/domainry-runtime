@@ -187,7 +187,7 @@ func recordUpdateCommitError(err error) error {
 	}
 	var businessConflict *mutation.PolicyConflictError
 	if errors.As(err, &businessConflict) {
-		return recordUpdateError(apperror.KindConflict, businessConflict.Code, err, "object", businessConflict.Resource, "record_id", businessConflict.Identifier, "policy", businessConflict.Field)
+		return recordPolicyConflictError(err, businessConflict)
 	}
 	if mutation.IsMutationConflict(err, mutation.MutationConflictOptimistic) {
 		return recordUpdateError(apperror.KindConflict, "backend.record.version_conflict", err)

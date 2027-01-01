@@ -67,7 +67,7 @@ func (s *RecordRestoreApplicationService) Restore(ctx context.Context, objectKey
 	if err := s.dependencies.MutationKernel.CommitPlan(ctx, plan, nil); err != nil {
 		var businessConflict *mutation.PolicyConflictError
 		if errors.As(err, &businessConflict) {
-			return recordmodel.Record{}, recordRestoreError(apperror.KindConflict, businessConflict.Code, err, "object", businessConflict.Resource, "record_id", businessConflict.Identifier, "policy", businessConflict.Field)
+			return recordmodel.Record{}, recordPolicyConflictError(err, businessConflict)
 		}
 		var conflict *mutation.MutationConflictError
 		if errors.As(err, &conflict) {
@@ -88,14 +88,18 @@ func (s *RecordRestoreApplicationService) PlanRestoreMutation(ctx context.Contex
 	if err := recordAuthorizeCommand(principal); err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
-	object, err := s.dependencies.ObjectForAction(principal, objectKey, "update")
+	// The Action executor has checked the explicit restore capability. Only
+	// the internal write uses its scope. Policy, audit and relation checks
+	// still receive the invoking principal.
+	authorizationPrincipal := recordEffectAuthorizationPrincipal(ctx, principal, objectKey, "update")
+	object, err := s.dependencies.ObjectForAction(authorizationPrincipal, objectKey, "update")
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
 	if err := recordpolicy.RecordValidateRuntimeOwnedCRUD(object, "restore"); err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
-	authorizationScope, err := resolveRecordMutationScope(s.dependencies.ScopeForAction, principal, object, "update")
+	authorizationScope, err := resolveRecordMutationScope(s.dependencies.ScopeForAction, authorizationPrincipal, object, "update")
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -123,7 +127,7 @@ func (s *RecordRestoreApplicationService) PlanRestoreMutation(ctx context.Contex
 	if expectedUpdatedAt != "" && expectedUpdatedAt != record.UpdatedAt {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, recordRestoreError(apperror.KindConflict, "backend.record.version_conflict", nil, "expected", expectedUpdatedAt, "actual", record.UpdatedAt)
 	}
-	planned, err := s.planRestore(ctx, objectKey, object, record, expectedUpdatedAt, principal, authorizationScope)
+	planned, err := s.planRestore(ctx, objectKey, object, record, expectedUpdatedAt, principal, authorizationPrincipal, authorizationScope)
 	if err != nil {
 		return transactionmodel.MutationPlan{}, recordmodel.Record{}, err
 	}
@@ -137,7 +141,7 @@ type recordRestorePlannedMutation struct {
 	before map[string]any
 }
 
-func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objectKey string, object definitionmodel.ObjectSchema, record recordmodel.Record, expectedUpdatedAt string, principal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression) (recordRestorePlannedMutation, error) {
+func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objectKey string, object definitionmodel.ObjectSchema, record recordmodel.Record, expectedUpdatedAt string, principal, authorizationPrincipal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression) (recordRestorePlannedMutation, error) {
 	readRevision := record.UpdatedAt
 	beforeData := recordvalidation.RecordCloneData(record.Data)
 	if !strings.EqualFold(strings.TrimSpace(fmt.Sprint(beforeData["status"])), "deleted") {
@@ -169,8 +173,12 @@ func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objec
 			return recordRestorePlannedMutation{}, relationErr
 		}
 	}
-	if s.dependencies.CanWrite != nil && !s.dependencies.CanWrite(principal, object, nextData) {
-		return recordRestorePlannedMutation{}, recordRestoreError(apperror.KindForbidden, "backend.record.owner_write_denied", nil)
+	if s.dependencies.CanWrite != nil {
+		candidate := record
+		candidate.Data = nextData
+		if !s.dependencies.CanWrite(authorizationPrincipal, object, recordpolicy.RecordDataWithOwnerFacts(candidate)) {
+			return recordRestorePlannedMutation{}, recordRestoreError(apperror.KindForbidden, "backend.record.owner_write_denied", nil)
+		}
 	}
 	if s.dependencies.ValidatePolicies != nil {
 		if err := s.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("restore", beforeData, nextData), principal); err != nil {

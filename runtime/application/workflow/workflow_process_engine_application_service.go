@@ -31,7 +31,7 @@ func (e *WorkflowProcessEngine) Start(ctx context.Context, workflow definitionmo
 	if workflow.Graph == nil || len(workflow.Graph.Nodes) == 0 {
 		return workflowmodel.WorkflowProcessInstance{}, badRequest("backend.workflow.process_graph_required")
 	}
-	if err := workflowpolicy.WorkflowValidateGraph(workflow.Graph); err != nil {
+	if err := workflowpolicy.WorkflowValidateProcessGraph(workflow); err != nil {
 		return workflowmodel.WorkflowProcessInstance{}, err
 	}
 	if e == nil || e.runtime == nil || e.runtime.dependencies.Processes == nil {
@@ -290,9 +290,22 @@ func (e *WorkflowProcessEngine) executeNode(ctx context.Context, process *workfl
 			return "", false, err
 		}
 		return "success", false, e.recordCompletedNode(ctx, *process, node, input, output, principal.UserID)
-	case "wait_until", "wait_duration", "timer":
+	case "wait_event", "wait_until", "wait_duration", "timer":
 		if e.runtime.dependencies.WaitTimers == nil {
 			return "", false, internalError("schedule workflow timer", fmt.Errorf("workflow wait timer service is required"))
+		}
+		createdAt := time.Now().UTC()
+		contract := workflowpolicy.WorkflowTimerNodeContract(node)
+		if node.Type == "wait_event" {
+			createdAt = createdAt.Truncate(time.Millisecond)
+			w := node.Contract.WaitEvent
+			if _, ok := eventCorrelation(input, w.CorrelationField); !ok {
+				return "", false, badRequest("backend.workflow.event_correlation_required", "node", node.ID)
+			}
+			if process.InitiatorID == "" || process.InitiatorRoleKey == "" {
+				return "", false, forbidden("backend.workflow.initiator_identity_invalid")
+			}
+			contract = definitionmodel.WorkflowTimerNodeContract{DurationSeconds: w.TimeoutSeconds}
 		}
 		nodeInstance := e.newNodeInstance(ctx, process.TenantID, process.ProcessID, node, "waiting", input, nil)
 		if err := e.runtime.dependencies.Processes.InsertNode(ctx, process.TenantID, nodeInstance); err != nil {
@@ -300,7 +313,7 @@ func (e *WorkflowProcessEngine) executeNode(ctx context.Context, process *workfl
 		}
 		timerID, err := e.runtime.dependencies.WaitTimers.ScheduleWorkflowWaitTimer(ctx, WorkflowWaitTimerRequest{
 			TenantID: process.TenantID, ProcessID: process.ProcessID, NodeID: node.ID, ObjectKey: process.ObjectKey, RecordID: process.RecordID,
-			Contract: workflowpolicy.WorkflowTimerNodeContract(node), Variables: workflowpolicy.WorkflowCloneMap(process.Variables), CreatedAt: time.Now().UTC(),
+			Contract: contract, Variables: workflowpolicy.WorkflowCloneMap(process.Variables), CreatedAt: createdAt,
 		})
 		if err != nil {
 			nodeInstance.Status, nodeInstance.ErrorCode, nodeInstance.CompletedAt = "configuration_error", serviceErrorCode(err), time.Now().UTC().Format(time.RFC3339Nano)
@@ -308,6 +321,9 @@ func (e *WorkflowProcessEngine) executeNode(ctx context.Context, process *workfl
 			return "", false, err
 		}
 		nodeInstance.Output = map[string]any{"timer_id": timerID}
+		if node.Type == "wait_event" {
+			nodeInstance.Output["deadline"] = createdAt.Add(time.Duration(contract.DurationSeconds) * time.Second).Format(time.RFC3339Nano)
+		}
 		if err := e.runtime.dependencies.Processes.UpdateNode(ctx, process.TenantID, nodeInstance); err != nil {
 			return "", false, internalError("update timer node", err)
 		}

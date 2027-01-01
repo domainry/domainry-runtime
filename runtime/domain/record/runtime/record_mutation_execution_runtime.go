@@ -180,15 +180,18 @@ func (s *RecordMutationExecutionRuntime) ReplayImport(ctx context.Context, objec
 	if err != nil {
 		return recordmodel.RecordImportApplyResult{}, false, recordMutationRuntimeError("lookup record import replay", err)
 	}
-	if found && execution.Status == string(idempotency.StatusFailedTerminal) {
-		return recordmodel.RecordImportApplyResult{}, false, replayRecordMutationFailure(execution)
-	}
-	if !found || execution.Status != string(idempotency.StatusSucceeded) {
+	if !found || (execution.Status != string(idempotency.StatusSucceeded) && execution.Status != string(idempotency.StatusFailedTerminal)) {
 		return recordmodel.RecordImportApplyResult{}, false, nil
 	}
-	fingerprint, _ := idempotency.Fingerprint(idempotency.FingerprintInput{UseCase: "record.import", ResourceType: "record_collection", TargetID: objectKey, Payload: rawCSV})
+	fingerprint, err := idempotency.Fingerprint(idempotency.FingerprintInput{UseCase: "record.import", ResourceType: "record_collection", TargetID: objectKey, Payload: rawCSV})
+	if err != nil {
+		return recordmodel.RecordImportApplyResult{}, false, recordMutationRuntimeError("fingerprint record import", err)
+	}
 	if execution.RequestFingerprint != fingerprint {
 		return recordmodel.RecordImportApplyResult{}, false, apperror.New(apperror.KindConflict, idempotency.ErrorCodeKeyReused, nil, map[string]string{"object_key": objectKey})
+	}
+	if execution.Status == string(idempotency.StatusFailedTerminal) {
+		return recordmodel.RecordImportApplyResult{}, false, replayRecordMutationFailure(execution)
 	}
 	var result recordmodel.RecordImportApplyResult
 	raw, err := json.Marshal(execution.OperationResult)
@@ -212,9 +215,8 @@ func (s *RecordMutationExecutionRuntime) CompleteOperation(ctx context.Context, 
 	return nil
 }
 
-// Fail completes a claimed Record mutation without persisting raw error text or
-// error parameters. Known client/business failures are terminal and replay the
-// same stable code; transient platform failures remain reclaimable.
+// Fail never copies error text or arbitrary parameters into a receipt. Only
+// a typed aggregate conflict may contribute its compiled rule key.
 func (s *RecordMutationExecutionRuntime) Fail(ctx context.Context, claim recordmodel.RecordMutationClaimResult, failure error) error {
 	if failure == nil || mutation.IsTransactionCommitUnknown(failure) {
 		return nil
@@ -223,11 +225,19 @@ func (s *RecordMutationExecutionRuntime) Fail(ctx context.Context, claim recordm
 		return nil
 	}
 	kind := apperror.KindOf(failure)
+	code := apperror.CodeOf(failure)
+	result := map[string]any{}
+	var conflict *mutation.PolicyConflictError
+	if kind == apperror.KindConflict && errors.As(failure, &conflict) && conflict.Code == code {
+		if params := recordmodel.AggregateConflictParams(code, conflict.Field); params != nil && params["object"] == conflict.Resource {
+			result["policy"] = conflict.Field
+		}
+	}
 	_, err := s.repository.CompleteRecordMutationExecution(ctx, recordmodel.RecordMutationCompletion{
 		TenantID: claim.Execution.TenantID, OperationID: claim.Execution.OperationID,
 		LeaseOwner: claim.Execution.LeaseOwner, FencingToken: claim.Execution.FencingToken,
-		Result: map[string]any{}, ResponseStatus: recordMutationFailureResponseStatus(kind),
-		ErrorCode: apperror.CodeOf(failure), Retryable: recordMutationFailureRetryable(kind),
+		Result: result, ResponseStatus: recordMutationFailureResponseStatus(kind),
+		ErrorCode: code, Retryable: recordMutationFailureRetryable(kind),
 		ExpiresAt: time.Now().UTC().Add(30 * 24 * time.Hour), Now: time.Now().UTC(),
 	})
 	if err != nil {
@@ -290,7 +300,12 @@ func replayRecordMutationFailure(execution recordmodel.RecordMutationExecution) 
 	if code == "" || !apperror.IsI18nCode(code) || !valid {
 		return apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
-	return apperror.New(kind, code, nil, nil)
+	var params map[string]string
+	if kind == apperror.KindConflict {
+		policy, _ := execution.OperationResult["policy"].(string)
+		params = recordmodel.AggregateConflictParams(code, policy)
+	}
+	return apperror.New(kind, code, nil, params)
 }
 
 func recordMutationFailureResponseStatus(kind apperror.ErrorKind) int {

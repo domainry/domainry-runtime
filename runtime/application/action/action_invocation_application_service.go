@@ -8,6 +8,7 @@ import (
 	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/mutation"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 const (
@@ -76,11 +77,15 @@ func ActionObjectInvocationOutput(result actionmodel.ActionObjectResult) map[str
 
 func failInvocation(result actionmodel.ActionInvocationResult, err error) (actionmodel.ActionInvocationResult, error) {
 	err = normalizeActionInvocationError(err)
-	result.Status = "failed"
-	result.ErrorCode = invocationErrorCode(err)
+	// Projection precedes commit. A failure receipt must never persist or
+	// return a proposed record, version or output as a committed effect.
 	var appErr *apperror.AppError
-	result.Retryable = !errors.As(err, &appErr) || appErr.Kind == apperror.KindInternal || appErr.Kind == apperror.KindUnavailable
-	return result, err
+	return actionmodel.ActionInvocationResult{
+		InvocationID: result.InvocationID, Source: result.Source, Status: "failed",
+		ErrorCode:     invocationErrorCode(err),
+		Retryable:     !errors.As(err, &appErr) || appErr.Kind == apperror.KindInternal || appErr.Kind == apperror.KindUnavailable,
+		AuditEvidence: result.AuditEvidence, NoStore: result.NoStore,
+	}, err
 }
 
 func normalizeActionInvocationError(err error) error {
@@ -99,7 +104,8 @@ func normalizeActionInvocationError(err error) error {
 	}
 	var businessConflict *mutation.PolicyConflictError
 	if errors.As(err, &businessConflict) {
-		return apperror.New(apperror.KindConflict, businessConflict.Code, err, nil)
+		params := recordmodel.AggregateConflictParams(businessConflict.Code, businessConflict.Field)
+		return apperror.New(apperror.KindConflict, businessConflict.Code, err, params)
 	}
 	var conflict *mutation.MutationConflictError
 	if errors.As(err, &conflict) {

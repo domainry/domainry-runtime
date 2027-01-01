@@ -9,6 +9,22 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 )
 
+// WorkflowValidateProcessGraph includes the entry mode, which cannot be inferred
+// from the graph alone. Only Integration receipts can address event waits.
+func WorkflowValidateProcessGraph(workflow definitionmodel.WorkflowSchema) error {
+	if err := WorkflowValidateGraph(workflow.Graph); err != nil {
+		return err
+	}
+	if workflow.TriggerContract == nil || strings.TrimSpace(workflow.TriggerContract.Type) != "integration_event" {
+		for _, node := range workflow.Graph.Nodes {
+			if node.Type == "wait_event" {
+				return badRequest("backend.workflow.event_trigger_required", "node", node.ID)
+			}
+		}
+	}
+	return nil
+}
+
 func WorkflowValidateGraph(graph *definitionmodel.WorkflowGraphSchema) error {
 	if graph == nil {
 		return badRequest("backend.workflow.graph_v2_required")
@@ -19,10 +35,11 @@ func WorkflowValidateGraph(graph *definitionmodel.WorkflowGraphSchema) error {
 	if graph.Version != 2 || len(graph.Nodes) == 0 {
 		return badRequest("backend.workflow.graph_invalid")
 	}
-	allowedTypes := map[string]bool{"trigger": true, "condition": true, "approval": true, "cc": true, "action": true, "agent_task": true, "wait_until": true, "wait_duration": true, "timer": true}
+	allowedTypes := map[string]bool{"trigger": true, "condition": true, "approval": true, "cc": true, "action": true, "agent_task": true, "wait_event": true, "wait_until": true, "wait_duration": true, "timer": true}
 	allowedApprovalModes := map[string]bool{"all": true, "any": true, "sequential": true, "quorum": true}
 	nodes := make(map[string]definitionmodel.WorkflowGraphNode, len(graph.Nodes))
 	triggerID := ""
+	waitMappings := map[string]bool{}
 	for _, node := range graph.Nodes {
 		id := strings.TrimSpace(node.ID)
 		typeName := strings.TrimSpace(node.Type)
@@ -151,6 +168,14 @@ func WorkflowValidateGraph(graph *definitionmodel.WorkflowGraphSchema) error {
 				return badRequest("backend.workflow.cc_contract_required", "node", id)
 			}
 		}
+		if typeName == "wait_event" {
+			if node.Type != typeName || node.ID != id || node.Contract == nil || !validEventWait(node.Contract) || waitMappings[node.Contract.WaitEvent.MappingKey] {
+				return badRequest("backend.workflow.event_wait_invalid", "node", id)
+			}
+			waitMappings[node.Contract.WaitEvent.MappingKey] = true
+		} else if node.Contract != nil && node.Contract.WaitEvent != nil {
+			return badRequest("backend.workflow.event_wait_invalid", "node", id)
+		}
 		if typeName == "wait_until" || typeName == "wait_duration" || typeName == "timer" {
 			if node.Contract == nil || node.Contract.Timer == nil || !validWorkflowTimerNodeContract(typeName, *node.Contract.Timer) {
 				return badRequest("backend.workflow.timer_contract_invalid", "node", id)
@@ -184,6 +209,10 @@ func WorkflowValidateGraph(graph *definitionmodel.WorkflowGraphSchema) error {
 	for nodeID, outgoing := range branches {
 		node := nodes[nodeID]
 		switch node.Type {
+		case "wait_event":
+			if outgoing[""] || !outgoing["received"] || !outgoing["timeout"] || hasUnsupportedWorkflowBranch(outgoing, "received", "timeout") {
+				return badRequest("backend.workflow.event_wait_branches_invalid", "node", nodeID)
+			}
 		case "condition":
 			if outgoing[""] || hasUnsupportedWorkflowBranch(outgoing, "true", "false") {
 				return badRequest("backend.workflow.condition_branch_invalid", "node", nodeID)
@@ -291,6 +320,20 @@ func WorkflowTimerNodeContract(node definitionmodel.WorkflowGraphNode) definitio
 		return *node.Contract.Timer
 	}
 	return definitionmodel.WorkflowTimerNodeContract{}
+}
+
+func validEventWait(contract *definitionmodel.WorkflowNodeContract) bool {
+	w := contract.WaitEvent
+	if w == nil || contract.Timer != nil || contract.Action != nil || contract.AgentTask != nil || contract.CC != nil || contract.Approval != nil || contract.Condition != nil {
+		return false
+	}
+	for _, value := range []string{w.Provider, w.EventType, w.MappingKey, w.CorrelationField} {
+		if value == "" || value != strings.TrimSpace(value) {
+			return false
+		}
+	}
+	return w.CorrelationField != "wait_execution_id" && !strings.HasPrefix(w.CorrelationField, "integration_") &&
+		w.TimeoutSeconds > 0 && w.TimeoutSeconds <= int64((1<<63-1)/time.Second)
 }
 
 func validWorkflowTimerNodeContract(nodeType string, contract definitionmodel.WorkflowTimerNodeContract) bool {

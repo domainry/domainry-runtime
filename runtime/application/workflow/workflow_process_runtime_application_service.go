@@ -273,6 +273,20 @@ func (e *WorkflowProcessEngine) ResumeTimerNode(ctx context.Context, tenantID, p
 			alreadyCompleted = true
 		}
 	}
+	if node, ok := workflowpolicy.WorkflowGraphNode(process.DefinitionSnapshot.Graph, nodeID); ok && node.Type == "wait_event" {
+		if principal.SystemScope.Kind != principalmodel.SystemScopeRuntimeGlobal || !principal.SystemScope.Valid() || principal.TenantID != tenantID {
+			return process, forbidden("backend.workflow.event_timer_denied")
+		}
+		// An acknowledged or cancelled wait leaves a harmless stale timeout.
+		if waiting == nil || process.Status == "cancelled" {
+			return process, nil
+		}
+		if _, err := e.commitEventWait(ctx, process, *waiting, "timeout", "", ""); err != nil {
+			return process, err
+		}
+		process, _, err = e.runtime.dependencies.Processes.GetProcess(ctx, tenantID, process.ProcessID)
+		return process, err
+	}
 	if alreadyCompleted {
 		return process, nil
 	}
@@ -323,11 +337,16 @@ func (e *WorkflowProcessEngine) timerContinuationPrincipal(ctx context.Context, 
 	if workflowpolicy.WorkflowRunAs(process.DefinitionSnapshot) != "" {
 		return worker, nil
 	}
-	userID, roleKey := strings.TrimSpace(process.InitiatorID), strings.TrimSpace(process.InitiatorRoleKey)
+	userID := strings.TrimSpace(process.InitiatorID)
 	if userID == "" || userID == strings.TrimSpace(worker.UserID) {
 		return worker, nil
 	}
-	if roleKey == "" {
+	return e.resolveWorkflowInitiator(ctx, process, worker)
+}
+
+func (e *WorkflowProcessEngine) resolveWorkflowInitiator(ctx context.Context, process workflowmodel.WorkflowProcessInstance, worker principalmodel.Principal) (principalmodel.Principal, error) {
+	userID, roleKey := strings.TrimSpace(process.InitiatorID), strings.TrimSpace(process.InitiatorRoleKey)
+	if userID == "" || roleKey == "" {
 		return principalmodel.Principal{}, apperror.New(apperror.KindForbidden, "backend.workflow.initiator_identity_invalid", nil, nil)
 	}
 	if e == nil || e.runtime == nil || e.runtime.dependencies.Principals == nil {

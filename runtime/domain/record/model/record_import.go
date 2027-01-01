@@ -21,6 +21,20 @@ type RecordImportPreviewRow struct {
 	Duplicate    bool                   `json:"duplicate"`
 }
 
+// FailedConversion distinguishes a rejected input from an omitted or empty
+// cell. The original field diagnostic should survive required-field checks.
+func (row RecordImportPreviewRow) FailedConversion(field string) bool {
+	if _, converted := row.Data[field]; converted || row.RawValues[field] == "" {
+		return false
+	}
+	for _, issue := range row.Issues {
+		if issue.Field == field && issue.Severity == "error" {
+			return true
+		}
+	}
+	return false
+}
+
 type RecordImportPreview struct {
 	ObjectKey     string                   `json:"object_key"`
 	Rows          []RecordImportPreviewRow `json:"rows"`
