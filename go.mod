@@ -12,7 +12,7 @@ require (
 	github.com/aws/smithy-go v1.28.1
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
-	github.com/domainry/domainry-agent v0.1.166
+	github.com/domainry/domainry-agent v0.1.167
 	github.com/domainry/domainry-agent-sdk v0.1.93
 	github.com/domainry/domainry-audit v0.1.56
 	github.com/domainry/domainry-audit-sdk v0.1.27
@@ -21,11 +21,11 @@ require (
 	github.com/domainry/domainry-data-exchange-sdk v0.3.26
 	github.com/domainry/domainry-delivery-sdk v0.1.40
 	github.com/domainry/domainry-foundation v0.2.42
-	github.com/domainry/domainry-identity v0.2.137
+	github.com/domainry/domainry-identity v0.2.138
 	github.com/domainry/domainry-identity-sdk v0.1.67
-	github.com/domainry/domainry-integration v0.1.93
+	github.com/domainry/domainry-integration v0.1.94
 	github.com/domainry/domainry-integration-sdk v0.1.39
-	github.com/domainry/domainry-knowledge v0.1.130
+	github.com/domainry/domainry-knowledge v0.1.131
 	github.com/domainry/domainry-knowledge-sdk v0.1.51
 	github.com/domainry/domainry-lifecycle v0.1.53
 	github.com/domainry/domainry-lifecycle-sdk v0.1.38
@@ -37,7 +37,7 @@ require (
 	github.com/domainry/domainry-query-sdk v0.1.4
 	github.com/domainry/domainry-report v0.1.56
 	github.com/domainry/domainry-report-sdk v0.1.36
-	github.com/domainry/domainry-scheduler v0.1.62
+	github.com/domainry/domainry-scheduler v0.1.63
 	github.com/domainry/domainry-scheduler-sdk v0.1.35
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.10.0
