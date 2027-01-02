@@ -221,6 +221,8 @@ func projectIssueRemediation(code string) string {
 		return "Check the permission key against the published object and registered Action keys, then rerun check."
 	case "project_model.data_policy_ambiguous":
 		return "Keep exactly one of data_scope and data_policy for this permission, then rerun check."
+	case "project_definition.handler_payload_invalid":
+		return "Correct the indicated field or default in the Go Handler input declaration and rerun check. Supply concurrency tokens at invocation."
 	default:
 		return ""
 	}

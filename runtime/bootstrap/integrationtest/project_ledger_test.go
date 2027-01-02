@@ -300,6 +300,9 @@ func ownerOnlyLedgerActor() principalmodel.Principal {
 func TestProjectLedgerOneActionPostsAcrossReplayPages(t *testing.T) {
 	p := openLedgerProject(t, filepath.Join(t.TempDir(), "wallet.db"), ledgerTestKey)
 	id := p.wallet(t, "Alice")
+	// The second line cannot fit. The first line and the head must roll back too.
+	p.expectError(t, "post", id, "overflow", map[string]any{"amount": "5000000000000000000.00", "source": "payout", "mode": "many_lines"}, "backend.ledger.balance_invalid")
+	p.counts(t, 0, 0)
 	p.entry(t, "post", id, "batch", map[string]any{"amount": "0.01", "source": "payout", "mode": "many_lines"})
 	state := p.replay(t, "replay", nil)
 	if state.Entries != 257 || len(state.Balances) != 1 || state.Balances[0].Amount != "2.57" {

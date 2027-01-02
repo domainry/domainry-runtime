@@ -23,6 +23,10 @@ type Record struct {
 	// OwnerUserName is a current, read-only Identity display projection. It is
 	// never accepted as a record mutation or used for authorization.
 	OwnerUserName string `json:"owner_user_name,omitempty"`
+	// Creation metadata is available to in-process project views only. A
+	// project must explicitly select it for its public response.
+	CreatedByID   string `json:"-"`
+	CreatedByName string `json:"-"`
 }
 
 type Sort struct {
@@ -88,6 +92,9 @@ type ActionResult struct {
 	Status       string
 	Output       map[string]any
 	Record       *Record
+	// Replayed is true only when this invocation returned a previously
+	// completed receipt after checking the caller's current access.
+	Replayed bool
 }
 
 type ActionAssuranceChallengeRequest struct {
@@ -297,8 +304,9 @@ type ConnectionAccountReadResult struct {
 }
 
 // TaskAssigneeDirectory is a narrow, authenticated Identity projection for
-// project task assignment. Callers must validate again when a task is written;
-// a previously displayed option is not an authorization grant.
+// project task assignment. It shows the caller and active human users visible
+// through identity.users.list. Name resolution omits ineligible IDs. Projects
+// must authorize the assignment itself and revalidate the user on write.
 type TaskAssigneeDirectory interface {
 	ListTaskAssignees(context.Context, TaskAssigneeQuery) (TaskAssigneePage, error)
 	ValidateTaskAssignee(context.Context, string) (TaskAssignee, error)

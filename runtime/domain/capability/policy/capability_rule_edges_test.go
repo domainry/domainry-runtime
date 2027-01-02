@@ -11,9 +11,6 @@ func TestCapabilityValidationRuleEmptyAndAllowedValues(t *testing.T) {
 		config map[string]any
 		data   map[string]any
 	}{
-		{kind: "approval", data: map[string]any{"approval_status": nil}},
-		{kind: "approval", data: map[string]any{"approval_status": ""}},
-		{kind: "approval", data: map[string]any{"approval_status": "approved"}},
 		{kind: "state_machine", config: map[string]any{"allowed_from": []string{"draft"}}, data: map[string]any{"state": nil}},
 		{kind: "state_machine", config: map[string]any{"allowed_from": []string{"draft"}}, data: map[string]any{"state": ""}},
 		{kind: "state_machine", config: map[string]any{"allowed_from": []string{"draft"}}, data: map[string]any{"state": "draft"}},
@@ -36,16 +33,6 @@ func TestCapabilityConditionDefaultErrorAndValueHelpers(t *testing.T) {
 		got, ok := numericAny(test.value)
 		if got != test.want || ok != test.ok {
 			t.Fatalf("numeric %#v = %v/%v", test.value, got, ok)
-		}
-	}
-	for _, test := range []struct {
-		value any
-		want  bool
-		ok    bool
-	}{{true, true, true}, {false, false, true}, {"true", true, true}, {"1", true, true}, {"yes", true, true}, {"false", false, true}, {"0", false, true}, {"no", false, true}, {"bad", false, false}, {1, false, false}} {
-		got, ok := boolAny(test.value)
-		if got != test.want || ok != test.ok {
-			t.Fatalf("bool %#v = %v/%v", test.value, got, ok)
 		}
 	}
 	for _, test := range []struct {

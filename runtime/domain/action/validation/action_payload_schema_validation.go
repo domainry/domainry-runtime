@@ -11,7 +11,7 @@ import (
 // by the Application use case.
 func ActionPayloadObject(action definitionmodel.ActionSchema) (definitionmodel.ObjectSchema, bool) {
 	fields := []definitionmodel.FieldSchema{}
-	hasContract := action.PayloadFields != nil
+	hasContract := action.HasInputContract()
 	for _, field := range action.PayloadFields {
 		if payloadField := ActionTypedPayloadField(field); payloadField.Key != "" {
 			fields = append(fields, payloadField)

@@ -194,11 +194,11 @@ func (u *actionUnitOfWork) beginWriting(ctx context.Context) (context.Context, e
 	return transaction.Context(ctx), nil
 }
 
-// Resolving a record owner's organization locks metadata in the Action's
-// transaction before the Handler starts. It is not a business mutation: keep
+// Source guards and owner resolution lock the record in the Action's
+// transaction before the Handler starts. They are not mutations. Keep
 // local Workflow evidence reads available until the Handler begins writing.
 // Synchronous Connector calls remain forbidden while this transaction is held.
-func (u *actionUnitOfWork) beginRecordOwnerResolution(ctx context.Context) (context.Context, error) {
+func (u *actionUnitOfWork) beginRecordCheck(ctx context.Context) (context.Context, error) {
 	if u == nil || u.manager == nil {
 		return ctx, apperror.New(apperror.KindInternal, "backend.action.transaction_unavailable", nil, nil)
 	}

@@ -15,6 +15,7 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
+	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
 	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
@@ -257,9 +258,20 @@ func TestIdentityDeliveryAtomicallyInjectsRequiredRelationIntoStagedProfileCreat
 	execution := identityDeliveryTestExecution(t, delivery)
 	var plannedFields map[string]any
 	var plannedRecordID string
-	execution.dependencies.PlanCreateMutation = func(ctx context.Context, objectKey string, fields map[string]any, recordID string, _ principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+	execution.dependencies.PlanCreateMutation = func(ctx context.Context, objectKey string, fields map[string]any, recordID string, actor principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
 		if ctx.Value(actionUnitOfWorkTransactionContextKey{}) != true {
 			t.Fatal("profile CREATE was planned outside the Action transaction")
+		}
+		validator := recordservice.NewRecordRelationValidator(recordservice.RecordRelationValidationDependencies{})
+		object := definitionmodel.ObjectSchema{Key: objectKey, Fields: []definitionmodel.FieldSchema{
+			{Key: "identity_user_id", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_user"}},
+			{Key: "contact", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_user"}},
+		}}
+		if err := validator.Validate(ctx, object, fields, actor); err != nil {
+			t.Fatalf("staged profile binding lost its authority: %v", err)
+		}
+		if err := validator.Validate(ctx, object, map[string]any{"contact": fields["identity_user_id"]}, actor); err == nil {
+			t.Fatal("profile binding authorized an unrelated contact")
 		}
 		plannedFields = recordvalidation.RecordCloneData(fields)
 		plannedRecordID = recordID

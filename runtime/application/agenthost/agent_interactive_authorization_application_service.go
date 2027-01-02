@@ -148,7 +148,7 @@ func interactiveProposalRouteCandidate(snapshot appschemamodel.ApplicationSchema
 		}
 		candidate.ObjectKey = objectKey
 		if action.PayloadFields != nil {
-			candidate.InputSchema = invocationcontract.PayloadJSONSchema(businessActionPayloadFields(action), action.Defaults)
+			candidate.InputSchema = invocationcontract.PayloadJSONSchema(action.InvocationFields(), action.Defaults)
 		}
 		for _, object := range snapshot.Objects {
 			if strings.TrimSpace(object.Key) != objectKey {

@@ -34,6 +34,13 @@ const (
 
 func project(t *testing.T) runtimehost.Options {
 	t.Helper()
+	options := projectWithModel(t, procurement.Model())
+	options.ProjectExtensions = procurement.Extensions
+	return options
+}
+
+func projectWithModel(t *testing.T, source string) runtimehost.Options {
+	t.Helper()
 	dir := t.TempDir()
 	for _, child := range []string{"uploads", "logs"} {
 		if err := os.Mkdir(filepath.Join(dir, child), 0700); err != nil {
@@ -57,7 +64,7 @@ func project(t *testing.T) runtimehost.Options {
 		t.Setenv(k, v)
 	}
 	model := filepath.Join(dir, "model.json")
-	if err := os.WriteFile(model, []byte(procurement.Model()), 0600); err != nil {
+	if err := os.WriteFile(model, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
 	owners := identity.OptionsFromEnvironment()
@@ -66,7 +73,7 @@ func project(t *testing.T) runtimehost.Options {
 	return runtimehost.Options{
 		Identity: runtimehost.BuildIdentity{RuntimeVersion: "development",
 			RuntimeextContractVersion: runtimeext.ContractVersion, ConnectorContractVersion: connector.ContractVersion},
-		ModelFile: model, ProjectExtensions: procurement.Extensions,
+		ModelFile:       model,
 		IdentityFactory: identity.NewFactory(owners), AuditFactory: owners.AuditFactory, MetadataFactory: owners.MetadataFactory,
 		LifecycleFactory: lifecycle.NewFactory(lifecycle.OptionsFromEnvironment()),
 		DevelopmentIdentity: &runtimehost.DevelopmentIdentityOptions{Actors: []runtimehost.DevelopmentIdentityActor{
@@ -77,6 +84,7 @@ func project(t *testing.T) runtimehost.Options {
 
 type response struct {
 	Code   string         `json:"code"`
+	ID     string         `json:"record_id"`
 	Token  string         `json:"access_token"`
 	Tenant string         `json:"tenant_id"`
 	Role   string         `json:"default_role"`
@@ -166,6 +174,63 @@ func TestPurchaseReopen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("host pass %d: %v", pass, err)
 		}
+	}
+}
+
+// Only this consumer limits edits to the first revision. The unmodified
+// project above retains its own revision-conflict behavior.
+type firstEditOnly struct{ runtimeext.BusinessHandler }
+
+func (h firstEditOnly) Descriptor() runtimeext.HandlerDescriptor {
+	d := h.BusinessHandler.Descriptor()
+	d.Preconditions = []string{"status == draft", "revision == 1"}
+	return d
+}
+
+func TestProjectActionCondition(t *testing.T) {
+	options := project(t)
+	options.ProjectExtensions = func(gateway runtimehost.ConnectorGateway) (runtimeext.ProjectExtensions, error) {
+		extensions, err := procurement.Extensions(gateway)
+		if err != nil {
+			return extensions, err
+		}
+		for i, handler := range extensions.BusinessHandlers {
+			if handler.Descriptor().ActionKey == "purchase.amend_draft" {
+				extensions.BusinessHandlers[i] = firstEditOnly{handler}
+				return extensions, nil
+			}
+		}
+		return extensions, errors.New("project edit action not found")
+	}
+	err := runtimehost.WithDevelopmentHTTP(t.Context(), options, func(h http.Handler) error {
+		buyer := (response{}).request(t, h, "auth/login", "", `{"login":"buyer@example.com","password":"`+password+`"}`, http.StatusOK)
+		draft := buyer.request(t, h, "records/purchase/actions/purchase.open_draft", "new",
+			`{"data":{"supplier":"Test","lines":[{"sku":"USB","quantity":10,"unit_cents":125}]}}`, http.StatusOK)
+		id, _ := draft.Output["id"].(string)
+		draft.checkDraft(t, id, 1, 1, 1250)
+		path := "records/purchase/items/" + id + "/actions/purchase.amend_draft"
+		const edit = `{"data":{"revision":1,"changes":{"add":[{"sku":"SSD","quantity":1,"unit_cents":2000}]}}}`
+		for _, extra := range []string{`"approved":true`, `"approval_token":"supplied"`, `"record_id":"other"`, `"expected_version":1`} {
+			invalid := strings.Replace(edit, `"revision":1`, `"revision":1,`+extra, 1)
+			if denied := buyer.request(t, h, path, "first", invalid, http.StatusBadRequest); denied.Code != "backend.validation.unknown_field" {
+				t.Fatalf("unexpected response for %s: %s", extra, denied.Code)
+			}
+		}
+		for range 2 {
+			buyer.request(t, h, path, "first", edit, http.StatusOK).checkDraft(t, id, 2, 2, 3250)
+		}
+		next := `{"data":{"revision":2,"changes":{"add":[{"sku":"RAM","quantity":1,"unit_cents":500}]}}}`
+		if denied := buyer.request(t, h, path, "second", next, http.StatusBadRequest); denied.Code != "backend.action.precondition_failed" {
+			t.Fatalf("second edit returned %q", denied.Code)
+		}
+		rows := buyer.request(t, h, "records/purchase", "", "", http.StatusOK)
+		if len(rows.Items) != 1 || rows.Items[0].ID != id || rows.Items[0].Data["revision"] != json.Number("2") || rows.Items[0].Data["line_count"] != json.Number("2") || rows.Items[0].Data["total_cents"] != json.Number("3250") {
+			t.Fatal("rejected edit changed the original draft")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

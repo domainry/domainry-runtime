@@ -19,7 +19,7 @@ if (tradeEnabled) {
   accounts.push(...StockDesk.accounts);
 }
 const statuses = {draft: "草稿", pending_review: "待复核", pending_manager: "待经理审批", approved: "已通过"};
-const actions = {open_draft: "新建草稿", submit: "提交审批", review: "复核通过", approve: "经理通过", publish_rule: "发布门槛"};
+const actions = {open_draft: "新建草稿", amend_draft: "修改明细", submit: "提交审批", review: "复核通过", approve: "经理通过", publish_rule: "发布门槛"};
 const reasons = {
   "auth.permission_denied": "该账号没有操作权限",
   "backend.action.permission_denied": "该角色没有操作权限",
@@ -29,7 +29,9 @@ const reasons = {
   "purchase.rule_conflict": "门槛已更新，旧版本不能再次发布",
   "purchase.revision_conflict": "单据已变更，请重新确认",
   "purchase.rule_missing": "请先用规则管理员发布门槛",
-  "purchase.duplicate_sku": "两行物料编码不能相同",
+  "purchase.duplicate_sku": "物料编码不能重复",
+  "purchase.invalid_line_reference": "明细已变化，请核对最新草稿",
+  "purchase.not_draft": "采购单已不在草稿状态，无法修改明细",
   "purchase.no_change": "新旧门槛相同，未发布新版本",
   "purchase.invalid_line": "请检查物料、单价和数量",
   "purchase.invalid_quote": "请核对报价单的供应商和文件状态",
@@ -81,6 +83,7 @@ async function request(path, body, session, key, download = false) {
   const raw = await response.text();
   const value = raw ? JSON.parse(raw) : {};
   if (!response.ok) throw new APIError(response.status, value);
+  if (key) return {...value, replayed: response.headers.get("Idempotency-Replayed") === "true"};
   return value;
 }
 
@@ -131,6 +134,89 @@ class SupplierQuote {
   }
 }
 
+// Identify existing lines by record ID. Neither their display order nor their
+// editable SKU is stable enough to identify a replacement or a removal.
+class DraftLines {
+  constructor(rows) {
+    this.rows = rows;
+    this.total = rows.reduce((sum, {item}) => sum + item.quantity * item.unit_cents, 0);
+  }
+
+  static same(a, b) {
+    return a && a.sku === b.sku && a.quantity === b.quantity && a.unit_cents === b.unit_cents;
+  }
+
+  changes(original) {
+    const remaining = new Map(original.map(line => [line.id, line]));
+    const add = [], replace = [];
+    for (const {id, item} of this.rows) {
+      if (!id) {
+        add.push(item);
+        continue;
+      }
+      if (!remaining.has(id)) throw new APIError(400, {code: "purchase.invalid_line_reference"});
+      if (!DraftLines.same(remaining.get(id), item)) replace.push({id, item});
+      remaining.delete(id);
+    }
+    return {add, replace, remove: [...remaining.keys()]};
+  }
+
+  matches(receipt, lines) {
+    const current = new Map(lines.map(line => [line.id, line]));
+    const added = receipt.added_ids || [];
+    let next = 0;
+    if (receipt.line_count !== this.rows.length || lines.length !== this.rows.length ||
+        receipt.total_cents !== this.total || current.size !== lines.length) return false;
+    for (const {id, item} of this.rows) {
+      const key = id || added[next++];
+      if (!key || !DraftLines.same(current.get(key), item)) return false;
+      current.delete(key);
+    }
+    return next === added.length;
+  }
+}
+
+// A submission receipt can be read after another person has already approved
+// the order. Check the exact transition and its successor against the journal.
+class ApprovalTrail {
+  constructor(order, history) {
+    this.order = order;
+    this.history = history;
+  }
+
+  matches(cmd, out, actor, rule) {
+    const {id, before, action, data} = cmd;
+    if (!rule || !Number.isSafeInteger(rule.limit_cents) || rule.limit_cents < 1 ||
+        !this.history || !this.order || this.order.record_id !== id || out.id !== id ||
+        out.revision !== data.revision + 1 || data.revision !== before.revision) return false;
+    const current = this.order.data;
+    const submitting = action === "submit";
+    const lane = route(before.total_cents, rule.limit_cents);
+    if (current.applicant !== before.applicant || current.total_cents !== before.total_cents ||
+        current.limit_cents !== rule.limit_cents || current.rule_version !== rule.rule_version ||
+        out.rule_version !== rule.rule_version || out.status !== (submitting ? lane : "approved")) return false;
+    if (submitting) {
+      if (before.status !== "draft" || actor !== before.applicant || !cmd.rule ||
+          rule.rule_version < cmd.rule.rule_version ||
+          (rule.rule_version === cmd.rule.rule_version && rule.limit_cents !== cmd.rule.limit_cents)) return false;
+    } else if (before.status !== lane || action !== (lane === "pending_review" ? "review" : "approve")) {
+      return false;
+    }
+    const [submission, approval] = this.history;
+    if (!submission || submission.purchase !== id || submission.actor !== before.applicant ||
+        submission.before_status !== "draft" || submission.after_status !== lane ||
+        submission.revision !== (submitting ? out.revision : data.revision)) return false;
+    if (this.history.length === 1) {
+      return submitting && current.revision === out.revision && current.status === lane;
+    }
+    return this.history.length === 2 && approval.purchase === id && !!approval.actor &&
+      approval.actor !== before.applicant && (submitting || approval.actor === actor) &&
+      approval.before_status === lane && approval.after_status === "approved" &&
+      approval.revision === submission.revision + 1 && current.revision === approval.revision &&
+      current.status === "approved";
+  }
+}
+
 class Desk {
   constructor(auth) {
     this.auth = auth;
@@ -145,6 +231,17 @@ class Desk {
   get viewer() { return this.auth.default_role === "viewer"; }
   get mine() { return this.order?.data.applicant === this.auth.user.user_id; }
   get(path) { return request("records/" + path, undefined, this.auth); }
+
+  async ruleAt(version) {
+    if (!this.rule || !Number.isSafeInteger(version) || version < 1 || version > this.rule.rule_version) return;
+    const recent = this.rules.find(rule => rule.rule_version === version);
+    if (recent || version >= this.rules.at(-1).rule_version) return recent;
+    const params = new URLSearchParams({filters: JSON.stringify({rule_version: version}), page_size: 1});
+    const page = await this.get("purchase_rule?" + params);
+    if (page.total === 1 && page.items.length === 1 && page.items[0].data.rule_version === version) {
+      return page.items[0].data;
+    }
+  }
 
   async downloadQuote() {
     const id = this.order?.data.quote;
@@ -182,7 +279,10 @@ class Desk {
       this.can("purchase_decision.read") ? this.get(path + "/related/purchase_decision") : null,
     ]);
     this.order = order;
-    this.lines = lines.items.map(r => r.data);
+    this.lines = lines.items.map(r => ({...r.data, id: r.record_id}));
+    this.completeLines = !lines.has_next && this.lines.length === order.data.line_count &&
+      this.lines.every(row => row.id && row.purchase === target) &&
+      new Set(this.lines.map(row => row.id)).size === this.lines.length;
     this.history = history?.items.map(r => ({
       ...r.data, actorName: r.create_by === r.data.actor ? r.create_by_name || r.data.actor : r.data.actor,
     })).sort((a, b) => a.revision - b.revision);
@@ -191,11 +291,11 @@ class Desk {
   // Pin the input and the key together. Retrying a lost response must never
   // turn into a new operation on a different revision, rule or order.
   command(action, data, denial) {
-    const record = ["submit", "review", "approve"].includes(action) ? this.order : null;
+    const record = ["amend_draft", "submit", "review", "approve"].includes(action) ? this.order : null;
     const before = record?.data;
     const expected = {
       submit: this.rule && statuses[route(before?.total_cents, this.rule.limit_cents)],
-      approve: "已通过", review: "已通过", open_draft: "草稿",
+      approve: "已通过", review: "已通过", open_draft: "草稿", amend_draft: "草稿",
       publish_rule: "版本 " + (data.expected_version + 1),
     }[action];
     return {action, data, denial, expected, before, id: record?.record_id, key: crypto.randomUUID(),
@@ -245,8 +345,12 @@ class Desk {
       this.page = 1;
       this.filter = "";
     }
+    let applied;
     try {
       await this.read(selected);
+      if (!error && (action === "publish_rule" || action === "submit")) {
+        applied = await this.ruleAt(response.output.rule_version);
+      }
     } catch (e) {
       if (e.status === 401) throw e;
       $("#surface").replaceChildren();
@@ -257,7 +361,7 @@ class Desk {
     lockForRetry(false);
     this.render();
     const current = this.order?.data;
-    const replay = response?.message === "backend.action.idempotent_replay";
+    const replay = response?.replayed;
     const proof = `<details><summary>查看请求编号</summary>${esc(action)} · ${esc(key)}
       ${error ? `<br>HTTP ${error.status} · ${esc(error.code)} · ${esc(error.requestID)}` : ""}
       ${response?.output?.id || id ? "<br>单据 " + esc(response?.output?.id || id) : ""}</details>`;
@@ -275,40 +379,51 @@ class Desk {
       return;
     }
     if (error) {
-      report(error.message, proof, false);
+      const conflict = action === "amend_draft" && error.code === "purchase.revision_conflict";
+      report(conflict ? "草稿已被修改" : error.message,
+        (conflict ? "本次修改未保存。已显示最新明细，请核对后重新修改。" : "") + proof, false);
       return;
     }
     const out = response.output;
-    let actual, match;
+    let actual, match, explanation;
     if (action === "publish_rule") {
-      actual = `版本 ${this.rule.rule_version}`;
-      match = out.rule_version === this.rule.rule_version && this.rule.limit_cents === data.limit_cents;
+      actual = applied ? `版本 ${applied.rule_version}` : "未查到对应版本";
+      match = applied && out.rule_version === data.expected_version + 1 &&
+        applied.limit_cents === data.limit_cents && out.limit_cents === applied.limit_cents;
+      if (match && this.rule.rule_version !== applied.rule_version) {
+        explanation = `原请求发布了版本 ${applied.rule_version}（${money(applied.limit_cents)}）。当前使用版本 ${this.rule.rule_version}（${money(this.rule.limit_cents)}）。`;
+      }
+    } else if (cmd.draft) {
+      actual = statuses[current.status];
+      const editing = action === "amend_draft";
+      match = out.id === this.order.record_id && out.revision === current.revision && actual === cmd.expected &&
+        this.completeLines && current.revision === (editing ? data.revision + 1 : 1) &&
+        (!editing || (out.id === id && current.applicant === cmd.before.applicant)) &&
+        current.supplier === (editing ? cmd.before.supplier : data.supplier) &&
+        (current.quote || "") === ((editing ? cmd.before.quote : data.quote_id) || "") &&
+        current.total_cents === cmd.draft.total && cmd.draft.matches(out, this.lines);
     } else {
       actual = statuses[current.status];
-      match = out.id === this.order.record_id && out.revision === current.revision;
-      if (action === "open_draft") {
-        match &&= (current.quote || "") === (data.quote_id || "") && current.line_count === data.lines.length && this.lines.length === data.lines.length &&
-          current.supplier === data.supplier && data.lines.every(x => this.lines.some(y => x.sku === y.sku && x.quantity === y.quantity && x.unit_cents === y.unit_cents)) &&
-          current.total_cents === data.lines.reduce((sum, x) => sum + x.quantity * x.unit_cents, 0);
-      } else {
-        match &&= current.revision === data.revision + 1 && this.history.some(d =>
-          d.revision === current.revision && d.after_status === current.status && d.actor === this.auth.user.user_id);
-        if (action === "submit") {
-          match &&= current.rule_version === cmd.rule?.rule_version && current.limit_cents === cmd.rule?.limit_cents;
-        } else {
-          match &&= current.rule_version === cmd.before.rule_version && current.limit_cents === cmd.before.limit_cents;
-        }
+      const trail = new ApprovalTrail(this.order, this.history);
+      match = trail.matches(cmd, out, this.auth.user.user_id, action === "submit" ? applied : cmd.before);
+      if (match && action === "submit") {
+        const change = applied.rule_version === cmd.rule.rule_version ? "" :
+          `预估时门槛为 ${money(cmd.rule.limit_cents)}，提交时已调整为 ${money(applied.limit_cents)}（版本 ${applied.rule_version}）。`;
+        const progress = current.revision === out.revision ? "" : `目前${actual}。`;
+        if (change || progress) explanation = `${change}本单提交后进入“${statuses[out.status]}”。${progress}`;
       }
     }
-    match &&= actual === cmd.expected;
     if (cmd.firstResult) {
       match &&= replay && cmd.firstResult.id === out.id &&
-        cmd.firstResult.revision === out.revision && cmd.firstResult.rule_version === out.rule_version;
+        cmd.firstResult.revision === out.revision && cmd.firstResult.rule_version === out.rule_version &&
+        cmd.firstResult.status === out.status && cmd.firstResult.limit_cents === out.limit_cents;
     } else {
       cmd.firstResult = out;
     }
     const title = match ? (replay ? "已重放原请求" : actions[action] + "成功") : "当前记录与预期不符";
-    report(title, `预期 · ${esc(cmd.expected)}　实际 · ${esc(actual)}${proof}`, match, true);
+    const summary = match && explanation ? explanation : !match && cmd.expected === actual ?
+      "状态相同，但回执和记录未能核对一致，请刷新查看详情。" : `预期 · ${cmd.expected}　实际 · ${actual}`;
+    report(title, esc(summary) + proof, match, true);
   }
 
   render() {
@@ -397,6 +512,8 @@ function orderPanel(desk) {
       <small>申请人　${esc(o.applicant === order.create_by ? order.create_by_name || o.applicant : o.applicant)}</small></div>
     ${facts}
     <div class="decision">${decision(desk)}</div>
+    ${o.status === "draft" && desk.can("purchase.amend_draft")
+      ? desk.completeLines ? '<button data-act="edit">修改明细</button>' : '<p class="warning">明细不完整，请刷新后再修改。</p>' : ""}
     ${o.quote && desk.mine && desk.can("purchase_quote.read") ? '<button data-act="quote">下载供应商报价单</button>' : ""}
     <h3>采购明细 · ${lines.length} 行</h3>
     <table><thead><tr><th>物料</th><th>数量</th><th>单价</th><th>小计</th></tr></thead>
@@ -406,36 +523,66 @@ function orderPanel(desk) {
        <span>${esc(d.actorName)}</span><small>${when(d.decided_at)}</small></div>`).join("") || "<p>提交后会在这里显示审批进度。</p>"}` : "<p>当前账号无权查看审批记录。</p>"}`;
 }
 
-function compose() {
-  $("#detail").innerHTML = `<form id="draft">
-    <h2>新建采购单</h2>
+function lineInputs(line, index) {
+  return `<div class="line" data-line="${esc(line.id)}">
+    <label><span>物料 ${index + 1}</span><input name="sku${index}" value="${esc(line.sku)}" required maxlength="64"></label>
+    <label>数量<input name="qty${index}" value="${esc(line.quantity)}" required inputmode="numeric" pattern="[1-9][0-9]*"></label>
+    <label>单价（元）<input name="unit${index}" value="${line.unit_cents ? decimal(line.unit_cents) : ""}" inputmode="decimal" required></label>
+    <button type="button" data-act="removeLine">移除</button>
+  </div>`;
+}
+
+function compose(editing = false) {
+  const order = editing ? desk.order : null;
+  const lines = editing ? desk.lines : [
+    {sku: "USB", quantity: 2, unit_cents: 150}, {sku: "SSD", quantity: 1, unit_cents: 499700},
+  ];
+  const heading = order ? `<small>${esc(short(order.record_id))} · 第 ${order.data.revision} 次修订</small>
+    <h2 class="supplier">修改明细 · ${esc(order.data.supplier)}</h2>
+    <p>供应商和原有报价单保持不变。${desk.mine ? "保存后请核对金额，再提交审批。" : "只有原申请人可以提交审批。"}</p>`
+    : `<h2>新建采购单</h2>
     <p>用两行明细测试审批金额边界，可修改数量和单价。</p>
     <div class="actions">${[500000, 500001, 600000].map(n =>
       `<button type="button" data-act="preset" data-total="${n}">${money(n)}</button>`).join("")}</div>
     <label>供应商<input name="supplier" required maxlength="120" value="星河办公用品"></label>
-    ${desk.can("purchase_quote.create") ? '<label>供应商报价单（选填，仅本人可下载）<input type="file" name="quote" accept=".pdf,.txt,application/pdf,text/plain"><small>PDF 或纯文本，最大 1 MiB。保存后不可替换。</small></label>' : ""}
-    ${["USB", "SSD"].map((sku, i) => `<div class="line">
-      <label>物料 ${i + 1}<input name="sku${i}" value="${sku}" required maxlength="64"></label>
-      <label>数量<input name="qty${i}" value="${2 - i}" required inputmode="numeric" pattern="[1-9][0-9]*"></label>
-      <label>单价（元）<input name="unit${i}" value="${i ? "4997.00" : "1.50"}" inputmode="decimal" required></label>
-    </div>`).join("")}
+    ${desk.can("purchase_quote.create") ? '<label>供应商报价单（选填，仅本人可下载）<input type="file" name="quote" accept=".pdf,.txt,application/pdf,text/plain"><small>PDF 或纯文本，最大 1 MiB。保存后不可替换。</small></label>' : ""}`;
+  $("#detail").innerHTML = `<form id="draft" data-mode="${editing ? "edit" : "new"}">
+    ${heading}
+    <div id="draftLines">${lines.map(lineInputs).join("")}</div>
+    <div class="actions"><button type="button" data-act="addLine">增加一行</button><small id="lineCount"></small></div>
     <div class="row total"><b>合计</b><output id="amount"></output></div>
-    <div class="actions"><button class="primary" type="submit">保存草稿</button><button type="button" data-act="cancel">取消</button></div>
+    <div class="actions"><button class="primary" type="submit">${editing ? "保存修改" : "保存草稿"}</button><button type="button" data-act="cancel">取消</button></div>
   </form>`;
-  draftInput();
+  updateLines();
   $("#draft input").focus();
 }
 
+function updateLines() {
+  const rows = document.querySelectorAll("#draftLines .line");
+  rows.forEach((row, i) => {
+    row.querySelector("span").textContent = "物料 " + (i + 1);
+    for (const field of row.querySelectorAll("input")) field.name = field.name.replace(/\d+$/, i);
+    const button = row.querySelector("button");
+    button.disabled = rows.length === 1;
+    button.setAttribute("aria-label", "移除第 " + (i + 1) + " 行");
+  });
+  $("#lineCount").textContent = `共 ${rows.length} 行，最多 100 行`;
+  $('[data-act="addLine"]').disabled = rows.length >= 100;
+  draftInput();
+}
+
 function draftInput() {
-  const fields = new FormData($("#draft"));
-  const lines = [0, 1].map(i => ({
-    sku: fields.get("sku" + i).trim(), quantity: Number(fields.get("qty" + i)), unit_cents: cents(fields.get("unit" + i)),
-  }));
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.unit_cents, 0);
-  const supplier = fields.get("supplier").trim();
-  const valid = supplier && lines.every(l => l.sku && Number.isSafeInteger(l.quantity) && l.quantity > 0) && Number.isSafeInteger(total);
-  $("#amount").textContent = valid ? money(total) : "请检查输入，金额最多两位小数";
-  return valid ? {supplier, lines} : null;
+  const rows = Array.from(document.querySelectorAll("#draftLines .line"), row => {
+    const [sku, qty, unit] = row.querySelectorAll("input");
+    return {id: row.dataset.line, item: {sku: sku.value.trim(), quantity: Number(qty.value), unit_cents: cents(unit.value)}};
+  });
+  const draft = new DraftLines(rows);
+  const valid = rows.length > 0 && rows.length <= 100 && Number.isSafeInteger(draft.total) &&
+    rows.every(({item}) => item.sku && Number.isSafeInteger(item.quantity) && item.quantity > 0);
+  const duplicate = new Set(rows.map(r => r.item.sku)).size !== rows.length;
+  $("#amount").textContent = !valid ? "请检查输入，金额最多两位小数" :
+    duplicate ? "物料编码不能重复" : money(draft.total);
+  return valid && !duplicate ? draft : null;
 }
 
 let desk;
@@ -556,6 +703,22 @@ async function operate(button) {
     case "new":
       $("#notice").replaceChildren();
       return compose();
+    case "edit":
+      $("#notice").replaceChildren();
+      return compose(true);
+    case "addLine": case "removeLine": {
+      const lines = $("#draftLines");
+      if (act === "addLine") {
+        if (lines.childElementCount >= 100) return;
+        lines.insertAdjacentHTML("beforeend", lineInputs({quantity: 1}, lines.childElementCount));
+        lines.lastElementChild.querySelector("input").focus();
+      } else {
+        if (lines.childElementCount <= 1) return;
+        button.closest(".line").remove();
+      }
+      for (const preset of document.querySelectorAll("#draft [data-total]")) preset.disabled = true;
+      return updateLines();
+    }
     case "preset":
       for (const field of document.querySelectorAll("#draft .line input")) field.value = field.defaultValue;
       $('[name="unit1"]').value = decimal(Number(total) - 300);
@@ -621,9 +784,21 @@ document.addEventListener("submit", event => {
       case "login": return enter();
       case "stock-form": return desk.submit(event.submitter, new FormData(event.target));
       case "draft": {
-        const data = draftInput();
-        if (!data) return;
-        const cmd = desk.command("open_draft", data);
+        const draft = draftInput();
+        if (!draft) return;
+        if (event.target.dataset.mode === "edit") {
+          const changes = draft.changes(desk.lines);
+          if (!changes.add.length && !changes.replace.length && !changes.remove.length) {
+            return report("明细没有变化", "请修改明细后再保存，或取消返回原单。", false);
+          }
+          const edit = desk.command("amend_draft", {revision: desk.order.data.revision, changes});
+          edit.draft = draft;
+          return desk.execute(edit);
+        }
+        const supplier = event.target.elements.supplier.value.trim();
+        if (!supplier) return report("请填写供应商", "供应商名称不能为空。", false);
+        const cmd = desk.command("open_draft", {supplier, lines: draft.rows.map(r => r.item)});
+        cmd.draft = draft;
         const file = event.target.elements.quote?.files[0];
         if (file) {
           if (!file.size || file.size > 1048576) return report("请检查报价单大小", "请选择非空且不超过 1 MiB 的文件。", false);

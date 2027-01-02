@@ -145,6 +145,10 @@ func (s *AutomationManagementApplicationService) SimulateRule(ctx context.Contex
 	if err := s.dependencies.ValidateDefinition(ctx, rule); err != nil {
 		return automationprojection.AutomationSimulationResult{}, err
 	}
+	return s.simulateValidatedRule(ctx, rule, request, principal)
+}
+
+func (s *AutomationManagementApplicationService) simulateValidatedRule(ctx context.Context, rule automationmodel.AutomationRuleSchema, request automationcontract.AutomationSimulationRequest, principal principalmodel.Principal) (automationprojection.AutomationSimulationResult, error) {
 	candidate := recordcontract.RecordCloneData(request.Input)
 	trace, err := s.dependencies.ExecuteRule(WithSimulation(ctx, request.TargetNodeID), rule, rule.Trigger.Phase, request.Input, request.Before, candidate, nil, principal)
 	testedNodeID := strings.TrimSpace(request.TargetNodeID)
@@ -193,7 +197,7 @@ func automationAuthorizeEndpoint(principal principalmodel.Principal, endpointIde
 	if err := automationAuthorizeQuery(principal); err != nil {
 		return err
 	}
-	contract, found := endpointmodel.EndpointContracts[strings.TrimSpace(endpointIdentity)]
+	contract, found := endpointmodel.CompiledEndpointContracts[strings.TrimSpace(endpointIdentity)]
 	if !found || strings.TrimSpace(contract.ActionKey) == "" || !principal.HasExactPermission(contract.ActionKey) {
 		return managementError(apperror.KindForbidden, "auth.permission_denied", nil)
 	}

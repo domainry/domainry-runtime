@@ -12,7 +12,6 @@ import (
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
 	"github.com/domainry/domainry-foundation/apperror"
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -47,10 +46,9 @@ func TestReportRecordAdapterDelegatesRecordBoundaries(t *testing.T) {
 		return value, ok
 	}
 	queryPolicy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{object} }})
-	pipeline := pipelineapplication.NewPipelineApplicationService(pipelineapplication.PipelineDependencies{Repository: repository, Object: objectForKey, CanAccess: queryPolicy.CanAccessRecord})
 	validation := recordservice.NewRecordValidationDomainService(recordservice.RecordValidationDependencies{Repository: repository, Object: objectForKey, CanAccess: queryPolicy.CanAccessRecord})
 	application := recordapplication.NewRecordApplicationService(recordapplication.RecordApplicationDependencies{
-		Repository: repository, QueryPolicy: queryPolicy, Pipeline: pipeline, Validation: validation,
+		Repository: repository, QueryPolicy: queryPolicy, Validation: validation,
 		SchemaMap: func() map[string]definitionmodel.ObjectSchema { return objects }, IdentityProfileExtensions: func() []profilebindingmodel.Binding { return nil },
 	})
 	adapter := NewReportRecordAdapter(application, repository, func() map[string]definitionmodel.ObjectSchema { return objects })

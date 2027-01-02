@@ -275,13 +275,6 @@ func (s *RecordDeleteApplicationService) planSoftDelete(ctx context.Context, obj
 	deletedAt := recordCanonicalMutationTimestamp(s.now(), readRevision)
 	nextData["deleted_at"] = deletedAt
 	nextData["deleted_by"] = principal.UserID
-	if recordvalidation.RecordFieldExists(object, "version") {
-		version, ok := parseRecordVersion(beforeData["version"])
-		if !ok {
-			version = 1
-		}
-		nextData["version"] = version + 1
-	}
 	nextData, err := recordvalidation.RecordNormalizeData(object, nextData, false)
 	if err != nil {
 		return recordDeleteErrorFrom(apperror.KindBadRequest, err)

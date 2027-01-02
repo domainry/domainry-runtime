@@ -15,7 +15,7 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
-var runtimeEndpointContracts = endpointmodel.EndpointContracts
+var runtimeEndpointContracts = endpointmodel.CompiledEndpointContracts
 
 func validateCompiledEndpointContracts() error {
 	if len(runtimeEndpointContracts) == 0 {

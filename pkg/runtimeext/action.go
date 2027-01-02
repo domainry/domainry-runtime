@@ -131,7 +131,12 @@ func GeneratedActionOutputFields(fields ...GeneratedActionOutputField) []definit
 }
 
 // HandlerDescriptor is the Runtime-readable identity of a typed Handler
-// wrapper.
+// wrapper. Preconditions are checked against the locked invocation record,
+// before calling the Handler. They require read and Action scope. Commands with
+// these checks must use deferred effects instead of synchronous Connector calls.
+// PayloadFields declares every business input. An omitted list accepts no
+// business fields. Optimistic concurrency adds its own required token to the
+// caller contract, passed to the Handler only if explicitly declared.
 type HandlerDescriptor struct {
 	ActionKey                string
 	ObjectKey                string

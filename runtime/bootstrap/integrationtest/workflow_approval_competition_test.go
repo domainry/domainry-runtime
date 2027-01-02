@@ -58,6 +58,14 @@ func TestAnyApprovalConcurrentDecisionsAndReplayCompleteOnce(t *testing.T) {
 	if err != nil || replayed.Status != "completed" || replayed.ProcessID != process.ProcessID {
 		t.Fatalf("unexpected replay: %+v, err=%v", replayed, err)
 	}
+	actor := quorumPrincipal(a.task.AssigneeUserID, integrationWorkflowTaskDecisionPermissions()...)
+	_, err = services.Applications().Workflows.DecideTask(t.Context(), a.task.TaskID, workflowmodel.WorkflowTaskDecisionRequest{
+		Decision: "approved", IdempotencyKey: a.task.TaskID,
+		NextStep: &workflowmodel.WorkflowNextStepConfiguration{StepKey: "extra", AssigneeUserIDs: []string{"another-user"}},
+	}, actor)
+	if apperror.CodeOf(err) != "backend.workflow.task_already_decided" {
+		t.Fatalf("changing the next step must conflict with the original decision, got %v", err)
+	}
 	for id, want := range map[string]string{a.task.TaskID: "approved", b.task.TaskID: "cancelled"} {
 		stored, found, err := repo.GetTask(t.Context(), tenant, id)
 		if err != nil || !found || stored.Status != want {

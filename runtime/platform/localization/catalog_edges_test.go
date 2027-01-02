@@ -206,44 +206,43 @@ func TestProjectCatalogExtensionOverridesKeysAndPreservesRuntimeDefaults(t *test
 	if err := os.WriteFile(filepath.Join(dir, "zh-CN.toml"), []byte("[auth]\n\"login\" = \"项目账号\"\n[project]\n\"welcome\" = \"欢迎进入项目\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ConfigureProjectExtension("") })
-	if err := ConfigureProjectExtension(dir); err != nil {
+	catalog, err := LoadProjectCatalog(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	payload, ok := Resources("zh-CN", "auth")
+	payload, ok := catalog.Resources("zh-CN", "auth")
 	if !ok || payload.Resources["auth.login"] != "项目账号" || payload.Resources["auth.password"] == "" {
 		t.Fatalf("merged resources=%+v ok=%v", payload, ok)
 	}
-	project, ok := Resources("zh-CN", "project")
+	project, ok := catalog.Resources("zh-CN", "project")
 	if !ok || project.Resources["project.welcome"] != "欢迎进入项目" {
 		t.Fatalf("project resources=%+v ok=%v", project, ok)
 	}
-	if value, _ := Lookup("en-US", "auth.login"); value != "Account / email" {
+	if value, _ := catalog.Lookup("en-US", "auth.login"); value != "Account / email" {
 		t.Fatalf("unrelated locale changed: %q", value)
 	}
-	if CatalogVersion() == originalVersion || payload.CatalogVersion != CatalogVersion() {
+	if catalog.Version() == originalVersion || payload.CatalogVersion != catalog.Version() || CatalogVersion() != originalVersion {
 		t.Fatalf("extension catalog identity was not published")
 	}
 }
 
 func TestProjectCatalogExtensionMissingEmptyAndUnsafeCases(t *testing.T) {
 	originalVersion := CatalogVersion()
-	t.Cleanup(func() { _ = ConfigureProjectExtension("") })
-	if err := ConfigureProjectExtension(filepath.Join(t.TempDir(), "missing")); err != nil || CatalogVersion() != originalVersion {
-		t.Fatalf("missing extension changed defaults: version=%s err=%v", CatalogVersion(), err)
+	if c, err := LoadProjectCatalog(filepath.Join(t.TempDir(), "missing")); err != nil || c.Version() != originalVersion {
+		t.Fatalf("missing extension changed defaults: version=%s err=%v", c.Version(), err)
 	}
 	empty := t.TempDir()
 	if err := os.WriteFile(filepath.Join(empty, "en-US.toml"), []byte("# no overrides\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ConfigureProjectExtension(empty); err != nil || CatalogVersion() != originalVersion {
-		t.Fatalf("empty extension changed defaults: version=%s err=%v", CatalogVersion(), err)
+	if c, err := LoadProjectCatalog(empty); err != nil || c.Version() != originalVersion {
+		t.Fatalf("empty extension changed defaults: version=%s err=%v", c.Version(), err)
 	}
 	unsupported := t.TempDir()
 	if err := os.WriteFile(filepath.Join(unsupported, "xx-YY.toml"), []byte("\"key\" = \"value\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ConfigureProjectExtension(unsupported); err == nil || !strings.Contains(err.Error(), "not supported") {
+	if _, err := LoadProjectCatalog(unsupported); err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Fatalf("unsupported locale error=%v", err)
 	}
 	symlinkParent := t.TempDir()
@@ -251,7 +250,7 @@ func TestProjectCatalogExtensionMissingEmptyAndUnsafeCases(t *testing.T) {
 	if err := os.Symlink(empty, symlink); err != nil {
 		t.Fatal(err)
 	}
-	if err := ConfigureProjectExtension(symlink); err == nil || !strings.Contains(err.Error(), "real directory") {
+	if _, err := LoadProjectCatalog(symlink); err == nil || !strings.Contains(err.Error(), "real directory") {
 		t.Fatalf("symlink extension error=%v", err)
 	}
 }

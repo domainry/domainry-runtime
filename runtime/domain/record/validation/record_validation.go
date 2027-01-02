@@ -112,6 +112,11 @@ func validateObjectRules(object definitionmodel.ObjectSchema, data map[string]an
 		requiredCode := validationCode(validation.Message, "backend.validation.required")
 		invalidCode := validationCode(validation.Message, "backend.validation.invalid")
 		validationType := strings.TrimSpace(validation.Type)
+		// A field predicate must never make an unsupported project rule valid.
+		// The public model decoder rejects this type as well.
+		if validationType == "capability_available" {
+			return validationError("backend.validation.invalid", "validation", validation.Key)
+		}
 		// conditional_required owns its when_field/value contract below. Applying
 		// the generic gate first duplicates the same predicate and makes its
 		// fallback branches unreachable.
@@ -383,15 +388,6 @@ func validateObjectRules(object definitionmodel.ObjectSchema, data map[string]an
 			if RecordIsEmptyValue(data[fieldKey]) {
 				return validationError(requiredCode, "validation", validation.Key, "field", fieldKey)
 			}
-		case "capability_available":
-			// Validates that the capability (e.g. promotion_active, inventory_sufficient) is met.
-			// Evaluated as a runtime check by the service layer via ValidateCapabilityRule;
-			// here we confirm the config is well-formed.
-			_, ok := stringConfig(validation.Config, "capability")
-			if !ok {
-				return validationError("backend.validation.capability_missing_key", "validation", validation.Key)
-			}
-			// Actual availability check is deferred to service layer.
 		case "state_machine":
 			// Validates that a state transition is allowed by the configured state machine.
 			// Config: { state_field: string, transitions: { from: string, to: []string }[] }

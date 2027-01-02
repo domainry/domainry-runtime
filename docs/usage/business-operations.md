@@ -4,6 +4,10 @@ A Business Operation is a named command implemented by one generated Handler. Ru
 
 ## Check a project operation before release
 
+For a record Action, set `HandlerDescriptor.OptimisticConcurrency` to require a caller token. With an empty `ConcurrencyField` or `updated_at`, send `expected_updated_at`. To compare an integer column such as `revision`, set `ConcurrencyField` to that field and send `expected_version`. The project check rejects missing and non-integer columns. Updates, deletes and restores compare the declared column in the write statement. A separate business field named `version` can hold an edition label.
+
+The project owns changes to its integer revision. Advance it in the same mutation when the old token should expire. Soft deletion and restoration preserve business fields. Use `updated_at` when every write must invalidate the previous token. A direct record update with `expected_version` or a `recordop.Guard.ExpectedVersion` specifically targets the integer field `version`. See the [SQLite tests for concurrent edits, deletion and restoration](../../runtime/bootstrap/integrationtest/project_record_revision_test.go).
+
 In this Runtime tree, an Action needs both the appropriate object effect and its specific registered operation. A create grant does not authorize a conditional update. A list grant does not authorize locking a record. Declare each operation in `HandlerDescriptor.ObjectCapabilities`. Access to individual records and fields remains subject to Runtime policy.
 
 For a purchase budget, register `budget.spend` on a budget record. Grant `ObjectCapabilityConditionalUpdate` on the budget and `ObjectCapabilityCreate` on the expense. Use a positive, verified charge in the budget currency. The [budget handler and model](../../runtime/bootstrap/integrationtest/project_conditional_update_test.go) stage an expense and submit one `MutationConditionalUpdate` with the same decimal amount in a `gte` predicate and a `decrement` operation. Propagate the business error if the budget is insufficient. Return the expense ID after successful staging. A retry with the original Action key must return the original receipt.
@@ -14,6 +18,7 @@ The [public project checks](../../runtime/bootstrap/integrationtest/project_entr
 export GOWORK=off
 go test -count=1 -run '^TestProject(BusinessEntrypoints|RecordPolicies|Ledger|OrderedClaim|RecordTimer|ConditionalUpdate|Localized|Dictionary|ImportColumn)' ./runtime/bootstrap/integrationtest
 go test -count=25 -timeout=5m -run '^TestProject(LedgerConcurrent|ConditionalUpdate)' ./runtime/bootstrap/integrationtest
+go test -count=1 -run '^Test(CheckProjectValidatesActionConcurrencyField|Project(ConcurrentRevisionWriters|ActionUsesDeclaredRevision|SoftDeleteAndRestoreCheckDeclaredRevision|LifecyclePreservesBusinessVersion))$' ./pkg/runtimehost ./runtime/bootstrap/integrationtest
 ```
 
 A published dependency may expose the conditional mutation types while lacking the record policies or ledger operations. Inspect the selected version and rerun the behavioral tests before release. A successful model check alone cannot verify transaction and permission behavior.

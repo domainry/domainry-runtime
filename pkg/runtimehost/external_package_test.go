@@ -31,6 +31,28 @@ func (s moduleSource) Path() string                 { return s.name }
 func (s moduleSource) Lstat() (os.FileInfo, error)  { return fs.Stat(s.root, s.name) }
 func (s moduleSource) Open() (io.ReadCloser, error) { return s.root.Open(s.name) }
 
+// GOPROXY accepts only a path in file URLs. Keep the Windows drive letter
+// in the path so net/url cannot interpret it as the proxy host.
+func localProxyURL(dir string) string {
+	path := filepath.ToSlash(dir)
+	if len(path) >= 3 && path[1:3] == ":/" {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+func TestLocalProxyURL(t *testing.T) {
+	for dir, want := range map[string]string{
+		"D:/runner temp/qa": "/D:/runner temp/qa",
+		"/tmp/采购 #1":        "/tmp/采购 #1",
+	} {
+		proxy, err := url.Parse(localProxyURL(dir))
+		if err != nil || *proxy != (url.URL{Scheme: "file", Path: want, RawPath: proxy.RawPath}) {
+			t.Fatalf("proxy for %q: %v, %v", dir, proxy, err)
+		}
+	}
+}
+
 // Package the candidate's Go sources and embedded assets. Never put local
 // databases, environment files, CI evidence or other workspaces in a module.
 func packageRuntime(t *testing.T, repositoryRoot string, goMod []byte) packagedRuntime {
@@ -98,7 +120,7 @@ func packageRuntime(t *testing.T, repositoryRoot string, goMod []byte) packagedR
 	cmd := exec.Command("go", "mod", "download", "-json", candidate.String())
 	cmd.Dir = proxy
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GONOPROXY=none", "GONOSUMDB="+candidate.Path,
-		"GOPROXY="+(&url.URL{Scheme: "file", Path: filepath.ToSlash(proxy)}).String())
+		"GOPROXY="+localProxyURL(proxy))
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("download candidate: %v\n%s", err, output)

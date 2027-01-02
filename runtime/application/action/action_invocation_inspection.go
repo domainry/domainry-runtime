@@ -44,7 +44,7 @@ func (s *ActionApplicationService) inspectInvocationForProducer(ctx context.Cont
 	if action.ObjectKey != in.ObjectKey || in.RecordID == "" && !actionpolicy.ActionIsObjectKind(action.Kind) || in.RecordID != "" && !actionpolicy.ActionIsRecordKind(action.Kind) {
 		return out, apperror.New(apperror.KindBadRequest, "backend.action.object_mismatch", nil, nil)
 	}
-	if !resultRead && entry.HandlerBinding.Descriptor.RecordTimer != nil {
+	if !resultRead && entry.requiresScopedReceipt() {
 		if err := s.authorizeScopedReceipt(ctx, in, action); err != nil {
 			return out, err
 		}

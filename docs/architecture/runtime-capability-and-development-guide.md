@@ -182,6 +182,16 @@ Controller 调用一个持有数据库、HTTP Client、消息队列和所有 Rep
 
 每个 Action 声明输入输出合同、风险、前置条件、审计事件、并发策略、保障方式和 Effect Set。生成的 Handler 只获得该 Action 被授予的 Object、Connector、文件和通知能力；Runtime 在启动时校验合同哈希、Handler revision 和授权清单并冻结 Registry。
 
+在 `HandlerDescriptor.PayloadFields` 声明项目输入，Go 结构体可用 `runtimeext.TypedPayloadFields[T]()` 推导。未声明字段时只接收空业务输入。`approved`、`approval_id`、`approval_token`、`request_ref` 和 `record_id` 没有特殊权限。项目可声明同名字段，值只按项目类型校验，不能代替审批凭据或改变调用目标。幂等键通过请求元数据传入。
+
+启用乐观并发后，调用者还需提供 `expected_updated_at`，选用整数版本字段时改传 `expected_version`。版本必须由调用者提供。项目需要读取时显式声明同名、同类型的字段。批量调用若使用 `expected_versions`，每个目标都要有对应版本，不能再提供公共版本。未启用并发校验的动作可以把同名字段用于自己的业务。
+
+记录动作可以在 `HandlerDescriptor.Preconditions` 中列出必须同时满足的条件，例如 `status == draft` 和 `size <= capacity`。只引用目标对象已声明的字段。等值与集合比较使用不区分大小写的字面量，大小比较支持数字、另一列或项目时区的 `today`。缺值不会满足 `!=` 或 `not in`。业务状态、额度和操作规则由项目确定。
+
+新请求在调用 Handler 前按调用者的读取范围和动作范围锁定目标记录，条件不满足返回 `backend.action.precondition_failed`。锁保留到事务结束。持锁时不能同步调用 Connector，外部写入应通过提交后投递。使用原请求键重放时再次检查当前权限，无需记录仍满足修改前的条件。
+
+启用 `maker_checker` 时，项目必须用 `maker_field` 指明保存经办人用户 ID 的字段，并控制谁可以写入。Runtime 不从负责人或创建人推断。经办人缺失、身份未知或同一人复核都会被拒绝。经办人和复核人不同仍须提供可信签发的凭据，普通登录或 OTP 不会签发审批凭据。启用 `workflow_approval` 时，取得锁后再次核对审批版本和内容摘要。
+
 **正例**
 
 `order.cancel` 只获得：

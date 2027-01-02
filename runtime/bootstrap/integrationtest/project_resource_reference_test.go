@@ -18,10 +18,19 @@ const businessResourceProject = `{"schema_version":"1","project":{"key":"orders"
 
 type businessResourceAction struct{}
 
+// Even explicitly declared project fields cannot change execution identity.
+type resourceReferenceInput struct {
+	RuntimeID     string `json:"runtime_id,omitempty"`
+	TenantID      string `json:"tenant_id,omitempty"`
+	ApplicationID string `json:"application_id,omitempty"`
+	ActorID       string `json:"actor_id,omitempty"`
+}
+
 func (businessResourceAction) Descriptor() runtimeext.HandlerDescriptor {
 	return runtimeext.HandlerDescriptor{
 		ActionKey: "purchase.reference", ObjectKey: "purchase", Kind: runtimeext.HandlerKindRecordOperation,
-		InputType: "example.com/orders.ReferenceInput", OutputType: "example.com/orders.ReferenceOutput", HandlerRevision: "1",
+		InputType: runtimeext.TypeIdentity[resourceReferenceInput](), OutputType: "example.com/orders.ReferenceOutput", HandlerRevision: "1",
+		PayloadFields:      runtimeext.TypedPayloadFields[resourceReferenceInput](),
 		ObjectCapabilities: []runtimeext.ActionObjectCapability{{ObjectKey: "purchase", Operations: []string{runtimeext.ObjectCapabilityGet}}},
 	}
 }

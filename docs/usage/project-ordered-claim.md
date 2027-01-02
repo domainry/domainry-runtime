@@ -17,7 +17,7 @@ The [integration fixture](../../runtime/bootstrap/integrationtest/project_ordere
 }
 ```
 
-Use an independently authorized object that allows updates. Choose distinct fields. Queue and status use required static selects. Omit both `QueueField` and `QueueValue` for a single queue covering the object. Priority and sequence are required integers. The assignee is an optional, non-unique `text` or `user` field without a default or generated code. Do not use `version` for any of these roles.
+Use an independently authorized object that allows updates. Choose distinct fields. Queue and status use required static selects. Omit both `QueueField` and `QueueValue` for a single queue covering the object. Priority and sequence are required integers. The assignee is an optional, non-unique `text` or `user` field without a default or generated code. The claim writes the declared status and assignee. A field named `version` has no special role and must meet the same type and distinctness checks as any other field.
 
 ## Register a single assignment
 

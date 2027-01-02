@@ -31,7 +31,6 @@ import (
 	automationapplication "github.com/domainry/domainry-runtime/runtime/application/automation"
 	deploymentbusiness "github.com/domainry/domainry-runtime/runtime/application/deployment"
 	dispatchapplication "github.com/domainry/domainry-runtime/runtime/application/dispatch"
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	publicationhandoff "github.com/domainry/domainry-runtime/runtime/application/publicationhandoff"
 	readqueryapplication "github.com/domainry/domainry-runtime/runtime/application/readquery"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
@@ -57,6 +56,7 @@ import (
 	tenantaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/tenantaggregate/contract"
 	workflowcontract "github.com/domainry/domainry-runtime/runtime/domain/workflow/contract"
 	reportadapter "github.com/domainry/domainry-runtime/runtime/modulehost/report"
+	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 )
 
@@ -90,6 +90,7 @@ type runtimeAssembly struct {
 	recordRepo                                  recordrepository.RecordRepository
 	dataExchange                                dataexchange.Binding
 	dataExchangeProviders                       *recordapplication.DataExchangeProviders
+	projectCatalog                              localization.ProjectCatalog
 	objectQueries                               objectquerycontract.Executor
 	reportSnapshotSources                       reportcontract.ReportSnapshotSourceVersionReader
 	reportExportPrepareReceipts                 reportcontract.ReportExportPrepareReceiptStore
@@ -101,10 +102,8 @@ type runtimeAssembly struct {
 	runtimeStatusService                        *deploymentbusiness.DeploymentRuntimeStatusApplicationService
 	*recordservice.RecordQueryPolicyDomainService
 	*RecordSchemaSnapshotProvider
-	*pipelineapplication.PipelineApplicationService
 	*recordservice.RecordValidationDomainService
-	recordStateMachineEffects *recordapplication.RecordStateMachineEffectApplicationService
-	*actionapplication.ActionPreconditionApplicationService
+	recordStateMachineEffects   *recordapplication.RecordStateMachineEffectApplicationService
 	recordApplicationService    *recordapplication.RecordApplicationService
 	readQueryApplicationService *readqueryapplication.ApplicationService
 	*recordservice.RecordDomainService

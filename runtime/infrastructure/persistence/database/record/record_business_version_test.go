@@ -23,9 +23,20 @@ func TestApprovalRequiresCurrentBusinessVersionAtCommit(t *testing.T) {
 	if err := store.InsertRecord(ctx, "tenant-a", obj, initial); err != nil {
 		t.Fatal(err)
 	}
+	token := int64(7)
+	for _, guard := range []transactionmodel.OptimisticPrecondition{
+		{VersionField: "version"}, {ExpectedVersion: &token}, {VersionField: "status", ExpectedVersion: &token},
+	} {
+		err := store.CommitRecordMutation(ctx, "tenant-a", transactionmodel.RecordMutationCommit{
+			Operation: "delete", Object: obj, RecordID: initial.RecordID, Optimistic: guard,
+		})
+		if err == nil || mutation.IsMutationConflict(err, mutation.MutationConflictOptimistic) {
+			t.Fatalf("invalid condition reached storage: %+v err=%v", guard, err)
+		}
+	}
 	approve := func(expected int64) error {
 		return store.CommitRecordMutation(ctx, "tenant-a", transactionmodel.RecordMutationCommit{
-			Operation: "update", Object: obj, Optimistic: transactionmodel.OptimisticPrecondition{ExpectedVersion: &expected},
+			Operation: "update", Object: obj, Optimistic: transactionmodel.OptimisticPrecondition{VersionField: "version", ExpectedVersion: &expected},
 			Record: recordmodel.Record{RecordID: initial.RecordID, CreatedAt: initial.CreatedAt, UpdatedAt: "2026-09-06T22:00:01Z", Data: map[string]any{"status": "approved", "version": int64(8)}},
 		})
 	}

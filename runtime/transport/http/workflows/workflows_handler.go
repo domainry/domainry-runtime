@@ -10,6 +10,7 @@ import (
 	"github.com/domainry/domainry-foundation/idempotency"
 	operationsapplication "github.com/domainry/domainry-runtime/runtime/application/operations"
 	workflowapplication "github.com/domainry/domainry-runtime/runtime/application/workflow"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	operationshttp "github.com/domainry/domainry-runtime/runtime/transport/http/operations"
 )
@@ -83,6 +84,25 @@ func (h *WorkflowsHandler) executeOwnerOperation(r *http.Request, kind, resource
 		Key: strings.TrimSpace(r.Header.Get("Idempotency-Key")), Reason: operationshttp.OwnerOperationReason(r, "operator requested "+kind), Reference: strings.TrimSpace(r.Header.Get("X-Operation-Reference")),
 		ReplayReadiness: replayReadiness,
 	}, principal, execute)
+}
+
+func (h *WorkflowsHandler) validateWorkflowDefinition(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Payload definitionmodel.WorkflowSchema `json:"payload"`
+	}
+	if !h.decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Payload.Key != r.PathValue("workflowKey") {
+		h.writeError(w, r, http.StatusBadRequest, "backend.workflow.definition_key_mismatch")
+		return
+	}
+	result, err := h.definitions.ValidateWorkflowDefinition(r.Context(), req.Payload, h.principal(r))
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, result)
 }
 
 func (h *WorkflowsHandler) simulateWorkflow(w http.ResponseWriter, r *http.Request) {

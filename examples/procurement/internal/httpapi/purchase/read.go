@@ -2,9 +2,11 @@ package purchase
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/domainry/domainry-foundation/httpresponse"
 	domain "github.com/domainry/domainry-runtime/examples/procurement/internal/domain/purchase"
@@ -58,8 +60,10 @@ type quoteView struct {
 }
 
 type row[T any] struct {
-	ID   string `json:"record_id"`
-	Data T      `json:"data"`
+	ID           string `json:"record_id"`
+	Data         T      `json:"data"`
+	CreateBy     string `json:"create_by,omitempty"`
+	CreateByName string `json:"create_by_name,omitempty"`
 }
 
 type page[T any] struct {
@@ -70,7 +74,23 @@ type page[T any] struct {
 
 func project[T any](record runtimeengine.Record) (row[T], error) {
 	fields, err := runtimeengine.DecodeFields[T](record)
-	return row[T]{ID: record.ID, Data: fields}, err
+	if err != nil {
+		return row[T]{}, err
+	}
+	out := row[T]{ID: record.ID, Data: fields}
+	// Never infer who submitted or approved an order from current ownership.
+	// Only decorate an identity the caller can already see.
+	var participant string
+	switch view := any(fields).(type) {
+	case orderView:
+		participant = view.Applicant
+	case decisionView:
+		participant = view.Actor
+	}
+	if participant != "" && participant == record.CreatedByID {
+		out.CreateBy, out.CreateByName = participant, record.CreatedByName
+	}
+	return out, nil
 }
 
 func detail[T any](engine runtimeengine.Engine, object string) http.Handler {
@@ -97,6 +117,40 @@ type listOptions struct {
 	number, size int
 	sort         []runtimeengine.Sort
 	filters      map[string]any
+}
+
+// One equality condition per list. Read the key before decoding its value
+// so duplicate keys cannot silently select a different published version.
+func deskFilter(object, raw string) (map[string]any, bool) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return nil, false
+	}
+	key, err := dec.Token()
+	if err != nil {
+		return nil, false
+	}
+	var filter map[string]any
+	switch {
+	case object == domain.OrderObject && key == "status":
+		var status string
+		if dec.Decode(&status) != nil || status == "" {
+			return nil, false
+		}
+		filter = map[string]any{"status": status}
+	case object == domain.RuleObject && key == "rule_version":
+		var version int64
+		if dec.Decode(&version) != nil || version < 1 || version > domain.MaxInteger {
+			return nil, false
+		}
+		filter = map[string]any{"rule_version": version}
+	default:
+		return nil, false
+	}
+	if end, err := dec.Token(); err != nil || end != json.Delim('}') || dec.Decode(new(any)) != io.EOF {
+		return nil, false
+	}
+	return filter, true
 }
 
 func deskQuery(object, raw string) (listOptions, bool) {
@@ -127,11 +181,11 @@ func deskQuery(object, raw string) (listOptions, bool) {
 			}
 			query.sort = []runtimeengine.Sort{{Field: value[1:], Direction: "desc"}}
 		case "filters":
-			var filters map[string]string
-			if object != domain.OrderObject || json.Unmarshal([]byte(value), &filters) != nil || len(filters) != 1 || filters["status"] == "" {
+			filters, ok := deskFilter(object, value)
+			if !ok {
 				return query, false
 			}
-			query.filters = map[string]any{"status": filters["status"]}
+			query.filters = filters
 		default:
 			return query, false
 		}

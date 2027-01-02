@@ -1,19 +1,17 @@
 package service
 
 import (
+	"reflect"
+	"strings"
+
 	actionpolicy "github.com/domainry/domainry-runtime/runtime/domain/action/policy"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
-
-	"fmt"
-
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-
-	"strings"
 )
 
-func ActionApplyTransitionSelfPatch(transition map[string]any, data map[string]any, sourceRecordID string, principal principalmodel.Principal) bool {
-	changed := applySelfPatchMap(mapValue(transition["patch"]), data, sourceRecordID, principal)
-	if applySelfPatchMap(mapValue(transition["self_patch"]), data, sourceRecordID, principal) {
+func ActionApplyTransitionSelfPatch(transition map[string]any, candidate recordmodel.Record, principal principalmodel.Principal) bool {
+	changed := applySelfPatchMap(mapValue(transition["patch"]), candidate, principal)
+	if applySelfPatchMap(mapValue(transition["self_patch"]), candidate, principal) {
 		changed = true
 	}
 	for _, effect := range actionpolicy.ActionTransitionEffects(transition) {
@@ -31,24 +29,28 @@ func ActionApplyTransitionSelfPatch(transition map[string]any, data map[string]a
 				patch = map[string]any{field: effectMap["value"]}
 			}
 		}
-		if applySelfPatchMap(patch, data, sourceRecordID, principal) {
+		if applySelfPatchMap(patch, candidate, principal) {
 			changed = true
 		}
 	}
 	return changed
 }
 
-func applySelfPatchMap(patch, data map[string]any, sourceRecordID string, principal principalmodel.Principal) bool {
+// Each patch reads one snapshot. Later patches see the preceding step in full.
+func applySelfPatchMap(patch map[string]any, candidate recordmodel.Record, principal principalmodel.Principal) bool {
+	if len(patch) == 0 {
+		return false
+	}
 	changed := false
-	source := recordmodel.Record{RecordID: sourceRecordID, Data: data}
-	for key, value := range patch {
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
+	for key, value := range ActionRenderRecordData(patch, candidate, principal) {
+		previous, exists := candidate.Data[key]
+		if a, ok := previous.(string); ok {
+			if b, ok := value.(string); ok && strings.TrimSpace(a) == strings.TrimSpace(b) {
+				continue
+			}
 		}
-		rendered := ActionRenderValue(value, source, principal)
-		if strings.TrimSpace(fmt.Sprint(data[key])) != strings.TrimSpace(fmt.Sprint(rendered)) {
-			data[key] = rendered
+		if !exists || !reflect.DeepEqual(previous, value) {
+			candidate.Data[key] = value
 			changed = true
 		}
 	}

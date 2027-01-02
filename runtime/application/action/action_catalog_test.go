@@ -566,12 +566,14 @@ func TestActionCatalogRejectsRuntimeOwnerFallback(t *testing.T) {
 
 func TestActionApplicationInvokesFrozenProjectExtensionRegistry(t *testing.T) {
 	handler := &catalogHandler{descriptor: actionTestHandlerDescriptor("booking.reserve", []runtimeext.ActionObjectCapability{{ObjectKey: "booking", Operations: []string{"update"}}})}
+	handler.descriptor.PayloadFields = []definitionmodel.ActionPayloadField{{Key: "booking_id", Type: "text", Required: true}}
 	registry := runtimeext.NewProjectExtensionRegistry()
 	if err := registry.RegisterBusinessHandler(handler); err != nil {
 		t.Fatal(err)
 	}
 	registry.Freeze()
 	action := actionTestPublishedContract(definitionmodel.ActionSchema{Key: "booking.reserve", ObjectKey: "booking", Kind: "object_operation", EffectSet: &definitionmodel.ActionEffectSet{Write: []definitionmodel.ActionObjectEffect{{ObjectKey: "booking", Fields: []string{"status"}}}}})
+	action.PayloadFields = handler.descriptor.PayloadFields
 	system := NewSystemOperationCatalog()
 	service := NewActionApplication(ActionApplicationDependencies{
 		Catalog: NewActionCatalog([]definitionmodel.ActionSchema{action}, system, registry), SystemOperations: NewSystemOperationExecutor(system),

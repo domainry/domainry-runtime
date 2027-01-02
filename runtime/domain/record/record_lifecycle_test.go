@@ -13,8 +13,8 @@ import (
 
 func TestRecordLifecyclePolicies(t *testing.T) {
 	softDelete := definitionmodel.ObjectSchema{
-		Fields: []definitionmodel.FieldSchema{{Key: "status"}, {Key: "deleted_at"}, {Key: "deleted_by"}},
-		Config: map[string]any{"restore_status": "enabled"},
+		Fields:          []definitionmodel.FieldSchema{{Key: "status"}, {Key: "deleted_at"}, {Key: "deleted_by"}},
+		LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly, RestoreStatus: "enabled"},
 	}
 	if !recordpolicy.RecordUsesSoftDelete(softDelete) || recordpolicy.RecordRestoreStatus(softDelete) != "enabled" {
 		t.Fatalf("soft delete lifecycle = uses %v restore %q", recordpolicy.RecordUsesSoftDelete(softDelete), recordpolicy.RecordRestoreStatus(softDelete))
@@ -22,7 +22,8 @@ func TestRecordLifecyclePolicies(t *testing.T) {
 	if recordpolicy.RecordUsesSoftDelete(definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "status"}}}) {
 		t.Fatal("incomplete lifecycle fields enabled soft delete")
 	}
-	if recordpolicy.RecordRestoreStatus(definitionmodel.ObjectSchema{}) != "active" {
+	softDelete.LifecyclePolicy.RestoreStatus = ""
+	if recordpolicy.RecordRestoreStatus(softDelete) != "active" {
 		t.Fatal("default restore status changed")
 	}
 

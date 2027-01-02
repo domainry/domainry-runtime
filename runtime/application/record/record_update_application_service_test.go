@@ -126,7 +126,7 @@ func (r *updateRepositoryProbe) CommitRecordMutation(_ context.Context, _ string
 
 func TestUpdateServiceOwnsCompleteUpdateTransaction(t *testing.T) {
 	repository := &updateRepositoryProbe{found: true, record: recordmodel.Record{RecordID: "case-1", OwnerUserID: "original-user", OwnerOrgID: "original-org", UpdatedAt: "version-1", Data: map[string]any{"status": "open", "name": "Before", "version": 7}}}
-	object := definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "name", Type: "text"}, {Key: "version", Type: "number"}}}
+	object := definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "name", Type: "text"}, {Key: "version", Type: "integer"}}}
 	var beforeOperations []string
 	var outboxOperations []string
 	var preparedTriggers []string
@@ -143,12 +143,6 @@ func TestUpdateServiceOwnsCompleteUpdateTransaction(t *testing.T) {
 			writeCount++
 			return true
 		},
-		ValidatePipeline: func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error {
-			return nil
-		},
-		ApplyPipelineDefaults: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error {
-			return nil
-		},
 		RunBefore: func(_ context.Context, _, operation, _ string, _, _, _ map[string]any, _ principalmodel.Principal) error {
 			beforeOperations = append(beforeOperations, operation)
 			return nil
@@ -160,9 +154,9 @@ func TestUpdateServiceOwnsCompleteUpdateTransaction(t *testing.T) {
 		ValidatePolicies: func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 			return nil
 		},
-		ApplySelfEffects: func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
+		ApplySelfEffects: func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) (bool, error) {
 			selfEffects = true
-			next["name"] = "Self effect"
+			change.Candidate.Data["name"] = "Self effect"
 			return true, nil
 		},
 		ValidateUnique: func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error {
@@ -200,7 +194,7 @@ func TestUpdateServiceOwnsCompleteUpdateTransaction(t *testing.T) {
 	if len(beforeOperations) != 2 || beforeOperations[0] != "update" || beforeOperations[1] != "transition" || len(outboxOperations) != 2 || outboxOperations[0] != "update" || outboxOperations[1] != "transition" {
 		t.Fatalf("automation before=%v outbox=%v", beforeOperations, outboxOperations)
 	}
-	if repository.commit.Operation != "update" || repository.commit.Optimistic.ExpectedUpdatedAt != "version-1" || repository.commit.Optimistic.ExpectedVersion == nil || *repository.commit.Optimistic.ExpectedVersion != 7 || repository.commit.Audit == nil || repository.commit.Audit.Event != "record_updated" || len(repository.commit.Outbox) != 2 || len(repository.commit.WorkflowIntents) != 1 {
+	if repository.commit.Operation != "update" || repository.commit.Optimistic.ExpectedUpdatedAt != "version-1" || repository.commit.Optimistic.VersionField != "version" || repository.commit.Optimistic.ExpectedVersion == nil || *repository.commit.Optimistic.ExpectedVersion != 7 || repository.commit.Audit == nil || repository.commit.Audit.Event != "record_updated" || len(repository.commit.Outbox) != 2 || len(repository.commit.WorkflowIntents) != 1 {
 		t.Fatalf("commit = %#v", repository.commit)
 	}
 	if relationCount != 2 || writeCount != 2 || !selfEffects || len(preparedTriggers) != 1 || len(executed) != 1 {

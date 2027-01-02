@@ -137,7 +137,7 @@ func (r *deleteRepositoryProbe) CommitRecordMutationBatch(_ context.Context, _ s
 }
 
 func TestDeleteServiceOwnsSoftDeleteTransaction(t *testing.T) {
-	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{
+	object := definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{
 		{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "version", Type: "number"}, {Key: "name", Type: "text"},
 	}}
 	repository := &deleteRepositoryProbe{records: map[string]recordmodel.Record{
@@ -185,7 +185,7 @@ func TestDeleteServiceOwnsSoftDeleteTransaction(t *testing.T) {
 		t.Fatalf("commits = %#v", repository.commits)
 	}
 	commit := repository.commits[0]
-	if commit.Operation != "update" || !commit.Record.Deleted || commit.Record.UpdateBy != "admin" || commit.Record.Data["status"] != "deleted" || commit.Record.Data["deleted_at"] != "2026-07-17T12:00:00Z" || commit.Record.Data["deleted_by"] != "admin" || commit.Record.Data["version"] != float64(3) {
+	if commit.Operation != "update" || !commit.Record.Deleted || commit.Record.UpdateBy != "admin" || commit.Record.Data["status"] != "deleted" || commit.Record.Data["deleted_at"] != "2026-07-17T12:00:00Z" || commit.Record.Data["deleted_by"] != "admin" || commit.Record.Data["version"] != float64(2) {
 		t.Fatalf("soft delete commit = %#v", commit)
 	}
 	if commit.Audit == nil || commit.Audit.Metadata["soft_delete"] != true || len(commit.Outbox) != 1 || len(commit.WorkflowIntents) != 1 || !automationCalled || !policyCalled || len(executed) != 1 {

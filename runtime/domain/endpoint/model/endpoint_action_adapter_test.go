@@ -136,7 +136,7 @@ func TestAuthorizationActionDefinitionPreservesServiceAudienceAndOwnerPolicy(t *
 
 func TestGeneratedEndpointContractsHaveUniqueCanonicalActionProjection(t *testing.T) {
 	seenActions, seenHTTP := map[string]bool{}, map[string]bool{}
-	for endpoint, contract := range EndpointContracts {
+	for endpoint, contract := range CompiledEndpointContracts {
 		if err := contract.Validate(); err != nil {
 			t.Fatalf("%s: %v", endpoint, err)
 		}
@@ -157,7 +157,7 @@ func TestGeneratedEndpointContractsHaveUniqueCanonicalActionProjection(t *testin
 			t.Fatalf("%s exposes object wildcard display route", endpoint)
 		}
 	}
-	if len(seenActions) != len(EndpointContracts) || len(seenActions) == 0 {
-		t.Fatalf("projected=%d contracts=%d", len(seenActions), len(EndpointContracts))
+	if len(seenActions) != len(CompiledEndpointContracts) || len(seenActions) == 0 {
+		t.Fatalf("projected=%d contracts=%d", len(seenActions), len(CompiledEndpointContracts))
 	}
 }

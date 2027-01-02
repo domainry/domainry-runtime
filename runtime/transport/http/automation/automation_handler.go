@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/domainry/domainry-foundation/apperror"
 	automationapplication "github.com/domainry/domainry-runtime/runtime/application/automation"
 	automationcontract "github.com/domainry/domainry-runtime/runtime/domain/automation/contract"
 	automationmodel "github.com/domainry/domainry-runtime/runtime/domain/automation/model"
@@ -126,6 +127,39 @@ func (h *AutomationHandler) getAutomationRule(w http.ResponseWriter, r *http.Req
 		return
 	}
 	h.writeJSON(w, http.StatusOK, rule)
+}
+
+func (h *AutomationHandler) validateAutomationRule(w http.ResponseWriter, r *http.Request) {
+	var rule automationmodel.AutomationRuleSchema
+	if !h.decodeJSON(w, r, &rule) {
+		return
+	}
+	err := h.commands.ValidateCandidate(r.Context(), rule, h.principal(r))
+	issues := []map[string]string{}
+	if err != nil {
+		if apperror.KindOf(err) != apperror.KindBadRequest {
+			h.writeServiceError(w, r, err)
+			return
+		}
+		issues = append(issues, map[string]string{"error_code": apperror.CodeOf(err)})
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"valid": err == nil, "errors": issues})
+}
+
+func (h *AutomationHandler) simulateRuleCandidate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Rule automationmodel.AutomationRuleSchema `json:"rule"`
+		automationcontract.AutomationSimulationRequest
+	}
+	if !h.decodeJSON(w, r, &req) {
+		return
+	}
+	result, err := h.commands.SimulateCandidate(r.Context(), req.Rule, req.AutomationSimulationRequest, h.principal(r))
+	if err != nil && result.RuleKey == "" {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, result)
 }
 
 func (h *AutomationHandler) simulateAutomationRule(w http.ResponseWriter, r *http.Request) {

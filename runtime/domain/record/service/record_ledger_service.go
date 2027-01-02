@@ -82,6 +82,10 @@ func RecordLedgerEntryFromRecord(object definitionmodel.ObjectSchema, record rec
 	if entry.ReversalOf != "" && entry.EntryKind != recordmodel.RecordLedgerKindReversal && entry.EntryKind != recordmodel.RecordLedgerKindAdjustment {
 		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.reversal_kind_invalid", record.RecordID, entry.Sequence, "entry_kind")
 	}
+	entry.BalanceAfter, _ = record.Data["balance_after"].(string)
+	if normalized, err := recordmodel.RecordNormalizeDecimal(entry.BalanceAfter, config); err != nil || normalized != entry.BalanceAfter {
+		return recordmodel.RecordLedgerEntry{}, recordLedgerError("backend.ledger.balance_invalid", record.RecordID, entry.Sequence, "balance_after")
+	}
 	return entry, nil
 }
 
@@ -166,23 +170,28 @@ func (a *ledgerReplay) accept(object definitionmodel.ObjectSchema, entry recordm
 	if !include {
 		return nil
 	}
-	key := recordmodel.RecordLedgerBalanceKey{AccountID: entry.AccountID, Currency: entry.Currency, Bucket: entry.BalanceBucket}
-	current := a.balances[key]
-	if current == "" {
-		current, _ = recordmodel.RecordNormalizeDecimal("0", a.config)
-	}
-	var err error
-	if entry.Direction == recordmodel.RecordLedgerDirectionIncrease {
-		a.balances[key], err = recordmodel.RecordAddDecimals(current, entry.Amount, a.config)
-	} else {
-		a.balances[key], err = recordmodel.RecordSubtractDecimals(current, entry.Amount, a.config)
-	}
+	key := entry.BalanceKey()
+	next, err := nextLedgerBalance(a.config, a.balances[key], entry.Direction, entry.Amount)
 	if err != nil {
 		return recordLedgerError("backend.ledger.balance_invalid", entry.ID, entry.Sequence, "amount")
 	}
+	if next != entry.BalanceAfter {
+		return recordLedgerError("backend.ledger.integrity_mismatch", entry.ID, entry.Sequence, "balance_after")
+	}
+	a.balances[key] = next
 	a.selected.Entries++
 	a.selected.LastHash = entry.EntryHash
 	return nil
+}
+
+func nextLedgerBalance(config recordmodel.RecordDecimalConfig, current, direction, amount string) (string, error) {
+	if current == "" {
+		current = "0"
+	}
+	if direction == recordmodel.RecordLedgerDirectionIncrease {
+		return recordmodel.RecordAddDecimals(current, amount, config)
+	}
+	return recordmodel.RecordSubtractDecimals(current, amount, config)
 }
 
 func (a *ledgerReplay) result() recordmodel.RecordLedgerReplayResult {
@@ -205,9 +214,16 @@ func (a *ledgerReplay) result() recordmodel.RecordLedgerReplayResult {
 
 func recordLedgerHash(entry recordmodel.RecordLedgerEntry) string {
 	payload, _ := json.Marshal(struct {
-		ID, ApplicationKey, BusinessAt, AccountID, BusinessKey, EntryKind, Direction, BalanceBucket, Amount, Currency, SourceReference, ActorID, RuleVersion, OccurredAt, ReversalOf, PreviousHash string
-		Sequence                                                                                                                                                                                   int64
-	}{entry.ID, entry.ApplicationKey, entry.BusinessAt.UTC().Format(time.RFC3339Nano), entry.AccountID, entry.BusinessKey, entry.EntryKind, entry.Direction, entry.BalanceBucket, entry.Amount, entry.Currency, entry.SourceReference, entry.ActorID, entry.RuleVersion, entry.OccurredAt.UTC().Format(time.RFC3339Nano), entry.ReversalOf, entry.PreviousHash, entry.Sequence})
+		ID, ApplicationKey, BusinessAt, AccountID, BusinessKey, EntryKind, Direction, BalanceBucket string
+		Amount, BalanceAfter, Currency, SourceReference, ActorID, RuleVersion, OccurredAt           string
+		ReversalOf, PreviousHash                                                                    string
+		Sequence                                                                                    int64
+	}{
+		entry.ID, entry.ApplicationKey, entry.BusinessAt.UTC().Format(time.RFC3339Nano),
+		entry.AccountID, entry.BusinessKey, entry.EntryKind, entry.Direction, entry.BalanceBucket,
+		entry.Amount, entry.BalanceAfter, entry.Currency, entry.SourceReference, entry.ActorID,
+		entry.RuleVersion, entry.OccurredAt.UTC().Format(time.RFC3339Nano), entry.ReversalOf, entry.PreviousHash, entry.Sequence,
+	})
 	digest := sha256.Sum256(payload)
 	return hex.EncodeToString(digest[:])
 }

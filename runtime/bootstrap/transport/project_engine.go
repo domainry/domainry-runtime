@@ -21,6 +21,7 @@ import (
 	workflowapplication "github.com/domainry/domainry-runtime/runtime/application/workflow"
 	actionmodel "github.com/domainry/domainry-runtime/runtime/domain/action/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	principalpolicy "github.com/domainry/domainry-runtime/runtime/domain/principal/policy"
 	querypagemodel "github.com/domainry/domainry-runtime/runtime/domain/querypage/model"
 	readquerymodel "github.com/domainry/domainry-runtime/runtime/domain/readquery/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -202,70 +203,79 @@ func (e *projectEngine) ReadConnectionAccount(ctx context.Context, connectionKey
 	}, nil
 }
 
-func (e *projectEngine) ValidateTaskAssignee(ctx context.Context, userID string) (runtimeengine.TaskAssignee, error) {
+func (e *projectEngine) taskDirectory(ctx context.Context) (taskDirectory, error) {
 	principal, err := e.requestPrincipal(ctx)
+	if err != nil {
+		return taskDirectory{}, err
+	}
+	scope, ok := principalpolicy.UserDirectory(principal)
+	if !ok {
+		return taskDirectory{}, runtimeengine.NewError(runtimeengine.ErrorForbidden, "backend.task.assignee_out_of_scope", nil, nil)
+	}
+	if e.identityUsers == nil {
+		return taskDirectory{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_directory_unavailable", nil, nil)
+	}
+	return taskDirectory{scope: scope, users: e.identityUsers, tenantID: principal.TenantID, self: principal.UserID}, nil
+}
+
+func (e *projectEngine) ValidateTaskAssignee(ctx context.Context, userID string) (runtimeengine.TaskAssignee, error) {
+	directory, err := e.taskDirectory(ctx)
 	if err != nil {
 		return runtimeengine.TaskAssignee{}, err
 	}
-	userID = strings.TrimSpace(userID)
-	if userID == "" || !taskAssigneeAllowed(principal, userID) {
+	user, found, err := directory.lookup(ctx, strings.TrimSpace(userID))
+	if err != nil {
+		return runtimeengine.TaskAssignee{}, err
+	}
+	if !found {
 		return runtimeengine.TaskAssignee{}, runtimeengine.NewError(runtimeengine.ErrorForbidden, "backend.task.assignee_out_of_scope", nil, nil)
 	}
-	if e.identityUsers == nil {
-		return runtimeengine.TaskAssignee{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_directory_unavailable", nil, nil)
-	}
-	user, found, err := e.identityUsers.FindUser(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
-	if err != nil {
-		return runtimeengine.TaskAssignee{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_lookup_failed", nil, err)
-	}
-	if !found || user.Status != identitysdk.UserStatusActive || user.AccountType != "human" {
+	if !activeAssignee(user) {
 		return runtimeengine.TaskAssignee{}, runtimeengine.NewError(runtimeengine.ErrorBadRequest, "backend.task.assignee_inactive", nil, nil)
 	}
 	return runtimeengine.TaskAssignee{ID: user.UserID, Name: user.Name}, nil
 }
 
 func (e *projectEngine) ResolveTaskAssigneeNames(ctx context.Context, userIDs []string) (map[string]string, error) {
-	principal, err := e.requestPrincipal(ctx)
+	directory, err := e.taskDirectory(ctx)
 	if err != nil {
 		return nil, err
 	}
-	resolver, ok := e.identityUsers.(identitysdk.DisplayNameProjection)
-	if !ok {
-		return nil, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_names_unavailable", nil, nil)
+	requested := make(map[string]bool)
+	for _, id := range userIDs {
+		if id = strings.TrimSpace(id); directory.scope.CanLookup(id) {
+			requested[id] = true
+		}
 	}
-	result, err := resolver.ResolveDisplayNames(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.DisplayNameQuery{UserIDs: userIDs})
+	names := make(map[string]string)
+	if len(requested) == 0 {
+		return names, nil
+	}
+	err = directory.eachCandidate(ctx, requested, func(user identitysdk.User) {
+		names[user.UserID] = user.Name
+	})
 	if err != nil {
-		return nil, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_names_failed", nil, err)
-	}
-	names := make(map[string]string, len(result.Users))
-	for _, user := range result.Users {
-		names[user.ID] = user.Name
+		return nil, err
 	}
 	return names, nil
 }
 
 func (e *projectEngine) ListTaskAssignees(ctx context.Context, query runtimeengine.TaskAssigneeQuery) (runtimeengine.TaskAssigneePage, error) {
-	principal, err := e.requestPrincipal(ctx)
+	directory, err := e.taskDirectory(ctx)
 	if err != nil {
 		return runtimeengine.TaskAssigneePage{}, err
 	}
-	if e.identityUsers == nil {
-		return runtimeengine.TaskAssigneePage{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_directory_unavailable", nil, nil)
-	}
-	users, err := e.identityUsers.ListUsers(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.ProjectionQuery{})
-	if err != nil {
-		return runtimeengine.TaskAssigneePage{}, runtimeengine.NewError(runtimeengine.ErrorUnavailable, "backend.task.assignee_lookup_failed", nil, err)
-	}
 	search := strings.ToLower(strings.TrimSpace(query.Search))
 	items := make([]runtimeengine.TaskAssignee, 0)
-	for _, user := range users {
-		if user.Status != identitysdk.UserStatusActive || user.AccountType != "human" || !taskAssigneeAllowed(principal, user.UserID) {
-			continue
-		}
-		if search != "" && !strings.Contains(strings.ToLower(user.Name), search) && !strings.Contains(strings.ToLower(user.Email), search) {
-			continue
+	err = directory.eachCandidate(ctx, nil, func(user identitysdk.User) {
+		if search != "" && !strings.Contains(strings.ToLower(user.Name), search) &&
+			(!directory.scope.AllowsEmailSearch(user) || !strings.Contains(strings.ToLower(user.Email), search)) {
+			return
 		}
 		items = append(items, runtimeengine.TaskAssignee{ID: user.UserID, Name: user.Name})
+	})
+	if err != nil {
+		return runtimeengine.TaskAssigneePage{}, err
 	}
 	sort.Slice(items, func(left, right int) bool { return items[left].ID < items[right].ID })
 	start := sort.Search(len(items), func(index int) bool { return items[index].ID > strings.TrimSpace(query.Cursor) })
@@ -282,24 +292,6 @@ func (e *projectEngine) ListTaskAssignees(ctx context.Context, query runtimeengi
 		page.NextCursor = items[end-1].ID
 	}
 	return page, nil
-}
-
-func taskAssigneeAllowed(principal principalmodel.Principal, userID string) bool {
-	if userID == principal.UserID {
-		return true
-	}
-	if principal.RoleKey == "tenant_admin" {
-		return true
-	}
-	if principal.RoleKey != "sales_manager" {
-		return false
-	}
-	for _, reportingID := range principal.ReportingScopeUserIDs {
-		if reportingID == userID {
-			return true
-		}
-	}
-	return false
 }
 
 func (e *projectEngine) AuthorizeConnectionAccountWrite(ctx context.Context, connectionKey, operationKey, contractSHA256 string) (runtimeengine.ConnectionAccountWriteAccess, error) {
@@ -614,7 +606,10 @@ func (e *projectEngine) InvokeAction(ctx context.Context, request runtimeengine.
 	if serviceErr != nil {
 		return runtimeengine.ActionResult{}, projectEngineError(serviceErr)
 	}
-	projected := runtimeengine.ActionResult{InvocationID: result.InvocationID, Status: result.Status, Output: projectEngineActionOutput(result)}
+	projected := runtimeengine.ActionResult{
+		InvocationID: result.InvocationID, Status: result.Status,
+		Output: projectEngineActionOutput(result), Replayed: result.Replayed,
+	}
 	if result.Record != nil {
 		record := projectEngineRecord(result.Record.ObjectKey, result.Record.Record)
 		projected.Record = &record
@@ -657,6 +652,7 @@ func projectEngineRecord(objectKey string, record recordmodel.Record) runtimeeng
 	return runtimeengine.Record{
 		ID: record.RecordID, ObjectKey: strings.TrimSpace(objectKey), Fields: cloneAnyMap(record.Data), CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 		OwnerUserID: record.OwnerUserID, OwnerUserName: record.OwnerUserName,
+		CreatedByID: record.CreateBy, CreatedByName: record.CreateByName,
 	}
 }
 

@@ -1,8 +1,6 @@
 package service
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -38,11 +36,11 @@ func TestActionPatchUsesOnlyDeclaredInput(t *testing.T) {
 	}
 }
 
-func TestActionValueRenderingAndDocumentAnswers(t *testing.T) {
+func TestActionValueRenderingUsesOnlyExplicitData(t *testing.T) {
 	now := time.Now().UTC()
 	record := recordmodel.Record{
 		RecordID: "record-1", CreatedAt: now.Add(-time.Hour).Format(time.RFC3339), UpdatedAt: now.Format(time.RFC3339),
-		Data: map[string]any{"name": "Record", "version_group_id": " group-1 ", "version": json.Number("4"), "title": "Policy", "file_name": "policy.pdf", "status": "draft"},
+		Data: map[string]any{"name": "Record", "version_group_id": "group-1", "version": 4, "title": "Policy"},
 	}
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1"}}, accessfixture.Bundle{Key: "reviewer"})
 	input := map[string]any{"name": "Input", "question": "What are the risks?"}
@@ -57,8 +55,10 @@ func TestActionValueRenderingAndDocumentAnswers(t *testing.T) {
 		{value: "$record.created_at", want: record.CreatedAt},
 		{value: "$record.updated_at", want: record.UpdatedAt},
 		{value: "$record.name", want: "Record"},
-		{value: "$record.version_group_id_or_id", want: "group-1"},
-		{value: "$record.version_plus_one", want: 5},
+		{value: "$record.version_group_id_or_id", want: nil},
+		{value: "$record.version_plus_one", want: nil},
+		{value: "$document.ai_summary", want: "$document.ai_summary"},
+		{value: "$document.ai_answer", want: "$document.ai_answer"},
 		{value: "$principal.user_id", want: "user-1"},
 		{value: "$principal.role_key", want: "reviewer"},
 		{value: "literal", want: "literal"},
@@ -76,10 +76,9 @@ func TestActionValueRenderingAndDocumentAnswers(t *testing.T) {
 			t.Fatalf("time token %s=%v", token, value)
 		}
 	}
-	record.Data["version_group_id"] = ""
-	record.Data["version"] = "invalid"
-	if ActionRenderValueWithInput("$record.version_group_id_or_id", record, input, principal) != record.RecordID || ActionRenderValueWithInput("$record.version_plus_one", record, input, principal) != 2 {
-		t.Fatal("record fallback rendering failed")
+	record.Data["version_plus_one"] = "explicit"
+	if got := ActionRenderValue("$record.version_plus_one", record, principal); got != "explicit" {
+		t.Fatalf("field was interpreted as a project operation: %v", got)
 	}
 
 	source := recordmodel.Record{RecordID: "source-1", CreatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339), UpdatedAt: now.Add(-time.Hour).Format(time.RFC3339), Data: map[string]any{"name": "Source"}}
@@ -103,40 +102,12 @@ func TestActionValueRenderingAndDocumentAnswers(t *testing.T) {
 	if renderedRelated["source"] != source.RecordID || len(renderedRelated) != 1 {
 		t.Fatalf("rendered related record data=%v", renderedRelated)
 	}
-	if summary := ActionRenderValueWithInput("$document.ai_summary", record, input, principal); !strings.Contains(summary.(string), "title Policy") {
-		t.Fatalf("rendered AI summary=%q", summary)
-	}
-	if answer := ActionRenderValueWithInput("$document.ai_answer", record, input, principal); !strings.Contains(answer.(string), "What are the risks?") {
-		t.Fatalf("rendered AI answer=%q", answer)
-	}
-	if summary := ActionDocumentAISummary(record); !strings.Contains(summary, "title Policy") || !strings.Contains(summary, "file policy.pdf") {
-		t.Fatalf("summary=%q", summary)
-	}
-	if answer := ActionDocumentAIAnswer(record, input); !strings.Contains(answer, "What are the risks?") {
-		t.Fatalf("answer=%q", answer)
-	}
-	if answer := ActionDocumentAIAnswer(record, nil); !strings.Contains(answer, "Summarize the key points") {
-		t.Fatalf("default answer=%q", answer)
-	}
-	if summary := ActionDocumentAISummary(recordmodel.Record{}); !strings.Contains(summary, "no readable metadata") {
-		t.Fatalf("empty summary=%q", summary)
-	}
 	if cleanProjectionValue(nil) != "" || cleanProjectionValue(" value ") != "value" {
 		t.Fatal("projection cleanup failed")
 	}
 }
 
-func TestIntegerValueAndExplicitEmptyPatchEdges(t *testing.T) {
-	for value, want := range map[any]int{int(1): 1, int64(2): 2, float64(3.8): 3, json.Number("4"): 4, " 5 ": 5} {
-		if got, ok := integerValue(value); !ok || got != want {
-			t.Fatalf("integer(%v)=%d ok=%v", value, got, ok)
-		}
-	}
-	for _, value := range []any{nil, true, "bad", json.Number("4.5")} {
-		if _, ok := integerValue(value); ok {
-			t.Fatalf("invalid integer %v accepted", value)
-		}
-	}
+func TestExplicitEmptyPatchEdges(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "name"}, {Key: "status"}}}
 	normalized := map[string]any{"name": "kept", "status": "active"}
 	if got := ActionPreserveExplicitEmptyPatch(object, nil, normalized); got["name"] != "kept" {

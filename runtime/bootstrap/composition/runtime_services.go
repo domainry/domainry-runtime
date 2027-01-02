@@ -42,6 +42,7 @@ import (
 	reportcontract "github.com/domainry/domainry-runtime/runtime/domain/report/contract"
 	tenantaggregatecontract "github.com/domainry/domainry-runtime/runtime/domain/tenantaggregate/contract"
 	workflowcontract "github.com/domainry/domainry-runtime/runtime/domain/workflow/contract"
+	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 )
 
 // RuntimeServices is the immutable facade exported by the composition root.
@@ -55,6 +56,13 @@ type RuntimeServices struct {
 	notificationEventPublisher func(context.Context, notificationmodel.NotificationIntent) (notificationmodel.NotificationEvent, bool, error)
 	agentTaskAttachmentFiles   *uploadapplication.AgentTaskAttachmentFileService
 	assembly                   *runtimeAssembly
+}
+
+func (s *RuntimeServices) ProjectCatalog() localization.ProjectCatalog {
+	if s == nil || s.assembly == nil {
+		return localization.ProjectCatalog{}
+	}
+	return s.assembly.projectCatalog
 }
 
 type ReportModuleApplicationPorts struct {
@@ -111,6 +119,7 @@ type RuntimeServicesDependencies struct {
 	RecordExecutions                    recordcontract.RecordMutationExecutionStore
 	DataExchange                        dataexchange.Binding
 	DataExchangeProviders               *recordapplication.DataExchangeProviders
+	ProjectCatalog                      localization.ProjectCatalog
 	Audit                               auditrepository.AuditRepository
 	AuditApplication                    *auditapplication.AuditApplicationService
 	AuditExportTokenKey                 []byte
@@ -159,8 +168,7 @@ type RuntimeServicesDependencies struct {
 	CreateDerivedFile                   func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error)
 	IngestUploadedFile                  func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error)
 	InspectUploadedFile                 func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error)
-	ReadKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
-	BindKnowledgeFile                   func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileBindingRequest) error
+	KnowledgeFiles                      KnowledgeFileStore
 	ValidateFileReferences              func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
 	TenantAggregateCatalog              tenantaggregatecontract.Catalog
 	TenantActiveResolver                tenantaggregatecontract.ActiveResolver

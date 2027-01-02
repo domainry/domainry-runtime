@@ -86,9 +86,10 @@ type ConditionalUpdateInput struct {
 }
 
 // OptimisticPrecondition is the canonical owner-neutral concurrency contract.
-// ExpectedVersion validates a business version field while ExpectedUpdatedAt
-// is the final storage compare-and-swap token that closes the read/write race.
+// VersionField names the project's integer token when ExpectedVersion is set.
+// ExpectedUpdatedAt independently protects the snapshot read by the planner.
 type OptimisticPrecondition struct {
+	VersionField      string `json:"version_field,omitempty"`
 	ExpectedVersion   *int64 `json:"expected_version,omitempty"`
 	ExpectedUpdatedAt string `json:"expected_updated_at,omitempty"`
 }

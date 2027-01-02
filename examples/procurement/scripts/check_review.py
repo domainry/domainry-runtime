@@ -156,6 +156,8 @@ class Review:
         assert status == 200 and result.request.headers["idempotency-key"] == key
         assert result.request.post_data == data
         assert result.json()["message"] == "backend.action.idempotent_replay"
+        assert result.headers["idempotency-replayed"] == "true"
+        expect(self.notice).to_contain_text("已重放原请求")
         assert result.json()["output"] == body["output"]
         return result
 
@@ -186,6 +188,8 @@ class Review:
             retry = self.perform('[data-act="retry"]', "open_draft")
             assert retry.json()["output"] == receipt
             assert retry.json()["message"] == "backend.action.idempotent_replay"
+            assert retry.headers["idempotency-replayed"] == "true"
+            expect(self.notice).to_contain_text("已重放原请求")
             assert retry.request.headers["idempotency-key"] == result.request.headers["idempotency-key"]
             assert retry.request.post_data == result.request.post_data
             expect(self.detail.locator("tbody tr")).to_have_count(2)

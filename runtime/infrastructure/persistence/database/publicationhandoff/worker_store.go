@@ -19,12 +19,32 @@ import (
 )
 
 type WorkerStore struct {
-	store *database.RuntimeStore
-	db    *sql.DB
+	store        *database.RuntimeStore
+	db           *sql.DB
+	sqliteWriter chan struct{}
 }
 
 func NewWorkerStore(store *database.RuntimeStore) WorkerStore {
-	return WorkerStore{store: store, db: store.DB()}
+	s := WorkerStore{store: store, db: store.DB()}
+	if store.Driver() == "sqlite" {
+		s.sqliteWriter = make(chan struct{}, 1)
+	}
+	return s
+}
+
+// SQLite has one writer. Queue only the dispatcher's lease statements before
+// borrowing a connection, so competing slots do not sleep inside the driver.
+// Other processes still compete through the tenant and fencing predicates.
+func (s WorkerStore) execLeaseWrite(ctx context.Context, statement string, args ...any) (sql.Result, error) {
+	if s.sqliteWriter != nil {
+		select {
+		case s.sqliteWriter <- struct{}{}:
+			defer func() { <-s.sqliteWriter }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return s.db.ExecContext(ctx, statement, args...)
 }
 
 func (s WorkerStore) ListDueOutbox(ctx context.Context, scope principalmodel.SystemScope, limit int, now string) ([]publicationmodel.Message, error) {
@@ -100,7 +120,7 @@ func (s WorkerStore) ClaimOutbox(ctx context.Context, tenantID, messageID, owner
 	if err != nil {
 		return publicationmodel.Message{}, false, err
 	}
-	result, err := s.db.ExecContext(ctx, queryValue, args...)
+	result, err := s.execLeaseWrite(ctx, queryValue, args...)
 	if err != nil {
 		return publicationmodel.Message{}, false, fmt.Errorf("claim Runtime publication: %w", err)
 	}
@@ -137,7 +157,7 @@ func (s WorkerStore) HeartbeatOutbox(ctx context.Context, tenantID, messageID, l
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
-	result, err := s.db.ExecContext(ctx, queryValue, args...)
+	result, err := s.execLeaseWrite(ctx, queryValue, args...)
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
@@ -163,7 +183,7 @@ func (s WorkerStore) UpdateOutboxStatus(ctx context.Context, tenantID, messageID
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
-	result, err := s.db.ExecContext(ctx, queryValue, args...)
+	result, err := s.execLeaseWrite(ctx, queryValue, args...)
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
@@ -204,7 +224,7 @@ func (s WorkerStore) ScheduleOutboxRetry(ctx context.Context, tenantID, messageI
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}
-	result, err := s.db.ExecContext(ctx, queryValue, args...)
+	result, err := s.execLeaseWrite(ctx, queryValue, args...)
 	if err != nil {
 		return publicationmodel.Message{}, err
 	}

@@ -33,6 +33,8 @@ runtime/application/report/export/application/report_export_retry.go|17f2ca9bc0a
 runtime/application/report/export/application/report_export_retry.go|59ce9d23165144ef
 runtime/application/tenantprovision/tenant_administration_application_service.go|8927c457b7027190
 runtime/application/tenantprovision/tenant_administration_application_service.go|a248a82e9ffc71af
+runtime/application/upload/agent_task_attachment_file_service.go|2377c32b7938e715
+runtime/application/upload/agent_task_attachment_file_service.go|7d4cef6776ba3a7f
 runtime/application/upload/file_capability_service.go|ab3e21eb09032182
 runtime/application/upload/file_download_ticket_service.go|0c972cad523a1427
 runtime/application/upload/upload_subject_registry.go|dd995b2a603bdcbb

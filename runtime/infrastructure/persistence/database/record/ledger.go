@@ -69,6 +69,25 @@ func (j *ledgerJournal) Entry(ctx context.Context, id string) (recordmodel.Recor
 	return row, true, nil
 }
 
+// Earlier lines of a multi-line Action are visible on this transaction.
+// Read exact stored values, since SQLite uses ordered text for decimals.
+func (j *ledgerJournal) LastEntry(ctx context.Context, key recordmodel.RecordLedgerBalanceKey) (recordmodel.Record, bool, error) {
+	filter := query.And(
+		query.Equal("application_key", j.stream.ApplicationKey), query.Equal("account_id", key.AccountID),
+		query.Equal("currency", key.Currency), query.Equal("balance_bucket", key.Bucket),
+	)
+	b := j.entries(filter).OrderBy(query.Descending("sequence")).Limit(1)
+	if j.records.store.RuntimeEngine.Capabilities().RowLock {
+		// Use a current read after waiting for the stream head on MySQL.
+		b.ForUpdate()
+	}
+	records, err := j.readEntries(ctx, b)
+	if err != nil || len(records) == 0 {
+		return recordmodel.Record{}, false, err
+	}
+	return records[0], true, nil
+}
+
 func (j *ledgerJournal) Reversed(ctx context.Context, id string) (bool, error) {
 	statement, args, err := query.NewTenantSelectBuilder(j.records.store.SQLRenderer, j.stream.Object.Key, j.stream.TenantID).
 		Columns("sequence").Where(query.And(query.Equal("application_key", j.stream.ApplicationKey), query.Equal("reversal_of", id))).Limit(1).Build()
@@ -84,13 +103,20 @@ func (j *ledgerJournal) Reversed(ctx context.Context, id string) (bool, error) {
 }
 
 func (j *ledgerJournal) Records(ctx context.Context, after int64, limit int) ([]recordmodel.Record, error) {
-	s := j.records.store
 	filter := query.Equal("application_key", j.stream.ApplicationKey)
 	if after != 0 {
 		filter = query.And(filter, query.GreaterThan("sequence", after))
 	}
-	statement, args, err := query.NewTenantSelectBuilder(s.SQLRenderer, j.stream.Object.Key, j.stream.TenantID).
-		Projections(query.Project(query.Star())).Where(filter).OrderBy(query.Ascending("sequence")).Limit(limit).Build()
+	return j.readEntries(ctx, j.entries(filter).OrderBy(query.Ascending("sequence")).Limit(limit))
+}
+
+func (j *ledgerJournal) entries(filter query.Predicate) *query.SelectBuilder {
+	return query.NewTenantSelectBuilder(j.records.store.SQLRenderer, j.stream.Object.Key, j.stream.TenantID).
+		Projections(query.Project(query.Star())).Where(filter)
+}
+
+func (j *ledgerJournal) readEntries(ctx context.Context, b *query.SelectBuilder) ([]recordmodel.Record, error) {
+	statement, args, err := b.Build()
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +125,7 @@ func (j *ledgerJournal) Records(ctx context.Context, after int64, limit int) ([]
 		return nil, err
 	}
 	defer rows.Close()
-	return recordsFromRows(s.RuntimeEngine, j.stream.Object, rows)
+	return recordsFromRows(j.records.store.RuntimeEngine, j.stream.Object, rows)
 }
 
 func (j *ledgerJournal) Append(ctx context.Context, previous recordmodel.LedgerHead, row recordmodel.Record, next recordmodel.LedgerHead) error {

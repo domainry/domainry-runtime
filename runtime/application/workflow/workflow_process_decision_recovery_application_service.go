@@ -150,7 +150,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 		return workflowmodel.WorkflowProcessInstance{}, true, internalError("get workflow process", err)
 	}
 	if strings.TrimSpace(req.IdempotencyKey) != "" {
-		key := workflowCommandKey("task.decision", task.TaskID, req.IdempotencyKey, workflowTaskDecisionCommandPayload(decision, req))
+		key := workflowTaskDecisionCommandKey(task.TaskID, req)
 		workflowRecordCommand(&process, "task.decision:"+task.TaskID, key)
 	}
 	node, _ := workflowpolicy.WorkflowGraphNode(process.DefinitionSnapshot.Graph, task.NodeID)
@@ -183,15 +183,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 	}
 	task.Status, task.Decision, task.Comment = decision, decision, strings.TrimSpace(req.Comment)
 	task.CompletedBy, task.CompletedAt, task.UpdatedAt = principal.UserID, now, now
-	commit := workflowApprovalDecisionCommit(process, task)
-	// Every vote shares the process revision with withdrawal, including partial
-	// votes in any/all/sequential routes. A stale vote must be recomputed.
-	commit.ExpectedProcessUpdatedAt = processSnapshot.UpdatedAt
-	if req.NextStep != nil {
-		// A configuration and a vote share one durable revision, so two
-		// approvers cannot both believe they configured the next step.
-		commit.ExpectedProcessUpdatedAt = processSnapshot.UpdatedAt
-	}
+	commit := workflowApprovalDecisionCommit(processSnapshot, task)
 	if commit.ExpectedProcessUpdatedAt != "" {
 		process.UpdatedAt = now
 		commit.Process = &process
@@ -213,7 +205,7 @@ func decideTerminalWorkflowTaskWithContext(ctx context.Context, records *Workflo
 		if !routed && valueOrDefault(strings.TrimSpace(workflowpolicy.WorkflowApprovalNodeContract(node).Mode), "any") == "sequential" {
 			pending := []workflowmodel.WorkflowTask{}
 			for _, candidate := range tasks {
-				if candidate.NodeID == task.NodeID && candidate.Status == "pending" {
+				if candidate.NodeID == task.NodeID && candidate.NodeInstanceID == task.NodeInstanceID && candidate.Status == "pending" {
 					pending = append(pending, candidate)
 				}
 			}
@@ -439,22 +431,6 @@ func (r *WorkflowProcessRuntime) DecideTerminalTask(ctx context.Context, taskID 
 		}
 	}
 	return workflowmodel.WorkflowProcessInstance{}, true, conflict("backend.workflow.task_decision_conflict")
-}
-
-// workflowTaskDecisionCommandPayload is the exact request identity a decision
-// idempotency key covers. The next-step configuration is part of it, so the
-// same key with the same configuration replays and the same key with a
-// different configuration conflicts.
-func workflowTaskDecisionCommandPayload(decision string, req workflowmodel.WorkflowTaskDecisionRequest) map[string]any {
-	payload := map[string]any{"decision": decision, "comment": strings.TrimSpace(req.Comment)}
-	if req.NextStep != nil {
-		payload["next_step"] = map[string]any{
-			"step_key":           strings.TrimSpace(req.NextStep.StepKey),
-			"assignee_user_ids":  uniqueSortedStrings(req.NextStep.AssigneeUserIDs),
-			"required_approvals": req.NextStep.RequiredApprovals,
-		}
-	}
-	return payload
 }
 
 // commitRouteApprovalContinuation persists a route decision that keeps the

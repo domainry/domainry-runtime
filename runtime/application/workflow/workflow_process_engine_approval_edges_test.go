@@ -368,6 +368,35 @@ func TestWorkflowProcessEngineApprovalCCAndWaitingRunOutcomes(t *testing.T) {
 	}
 }
 
+func TestWorkflowAssigneeSelectionUsesDeclaredSourceForApprovalAndCC(t *testing.T) {
+	identity := workflowApprovalIdentityStub{users: map[string]identitysdk.User{
+		"initiator": {UserID: "initiator", ManagerUserID: "leader"},
+		"leader":    {UserID: "leader", Status: identitysdk.UserStatusActive},
+		"self":      {UserID: "self", ManagerUserID: "self", Status: identitysdk.UserStatusActive},
+	}}
+	engine := workflowEngineEdge(nil, identity, nil)
+	p := workflowEngineProcess(nil, nil)
+	p.Variables = map[string]any{"owner": "initiator", "initiating_user_id": "shadow", "invalid": true}
+	principal := workflowProcessQueryPrincipal()
+	for _, resolver := range []definitionmodel.WorkflowAssigneeResolver{
+		{Type: "manager", UserField: "missing"}, {Type: "manager_of", UserField: "missing"},
+		{Type: "variable_user", Field: "invalid"},
+	} {
+		got, err := engine.resolveWorkflowAssignees(t.Context(), p, "cc", []definitionmodel.WorkflowAssigneeResolver{resolver}, principal)
+		if err != nil || len(got) != 0 {
+			t.Errorf("%s: unexpected recipients %+v, err %v", resolver.Type, got, err)
+		}
+	}
+	got, err := engine.resolveApprovalAssigneeStrategy(t.Context(), p, definitionmodel.WorkflowAssigneeResolver{Type: " initiator_manager ", UserField: "invalid"}, principal)
+	if err != nil || len(got) != 1 || got[0].UserID != "leader" || got[0].Evidence.Matches[0].FieldKey != "" {
+		t.Errorf("expected initiator's manager without field attribution, got %+v, err %v", got, err)
+	}
+	p.Variables["subject"] = "self"
+	if _, err := engine.resolveApprovalAssigneeStrategy(t.Context(), p, definitionmodel.WorkflowAssigneeResolver{Type: "manager", UserField: "subject"}, principal); apperror.CodeOf(err) != "backend.workflow.resolver_manager_cycle" {
+		t.Errorf("self-reporting manager must be rejected like a manager chain, got %v", err)
+	}
+}
+
 func TestWorkflowApprovalResolverTaskAndAggregationOutcomes(t *testing.T) {
 	identity := workflowApprovalIdentityStub{
 		users: map[string]identitysdk.User{
@@ -454,30 +483,31 @@ func TestWorkflowApprovalResolverTaskAndAggregationOutcomes(t *testing.T) {
 	}
 
 	approvalProcess := workflowEngineProcess([]definitionmodel.WorkflowGraphNode{node}, nil)
+	decided := workflowmodel.WorkflowTask{NodeID: "approval"}
 	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "a", NodeID: "approval", Status: "approved", Sequence: 1}, {TaskID: "b", NodeID: "approval", Status: "open", Sequence: 2}}
-	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "" || complete {
+	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); err != nil || outcome != "" || complete {
 		t.Fatalf("sequential outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
 	store.tasks[1].Status = "approved"
-	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "approved" || !complete {
+	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); err != nil || outcome != "approved" || !complete {
 		t.Fatalf("complete outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
 	store.tasks[0].Status = "returned"
-	if outcome, complete, _ := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); outcome != "returned" || !complete {
+	if outcome, complete, _ := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); outcome != "returned" || !complete {
 		t.Fatalf("returned outcome=%s complete=%v", outcome, complete)
 	}
 	store.tasks[0].Status = "rejected"
-	if outcome, complete, _ := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); outcome != "rejected" || !complete {
+	if outcome, complete, _ := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); outcome != "rejected" || !complete {
 		t.Fatalf("rejected outcome=%s complete=%v", outcome, complete)
 	}
 	store.tasks = nil
-	if _, _, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); apperror.CodeOf(err) != "backend.workflow.approval_tasks_missing" {
+	if _, _, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); apperror.CodeOf(err) != "backend.workflow.approval_tasks_missing" {
 		t.Fatalf("missing tasks=%v", err)
 	}
 	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "unrelated", NodeID: "other", Status: "approved"}, {TaskID: "open", NodeID: "approval", Status: "open"}}
 	anyProcess := approvalProcess
 	anyProcess.DefinitionSnapshot.Graph = &definitionmodel.WorkflowGraphSchema{Nodes: []definitionmodel.WorkflowGraphNode{{ID: "approval", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &definitionmodel.WorkflowApprovalNodeContract{Mode: "any"}}}}}
-	if outcome, complete, err := engine.aggregateApproval(t.Context(), anyProcess, "approval", principal); err != nil || outcome != "" || complete {
+	if outcome, complete, err := engine.aggregateApproval(t.Context(), anyProcess, decided, principal); err != nil || outcome != "" || complete {
 		t.Fatalf("unapproved outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
 }
@@ -585,57 +615,58 @@ func TestWorkflowApprovalFailureRoleCompletionAndPreparationOutcomes(t *testing.
 
 	approvalNode := definitionmodel.WorkflowGraphNode{ID: "approval", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &definitionmodel.WorkflowApprovalNodeContract{Mode: "any"}}}
 	approvalProcess := workflowEngineProcess([]definitionmodel.WorkflowGraphNode{approvalNode}, nil)
+	decided := workflowmodel.WorkflowTask{NodeID: "approval"}
 	store.listTasksErr = errors.New("tasks")
-	if _, _, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); apperror.CodeOf(err) != "backend.internal" {
+	if _, _, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("list tasks=%v", err)
 	}
 	store.listTasksErr = nil
 	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "approved", NodeID: "approval", Status: "approved"}, {TaskID: "open", NodeID: "approval", Status: "open", TenantID: "tenant", ProcessID: "process"}}
-	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "approved" || !complete {
+	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); err != nil || outcome != "approved" || !complete {
 		t.Fatalf("any outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
 	approvalNode.Contract.Approval.Mode = "all"
 	approvalProcess.DefinitionSnapshot.Graph.Nodes[0] = approvalNode
-	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "approved" || complete {
+	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); err != nil || outcome != "approved" || complete {
 		t.Fatalf("all outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
 	store.tasks[1].Status = "approved"
-	if _, complete, _ := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); !complete {
+	if _, complete, _ := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); !complete {
 		t.Fatal("all approval should complete")
 	}
 	approvalNode.Contract.Approval.Mode = "sequential"
 	approvalProcess.DefinitionSnapshot.Graph.Nodes[0] = approvalNode
 	store.tasks = []workflowmodel.WorkflowTask{{TaskID: "approved", NodeID: "approval", Status: "approved", Sequence: 1}, {TaskID: "pending", NodeID: "approval", Status: "pending", Sequence: 2}}
 	store.updateTaskErr = errors.New("open")
-	if _, _, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); apperror.CodeOf(err) != "backend.internal" {
+	if _, _, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("sequential update=%v", err)
 	}
 	store.updateTaskErr = nil
-	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, "approval", principal); err != nil || outcome != "" || complete {
+	if outcome, complete, err := engine.aggregateApproval(t.Context(), approvalProcess, decided, principal); err != nil || outcome != "" || complete {
 		t.Fatalf("sequential open outcome=%s complete=%v err=%v", outcome, complete, err)
 	}
 	engine.cancelUnfinishedApprovalTasks(t.Context(), []workflowmodel.WorkflowTask{{TaskID: "pending", Status: "pending", TenantID: "tenant", ProcessID: "process"}, {TaskID: "done", Status: "done"}}, "", principal.UserID)
 
 	store.listNodesErr = errors.New("nodes")
-	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
+	if err := engine.completeApprovalNode(t.Context(), approvalProcess, decided, "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("list nodes=%v", err)
 	}
 	store.listNodesErr = nil
 	store.nodes["process"] = []workflowmodel.WorkflowNodeInstance{{NodeID: "other", Status: "waiting"}}
-	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
+	if err := engine.completeApprovalNode(t.Context(), approvalProcess, decided, "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
 		t.Fatalf("missing node=%v", err)
 	}
 	store.nodes["process"] = []workflowmodel.WorkflowNodeInstance{{NodeID: "approval", Status: "completed"}}
-	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
+	if err := engine.completeApprovalNode(t.Context(), approvalProcess, decided, "approved", principal.UserID); apperror.CodeOf(err) != "backend.workflow.approval_node_instance_not_found" {
 		t.Fatalf("completed node=%v", err)
 	}
 	store.nodes["process"] = append(store.nodes["process"], workflowmodel.WorkflowNodeInstance{NodeID: "approval", Status: "waiting"})
 	store.updateNodeErr = errors.New("node")
-	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
+	if err := engine.completeApprovalNode(t.Context(), approvalProcess, decided, "approved", principal.UserID); apperror.CodeOf(err) != "backend.internal" {
 		t.Fatalf("update node=%v", err)
 	}
 	store.updateNodeErr = nil
-	if err := engine.completeApprovalNode(t.Context(), "tenant", "process", "approval", "approved", principal.UserID); err != nil {
+	if err := engine.completeApprovalNode(t.Context(), approvalProcess, decided, "approved", principal.UserID); err != nil {
 		t.Fatal(err)
 	}
 

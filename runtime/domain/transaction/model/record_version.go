@@ -1,4 +1,4 @@
-package record
+package transactionmodel
 
 import (
 	"encoding/json"
@@ -7,7 +7,8 @@ import (
 	"strings"
 )
 
-func parseRecordVersion(value any) (int64, bool) {
+// ParseRecordVersion accepts only exact integer tokens from a record or action.
+func ParseRecordVersion(value any) (int64, bool) {
 	switch typed := value.(type) {
 	case int:
 		return int64(typed), true

@@ -24,8 +24,11 @@ func RecordValidateRuntimeOwnedCRUD(object definitionmodel.ObjectSchema, operati
 	return lifecycleError(apperror.KindForbidden, "backend.record_timer.runtime_api_required", "object", object.Key, "operation", operation)
 }
 
+// Only the declared lifecycle owns deletion markers. Other objects may store
+// fields of the same name as part of an ordinary business record.
 func RecordUsesSoftDelete(object definitionmodel.ObjectSchema) bool {
-	return recordLifecycleFieldExists(object, "status") && recordLifecycleFieldExists(object, "deleted_at") && recordLifecycleFieldExists(object, "deleted_by")
+	return RecordRequiresSoftDelete(object) && recordLifecycleFieldExists(object, "status") &&
+		recordLifecycleFieldExists(object, "deleted_at") && recordLifecycleFieldExists(object, "deleted_by")
 }
 
 func RecordLifecycleMode(object definitionmodel.ObjectSchema) string {
@@ -89,16 +92,10 @@ func RecordValidateLifecycleStatus(object definitionmodel.ObjectSchema, change r
 }
 
 func RecordRestoreStatus(object definitionmodel.ObjectSchema) string {
-	if RecordRequiresSoftDelete(object) {
-		return object.LifecyclePolicy.RestoreTarget()
+	if !RecordUsesSoftDelete(object) {
+		return ""
 	}
-	for _, value := range []any{object.Config["restore_status"], object.Config["active_status"]} {
-		text := strings.TrimSpace(fmt.Sprint(value))
-		if text != "" && text != "<nil>" {
-			return text
-		}
-	}
-	return "active"
+	return object.LifecyclePolicy.RestoreTarget()
 }
 
 func RecordRelationDeletePolicy(field definitionmodel.FieldSchema) string {

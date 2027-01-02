@@ -439,7 +439,7 @@ func (s *WorkflowReferenceValidator) validateWorkflowActionBinding(ctx context.C
 		return []workflowmodel.WorkflowValidationIssue{workflowReferenceIssue("backend.workflow.action_not_registered", nodeID, actionKey)}
 	}
 	fields := map[string]definitionmodel.ActionPayloadField{}
-	for _, field := range action.PayloadFields {
+	for _, field := range action.InvocationFields() {
 		fields[field.Key] = field
 		if field.Required && field.DefaultValue == nil && action.Defaults[field.Key] == nil {
 			if _, bound := input[field.Key]; !bound {
@@ -448,7 +448,7 @@ func (s *WorkflowReferenceValidator) validateWorkflowActionBinding(ctx context.C
 		}
 	}
 	issues := []workflowmodel.WorkflowValidationIssue{}
-	if len(action.PayloadFields) == 0 {
+	if !action.HasInputContract() {
 		return issues
 	}
 	for key := range input {

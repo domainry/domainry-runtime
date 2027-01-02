@@ -345,14 +345,6 @@ func TestCreateServiceOwnsCompleteCreateTransaction(t *testing.T) {
 			calls = append(calls, "write")
 			return true
 		},
-		ValidatePipeline: func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error {
-			calls = append(calls, "pipeline_validate")
-			return nil
-		},
-		ApplyPipelineDefaults: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error {
-			calls = append(calls, "pipeline_defaults")
-			return nil
-		},
 		FindReplay: func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) (recordmodel.Record, bool, error) {
 			calls = append(calls, "replay")
 			return recordmodel.Record{}, false, nil
@@ -407,7 +399,7 @@ func TestCreateServiceOwnsCompleteCreateTransaction(t *testing.T) {
 	if repository.commit.Operation != "create" || repository.commit.Audit == nil || repository.commit.Audit.Event != "record_created" || len(repository.commit.Outbox) != 1 || len(repository.commit.WorkflowIntents) != 1 {
 		t.Fatalf("create commit = %#v", repository.commit)
 	}
-	wantCalls := []string{"object", "pipeline_validate", "pipeline_defaults", "write", "replay", "automation_before", "relations", "policies", "unique", "duplicate", "outbox", "workflow_prepare", "workflow_execute"}
+	wantCalls := []string{"object", "write", "replay", "automation_before", "relations", "policies", "unique", "duplicate", "outbox", "workflow_prepare", "workflow_execute"}
 	if !reflect.DeepEqual(calls, wantCalls) || len(executed) != 1 {
 		t.Fatalf("calls = %v, executed = %#v", calls, executed)
 	}

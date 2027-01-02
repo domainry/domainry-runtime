@@ -354,8 +354,8 @@ func runtimeAuthorizationActionRegistry(snapshot appschemamodel.ApplicationSchem
 }
 
 func runtimeEndpointContractsForCapabilities(capabilities persistence.RuntimeSchemaCapabilities) map[string]endpointmodel.RuntimeEndpointContractV1 {
-	contracts := make(map[string]endpointmodel.RuntimeEndpointContractV1, len(endpointmodel.EndpointContracts))
-	for identity, contract := range endpointmodel.EndpointContracts {
+	contracts := make(map[string]endpointmodel.RuntimeEndpointContractV1, len(endpointmodel.CompiledEndpointContracts))
+	for identity, contract := range endpointmodel.CompiledEndpointContracts {
 		if !runtimeActionSelected(contract.ActionKey, capabilities) {
 			continue
 		}

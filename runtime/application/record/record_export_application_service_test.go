@@ -49,15 +49,13 @@ func TestExportServiceOwnsCSVRelationDisplayAndAudit(t *testing.T) {
 			query.Search = "filtered"
 			return query
 		},
-		ListRecords: func(_ context.Context, objectKey string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
+		ListExportReferences: func(_ context.Context, objectKey string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 			relationCalls++
-			if objectKey != "customer" || query.Pagination.PageSize() != 1 {
+			if objectKey != "customer" || query.Pagination.PageSize() != 1 || strings.Join(query.SelectFields, ",") != "name" ||
+				query.Locale != "zh-CN" || query.FallbackLocale != "en-US" {
 				t.Fatalf("relation query object=%q query=%#v", objectKey, query)
 			}
 			return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1", Data: map[string]any{"name": "Acme"}}}}, nil
-		},
-		RecordDisplay: func(_ definitionmodel.ObjectSchema, record recordmodel.Record) (string, string) {
-			return record.RecordID, record.Data["name"].(string)
 		},
 		Audit: func(_ context.Context, event, _, _ string, _ principalmodel.Principal, _ string, _, _ map[string]any, metadata map[string]any) {
 			if event == "record_exported" {
@@ -65,7 +63,11 @@ func TestExportServiceOwnsCSVRelationDisplayAndAudit(t *testing.T) {
 			}
 		},
 	})
-	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}})
+	access := recordFullAccessBundle()
+	access.ReferencePolicies = []accessfixture.ReferencePolicyFixture{{
+		SourceObjectKey: "order", RelationFieldKey: "customer_id", TargetObjectKey: "customer", DisplayFields: []string{"name"},
+	}}
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, access)
 
 	content, filename, err := exportRecordDirectForTest(t.Context(), service, "order", principal, RecordExportOptions{Reason: "analysis", Query: recordmodel.RecordListQuery{Search: "original", Locale: "zh-CN", FallbackLocale: "en-US"}})
 	if err != nil {
@@ -150,8 +152,12 @@ func TestExportServiceKeepsCurrencyCanonicalAndRejectsBinaryFloat(t *testing.T) 
 }
 
 func TestExportServiceResolvesIdentityLabelsWithinPrincipalScope(t *testing.T) {
-	object := definitionmodel.ObjectSchema{Key: "task", Fields: []definitionmodel.FieldSchema{{Key: "assignee", Type: "relation", Config: map[string]any{"object_key": "identity_user"}}}}
-	repository := &exportRepositoryProbe{page: recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "task-1", Data: map[string]any{"assignee": "u1"}}}}}
+	object := definitionmodel.ObjectSchema{Key: "task", Fields: []definitionmodel.FieldSchema{
+		{Key: "assignee", Type: "relation", Config: map[string]any{"object_key": "identity_user"}},
+		{Key: "observer", Type: "relation", Config: map[string]any{"object_key": "identity_user"}},
+		{Key: "contact", Type: "relation", Config: map[string]any{"object_key": "identity_user"}},
+	}}
+	repository := &exportRepositoryProbe{page: recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "task-1", Data: map[string]any{"assignee": "u1", "observer": "u1", "contact": "u1"}}}}}
 	service := NewRecordExportApplicationService(RecordExportDependencies{
 		Repository: repository,
 		Objects: func() map[string]definitionmodel.ObjectSchema {
@@ -161,14 +167,22 @@ func TestExportServiceResolvesIdentityLabelsWithinPrincipalScope(t *testing.T) {
 			return []identitysdk.User{{UserID: "u1", Name: "Alice"}, {UserID: "u2", Name: "Bob"}}, nil
 		},
 	})
-	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "u1"}}, accessfixture.Bundle{Permissions: []string{"task.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "task", Scope: "owner", Read: true}}})
+	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "u1"}}, accessfixture.Bundle{
+		Permissions: []string{"task.export"}, DataPolicies: []accessfixture.DataPolicyFixture{{ObjectKey: "task", Scope: "owner", Read: true}},
+		ReferencePolicies: []accessfixture.ReferencePolicyFixture{
+			{SourceObjectKey: "task", RelationFieldKey: "assignee", TargetObjectKey: "identity_user", DisplayFields: []string{"name"}},
+			{SourceObjectKey: "task", RelationFieldKey: "observer", TargetObjectKey: "identity_user", DisplayFields: []string{"id"}},
+			{SourceObjectKey: "task", RelationFieldKey: "contact", TargetObjectKey: "identity_user", Mode: "deny"},
+		},
+	})
 
 	content, _, err := exportRecordDirectForTest(t.Context(), service, "task", principal, RecordExportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := csv.NewReader(strings.NewReader(string(content))).ReadAll()
-	if len(rows) != 2 || rows[1][3] != "u1" || rows[1][4] != "Alice" {
+	if len(rows) != 2 || len(rows[1]) != 9 || rows[1][3] != "u1" || rows[1][4] != "Alice" ||
+		rows[1][5] != "u1" || rows[1][6] != "" || rows[1][7] != "u1" || rows[1][8] != "" {
 		t.Fatalf("identity export = %#v", rows)
 	}
 }

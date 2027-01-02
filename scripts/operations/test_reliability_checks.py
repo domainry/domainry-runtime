@@ -1,6 +1,8 @@
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -68,10 +70,34 @@ class ReliabilityChecksTest(unittest.TestCase):
             stdout.write(json.dumps({"Action": "pass", "Package": "orders", "Test": "TestOne"}) + "\n")
             stdout.write(json.dumps({"Action": "skip", "Package": "orders", "Test": "TestTwo"}) + "\n")
             return subprocess.CompletedProcess(args, 0)
-        with patch("reliability_checks.subprocess.run", side_effect=run):
+        with patch("reliability_checks.selected_tests", return_value={("orders", "TestOne"), ("orders", "TestTwo")}), \
+                patch("reliability_checks.subprocess.run", side_effect=run):
             self.assertEqual(execute(self.log, ["./orders"]), {"passed": 1, "skipped": 1})
             with self.assertRaisesRegex(ValueError, "required tests skipped"):
                 execute(self.log, ["./orders", "-run", "Test"])
+
+    def test_go_skip_removes_a_test_without_a_skip_event(self):
+        (self.root / "go.mod").write_text("module example.com/probe\n\ngo 1.24\n")
+        (self.root / "probe_test.go").write_text(
+            'package probe\nimport "testing"\nfunc TestFirst(t *testing.T) {}\nfunc TestSecond(t *testing.T) {}\n'
+        )
+        command = [sys.executable, "-B", str(Path(__file__).with_name("reliability_checks.py").resolve()),
+                   "execute", str(self.log), "-count=1", ".", "-run", "^(TestFirst|TestSecond)$"]
+        result = subprocess.run(command, cwd=self.root, capture_output=True, text=True,
+                                env={**os.environ, "GOWORK": "off", "GOFLAGS": "-skip=^TestSecond$"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("example.com/probe#TestSecond", result.stderr)
+        self.assertFalse(any(event.get("Action") == "skip" for event in map(json.loads, self.log.read_text().splitlines())))
+
+    def test_another_package_or_subtest_cannot_supply_a_missing_result(self):
+        events = [
+            {"Action": "pass", "Package": "orders", "Test": "TestFirst"},
+            {"Action": "pass", "Package": "rules", "Test": "TestSecond"},
+            {"Action": "pass", "Package": "orders", "Test": "TestSecond/case"},
+        ]
+        self.log.write_text("".join(json.dumps(event) + "\n" for event in events))
+        with self.assertRaisesRegex(ValueError, "orders#TestSecond"):
+            check_results(self.log, expected={("orders", "TestFirst"), ("orders", "TestSecond")})
 
     def test_subtests_do_not_inflate_counts_and_skips_are_not_passes(self):
         events = [

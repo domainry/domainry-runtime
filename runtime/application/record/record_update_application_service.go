@@ -27,32 +27,30 @@ import (
 type RecordUpdateDeniedObserver func(context.Context, string, string, principalmodel.Principal, error, string, map[string]any)
 
 type RecordUpdateDependencies struct {
-	Repository            recordrepository.RecordRepository
-	MutationKernel        *recordmutation.MutationKernelApplicationService
-	ObjectForAction       func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
-	CanAccess             func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool
-	CanWrite              func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
-	CanAccessScope        func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record, bool) (bool, error)
-	ScopeForAction        RecordMutationScopeResolver
-	LoadTargetForAction   RecordMutationTargetLoader
-	Denied                RecordUpdateDeniedObserver
-	ValidatePipeline      func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error
-	ValidateFiles         fileReferenceValidator
-	ApplyPipelineDefaults func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error
-	RunBefore             func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
-	PlanRelations         recordRelationPlanner
-	PrepareInput          recordInputPreparation
-	ValidatePolicies      recordPolicyValidator
-	ApplySelfEffects      func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error)
-	ValidateUnique        func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
-	ValidateDuplicate     func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
-	AfterOutbox           func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
-	UpdatedTriggers       func(string, map[string]any, map[string]any) []string
-	PrepareWorkflow       func(context.Context, string, recordmodel.Record, map[string]any, principalmodel.Principal, string) ([]workflowmodel.WorkflowExecution, error)
-	ExecuteWorkflow       func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)
-	BuildAudit            func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any) auditmodel.AuditEvent
-	ExecutionRuntime      *recordruntime.RecordMutationExecutionRuntime
-	Now                   func() time.Time
+	Repository          recordrepository.RecordRepository
+	MutationKernel      *recordmutation.MutationKernelApplicationService
+	ObjectForAction     func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
+	CanAccess           func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool
+	CanWrite            func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
+	CanAccessScope      func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record, bool) (bool, error)
+	ScopeForAction      RecordMutationScopeResolver
+	LoadTargetForAction RecordMutationTargetLoader
+	Denied              RecordUpdateDeniedObserver
+	ValidateFiles       fileReferenceValidator
+	RunBefore           func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
+	PlanRelations       recordRelationPlanner
+	PrepareInput        recordInputPreparation
+	ValidatePolicies    recordPolicyValidator
+	ApplySelfEffects    func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error)
+	ValidateUnique      func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
+	ValidateDuplicate   func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
+	AfterOutbox         func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
+	UpdatedTriggers     func(string, map[string]any, map[string]any) []string
+	PrepareWorkflow     func(context.Context, string, recordmodel.Record, map[string]any, principalmodel.Principal, string) ([]workflowmodel.WorkflowExecution, error)
+	ExecuteWorkflow     func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)
+	BuildAudit          func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any) auditmodel.AuditEvent
+	ExecutionRuntime    *recordruntime.RecordMutationExecutionRuntime
+	Now                 func() time.Time
 }
 
 // RecordUpdateApplicationService coordinates the complete Record update use case.
@@ -220,15 +218,15 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	}
 	if expectedRaw, hasExpected := patch["expected_version"]; hasExpected {
 		delete(patch, "expected_version")
-		expected, valid := parseRecordVersion(expectedRaw)
-		actual, actualValid := parseRecordVersion(record.Data["version"])
-		if !valid {
+		expected, valid := transactionmodel.ParseRecordVersion(expectedRaw)
+		actual, actualValid := transactionmodel.ParseRecordVersion(record.Data["version"])
+		if !valid || !object.HasRevisionField("version") {
 			return recordUpdatePlannedMutation{}, recordUpdateError(apperror.KindBadRequest, "backend.record.expected_version_invalid", nil)
 		}
 		if !actualValid || expected != actual {
 			return recordUpdatePlannedMutation{}, recordUpdateError(apperror.KindConflict, "backend.record.version_conflict", nil, "expected", fmt.Sprint(expected), "actual", fmt.Sprint(record.Data["version"]))
 		}
-		optimistic.ExpectedVersion = &expected
+		optimistic.VersionField, optimistic.ExpectedVersion = "version", &expected
 	}
 	if s.dependencies.PrepareInput != nil {
 		if err := s.dependencies.PrepareInput(objectKey, patch, false); err != nil {
@@ -247,19 +245,7 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	for key, value := range patch {
 		nextData[key] = value
 	}
-	_, pipelineStagePatched := patch["current_stage"]
-	if object.Key == "pipeline_item" && pipelineStagePatched {
-		nextData["last_transition_at"] = s.now().UTC().Format(time.RFC3339)
-		currentVersion, ok := parseRecordVersion(beforeData["version"])
-		if !ok {
-			currentVersion = 1
-		}
-		nextData["version"] = currentVersion + 1
-	}
 	recordpolicy.RecordApplyFieldDefaults(object, nextData)
-	if err := s.applyDerivedAndPipeline(ctx, object, record.RecordID, nextData, principal, pipelineStagePatched); err != nil {
-		return recordUpdatePlannedMutation{}, err
-	}
 	if s.dependencies.RunBefore != nil {
 		if err := s.dependencies.RunBefore(ctx, objectKey, "update", record.RecordID, inputPatch, beforeData, nextData, principal); err != nil {
 			return recordUpdatePlannedMutation{}, err
@@ -277,21 +263,19 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 	if err != nil {
 		return recordUpdatePlannedMutation{}, recordUpdateErrorFrom(apperror.KindBadRequest, err)
 	}
-	versions, err := s.validateCandidate(ctx, object, record.PolicyChange("update", beforeData, nextData).WithTranslations(localizedValues), patch, principal, authorizationPrincipal)
+	change := record.PolicyChange("update", beforeData, nextData).WithTranslations(localizedValues)
+	versions, err := s.validateCandidate(ctx, object, change, patch, principal, authorizationPrincipal)
 	if err != nil {
 		return recordUpdatePlannedMutation{}, err
 	}
 	if s.dependencies.ApplySelfEffects != nil {
-		changed, err := s.dependencies.ApplySelfEffects(ctx, object, beforeData, nextData, record.RecordID, principal)
+		changed, err := s.dependencies.ApplySelfEffects(ctx, object, change, principal)
 		if err != nil {
 			return recordUpdatePlannedMutation{}, err
 		}
 		if changed {
 			recordpolicy.RecordApplyFieldDefaults(object, nextData)
-			if err := s.applyDerivedAndPipeline(ctx, object, record.RecordID, nextData, principal, pipelineStagePatched); err != nil {
-				return recordUpdatePlannedMutation{}, err
-			}
-			// Self effects and derivations can change types and protected fields.
+			// Self effects can change types and protected fields.
 			// Recheck the normalized final image without replaying the automation.
 			nextData, err = s.dependencies.PrepareInput.normalizeCandidate(object, nextData)
 			if err != nil {
@@ -358,20 +342,6 @@ func (s *RecordUpdateApplicationService) planUpdate(ctx context.Context, objectK
 		return recordUpdatePlannedMutation{}, recordMutationPlanApplicationError(err)
 	}
 	return recordUpdatePlannedMutation{plan: plan, commit: commit, record: record, before: beforeData}, nil
-}
-
-func (s *RecordUpdateApplicationService) applyDerivedAndPipeline(ctx context.Context, object definitionmodel.ObjectSchema, recordID string, data map[string]any, principal principalmodel.Principal, stagePatched bool) error {
-	if s.dependencies.ValidatePipeline != nil {
-		if err := s.dependencies.ValidatePipeline(ctx, object, recordID, data, principal); err != nil {
-			return err
-		}
-	}
-	if s.dependencies.ApplyPipelineDefaults != nil {
-		if err := s.dependencies.ApplyPipelineDefaults(ctx, object, data, principal, stagePatched); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *RecordUpdateApplicationService) validateCandidate(ctx context.Context, object definitionmodel.ObjectSchema, change recordmodel.PolicyChange, patch map[string]any, principal, authorizationPrincipal principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {

@@ -139,7 +139,7 @@ type serverRunDependencies struct {
 	developmentHTTP      func(http.Handler) error
 	loadConfig           func() (config.Config, config.Snapshot, error)
 	loadProjectConfig    func(string) (config.Config, config.Snapshot, error)
-	configureProjectI18n func(string) error
+	loadProjectResources func(string) (localization.ProjectCatalog, error)
 	notifyContext        func(context.Context, ...os.Signal) (context.Context, context.CancelFunc)
 	processStarted       func(context.Context, map[string]any)
 	processStopping      func(context.Context, map[string]any)
@@ -157,7 +157,7 @@ func defaultServerRunDependencies() serverRunDependencies {
 	return serverRunDependencies{
 		loadConfig:           config.Load,
 		loadProjectConfig:    config.LoadWithProjectFile,
-		configureProjectI18n: localization.ConfigureProjectExtension,
+		loadProjectResources: localization.LoadProjectCatalog,
 		notifyContext:        signal.NotifyContext,
 		processStarted:       logging.ProcessStarted,
 		processStopping:      logging.ProcessStopping,
@@ -349,11 +349,13 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) (r
 	if err != nil {
 		return fmt.Errorf("load packaged project frontend: %w", err)
 	}
+	var projectCatalog localization.ProjectCatalog
 	if options.ProjectI18nDir != "" {
-		if dependencies.configureProjectI18n == nil {
+		if dependencies.loadProjectResources == nil {
 			return fmt.Errorf("configure project i18n extension: dependency is unavailable")
 		}
-		if err := dependencies.configureProjectI18n(options.ProjectI18nDir); err != nil {
+		projectCatalog, err = dependencies.loadProjectResources(options.ProjectI18nDir)
+		if err != nil {
 			return fmt.Errorf("configure project i18n extension: %w", err)
 		}
 	}
@@ -564,6 +566,7 @@ func runWithDependencies(options Options, dependencies serverRunDependencies) (r
 				ConversationToolsFactory:       options.ConversationToolsFactory,
 				DevelopmentData:                developmentData,
 				ProjectModel:                   runtimeModel,
+				ProjectCatalog:                 projectCatalog,
 				AnalysisTableSource:            analysisTableSource,
 				KnowledgeFactory:               options.KnowledgeFactory,
 				KnowledgeOptions:               knowledgeOptions,

@@ -1,6 +1,53 @@
 package localization
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestBusinessRulesComeFromProjectCatalog(t *testing.T) {
+	for _, locale := range SupportedLocales() {
+		for _, namespace := range []string{
+			"backend.capability.inventory_insufficient", "backend.capability.promotion_inactive",
+			"backend.capability.approval_required", "backend.validation.capability_missing_key",
+			"backend.inventory", "backend.restaurant", "restaurant", "erp", "crm", "erpExceptionWorkbench",
+			"customerSuccessPlaybook", "forecastReview", "workflow.name", "workflow.message.postedPurchaseReceipt",
+			"component.cashier_payment_ledger", "component.finance_transaction_ledger", "component.stock_movement_ledger",
+			"action.deduct_recipe_inventory", "object.restaurant_order", "option.restaurant_order", "role.cashier",
+		} {
+			payload, ok := Resources(locale, namespace)
+			if !ok || len(payload.Resources) != 0 {
+				t.Errorf("built-in %s contains %d project rules under %s", locale, len(payload.Resources), namespace)
+			}
+		}
+	}
+	dir := t.TempDir()
+	const key = "backend.inventory.insufficient"
+	if err := os.WriteFile(filepath.Join(dir, "en-US.toml"), []byte(`"backend.inventory.insufficient" = "Project limit"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	project, err := LoadProjectCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := project.Lookup("en-US", key); !ok || value != "Project limit" {
+		t.Fatalf("project resource = %q, found = %t", value, ok)
+	}
+	other, err := LoadProjectCatalog("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := other.Lookup("en-US", key); ok {
+		t.Fatal("project rule leaked into the next catalog")
+	}
+	if labels := project.ProjectLabels(key); len(labels) != 1 || labels[0] != "Project limit" {
+		t.Fatalf("loading another project changed the first project's labels: %v", labels)
+	}
+	if len(other.ProjectLabels(key)) != 0 || len(project.ProjectLabels("auth.login")) != 0 {
+		t.Fatal("import labels included unrelated project or runtime text")
+	}
+}
 
 func TestNormalizeAddedLocales(t *testing.T) {
 	tests := map[string]string{

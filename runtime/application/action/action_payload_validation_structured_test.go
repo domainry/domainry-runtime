@@ -27,8 +27,9 @@ func TestActionNormalizePayloadLegacyGolden(t *testing.T) {
 			golden: `{"anything":1,"channel":"web","expected_version":3}`,
 		},
 		{
-			name: "typed scalars with defaults and extras",
-			action: definitionmodel.ActionSchema{Key: "opportunity.advance_stage", Defaults: map[string]any{"note": "auto"}, PayloadFields: []definitionmodel.ActionPayloadField{
+			name: "typed scalars with defaults and revision",
+			action: definitionmodel.ActionSchema{Key: "opportunity.advance_stage", OptimisticConcurrency: true, ConcurrencyField: "revision", Defaults: map[string]any{"note": "auto"}, PayloadFields: []definitionmodel.ActionPayloadField{
+				{Key: "record_id", Type: "text"},
 				{Key: "stage", Type: "select", Required: true, Options: []string{"won", "lost"}},
 				{Key: "amount", Type: "number"},
 				{Key: "count", Type: "integer", DefaultValue: 2},
@@ -39,10 +40,10 @@ func TestActionNormalizePayloadLegacyGolden(t *testing.T) {
 			golden: `{"amount":12.5,"count":2,"expected_version":7,"flag":true,"note":"auto","record_id":"r1","stage":"won"}`,
 		},
 		{
-			name:   "empty contract accepts only extras",
+			name:   "empty contract accepts empty input",
 			action: definitionmodel.ActionSchema{Key: "payment.mark_collected", PayloadFields: []definitionmodel.ActionPayloadField{}},
-			input:  map[string]any{"approved": true},
-			golden: `{"approved":true}`,
+			input:  map[string]any{},
+			golden: `{}`,
 		},
 		{
 			name: "date and datetime strings are kept verbatim",
@@ -104,6 +105,8 @@ func structuredWiringAction() definitionmodel.ActionSchema {
 
 func TestActionNormalizePayloadStructuredHonorsExtrasAndTopLevelDefaults(t *testing.T) {
 	action := structuredWiringAction()
+	action.OptimisticConcurrency, action.ConcurrencyField = true, "revision"
+	action.PayloadFields = append(action.PayloadFields, definitionmodel.ActionPayloadField{Key: "request_ref", Type: "text"})
 	normalized, err := ActionNormalizePayload(action, map[string]any{
 		"accounts":         []any{map[string]any{"bank": "First", "number": "1", "primary": true}},
 		"expected_version": 4,
@@ -115,7 +118,7 @@ func TestActionNormalizePayloadStructuredHonorsExtrasAndTopLevelDefaults(t *test
 	want := map[string]any{
 		"name":             "Default Co",
 		"accounts":         []any{map[string]any{"bank": "First", "number": "1", "primary": true}},
-		"expected_version": 4,
+		"expected_version": int64(4),
 		"request_ref":      "ref-1",
 	}
 	if !reflect.DeepEqual(normalized, want) {
@@ -126,7 +129,7 @@ func TestActionNormalizePayloadStructuredHonorsExtrasAndTopLevelDefaults(t *test
 		t.Fatalf("handler input=%#v", input)
 	}
 	raw, err := json.Marshal(input)
-	if err != nil || string(raw) != `{"accounts":[{"bank":"First","number":"1","primary":true}],"name":"Default Co"}` {
+	if err != nil || string(raw) != `{"accounts":[{"bank":"First","number":"1","primary":true}],"name":"Default Co","request_ref":"ref-1"}` {
 		t.Fatalf("handler input json=%s err=%v", raw, err)
 	}
 }

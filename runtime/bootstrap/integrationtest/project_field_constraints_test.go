@@ -1,6 +1,8 @@
 package integrationtest
 
 import (
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -157,6 +159,7 @@ func TestProjectExactFieldPoliciesThroughSQLiteAndCSV(t *testing.T) {
 	source := precisionProject
 	records, obj, user := projectFieldFixture(t, source)
 	ctx := t.Context()
+	wantByID := map[string]string{}
 	for _, tc := range []struct {
 		raw  any
 		want string
@@ -176,6 +179,7 @@ func TestProjectExactFieldPoliciesThroughSQLiteAndCSV(t *testing.T) {
 		if err != nil || read.Data["amount"] != tc.want || read.Data["rate"] != "1.23" || read.Data["units"] != "2" {
 			t.Fatalf("raw=%v got=%v err=%v", tc.raw, read.Data, err)
 		}
+		wantByID[saved.RecordID] = tc.want
 	}
 	for _, invalid := range []string{"9999999999999999.9995", "1e2147483647", "1e-2147483646"} {
 		if _, err := records.CreateRecord(ctx, obj.Key, map[string]any{"batch": "same", "amount": invalid}, user); err == nil {
@@ -202,8 +206,44 @@ func TestProjectExactFieldPoliciesThroughSQLiteAndCSV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	csv := string(exported.Content)
-	if strings.Count(csv, "9007199254740993.124") != 2 || strings.Count(csv, "9007199254740993.125") != 1 || strings.Count(csv, "1.23") != 6 || !strings.Contains(csv, "-0.002") {
-		t.Fatalf("csv=%q", csv)
+	if err := checkExactExport(exported.Content, wantByID); err != nil {
+		t.Fatalf("export: %v, csv=%q", err, exported.Content)
+	}
+}
+
+func checkExactExport(content []byte, amounts map[string]string) error {
+	rows, err := csv.NewReader(bytes.NewReader(content)).ReadAll()
+	if err != nil {
+		return err
+	}
+	if len(rows) != len(amounts)+1 || len(rows[0]) != 5 || strings.Join(rows[0], ",") != "id,created_at,updated_at,amount,rate" {
+		return fmt.Errorf("unexpected columns or record count")
+	}
+	remaining := maps.Clone(amounts)
+	for _, row := range rows[1:] {
+		want, found := remaining[row[0]]
+		if !found || row[3] != want || row[4] != "1.23" {
+			return fmt.Errorf("unexpected record or values for %q: amount=%q rate=%q", row[0], row[3], row[4])
+		}
+		delete(remaining, row[0])
+	}
+	return nil
+}
+
+func TestExactExportChecksValuesByRecordAndColumn(t *testing.T) {
+	const header = "id,created_at,updated_at,amount,rate\n"
+	const first = "a,2027-01-02T00:31:11.237Z,2027-01-02T00:31:11.237Z,0.000,1.23\n"
+	const second = "b,2027-01-02T00:31:11.241Z,2027-01-02T00:31:11.241Z,-0.002,1.23\n"
+	want := map[string]string{"a": "0.000", "b": "-0.002"}
+	if err := checkExactExport([]byte(header+second+first), want); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		first, first + first, first + strings.Replace(second, ",1.23", ",1.24", 1),
+		strings.Replace(first, ",0.000", ",-0.002", 1) + strings.Replace(second, ",-0.002", ",0.000", 1),
+	} {
+		if err := checkExactExport([]byte(header+body), want); err == nil {
+			t.Fatalf("invalid export accepted: %q", body)
+		}
 	}
 }

@@ -70,6 +70,7 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 		t.Fatal(err)
 	}
 	for index, data := range entries {
+		data["balance_after"] = []string{"100.00", "20.00", "70.00", "10.00", "100.00", "90.00"}[index]
 		now := fmt.Sprintf("2026-07-21T09:%02d:00Z", index)
 		record, buildErr := recordservice.RecordLedgerBuildEvidence(object, recordmodel.Record{RecordID: fmt.Sprintf("ledger-%d", index+1), Data: data, CreatedAt: now, UpdatedAt: now}, head.Hash, secret)
 		if buildErr != nil {
@@ -154,7 +155,7 @@ func TestGymLedgerReplaysExactBalancesAndLocatesTampering(t *testing.T) {
 
 func gymLedgerP6Object() definitionmodel.ObjectSchema {
 	fields := []definitionmodel.FieldSchema{}
-	for _, key := range []string{"application_key", "account_id", "business_key", "entry_kind", "direction", "balance_bucket", "currency", "source_reference", "actor_id", "rule_version", "reversal_of", "previous_hash", "entry_hash", "signature"} {
+	for _, key := range []string{"application_key", "account_id", "business_key", "entry_kind", "direction", "balance_bucket", "balance_after", "currency", "source_reference", "actor_id", "rule_version", "reversal_of", "previous_hash", "entry_hash", "signature"} {
 		fields = append(fields, definitionmodel.FieldSchema{Key: key, Type: "text", Required: key != "reversal_of"})
 	}
 	fields = append(fields, definitionmodel.FieldSchema{Key: "amount", Type: "currency", Required: true, Config: map[string]any{"precision": 19, "scale": 2, "currency_code": "CNY"}}, definitionmodel.FieldSchema{Key: "occurred_at", Type: "datetime", Required: true}, definitionmodel.FieldSchema{Key: "business_at", Type: "datetime", Required: true}, definitionmodel.FieldSchema{Key: "sequence", Type: "number", Required: true})

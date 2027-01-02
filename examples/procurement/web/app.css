@@ -99,7 +99,7 @@ td:first-child, th:first-child { text-align: left; }
 td:nth-child(2), th:nth-child(2) { width: 14%; }
 .entry { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .entry span { color: var(--muted); }
-.line { display: grid; grid-template-columns: 1.2fr .7fr 1fr; gap: 12px; }
+.line { display: grid; grid-template-columns: 1.2fr .7fr 1fr auto; align-items: end; gap: 12px; }
 .line label { min-width: 0; }
 .total { border-top: 1px solid var(--line); padding: 14px 0; margin-top: 24px; }
 output { color: var(--teal); font-size: 19px; }
@@ -151,7 +151,9 @@ form .actions, #publish button, .rules article p { margin-top: 12px; }
   #actors label { padding: 8px; gap: 6px; }
   #actors small, small { font-size: 12px; }
   td, th { padding: 8px 2px; font-size: 12px; }
-  .line { gap: 6px; }
+  .line { grid-template-columns: 1fr 1.2fr auto; gap: 6px; }
+  .line label:first-child { grid-column: 1 / -1; }
+  .line label:not(:first-child) { margin-top: 0; }
   input:not([type=radio]), button { padding: 8px; }
   .entry, .actions { gap: 6px; }
   .actions button { font-size: 13px; }

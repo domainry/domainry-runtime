@@ -137,7 +137,7 @@ func (h *ConversationBusinessHost) businessActionCatalog(ctx context.Context, sn
 		if q.ActionKey != "" && action.PayloadFields != nil {
 			fields := action.PayloadFields
 			if item.ExecutionVersion != "" {
-				fields = businessActionPayloadFields(action)
+				fields = action.InvocationFields()
 			}
 			raw, err := json.Marshal(invocationcontract.PayloadJSONSchema(fields, action.Defaults))
 			if err != nil {

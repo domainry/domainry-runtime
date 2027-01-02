@@ -4,50 +4,40 @@ import (
 	"context"
 	"fmt"
 	"time"
-
-	"github.com/domainry/domainry-orm/query"
 )
 
 func (e OwnerExecutor) previewSpec(ctx context.Context, tenantID string, spec cleanupSpec, policyKey string, cutoff time.Time) (int64, time.Time, error) {
 	if e.archives == nil {
 		return 0, time.Time{}, fmt.Errorf("Lifecycle archive store is unavailable")
 	}
-	const candidateAlias = "candidate"
-	builder := query.NewSelectBuilder(e.renderer, spec.table).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
-	if spec.tenantColumn != "" {
-		builder = query.NewTenantSelectBuilder(e.renderer, spec.table, tenantID).Alias(candidateAlias).Columns(spec.idColumn, spec.timeColumn)
-	}
-	queryValue, args, err := builder.Where(cleanupPredicate(spec, cutoff, candidateAlias)).OrderBy(query.Ascending(spec.timeColumn), query.Ascending(spec.idColumn)).Build()
-	if err != nil {
-		return 0, time.Time{}, err
-	}
-	rows, err := e.database(ctx).QueryContext(ctx, queryValue, args...)
-	if err != nil {
-		return 0, time.Time{}, err
-	}
-	defer rows.Close()
+	const pageSize = 128
+	var position cleanupPosition
 	var count int64
-	oldest := time.Time{}
-	for rows.Next() {
-		var resourceID string
-		var timestamp any
-		if err := rows.Scan(&resourceID, &timestamp); err != nil {
-			return 0, time.Time{}, err
-		}
-		archived, err := e.archives.Archived(ctx, tenantID, spec.table, resourceID, policyKey)
+	var oldest time.Time
+	for {
+		page, err := e.readCandidates(ctx, tenantID, spec, cutoff, pageSize, position)
 		if err != nil {
 			return 0, time.Time{}, err
 		}
-		if archived {
-			continue
+		for _, item := range page.items {
+			archived, err := e.archives.Archived(ctx, tenantID, spec.table, fmt.Sprint(item.id), policyKey)
+			if err != nil {
+				return 0, time.Time{}, err
+			}
+			if archived {
+				continue
+			}
+			count++
+			value := lifecycleCandidateTime(item.timestamp, spec.unixNanoTime)
+			if !value.IsZero() && (oldest.IsZero() || value.Before(oldest)) {
+				oldest = value
+			}
 		}
-		count++
-		value := lifecycleCandidateTime(timestamp, spec.unixNanoTime)
-		if !value.IsZero() && (oldest.IsZero() || value.Before(oldest)) {
-			oldest = value
+		if !page.more {
+			return count, oldest, nil
 		}
+		position = page.items[len(page.items)-1]
 	}
-	return count, oldest, rows.Err()
 }
 
 func lifecycleCandidateTime(value any, unixNano bool) time.Time {

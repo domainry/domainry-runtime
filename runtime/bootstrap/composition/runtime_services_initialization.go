@@ -39,6 +39,7 @@ func newRuntimeServicesState(ctx context.Context, definitions runtimeext.Project
 		recordRepo:                          deps.Records,
 		dataExchange:                        deps.DataExchange,
 		dataExchangeProviders:               dataExchangeProviders,
+		projectCatalog:                      deps.ProjectCatalog,
 		objectQueries:                       deps.ObjectQueries,
 		reportSnapshotSources:               deps.ReportSnapshotSources,
 		reportExportPrepareReceipts:         deps.ReportExportPrepareReceipts,
@@ -83,8 +84,6 @@ func newRuntimeServicesState(ctx context.Context, definitions runtimeext.Project
 		createDerivedFile:                   deps.CreateDerivedFile,
 		ingestUploadedFile:                  deps.IngestUploadedFile,
 		inspectUploadedFile:                 deps.InspectUploadedFile,
-		readKnowledgeFile:                   deps.ReadKnowledgeFile,
-		bindKnowledgeFile:                   deps.BindKnowledgeFile,
 		validateFileReferences:              deps.ValidateFileReferences,
 		tenantAggregateCatalog:              deps.TenantAggregateCatalog,
 		tenantActiveResolver:                deps.TenantActiveResolver,
@@ -100,6 +99,11 @@ func newRuntimeServicesState(ctx context.Context, definitions runtimeext.Project
 		auditApplicationService:             auditApplicationService,
 		auditExportTokenKey:                 append([]byte(nil), deps.AuditExportTokenKey...),
 		workerDependencies:                  workerplatform.NormalizeDependencies(deps.Worker),
+	}
+	if deps.KnowledgeFiles != nil {
+		files := knowledgeFileActions{runtimeID: deps.RuntimeInstanceID, store: deps.KnowledgeFiles}
+		services.readKnowledgeFile = files.read
+		services.bindKnowledgeFile = files.bind
 	}
 	ensureRecordSchemaSnapshotProvider(services)
 	services.ActionExecutionRuntime = actionruntime.NewActionExecutionRuntime(deps.ActionExecutions)

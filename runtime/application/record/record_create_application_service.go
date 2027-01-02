@@ -33,30 +33,28 @@ import (
 )
 
 type RecordCreateDependencies struct {
-	Repository            recordrepository.RecordRepository
-	MutationKernel        *recordmutation.MutationKernelApplicationService
-	Objects               func() map[string]definitionmodel.ObjectSchema
-	ObjectForAction       func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
-	CanWrite              func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
-	CanWriteCandidate     func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) (bool, error)
-	ValidatePipeline      func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error
-	ValidateFiles         fileReferenceValidator
-	ApplyPipelineDefaults func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error
-	FindReplay            func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) (recordmodel.Record, bool, error)
-	RunBefore             func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
-	PlanRelations         recordRelationPlanner
-	PrepareInput          recordInputPreparation
-	ValidatePolicies      recordPolicyValidator
-	ValidateUnique        func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
-	ValidateDuplicate     func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
-	AfterOutbox           func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
-	PrepareWorkflow       func(context.Context, string, recordmodel.Record, map[string]any, principalmodel.Principal, string) ([]workflowmodel.WorkflowExecution, error)
-	ExecuteWorkflow       func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)
-	Audit                 func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any)
-	BuildAudit            func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any) auditmodel.AuditEvent
-	NewRecordID           func(string) (string, error)
-	Now                   func() time.Time
-	ExecutionRuntime      *recordruntime.RecordMutationExecutionRuntime
+	Repository        recordrepository.RecordRepository
+	MutationKernel    *recordmutation.MutationKernelApplicationService
+	Objects           func() map[string]definitionmodel.ObjectSchema
+	ObjectForAction   func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error)
+	CanWrite          func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool
+	CanWriteCandidate func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) (bool, error)
+	ValidateFiles     fileReferenceValidator
+	FindReplay        func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) (recordmodel.Record, bool, error)
+	RunBefore         func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error
+	PlanRelations     recordRelationPlanner
+	PrepareInput      recordInputPreparation
+	ValidatePolicies  recordPolicyValidator
+	ValidateUnique    func(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
+	ValidateDuplicate func(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
+	AfterOutbox       func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error)
+	PrepareWorkflow   func(context.Context, string, recordmodel.Record, map[string]any, principalmodel.Principal, string) ([]workflowmodel.WorkflowExecution, error)
+	ExecuteWorkflow   func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)
+	Audit             func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any)
+	BuildAudit        func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any) auditmodel.AuditEvent
+	NewRecordID       func(string) (string, error)
+	Now               func() time.Time
+	ExecutionRuntime  *recordruntime.RecordMutationExecutionRuntime
 }
 
 // RecordCreateApplicationService coordinates the complete Record create use case.
@@ -253,16 +251,6 @@ func (s *RecordCreateApplicationService) planCreate(ctx context.Context, objectK
 	data = normalized
 	if err := recordValidateOwnedEffectCandidate(ctx, object, data, principal); err != nil {
 		return recordCreatePlannedMutation{}, err
-	}
-	if s.dependencies.ValidatePipeline != nil {
-		if err := s.dependencies.ValidatePipeline(ctx, object, "", data, principal); err != nil {
-			return recordCreatePlannedMutation{}, err
-		}
-	}
-	if s.dependencies.ApplyPipelineDefaults != nil {
-		if err := s.dependencies.ApplyPipelineDefaults(ctx, object, data, principal, false); err != nil {
-			return recordCreatePlannedMutation{}, err
-		}
 	}
 	candidate := recordmodel.Record{TenantID: principal.TenantID, RecordID: recordID, Data: data}
 	recordpolicy.RecordApplyOwnerDefault(&candidate, principal)

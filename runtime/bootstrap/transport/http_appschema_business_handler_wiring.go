@@ -56,6 +56,7 @@ func (a *httpServerAssembly) wireMetadataAndProjectExtensions() {
 	operationsService := a.operations
 	operationsStore := operationspersistence.NewOperationsStore(a.dependencies.Store)
 	a.handlers.Discovery = discoveryhttp.NewDiscoveryHandler(discoveryhttp.DiscoveryDependencies{
+		Catalog:   records.ProjectCatalog(),
 		Schema:    records.Applications().Schema,
 		Principal: a.callbacks.Principal, WriteJSON: a.callbacks.WriteJSON,
 		WriteError: a.callbacks.WriteError,

@@ -8,6 +8,7 @@ const (
 	PermissionReadQuotes  = QuoteObject + ".read"
 	PermissionCreateQuote = QuoteObject + ".create"
 	PermissionOpen        = OpenAction
+	PermissionAmend       = AmendAction
 	PermissionPublish     = PublishAction
 	PermissionSubmit      = SubmitAction
 	PermissionReview      = ReviewAction

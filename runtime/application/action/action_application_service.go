@@ -282,11 +282,12 @@ func (s *ActionApplicationService) Invoke(ctx context.Context, source actionmode
 			}
 		}
 		// A cached receipt still requires live read and Action scope.
-		if entry.Owner == ActionOwnerBusinessHandler && requiresScopedReceipt(entry.HandlerBinding.Descriptor) {
+		if entry.requiresScopedReceipt() {
 			if err := s.authorizeScopedReceipt(ctx, invocation, action); err != nil {
 				return failInvocation(result, err)
 			}
 		}
+		cached.Replayed = true
 		return cached, nil
 	}
 	auditContext := requestcontext.WithOwnerExecutionID(ctx, unitOfWork.executionID())

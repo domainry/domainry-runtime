@@ -165,13 +165,28 @@ func TestActionBulkApplicationServiceFiltersAndSortsAvailableActions(t *testing.
 	}
 }
 
+func TestBulkVersionsCannotOverwriteProjectField(t *testing.T) {
+	action := definitionmodel.ActionSchema{Key: "item.edit", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "expected_version", Type: "text"}}}
+	request := actionmodel.ActionBulkRequest{Data: map[string]any{"expected_version": "edition-B"}, ExpectedVersions: map[string]int{"r": 1}}
+	if _, err := normalizeBulkInputs(action, request, []string{"r"}); apperror.CodeOf(err) != "backend.validation.unknown_field" {
+		t.Fatalf("unexpected version override: %v", err)
+	}
+	request.ExpectedVersions = nil
+	got, err := normalizeBulkInputs(action, request, []string{"r"})
+	if err != nil || got["expected_version"] != "edition-B" {
+		t.Fatalf("declared project input lost: %v %v", got, err)
+	}
+}
+
 func TestActionBulkApplicationServiceOwnsBulkAggregationAndExpectedVersions(t *testing.T) {
 	invocations := []actionmodel.ActionInvocation{}
 	audited := false
 	executions := &bulkExecutionProbe{}
+	action := definitionmodel.ActionSchema{Key: "order.approve", ObjectKey: "order", OptimisticConcurrency: true, ConcurrencyField: "revision",
+		PayloadFields: []definitionmodel.ActionPayloadField{{Key: "approved", Type: "boolean", Required: true}, {Key: "expected_version", Type: "integer", Required: true}}}
 	service := NewActionBulkApplicationService(ActionBulkDependencies{
 		Actions: func(context.Context) []definitionmodel.ActionSchema {
-			return []definitionmodel.ActionSchema{{Key: "order.approve", ObjectKey: "order"}}
+			return []definitionmodel.ActionSchema{action}
 		},
 		Invoke: func(_ context.Context, invocation actionmodel.ActionInvocation) (actionmodel.ActionInvocationResult, error) {
 			invocations = append(invocations, invocation)
@@ -183,8 +198,22 @@ func TestActionBulkApplicationServiceOwnsBulkAggregationAndExpectedVersions(t *t
 		},
 		Execution: actionruntime.NewActionExecutionRuntime(executions),
 	})
+	for _, invalid := range []actionmodel.ActionBulkRequest{
+		{ExpectedVersions: map[string]int{"record-1": 7}},
+		{ExpectedVersions: map[string]int{"record-1": 7, "other": 3}},
+		{ExpectedVersions: map[string]int{"record-1": 7, "record-2": 3}, Data: map[string]any{"approved": true, "expected_version": 9}},
+	} {
+		invalid.RecordIDs, invalid.IdempotencyKey = []string{"record-1", "record-2"}, "bulk-key"
+		if invalid.Data == nil {
+			invalid.Data = map[string]any{"approved": true}
+		}
+		_, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", invalid, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
+		if apperror.KindOf(err) != apperror.KindBadRequest || executions.beginCalls != 0 || len(invocations) != 0 {
+			t.Fatalf("invalid version set reached execution: %v", err)
+		}
+	}
 	result, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{
-		RecordIDs: []string{"record-2", "record-1", "record-2"}, Data: map[string]any{"approved": true}, ExpectedVersions: map[string]int{"record-1": 7}, IdempotencyKey: "bulk-key",
+		RecordIDs: []string{"record-2", "record-1", "record-2"}, Data: map[string]any{"approved": true}, ExpectedVersions: map[string]int{"record-1": 7, "record-2": 3}, IdempotencyKey: "bulk-key",
 	}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if err != nil {
 		t.Fatalf("bulk action: %v", err)
@@ -192,16 +221,16 @@ func TestActionBulkApplicationServiceOwnsBulkAggregationAndExpectedVersions(t *t
 	if result.Total != 2 || result.Succeeded != 2 || !audited {
 		t.Fatalf("unexpected result: %+v audited=%v", result, audited)
 	}
-	if invocations[0].RecordID != "record-2" || invocations[0].IdempotencyKey != "bulk-key:record-2" || invocations[1].IdempotencyKey != "bulk-key:record-1" || invocations[1].Input["expected_version"] != 7 || invocations[1].Source != actionmodel.ActionSourceBulk {
+	if invocations[0].Input["expected_version"] != 3 || invocations[0].RecordID != "record-2" || invocations[0].IdempotencyKey != "bulk-key:record-2" || invocations[1].IdempotencyKey != "bulk-key:record-1" || invocations[1].Input["expected_version"] != 7 || invocations[1].Source != actionmodel.ActionSourceBulk {
 		t.Fatalf("unexpected invocations: %+v", invocations)
 	}
 	replayed, err := service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{
-		RecordIDs: []string{"record-2", "record-1", "record-2"}, Data: map[string]any{"approved": true}, ExpectedVersions: map[string]int{"record-1": 7}, IdempotencyKey: "bulk-key",
+		RecordIDs: []string{"record-2", "record-1", "record-2"}, Data: map[string]any{"approved": true}, ExpectedVersions: map[string]int{"record-1": 7, "record-2": 3}, IdempotencyKey: "bulk-key",
 	}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if err != nil || replayed.Message != "backend.action.idempotent_replay" || len(invocations) != 2 {
 		t.Fatalf("replay=%#v invocations=%d err=%v", replayed, len(invocations), err)
 	}
-	_, err = service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{RecordIDs: []string{"record-3"}, Data: map[string]any{"approved": true}, IdempotencyKey: "bulk-key"}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
+	_, err = service.ExecuteBulkAction(t.Context(), "order", "order.approve", actionmodel.ActionBulkRequest{RecordIDs: []string{"record-3"}, ExpectedVersions: map[string]int{"record-3": 8}, Data: map[string]any{"approved": true}, IdempotencyKey: "bulk-key"}, principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	if apperror.CodeOf(err) != idempotency.ErrorCodeKeyReused {
 		t.Fatalf("bulk fingerprint conflict=%v", err)
 	}

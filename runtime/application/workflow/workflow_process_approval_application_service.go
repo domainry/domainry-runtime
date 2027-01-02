@@ -164,36 +164,17 @@ func (e *WorkflowProcessEngine) resolveApprovalAssigneeStrategyAt(ctx context.Co
 		return resolvedAssigneesForUsers(uniqueSortedStrings(resolver.UserIDs), "", resolverType, resolverIndex, match), nil
 	case "manager", "manager_of", "initiator_manager":
 		userID := strings.TrimSpace(process.InitiatorID)
-		if resolver.Type != "initiator_manager" {
-			userID = workflowpolicy.WorkflowApprovalSubjectUserID(process.Variables, strings.TrimSpace(resolver.UserField))
+		if resolverType != "initiator_manager" {
+			match.FieldKey = strings.TrimSpace(resolver.UserField)
+			userID = workflowpolicy.WorkflowApprovalSubjectUserID(process.Variables, match.FieldKey)
 		}
 		if userID == "" {
 			return nil, nil
 		}
-		user, userExists, err := e.runtime.dependencies.Identity.FindUser(ctx, identitysdk.UserLookup{UserID: identitysdk.SubjectID(userID)})
-		if err != nil {
-			return nil, err
-		}
-		if !userExists {
-			return nil, nil
-		}
-		managerID := strings.TrimSpace(user.ManagerUserID)
-		if managerID == "" {
-			return nil, nil
-		}
-		manager, managerExists, managerErr := e.runtime.dependencies.Identity.FindUser(ctx, identitysdk.UserLookup{UserID: identitysdk.SubjectID(managerID)})
-		if managerErr != nil {
-			return nil, managerErr
-		}
-		if !managerExists || manager.Status != identitysdk.UserStatusActive {
-			return nil, nil
-		}
-		match.SubjectUserID = userID
-		match.FieldKey = strings.TrimSpace(resolver.UserField)
-		return resolvedAssigneesForUsers([]string{managerID}, "", resolverType, resolverIndex, match), nil
+		return e.resolveReportingLine(ctx, []string{userID}, 1, match)
 	case "variable_user":
 		field := strings.TrimSpace(resolver.Field)
-		userID := workflowpolicy.WorkflowPayloadString(process.Variables, field)
+		userID := workflowpolicy.WorkflowApprovalSubjectUserID(process.Variables, field)
 		if userID == "" {
 			return nil, nil
 		}
@@ -315,19 +296,26 @@ func (e *WorkflowProcessEngine) resolveManagerChain(ctx context.Context, process
 	if resolver.MaxDepth < 1 || resolver.MaxDepth > 20 {
 		return nil, badRequest("backend.workflow.approval_resolver_invalid", "resolver", resolver.Type)
 	}
+	return e.resolveReportingLine(ctx, sourceUsers, resolver.MaxDepth, match)
+}
+
+func (e *WorkflowProcessEngine) resolveReportingLine(ctx context.Context, sourceUsers []string, maxDepth int, match workflowmodel.AssigneeEvidenceMatch) ([]ResolvedAssignee, error) {
 	result := []ResolvedAssignee{}
 	for _, sourceUserID := range sourceUsers {
 		currentID := sourceUserID
+		current, exists, err := e.runtime.dependencies.Identity.FindUser(ctx, identitysdk.UserLookup{UserID: identitysdk.SubjectID(currentID)})
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
 		visited := map[string]bool{currentID: true}
-		for depth := 1; depth <= resolver.MaxDepth; depth++ {
-			current, exists, err := e.runtime.dependencies.Identity.FindUser(ctx, identitysdk.UserLookup{UserID: identitysdk.SubjectID(currentID)})
-			if err != nil {
-				return nil, err
-			}
-			if !exists || strings.TrimSpace(current.ManagerUserID) == "" {
+		for depth := 1; depth <= maxDepth; depth++ {
+			managerID := strings.TrimSpace(current.ManagerUserID)
+			if managerID == "" {
 				break
 			}
-			managerID := strings.TrimSpace(current.ManagerUserID)
 			if visited[managerID] {
 				return nil, badRequest("backend.workflow.resolver_manager_cycle", "user", managerID)
 			}
@@ -342,8 +330,8 @@ func (e *WorkflowProcessEngine) resolveManagerChain(ctx context.Context, process
 			candidateMatch := match
 			candidateMatch.SubjectUserID = sourceUserID
 			candidateMatch.Facts = []workflowmodel.AssigneeEvidenceFact{{Key: "depth", Value: fmt.Sprint(depth)}, {Key: "manager_of", Value: currentID}}
-			result = mergeResolvedAssignees(result, resolvedAssigneesForUsers([]string{managerID}, "", "manager_chain", resolverIndex, candidateMatch))
-			currentID = managerID
+			result = mergeResolvedAssignees(result, resolvedAssigneesForUsers([]string{managerID}, "", match.ResolverKey, match.ResolverIndex, candidateMatch))
+			currentID, current = managerID, manager
 		}
 	}
 	return result, nil
@@ -562,14 +550,15 @@ func (e *WorkflowProcessEngine) usersForApprovalRole(ctx context.Context, roleKe
 	return uniqueSortedStrings(out), nil
 }
 
-func (e *WorkflowProcessEngine) aggregateApproval(ctx context.Context, process workflowmodel.WorkflowProcessInstance, nodeID string, principal principalmodel.Principal) (string, bool, error) {
-	tasks, err := e.runtime.dependencies.Processes.ListTasks(ctx, process.TenantID, process.ProcessID, "", "", 500)
+func (e *WorkflowProcessEngine) aggregateApproval(ctx context.Context, process workflowmodel.WorkflowProcessInstance, decided workflowmodel.WorkflowTask, principal principalmodel.Principal) (string, bool, error) {
+	tasks, err := workflowApprovalDecisionTasks(ctx, e.runtime.dependencies.Processes, process, decided)
 	if err != nil {
 		return "", false, internalError("list approval tasks", err)
 	}
+	nodeID := decided.NodeID
 	nodeTasks := []workflowmodel.WorkflowTask{}
 	for _, task := range tasks {
-		if task.NodeID == nodeID {
+		if task.NodeID == nodeID && task.NodeInstanceID == decided.NodeInstanceID {
 			nodeTasks = append(nodeTasks, task)
 		}
 	}
@@ -627,13 +616,14 @@ func (e *WorkflowProcessEngine) aggregateApproval(ctx context.Context, process w
 	return "", false, nil
 }
 
-func (e *WorkflowProcessEngine) completeApprovalNode(ctx context.Context, tenantID, processID, nodeID, outcome, actorID string) error {
+func (e *WorkflowProcessEngine) completeApprovalNode(ctx context.Context, process workflowmodel.WorkflowProcessInstance, decided workflowmodel.WorkflowTask, outcome, actorID string) error {
+	tenantID, processID, nodeID := process.TenantID, process.ProcessID, decided.NodeID
 	nodes, err := e.runtime.dependencies.Processes.ListNodes(ctx, tenantID, processID)
 	if err != nil {
 		return internalError("list workflow nodes", err)
 	}
 	for _, node := range nodes {
-		if node.NodeID != nodeID || node.Status != "waiting" {
+		if node.NodeID != nodeID || node.NodeInstanceID != decided.NodeInstanceID || node.Status != "waiting" {
 			continue
 		}
 		node.Status = outcome

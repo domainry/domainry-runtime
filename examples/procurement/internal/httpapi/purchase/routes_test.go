@@ -21,6 +21,7 @@ func TestDeskRejectsUnregisteredWrites(t *testing.T) {
 		"/api/records/purchase_rule",
 		"/api/records/purchase_decision",
 		"/api/records/purchase/actions/purchase.open_contract_draft",
+		"/api/records/purchase/actions/purchase.amend_draft",
 		"/api/records/purchase/items/one/actions/purchase.discard_draft",
 		"/api/records/purchase/actions/purchase.approve",
 	} {
@@ -46,6 +47,37 @@ func TestDeskQueryOnlyAcceptsPageControlsAndOwnedFilters(t *testing.T) {
 	}
 	if _, ok := deskQuery(domain.LineObject, raw); ok {
 		t.Fatal("caller could change related line filters")
+	}
+}
+
+func TestRuleLookupOnlyAcceptsOnePublishedVersion(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`{"rule_version":2}`, 2},
+		{`{"rule_version":9007199254740991}`, domain.MaxInteger},
+		{`{"rule_version":9007199254740992}`, 0},
+		{`{"rule_version":1.1}`, 0},
+		{`{"rule_version":-1}`, 0},
+		{`{"rule_version":0}`, 0},
+		{`{"rule_version":"2"}`, 0},
+		{`{"rule_version":1,"rule_version":2}`, 0},
+		{`{"rule_version":1}{}`, 0},
+		{`{"rule_version":1`, 0},
+		{`{"rule_version":2,"tenant_id":"other"}`, 0},
+		{`{"published_by":"someone"}`, 0},
+	} {
+		query := "filters=" + url.QueryEscape(tc.raw)
+		got, ok := deskQuery(domain.RuleObject, query)
+		if ok != (tc.want > 0) || ok && (len(got.filters) != 1 || got.filters["rule_version"] != tc.want) {
+			t.Errorf("rule filter %s: %+v, accepted=%t", tc.raw, got.filters, ok)
+		}
+		for _, object := range []string{domain.OrderObject, domain.DecisionObject, domain.LineObject} {
+			if _, ok := deskQuery(object, query); ok {
+				t.Errorf("rule filter accepted for %s", object)
+			}
+		}
 	}
 }
 
@@ -81,5 +113,28 @@ func TestQuoteResponseExcludesUploadReceipt(t *testing.T) {
 	body, err := json.Marshal(view)
 	if err != nil || strings.Contains(string(body), "scan_receipt") || strings.Contains(string(body), "private") {
 		t.Fatal("quote included private scan data")
+	}
+}
+
+func TestCreatorNameRequiresVisibleMatchingParticipant(t *testing.T) {
+	record := runtimeengine.Record{
+		ID: "p1", CreatedByID: "buyer", CreatedByName: "林晓", OwnerUserID: "manager", OwnerUserName: "周岚",
+		Fields: map[string]any{"applicant": "manager", "create_by_name": "伪造姓名"},
+	}
+	for _, applicant := range []string{"manager", ""} {
+		record.Fields["applicant"] = applicant
+		view, err := project[orderView](record)
+		if err != nil || view.CreateBy != "" || view.CreateByName != "" {
+			t.Fatalf("exposed a different or hidden creator: %+v, %v", view, err)
+		}
+	}
+	record.Fields["applicant"] = "buyer"
+	view, err := project[orderView](record)
+	if err != nil || view.CreateBy != "buyer" || view.CreateByName != "林晓" {
+		t.Fatalf("expected the authenticated creator projection: %+v, %v", view, err)
+	}
+	quote, err := project[quoteView](record)
+	if err != nil || quote.CreateBy != "" || quote.CreateByName != "" {
+		t.Fatalf("quote must not expose its creator: %+v, %v", quote, err)
 	}
 }

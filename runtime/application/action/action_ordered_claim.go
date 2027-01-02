@@ -60,9 +60,6 @@ func (e *businessActionExecution) ClaimNext(ctx context.Context) (result runtime
 	key := e.action.ObjectKey
 	resource, verb := definitionmodel.ActionPermissionSubject(e.action)
 	authority := map[string][]string{key: {c.StatusField, c.ClaimedByField}}
-	if _, versioned := before.Data["version"]; versioned {
-		authority[key] = append(authority[key], "version")
-	}
 	ctx = recordmutation.WithMutationInvocation(ctx, recordmutation.MutationInvocation{
 		Source: transactionmodel.MutationSourceAction, ActionKey: e.action.Key, IdempotencyKey: e.invocation.IdempotencyKey,
 		ActionResource: resource, ActionOperation: verb, EffectAuthority: authority,

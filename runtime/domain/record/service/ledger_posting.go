@@ -149,6 +149,29 @@ func (l *Ledger) reverse(ctx context.Context, p *recordmodel.LedgerPosting, head
 	return nil
 }
 
+// The stream head is locked before this read. An accepted entry must always
+// be replayable with the precision declared by the project, including reversals.
+func (l *Ledger) balanceAfter(ctx context.Context, p recordmodel.LedgerPosting, head recordmodel.LedgerHead) (string, error) {
+	key := recordmodel.RecordLedgerBalanceKey{AccountID: p.AccountID, Currency: p.Currency, Bucket: p.BalanceBucket}
+	row, found, err := l.journal.LastEntry(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	var current string
+	if found {
+		last, err := l.checkedEntry(row)
+		if err != nil || last.Sequence > head.Sequence || last.BalanceKey() != key {
+			return "", ledgerCorrupt()
+		}
+		current = last.BalanceAfter
+	}
+	next, err := nextLedgerBalance(l.amount, current, p.Direction, p.Amount)
+	if err != nil {
+		return "", apperror.New(apperror.KindConflict, "backend.ledger.balance_invalid", nil, nil)
+	}
+	return next, nil
+}
+
 // Post only stages transaction-local writes. The owner completes the Action
 // receipt, ordinary mutations and this journal under a single commit.
 func (l *Ledger) Post(ctx context.Context, p recordmodel.LedgerPosting) (recordmodel.LedgerPostingResult, error) {
@@ -194,6 +217,10 @@ func (l *Ledger) Post(ctx context.Context, p recordmodel.LedgerPosting) (recordm
 			return recordmodel.LedgerPostingResult{}, apperror.New(apperror.KindConflict, "backend.ledger.already_reversed", nil, nil)
 		}
 	}
+	balance, err := l.balanceAfter(ctx, p, head)
+	if err != nil {
+		return recordmodel.LedgerPostingResult{}, err
+	}
 	posted := l.now().UTC().Truncate(time.Millisecond)
 	if posted.UnixMilli() < head.PostedMillis {
 		return recordmodel.LedgerPostingResult{}, apperror.New(apperror.KindConflict, "backend.ledger.clock_regressed", nil, nil)
@@ -203,7 +230,7 @@ func (l *Ledger) Post(ctx context.Context, p recordmodel.LedgerPosting) (recordm
 		Data: map[string]any{"application_key": l.stream.ApplicationKey, "account_id": p.AccountID, "business_key": p.BusinessKey,
 			"source_reference": p.SourceReference, "entry_kind": p.EntryKind, "direction": p.Direction, "balance_bucket": p.BalanceBucket,
 			"currency": p.Currency, "amount": p.Amount, "actor_id": p.ActorID, "rule_version": p.RuleVersion, "occurred_at": at,
-			"business_at": p.BusinessAt.Format(time.RFC3339Nano), "sequence": head.Sequence + 1,
+			"business_at": p.BusinessAt.Format(time.RFC3339Nano), "sequence": head.Sequence + 1, "balance_after": balance,
 		}}
 	if p.ReversalOf != "" {
 		row.Data["reversal_of"] = p.ReversalOf

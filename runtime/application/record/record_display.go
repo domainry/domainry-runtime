@@ -3,7 +3,6 @@ package record
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -290,13 +289,4 @@ func (s *RecordApplicationService) IdentityProfileReferences(ctx context.Context
 		return nil, err
 	}
 	return s.RecordDomainService.IdentityProfileReferences(ctx, userID, principal)
-}
-
-func recordApplicationDisplay(object definitionmodel.ObjectSchema, record recordmodel.Record) (string, string) {
-	for _, key := range []string{"name", "title", "subject", "number", "code", "display_name", "short_name"} {
-		if value := strings.TrimSpace(fmt.Sprint(record.Data[key])); value != "" && value != "<nil>" {
-			return key, value
-		}
-	}
-	return "id", record.RecordID
 }

@@ -2,7 +2,9 @@ package validation
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	appschemacontract "github.com/domainry/domainry-runtime/runtime/domain/appschema/contract"
@@ -46,12 +48,57 @@ func ActionValidatePayloadFieldStructure(action definitionmodel.ActionSchema, ob
 func ActionPayloadFieldStructureIssues(action definitionmodel.ActionSchema, objects []definitionmodel.ObjectSchema) []appschemamodel.ApplicationDefinitionValidationIssue {
 	structural := ActionValidatePayloadFieldStructure(action, objects)
 	issues := make([]appschemamodel.ApplicationDefinitionValidationIssue, 0, len(structural))
+	add := func(path, reason string) {
+		issues = append(issues, actionDefinitionValidationIssue("backend.action.definition_invalid", path, map[string]string{"field": path, "reason": reason}))
+	}
+	token, enabled := action.ConcurrencyInput()
+	declared := make(map[string]definitionmodel.ActionPayloadField, len(action.PayloadFields))
+	for index, field := range action.PayloadFields {
+		key := strings.TrimSpace(field.Key)
+		declared[key] = field
+		path := fmt.Sprintf("payload_fields[%d]", index)
+		if key == "idempotency_key" {
+			add(path+".key", "reserved Runtime invocation metadata")
+		}
+		if enabled && key == token.Key {
+			if strings.TrimSpace(field.Type) != token.Type || field.Repeated {
+				add(path+".type", "concurrency input must be a single "+token.Type)
+			}
+			if field.DefaultValue != nil {
+				add(path+".default_value", "concurrency input must come from the caller")
+			}
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(action.Defaults)) {
+		field, ok := declared[key]
+		switch {
+		case enabled && key == token.Key:
+			add("defaults."+key, "concurrency input must come from the caller")
+		case !ok:
+			add("defaults."+key, "default requires a declared payload field")
+		case len(structural) == 0 && !validPayloadDefault(field, action.Defaults[key]):
+			add("defaults."+key, "default does not match the declared payload field")
+		}
+	}
 	for _, issue := range structural {
 		issues = append(issues, actionDefinitionValidationIssue(ActionPayloadFieldInvalidCode, issue.Path, map[string]string{
 			"action": strings.TrimSpace(action.Key), "path": issue.Path, "field": issue.Path, "reason": issue.Reason,
 		}))
 	}
 	return issues
+}
+
+// Validate a literal against its own subtree, without requiring unrelated
+// sibling inputs or coercing a quoted number or boolean.
+func validPayloadDefault(field definitionmodel.ActionPayloadField, value any) bool {
+	n := actionPayloadStructureNormalizer{}
+	fields := []definitionmodel.ActionPayloadField{field}
+	data := map[string]any{strings.TrimSpace(field.Key): value}
+	if err := n.validateInputObject(fields, data, ""); err != nil {
+		return false
+	}
+	_, err := n.normalizeObject(fields, data, "")
+	return err == nil
 }
 
 type actionPayloadStructureWalker struct {
@@ -93,6 +140,9 @@ func (w *actionPayloadStructureWalker) walk(fields []definitionmodel.ActionPaylo
 			}
 		} else {
 			w.leaves++
+			if field.DefaultValue != nil && !validPayloadDefault(field, field.DefaultValue) {
+				w.add(path+".default_value", "default does not match the declared payload field")
+			}
 			if len(field.Fields) > 0 {
 				w.add(path+".fields", "nested fields require type object")
 			}

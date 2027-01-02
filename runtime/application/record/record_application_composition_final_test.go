@@ -9,7 +9,6 @@ import (
 
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	recordmutation "github.com/domainry/domainry-runtime/runtime/application/recordmutation"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
@@ -49,16 +48,8 @@ func TestRecordApplicationCompositionForwardsEveryOwnedClosure(t *testing.T) {
 		},
 		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
 	})
-	pipeline := pipelineapplication.NewPipelineApplicationService(pipelineapplication.PipelineDependencies{
-		Repository: repository,
-		Object: func(_ context.Context, key string) (definitionmodel.ObjectSchema, bool) {
-			value, ok := objects[key]
-			return value, ok
-		},
-		CanAccess: func(principalmodel.Principal, definitionmodel.ObjectSchema, recordmodel.Record) bool { return true },
-	})
 	service := NewRecordApplicationService(RecordApplicationDependencies{
-		Repository: repository, QueryPolicy: queryPolicy, Pipeline: pipeline, Validation: validation,
+		Repository: repository, QueryPolicy: queryPolicy, Validation: validation,
 		MutationKernel:            recordmutation.NewMutationKernelApplicationService(repository, nil),
 		IdentityProjection:        recordCompositionIdentityProjection{},
 		SchemaMap:                 func() map[string]definitionmodel.ObjectSchema { return objects },
@@ -83,8 +74,6 @@ func TestRecordApplicationCompositionForwardsEveryOwnedClosure(t *testing.T) {
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, principalBundle)
 	record := recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"name": "Acme", "owner_id": "admin"}}
 
-	_ = service.create.dependencies.ValidatePipeline(ctx, object, record.RecordID, record.Data, principal)
-	_ = service.create.dependencies.ApplyPipelineDefaults(ctx, object, record.Data, principal, false)
 	_ = service.create.dependencies.RunBefore(ctx, object.Key, "create", record.RecordID, nil, nil, record.Data, principal)
 	_, _ = service.create.dependencies.PlanRelations(ctx, object, record.Data, principal)
 	_ = service.create.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("create", nil, record.Data), principal)
@@ -93,8 +82,6 @@ func TestRecordApplicationCompositionForwardsEveryOwnedClosure(t *testing.T) {
 	_ = service.restore.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("restore", record.Data, record.Data), principal)
 	_, _ = service.restore.dependencies.PrepareWorkflow(ctx, object.Key, record, record.Data, principal, "record_restored:customer")
 
-	_ = service.update.dependencies.ValidatePipeline(ctx, object, record.RecordID, record.Data, principal)
-	_ = service.update.dependencies.ApplyPipelineDefaults(ctx, object, record.Data, principal, false)
 	_ = service.update.dependencies.RunBefore(ctx, object.Key, "update", record.RecordID, nil, record.Data, record.Data, principal)
 	_, _ = service.update.dependencies.PlanRelations(ctx, object, record.Data, principal)
 	_ = service.update.dependencies.ValidatePolicies(ctx, object, record.PolicyChange("update", record.Data, record.Data), principal)

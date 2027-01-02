@@ -72,6 +72,64 @@ func TestWorkflowManagerResolverUsesIdentityUserReportingLine(t *testing.T) {
 	}
 }
 
+func TestWorkflowManagerResolverUsesOnlyDeclaredSubjectBeforeFallback(t *testing.T) {
+	approval := definitionmodel.WorkflowApprovalNodeContract{
+		Mode: "any", ResolverMode: "first_match", EmptyAssigneePolicy: "fail",
+		Resolvers: []definitionmodel.WorkflowAssigneeResolver{
+			{Type: "manager_of", UserField: "review_subject"},
+			{Type: "users", UserIDs: []string{"delegate"}},
+		},
+	}
+	workflow := definitionmodel.WorkflowSchema{Key: "review", Name: "Review", Enabled: true, Graph: &definitionmodel.WorkflowGraphSchema{Version: 2,
+		Nodes: []definitionmodel.WorkflowGraphNode{
+			{ID: "submitted", Type: "trigger", Name: "Submitted"},
+			{ID: "approval", Type: "approval", Name: "Approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &approval}},
+		},
+		Edges: []definitionmodel.WorkflowGraphEdge{{ID: "review", Source: "submitted", Target: "approval"}},
+	}}
+	store, records, identity := workflowPolicyTestRuntimeWithIdentity(t, workflow)
+	defer store.Close()
+	for _, id := range []string{"author_manager", "other_manager", "delegate", "numeric_manager"} {
+		mustUpsertIdentityUser(t, identity, identitysdk.User{UserID: id})
+	}
+	for id, manager := range map[string]string{"author": "author_manager", "other": "other_manager", "17": "numeric_manager"} {
+		mustUpsertIdentityUser(t, identity, identitysdk.User{UserID: id, ManagerUserID: manager})
+	}
+	for _, test := range []struct {
+		name  string
+		input map[string]any
+		want  string
+	}{
+		{"missing", map[string]any{"owner": "other"}, "delegate"},
+		{"empty", map[string]any{"review_subject": " "}, "delegate"},
+		{"wrong type", map[string]any{"review_subject": 17}, "delegate"},
+		{"declared", map[string]any{"review_subject": "other", "owner": "author"}, "other_manager"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			process, err := runWorkflowProcess(t, store, records, workflow.Key, test.input, workflowPolicyPrincipal("author", workflow.Key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tasks, err := workflowProcessStore(store).ListTasks(t.Context(), "tenant-primary", process.ProcessID, "", "", 10)
+			if err != nil || len(tasks) != 1 || len(tasks[0].AssigneeEvidence.Matches) != 1 {
+				t.Fatalf("expected one task with one match, tasks=%v err=%v", tasks, err)
+			}
+			task := tasks[0]
+			match := task.AssigneeEvidence.Matches[0]
+			if task.AssigneeUserID != test.want {
+				t.Fatalf("assigned to %q, want %q, recorded match %+v", task.AssigneeUserID, test.want, match)
+			}
+			if test.want == "delegate" {
+				if task.AssigneeResolverKey != "users" || match.ResolverIndex != 1 || match.SubjectUserID != "" {
+					t.Fatalf("wrong fallback evidence: %+v", match)
+				}
+			} else if match.FieldKey != "review_subject" || match.SubjectUserID != "other" || match.ResolverIndex != 0 {
+				t.Fatalf("wrong manager evidence: %+v", match)
+			}
+		})
+	}
+}
+
 func workflowPolicyTestRuntime(t *testing.T, workflow definitionmodel.WorkflowSchema) (*persistence.RuntimeStore, *RuntimeServices) {
 	t.Helper()
 	store, services, _ := workflowPolicyTestRuntimeWithIdentity(t, workflow)

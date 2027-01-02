@@ -32,6 +32,7 @@ const recordImportMaxColumns = 128
 const recordImportBatchSize = 50
 
 type RecordImportDependencies struct {
+	Vocabulary        recordvalidation.ImportVocabulary
 	Options           func(context.Context, string, string, RecordReferenceOptionRequest, principalmodel.Principal) (RecordReferenceOptionPage, error)
 	TranslationPolicy *recordservice.RecordContextualFieldPolicyDomainService
 	CreateBatch       func(context.Context, recordmodel.RecordImportApplyResult, recordmodel.RecordMutationClaimResult, principalmodel.Principal) error
@@ -252,7 +253,7 @@ func (s *RecordImportApplicationService) applyRows(ctx context.Context, object d
 }
 
 func (s *RecordImportApplicationService) buildPreview(ctx context.Context, object definitionmodel.ObjectSchema, rawCSV []byte, principal principalmodel.Principal) (recordmodel.RecordImportPreview, error) {
-	fieldByHeader := recordvalidation.RecordImportFieldHeaderAliases(object)
+	fieldByHeader := s.dependencies.Vocabulary.FieldHeaderAliases(object)
 	seenImportKeys := map[string]int{}
 	preview := recordmodel.RecordImportPreview{ObjectKey: object.Key}
 	_, decodeErr := dataexchange.DecodeCSV(ctx, bytes.NewReader(rawCSV), dataexchange.CSVDecodeLimits{
@@ -277,7 +278,7 @@ func (s *RecordImportApplicationService) buildPreviewRows(ctx context.Context, o
 	if len(rows) > recordImportMaxRows {
 		return recordmodel.RecordImportPreview{}, recordImportDecodeError(dataexchange.ErrTooManyRows)
 	}
-	fieldByHeader := recordvalidation.RecordImportFieldHeaderAliases(object)
+	fieldByHeader := s.dependencies.Vocabulary.FieldHeaderAliases(object)
 	seenImportKeys := map[string]int{}
 	preview := recordmodel.RecordImportPreview{ObjectKey: object.Key}
 	for _, sourceRow := range rows {
@@ -339,7 +340,7 @@ func (s *RecordImportApplicationService) appendPreviewRow(ctx context.Context, o
 		if value == "" {
 			continue
 		}
-		coerced, issue := recordvalidation.RecordCoerceImportValue(object.Key, field, value)
+		coerced, issue := s.dependencies.Vocabulary.CoerceValue(object.Key, field, value)
 		if issue != "" {
 			row.Issues = append(row.Issues, importRowIssue(fieldKey, "error", issue, "value", value, "field", field.Key))
 			continue

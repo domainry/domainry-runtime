@@ -10,113 +10,71 @@ import (
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
 	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
+	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
 // ActionNormalizePayload coordinates Action's payload contract with Record's
 // generic normalization and validation policies.
 func ActionNormalizePayload(action definitionmodel.ActionSchema, data map[string]any) (map[string]any, error) {
+	if action.UsesRevisionToken() {
+		if value, exists := data["expected_version"]; exists {
+			if _, exact := transactionmodel.ParseRecordVersion(value); !exact {
+				return nil, actionPayloadBadRequest("backend.validation.integer", nil, "field", "expected_version", "object", action.Key)
+			}
+		}
+	}
+	return normalizeActionInputs(action, data, action.InvocationFields())
+}
+
+func normalizeActionInputs(action definitionmodel.ActionSchema, data map[string]any, fields []definitionmodel.ActionPayloadField) (map[string]any, error) {
 	payload := actionCloneMap(data)
 	if payload == nil {
 		payload = map[string]any{}
 	}
-	schema, hasContract := actionvalidation.ActionPayloadObject(action)
-	extraKeys := actionPayloadExtraKeys(action)
-	if hasContract {
-		declaredInput := make(map[string]any, len(payload))
-		for key, value := range payload {
-			if !extraKeys[key] {
-				declaredInput[key] = value
-			}
-		}
-		if err := actionvalidation.ActionValidatePayloadInputTypes(action, declaredInput); err != nil {
-			return nil, actionPayloadBadRequestFromError(err)
-		}
-	}
-	actionApplyPayloadDefaults(action, payload, schema, extraKeys, hasContract)
-	if !hasContract {
+	// Business Handler inputs are always projections. A nil field list
+	// means the Handler receives {}, not permission to accept arbitrary data.
+	// Untyped system operations still own their dynamic record input.
+	if !action.HasInputContract() {
+		actionApplyPayloadDefaults(action.Defaults, payload, nil)
 		return payload, nil
 	}
-	if definitionmodel.ActionPayloadFieldIsStructured(action) {
-		return actionNormalizeStructuredPayload(action, payload, schema, extraKeys)
-	}
-	declaredFields := make(map[string]definitionmodel.FieldSchema, len(schema.Fields))
+	action.PayloadFields = fields
+	schema, _ := actionvalidation.ActionPayloadObject(action)
+	declared := make(map[string]bool, len(schema.Fields))
 	for _, field := range schema.Fields {
-		declaredFields[field.Key] = field
+		declared[field.Key] = true
 	}
-	declaredPayload, extraPayload := map[string]any{}, map[string]any{}
-	for key, value := range payload {
-		if _, ok := declaredFields[key]; ok {
-			declaredPayload[key] = value
-			continue
+	for key := range payload {
+		if !declared[key] {
+			return nil, actionPayloadBadRequest("backend.validation.unknown_field", nil, "field", key, "field_key", key, "object", action.Key)
 		}
-		if extraKeys[key] {
-			extraPayload[key] = value
-			continue
-		}
-		return nil, actionPayloadBadRequest("backend.validation.unknown_field", nil, "field", key, "object", action.Key)
 	}
-	recordpolicy.RecordApplyFieldDefaults(schema, declaredPayload)
-	normalized, err := recordvalidation.RecordNormalizeData(schema, declaredPayload, false)
+	if err := actionvalidation.ActionValidatePayloadInputTypes(action, payload); err != nil {
+		return nil, actionPayloadBadRequestFromError(err)
+	}
+	actionApplyPayloadDefaults(action.Defaults, payload, declared)
+	recordpolicy.RecordApplyFieldDefaults(schema, payload)
+	if definitionmodel.ActionPayloadFieldIsStructured(action) {
+		normalized, err := actionvalidation.ActionNormalizeStructuredPayload(action, payload)
+		if err != nil {
+			return nil, actionPayloadBadRequestFromError(err)
+		}
+		return normalized, nil
+	}
+	normalized, err := recordvalidation.RecordNormalizeData(schema, payload, false)
 	if err != nil {
 		return nil, actionPayloadBadRequestFromError(err)
 	}
 	if err := recordvalidation.RecordValidateData(schema, normalized, false); err != nil {
 		return nil, actionPayloadBadRequestFromError(err)
 	}
-	for key, value := range extraPayload {
-		normalized[key] = value
-	}
 	return normalized, nil
 }
 
-// actionNormalizeStructuredPayload is the structured (object / object[] /
-// scalar[]) counterpart of the flat path above. Runtime invocation extras and
-// Action.Defaults are honored at the top level only; nested levels are owned
-// entirely by the recursive payload contract.
-func actionNormalizeStructuredPayload(action definitionmodel.ActionSchema, payload map[string]any, schema definitionmodel.ObjectSchema, extraKeys map[string]bool) (map[string]any, error) {
-	declaredFields := make(map[string]bool, len(schema.Fields))
-	for _, field := range schema.Fields {
-		declaredFields[field.Key] = true
-	}
-	declaredPayload, extraPayload := map[string]any{}, map[string]any{}
-	for key, value := range payload {
-		if declaredFields[key] {
-			declaredPayload[key] = value
-			continue
-		}
-		if extraKeys[key] {
-			extraPayload[key] = value
-			continue
-		}
-		return nil, actionPayloadBadRequest("backend.validation.unknown_field", nil, "field", key, "field_key", key, "object", action.Key)
-	}
-	recordpolicy.RecordApplyFieldDefaults(schema, declaredPayload)
-	normalized, err := actionvalidation.ActionNormalizeStructuredPayload(action, declaredPayload)
-	if err != nil {
-		return nil, actionPayloadBadRequestFromError(err)
-	}
-	for key, value := range extraPayload {
-		normalized[key] = value
-	}
-	return normalized, nil
-}
-
-func actionPayloadExtraKeys(definitionmodel.ActionSchema) map[string]bool {
-	return map[string]bool{"expected_version": true, "expected_updated_at": true, "record_id": true, "request_ref": true, "approved": true, "approval_id": true, "approval_token": true}
-}
-
-func actionApplyPayloadDefaults(action definitionmodel.ActionSchema, payload map[string]any, schema definitionmodel.ObjectSchema, extraKeys map[string]bool, hasContract bool) {
-	defaults := actionCloneMap(action.Defaults)
-	if defaults == nil {
-		defaults = map[string]any{}
-	}
-	declared := map[string]bool{}
-	for _, field := range schema.Fields {
-		declared[field.Key] = true
-	}
+func actionApplyPayloadDefaults(defaults, payload map[string]any, declared map[string]bool) {
 	for key, value := range defaults {
 		key = strings.TrimSpace(key)
-		if key == "" || (hasContract && !declared[key] && !extraKeys[key]) {
+		if key == "" || (declared != nil && !declared[key]) {
 			continue
 		}
 		if actionpolicy.ActionRecordValueEmpty(payload[key]) {

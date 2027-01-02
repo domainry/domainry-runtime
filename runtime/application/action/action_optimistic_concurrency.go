@@ -2,7 +2,6 @@ package action
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
@@ -28,11 +27,12 @@ func enforceActionOptimisticConcurrency(action definitionmodel.ActionSchema, inv
 	}
 	result := append([]transactionmodel.RecordMutationCommit(nil), commits...)
 	commit := result[index]
-	field := strings.TrimSpace(action.ConcurrencyField)
+	field, valid := action.RevisionField(commit.Object)
+	if !valid {
+		return nil, optimisticContractError("backend.action.optimistic_precondition_mismatch", action, action.ConcurrencyField)
+	}
 	if field == "" {
 		field = "updated_at"
-	}
-	if field == "updated_at" {
 		expected := strings.TrimSpace(fmt.Sprint(invocation.Input["expected_updated_at"]))
 		if expected == "" || expected == "<nil>" {
 			return nil, optimisticContractError("backend.action.expected_updated_at_required", action, field)
@@ -46,28 +46,25 @@ func enforceActionOptimisticConcurrency(action definitionmodel.ActionSchema, inv
 		return result, nil
 	}
 
-	expected, ok := optimisticExpectedVersion(invocation.Input["expected_version"])
+	expected, ok := transactionmodel.ParseRecordVersion(invocation.Input["expected_version"])
 	if !ok {
 		return nil, optimisticContractError("backend.action.expected_version_required", action, field)
 	}
-	commit.Optimistic.ExpectedVersion = &expected
-	found := false
-	for predicateIndex := range commit.Predicates {
-		predicate := &commit.Predicates[predicateIndex]
+	// Keep the planner's read timestamp and any handler-owned predicates.
+	// Never overwrite a different check or modify the caller's predicate slice.
+	if prior := commit.Optimistic.ExpectedVersion; prior != nil && (commit.Optimistic.VersionField != field || *prior != expected) {
+		return nil, optimisticContractError("backend.action.optimistic_precondition_mismatch", action, field)
+	}
+	for _, predicate := range commit.Predicates {
 		if strings.TrimSpace(predicate.Field) != field {
 			continue
 		}
-		if strings.TrimSpace(predicate.Operator) != "eq" || fmt.Sprint(predicate.Value) != strconv.FormatInt(expected, 10) {
+		value, valid := transactionmodel.ParseRecordVersion(predicate.Value)
+		if strings.TrimSpace(predicate.Operator) != "eq" || !valid || value != expected {
 			return nil, optimisticContractError("backend.action.optimistic_precondition_mismatch", action, field)
 		}
-		predicate.ErrorCode = "backend.record.version_conflict"
-		found = true
 	}
-	if !found {
-		commit.Predicates = append(commit.Predicates, transactionmodel.MutationPredicate{
-			Field: field, Operator: "eq", Value: expected, ErrorCode: "backend.record.version_conflict",
-		})
-	}
+	commit.Optimistic.VersionField, commit.Optimistic.ExpectedVersion = field, &expected
 	result[index] = commit
 	return result, nil
 }
@@ -91,25 +88,6 @@ func optimisticTargetCommit(action definitionmodel.ActionSchema, recordID string
 		return -1, optimisticContractError("backend.action.optimistic_target_mutation_required", action, strings.TrimSpace(action.ConcurrencyField))
 	}
 	return target, nil
-}
-
-func optimisticExpectedVersion(value any) (int64, bool) {
-	switch typed := value.(type) {
-	case int:
-		return int64(typed), true
-	case int64:
-		return typed, true
-	case float64:
-		if typed != float64(int64(typed)) {
-			return 0, false
-		}
-		return int64(typed), true
-	case string:
-		parsed, err := strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
 }
 
 func optimisticContractError(code string, action definitionmodel.ActionSchema, field string) error {

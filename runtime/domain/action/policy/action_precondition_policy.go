@@ -1,151 +1,87 @@
 package policy
 
 import (
-	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
-
-	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-
+	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	actionvalidation "github.com/domainry/domainry-runtime/runtime/domain/action/validation"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
-func ActionCheckPreconditions(action definitionmodel.ActionSchema, data map[string]any) error {
-	for _, precondition := range action.Preconditions {
-		text := strings.TrimSpace(strings.ToLower(precondition))
-		switch {
-		case strings.Contains(text, " not in "):
-			parts := strings.SplitN(text, " not in ", 2)
-			value := strings.ToLower(strings.TrimSpace(fmt.Sprint(data[strings.TrimSpace(parts[0])])))
-			for _, candidate := range strings.Split(parts[1], ",") {
-				if value == strings.TrimSpace(candidate) {
-					return ActionPreconditionFailedError()
-				}
-			}
-		case strings.Contains(text, " in "):
-			parts := strings.SplitN(text, " in ", 2)
-			value := strings.ToLower(strings.TrimSpace(fmt.Sprint(data[strings.TrimSpace(parts[0])])))
-			matched := false
-			for _, candidate := range strings.Split(parts[1], ",") {
-				matched = matched || value == strings.TrimSpace(candidate)
-			}
-			if !matched {
-				return ActionPreconditionFailedError()
-			}
-		case strings.HasSuffix(text, " is present"):
-			if field := strings.TrimSpace(strings.TrimSuffix(text, " is present")); actionIsEmptyValue(data[field]) {
-				return ActionPreconditionFailedError()
-			}
-		case strings.Contains(text, " > 0"):
-			field := strings.TrimSpace(strings.TrimSuffix(text, " > 0"))
-			if number, ok := ActionNumericValue(data[field]); !ok || number <= 0 {
-				return ActionPreconditionFailedError()
-			}
-		case strings.HasSuffix(text, " <= today"):
-			field := strings.TrimSpace(strings.TrimSuffix(text, " <= today"))
-			value, ok := actionDateOnly(data[field])
-			if !ok || value.After(time.Now().UTC().Truncate(24*time.Hour)) {
-				return ActionPreconditionFailedError()
-			}
-		case strings.HasSuffix(text, " < today"):
-			field := strings.TrimSpace(strings.TrimSuffix(text, " < today"))
-			value, ok := actionDateOnly(data[field])
-			if !ok || !value.Before(time.Now().UTC().Truncate(24*time.Hour)) {
-				return ActionPreconditionFailedError()
-			}
-		case strings.Contains(text, " >= "), strings.Contains(text, " <= "), strings.Contains(text, " > "), strings.Contains(text, " < "):
-			operator := ""
-			for _, candidate := range []string{" >= ", " <= ", " > ", " < "} {
-				if strings.Contains(text, candidate) {
-					operator = candidate
-					break
-				}
-			}
-			parts := strings.SplitN(text, operator, 2)
-			if !comparePrecondition(data, strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), strings.TrimSpace(operator)) {
-				return ActionPreconditionFailedError()
-			}
-		case strings.Contains(text, " == "):
-			parts := strings.SplitN(text, " == ", 2)
-			left := strings.TrimSpace(fmt.Sprint(data[fieldKeyFromLabel(parts[0])]))
-			if !strings.EqualFold(left, strings.TrimSpace(parts[1])) {
-				return ActionPreconditionFailedError()
-			}
-		case strings.Contains(text, " != "):
-			parts := strings.SplitN(text, " != ", 2)
-			left := strings.TrimSpace(fmt.Sprint(data[fieldKeyFromLabel(parts[0])]))
-			right := strings.Trim(strings.TrimSpace(parts[1]), "\"'")
-			if left != "" && right != "" && left == right {
-				return ActionPreconditionFailedError()
-			}
+// ActionCheckPreconditions evaluates the same grammar accepted at composition.
+// All expressions see the locked source row and the same application-local day.
+func ActionCheckPreconditions(action definitionmodel.ActionSchema, data map[string]any, now time.Time) error {
+	for _, raw := range action.Preconditions {
+		expr, err := actionvalidation.ActionParsePreconditionExpression(raw)
+		if err != nil || !matchesPrecondition(expr, data, now) {
+			return ActionPreconditionFailedError()
 		}
 	}
 	return nil
 }
 
-func comparePrecondition(data map[string]any, leftField, rightOperand, operator string) bool {
-	if rightOperand == "today" {
-		left, ok := actionDateOnly(data[leftField])
+func matchesPrecondition(expr actionvalidation.ActionPreconditionExpression, data map[string]any, now time.Time) bool {
+	left := data[expr.Field]
+	// An absent value must not satisfy a negative predicate.
+	if left == nil {
+		return false
+	}
+	if expr.Operator == "is present" {
+		return !ActionRecordValueEmpty(left)
+	}
+	switch left.(type) {
+	case string, int, int64, float32, float64, json.Number, bool:
+	default:
+		return false
+	}
+	value := strings.TrimSpace(fmt.Sprint(left))
+	switch expr.Operator {
+	case "in", "not in", "==", "!=":
+		for _, item := range expr.Operands {
+			if strings.EqualFold(value, item) {
+				return expr.Operator == "in" || expr.Operator == "=="
+			}
+		}
+		return expr.Operator == "not in" || expr.Operator == "!="
+	}
+	right := expr.Operands[0]
+	var cmp int
+	if right == "today" {
+		date, ok := actionDateOnly(value, now.Location())
 		if !ok {
 			return false
 		}
-		return compareNumbers(float64(left.Unix()), float64(time.Now().UTC().Truncate(24*time.Hour).Unix()), operator)
-	}
-	left, ok := ActionNumericValue(data[leftField])
-	if !ok {
-		return false
-	}
-	right, rightOK := ActionNumericValue(data[rightOperand])
-	if !rightOK {
+		cmp = strings.Compare(date, now.Format(time.DateOnly))
+	} else {
+		if field := expr.ComparisonField(); field != "" {
+			if data[field] == nil {
+				return false
+			}
+			right = strings.TrimSpace(fmt.Sprint(data[field]))
+		}
 		var err error
-		right, err = strconv.ParseFloat(rightOperand, 64)
+		cmp, err = recordmodel.CompareNormalizedNumbers(value, right)
 		if err != nil {
 			return false
 		}
 	}
-	return compareNumbers(left, right, operator)
-}
-
-func compareNumbers(left, right float64, operator string) bool {
-	switch operator {
+	switch expr.Operator {
 	case ">=":
-		return left >= right
+		return cmp >= 0
 	case "<=":
-		return left <= right
+		return cmp <= 0
 	case ">":
-		return left > right
+		return cmp > 0
 	case "<":
-		return left < right
+		return cmp < 0
 	default:
 		return false
 	}
-}
-
-func ActionNumericValue(value any) (float64, bool) {
-	switch typed := value.(type) {
-	case float64:
-		return typed, true
-	case float32:
-		return float64(typed), true
-	case int:
-		return float64(typed), true
-	case int64:
-		return float64(typed), true
-	case string:
-		var out float64
-		_, err := fmt.Sscan(typed, &out)
-		return out, err == nil
-	default:
-		return 0, false
-	}
-}
-
-func fieldKeyFromLabel(value string) string {
-	return strings.ReplaceAll(strings.TrimSpace(value), " ", "_")
 }
 
 func ActionNextSelectOption(object definitionmodel.ObjectSchema, fieldKey, current string) (string, bool) {
@@ -158,10 +94,7 @@ func ActionNextSelectOption(object definitionmodel.ObjectSchema, fieldKey, curre
 			if option != current || index+1 >= len(options) {
 				continue
 			}
-			if next := options[index+1]; next != "lost" {
-				return next, true
-			}
-			return "", false
+			return options[index+1], true
 		}
 		if len(options) > 0 && strings.TrimSpace(current) == "" {
 			return options[0], true
@@ -170,23 +103,18 @@ func ActionNextSelectOption(object definitionmodel.ObjectSchema, fieldKey, curre
 	return "", false
 }
 
-func ActionValidateMakerChecker(action definitionmodel.ActionSchema, object definitionmodel.ObjectSchema, record recordmodel.Record, principal principalmodel.Principal) error {
-	if !makerCheckerEnabled(action) {
+// The project identifies the maker. A different owner, creator, or first
+// user field is never evidence that the current actor is an independent checker.
+func ActionValidateMakerChecker(action definitionmodel.ActionSchema, record recordmodel.Record, principal principalmodel.Principal) error {
+	if !action.AssurancePolicy.Requires(definitionmodel.ActionAssuranceMakerChecker) {
 		return nil
 	}
+	field := strings.TrimSpace(action.AssurancePolicy.MakerField)
+	maker, _ := record.Data[field].(string)
+	maker = strings.TrimSpace(maker)
 	actor := strings.TrimSpace(principal.UserID)
-	if actor == "" {
-		return nil
-	}
-	for _, field := range makerFieldCandidates(action, object) {
-		maker := ActionNormalizedValue(record.Data[field])
-		if maker == "" {
-			continue
-		}
-		if maker == actor {
-			return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.action.maker_checker_denied"}
-		}
-		return nil
+	if !principal.Known || actor == "" || field == "" || maker == "" || maker == actor {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.action.maker_checker_denied"}
 	}
 	return nil
 }
@@ -212,30 +140,20 @@ func ActionCloneData(data map[string]any) map[string]any {
 	return out
 }
 
-func makerCheckerEnabled(action definitionmodel.ActionSchema) bool {
-	if action.AssurancePolicy == nil {
+// ActionApprovalMatches is shared by initial grant validation and the locked
+// check. Missing fields cannot be represented by a printable sentinel.
+func ActionApprovalMatches(policy *definitionmodel.ActionAssurancePolicy, row recordmodel.Record, version, hash string) bool {
+	if policy == nil || version == "" || hash == "" {
 		return false
 	}
-	for _, method := range action.AssurancePolicy.RequiredMethods {
-		if strings.TrimSpace(method) == definitionmodel.ActionAssuranceMakerChecker {
-			return true
-		}
+	current := row.Data[strings.TrimSpace(policy.ApprovalVersionField)]
+	currentHash, _ := row.Data[strings.TrimSpace(policy.ApprovalHashField)].(string)
+	switch current.(type) {
+	case string, int, int64, json.Number:
+		return currentHash == hash && fmt.Sprint(current) == version
+	default:
+		return false
 	}
-	return false
-}
-
-func makerFieldCandidates(action definitionmodel.ActionSchema, object definitionmodel.ObjectSchema) []string {
-	candidates := []string{}
-	if action.AssurancePolicy != nil {
-		if field := strings.TrimSpace(action.AssurancePolicy.MakerField); field != "" {
-			candidates = append(candidates, field)
-		}
-	}
-	candidates = append(candidates, "submitted_by", "created_by")
-	if ownerField := actionOwnerFieldKey(object); ownerField != "" {
-		candidates = append(candidates, ownerField)
-	}
-	return candidates
 }
 
 func ActionBoolValue(value any) (bool, bool) {
@@ -266,35 +184,13 @@ func actionIsEmptyValue(value any) bool {
 	return ok && strings.TrimSpace(text) == ""
 }
 
-func actionDateOnly(value any) (time.Time, bool) {
-	text := strings.TrimSpace(fmt.Sprint(value))
-	if text == "" || text == "<nil>" {
-		return time.Time{}, false
+func actionDateOnly(text string, zone *time.Location) (string, bool) {
+	if _, err := time.Parse(time.DateOnly, text); err == nil {
+		return text, true
 	}
-	if len(text) >= 10 {
-		text = text[:10]
+	instant, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return "", false
 	}
-	parsed, err := time.Parse("2006-01-02", text)
-	return parsed, err == nil
-}
-
-func actionOwnerFieldKey(object definitionmodel.ObjectSchema) string {
-	for _, field := range object.Fields {
-		if field.Type == "relation" && strings.TrimSpace(fmt.Sprint(field.Config["object_key"])) == "identity_user" {
-			return field.Key
-		}
-	}
-	for _, preferred := range []string{"owner", "assignee", "requester", "created_by", "createdBy"} {
-		for _, field := range object.Fields {
-			if field.Key == preferred && field.Type == "user" {
-				return field.Key
-			}
-		}
-	}
-	for _, field := range object.Fields {
-		if field.Type == "user" {
-			return field.Key
-		}
-	}
-	return ""
+	return instant.In(zone).Format(time.DateOnly), true
 }

@@ -7,6 +7,7 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -80,17 +81,16 @@ func (s *ActionBulkApplicationService) ExecuteBulkAction(ctx context.Context, ob
 	if s.dependencies.Allowed != nil && !s.dependencies.Allowed(principal, definition) {
 		return actionmodel.ActionBulkResult{}, actionBulkApplicationError(apperror.KindForbidden, "backend.action.permission_denied")
 	}
-	normalizedData, err := ActionNormalizePayload(definition, request.Data)
-	if err != nil {
-		return actionmodel.ActionBulkResult{}, err
-	}
-	request.Data = normalizedData
 	recordIDs := actionpolicy.ActionUniqueNonEmptyStrings(request.RecordIDs)
 	if len(recordIDs) == 0 {
 		return actionmodel.ActionBulkResult{}, actionBulkApplicationError(apperror.KindBadRequest, "backend.bulk_action.record_ids_required")
 	}
 	if len(recordIDs) > 200 {
 		return actionmodel.ActionBulkResult{}, actionBulkApplicationError(apperror.KindBadRequest, "backend.bulk_action.too_many_records")
+	}
+	request.Data, err = normalizeBulkInputs(definition, request, recordIDs)
+	if err != nil {
+		return actionmodel.ActionBulkResult{}, err
 	}
 	if s.dependencies.Invoke == nil {
 		return actionmodel.ActionBulkResult{}, actionBulkApplicationError(apperror.KindInternal, "backend.internal")
@@ -145,6 +145,29 @@ func (s *ActionBulkApplicationService) ExecuteBulkAction(ctx context.Context, ob
 		return actionmodel.ActionBulkResult{}, err
 	}
 	return result, nil
+}
+
+// Per-record versions supply the required token when the batch splits into
+// individual invocations. Validate the full set before claiming the batch.
+func normalizeBulkInputs(action definitionmodel.ActionSchema, request actionmodel.ActionBulkRequest, ids []string) (map[string]any, error) {
+	if len(request.ExpectedVersions) == 0 {
+		return ActionNormalizePayload(action, request.Data)
+	}
+	if !action.UsesRevisionToken() {
+		return nil, actionPayloadBadRequest("backend.validation.unknown_field", nil, "field", "expected_versions", "object", action.Key)
+	}
+	if _, duplicate := request.Data["expected_version"]; duplicate || len(request.ExpectedVersions) != len(ids) {
+		return nil, optimisticContractError("backend.action.optimistic_precondition_mismatch", action, "expected_versions")
+	}
+	for _, id := range ids {
+		if _, ok := request.ExpectedVersions[id]; !ok {
+			return nil, optimisticContractError("backend.action.expected_version_required", action, "expected_versions")
+		}
+	}
+	shared := slices.DeleteFunc(action.InvocationFields(), func(field definitionmodel.ActionPayloadField) bool {
+		return strings.TrimSpace(field.Key) == "expected_version"
+	})
+	return normalizeActionInputs(action, request.Data, shared)
 }
 
 func (s *ActionBulkApplicationService) actionByKey(ctx context.Context, key string) (definitionmodel.ActionSchema, bool) {

@@ -47,7 +47,7 @@ func TestRestoreServiceOwnsCompleteRestoreTransaction(t *testing.T) {
 	object := restoreTestObject()
 	repository := &restoreRepositoryProbe{found: true, record: recordmodel.Record{
 		OwnerUserID: "u1", OwnerOrgID: "team",
-		RecordID: "customer-1", UpdatedAt: "before", Data: map[string]any{
+		RecordID: "customer-1", Deleted: true, UpdatedAt: "before", Data: map[string]any{
 			"status": "deleted", "deleted_at": "2026-07-01", "deleted_by": "u0", "version": "2", "name": "Acme",
 		},
 	}}
@@ -92,7 +92,7 @@ func TestRestoreServiceOwnsCompleteRestoreTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Data["status"] != "active" || restored.Data["deleted_at"] != "" || restored.Data["deleted_by"] != "" || restored.Data["version"] != float64(3) {
+	if restored.Data["status"] != "active" || restored.Data["deleted_at"] != "" || restored.Data["deleted_by"] != "" || restored.Data["version"] != float64(2) {
 		t.Fatalf("restored data = %#v", restored.Data)
 	}
 	if repository.commit.Operation != "restore" || repository.commit.Record.Deleted || repository.commit.Record.UpdateBy != "admin" || repository.commit.Optimistic.ExpectedUpdatedAt != "before" || repository.commit.Audit == nil || repository.commit.Audit.Event != "record_restored" {
@@ -106,7 +106,7 @@ func TestRestoreServiceOwnsCompleteRestoreTransaction(t *testing.T) {
 func TestPlanRestoreMutationUsesObservedRevisionWithoutCommit(t *testing.T) {
 	object := restoreTestObject()
 	repository := &restoreRepositoryProbe{found: true, record: recordmodel.Record{
-		RecordID: "customer-1", UpdatedAt: "revision-1", Data: map[string]any{
+		RecordID: "customer-1", Deleted: true, UpdatedAt: "revision-1", Data: map[string]any{
 			"status": "deleted", "deleted_at": "2026-07-01", "deleted_by": "u0", "version": "2", "name": "Acme",
 		},
 	}}
@@ -186,7 +186,7 @@ func assertRecordApplicationError(t *testing.T, err error, kind apperror.ErrorKi
 }
 
 func restoreTestObject() definitionmodel.ObjectSchema {
-	return definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{
+	return definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{
 		{Key: "status", Type: "text"},
 		{Key: "deleted_at", Type: "text"},
 		{Key: "deleted_by", Type: "text"},

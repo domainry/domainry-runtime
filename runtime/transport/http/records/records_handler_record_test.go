@@ -11,7 +11,6 @@ import (
 
 	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/idempotency"
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	runtimeactioncontract "github.com/domainry/domainry-runtime/runtime/domain/action/contract"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
@@ -171,11 +170,6 @@ func recordsHTTPApplicationWithExecutionStore(repository *recordsHTTPRepository,
 	queryPolicy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{
 		Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{object, related} },
 	})
-	pipeline := pipelineapplication.NewPipelineApplicationService(pipelineapplication.PipelineDependencies{
-		Repository: repository,
-		Object:     objectForKey,
-		CanAccess:  queryPolicy.CanAccessRecord,
-	})
 	validation := recordservice.NewRecordValidationDomainService(recordservice.RecordValidationDependencies{
 		Repository: repository,
 		Object:     objectForKey,
@@ -184,7 +178,6 @@ func recordsHTTPApplicationWithExecutionStore(repository *recordsHTTPRepository,
 	dependencies := recordapplication.RecordApplicationDependencies{
 		Repository:                repository,
 		QueryPolicy:               queryPolicy,
-		Pipeline:                  pipeline,
 		Validation:                validation,
 		SchemaMap:                 func() map[string]definitionmodel.ObjectSchema { return objects },
 		IdentityProfileExtensions: func() []profilebindingmodel.Binding { return nil },
@@ -215,11 +208,6 @@ func recordsHTTPBusinessProfileApplication(repository *recordsHTTPRepository) *r
 	queryPolicy := recordservice.NewRecordQueryPolicyDomainService(recordservice.RecordQueryPolicyDependencies{
 		Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{object} },
 	})
-	pipeline := pipelineapplication.NewPipelineApplicationService(pipelineapplication.PipelineDependencies{
-		Repository: repository,
-		Object:     objectForKey,
-		CanAccess:  queryPolicy.CanAccessRecord,
-	})
 	validation := recordservice.NewRecordValidationDomainService(recordservice.RecordValidationDependencies{
 		Repository: repository,
 		Object:     objectForKey,
@@ -228,7 +216,6 @@ func recordsHTTPBusinessProfileApplication(repository *recordsHTTPRepository) *r
 	return recordapplication.NewRecordApplicationService(recordapplication.RecordApplicationDependencies{
 		Repository:  repository,
 		QueryPolicy: queryPolicy,
-		Pipeline:    pipeline,
 		Validation:  validation,
 		SchemaMap: func() map[string]definitionmodel.ObjectSchema {
 			return map[string]definitionmodel.ObjectSchema{object.Key: object}

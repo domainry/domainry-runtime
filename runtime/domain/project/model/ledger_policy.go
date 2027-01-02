@@ -51,7 +51,7 @@ func validateLedgerPolicy(model Model, object Object, path string, add func(stri
 }
 
 func ledgerColumns() []definitionmodel.FieldSchema {
-	keys := []string{"application_key", "account_id", "business_key", "entry_kind", "direction", "balance_bucket", "currency", "source_reference", "actor_id", "rule_version", "sequence", "occurred_at", "business_at", "reversal_of", "previous_hash", "entry_hash", "signature"}
+	keys := []string{"application_key", "account_id", "business_key", "entry_kind", "direction", "balance_bucket", "balance_after", "currency", "source_reference", "actor_id", "rule_version", "sequence", "occurred_at", "business_at", "reversal_of", "previous_hash", "entry_hash", "signature"}
 	fields := make([]definitionmodel.FieldSchema, 0, len(keys))
 	for _, key := range keys {
 		kind := "text"

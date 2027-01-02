@@ -7,7 +7,6 @@ import (
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 
 	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	recordmutation "github.com/domainry/domainry-runtime/runtime/application/recordmutation"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
@@ -51,13 +50,12 @@ type RecordApplicationDependencies struct {
 	Repository                   recordrepository.RecordRepository
 	MutationKernel               *recordmutation.MutationKernelApplicationService
 	QueryPolicy                  *recordservice.RecordQueryPolicyDomainService
-	Pipeline                     *pipelineapplication.PipelineApplicationService
 	Validation                   *recordservice.RecordValidationDomainService
 	IdentityProjection           identitysdk.Projection
 	Audit                        func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any)
 	PrepareWorkflow              func(context.Context, string, recordmodel.Record, map[string]any, principalmodel.Principal, string) ([]workflowmodel.WorkflowExecution, error)
 	ExecuteWorkflow              func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal)
-	ApplyStateMachineSelfEffects func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error)
+	ApplyStateMachineSelfEffects func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error)
 	SchemaMap                    func() map[string]definitionmodel.ObjectSchema
 	IdentityProfileExtensions    func() []profilebindingmodel.Binding
 	FindBeforeCreateReplay       func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) (recordmodel.Record, bool, error)
@@ -67,6 +65,7 @@ type RecordApplicationDependencies struct {
 	RecordMutationExecution      *recordruntime.RecordMutationExecutionRuntime
 	DataExchange                 dataexchange.Binding
 	DataExchangeProviders        *DataExchangeProviders
+	ImportLabels                 func(string) []string
 	ResolveBatchPrincipal        func(context.Context, string, string) principalmodel.Principal
 	ValidateExportAssurance      func(context.Context, definitionmodel.ObjectSchema, principalmodel.Principal, map[string]any, string) (map[string]string, error)
 	ValidateFileReferences       func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
@@ -138,14 +137,15 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		},
 	})
 	service.contextualFieldPolicy = contextualFieldPolicy
-	reader := recordservice.NewRecordReadDomainService(recordservice.RecordReadDependencies{
+	readDependencies := recordservice.RecordReadDependencies{
 		Repository:                dependencies.Repository,
 		Policy:                    dependencies.QueryPolicy,
 		IdentityProfileExtensions: service.identityProfileExtensions,
 		ContextualFieldPolicy:     contextualFieldPolicy,
 		AuditFieldDenials:         service.auditFieldDenials,
 		AuditScopeDenial:          service.auditScopeDenial,
-	})
+	}
+	reader := recordservice.NewRecordReadDomainService(readDependencies)
 	references := recordservice.NewRecordReferenceDomainService(recordservice.RecordReferenceDependencies{
 		Repository:      dependencies.Repository,
 		Objects:         service.schemaMap,
@@ -174,14 +174,8 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		CanWriteCandidate: func(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, candidate recordmodel.Record) (bool, error) {
 			return service.queryPolicy.CanAccessRecordAction(ctx, principal, object, candidate, "create")
 		},
-		ValidatePipeline: func(ctx context.Context, object definitionmodel.ObjectSchema, recordID string, data map[string]any, principal principalmodel.Principal) error {
-			return dependencies.Pipeline.ValidateDefaults(ctx, object, recordID, data, principal)
-		},
 		ValidateFiles: dependencies.ValidateFileReferences,
-		ApplyPipelineDefaults: func(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal, stagePatched bool) error {
-			return dependencies.Pipeline.ApplyItemDefaults(ctx, object, data, principal, stagePatched)
-		},
-		FindReplay: dependencies.FindBeforeCreateReplay,
+		FindReplay:    dependencies.FindBeforeCreateReplay,
 		RunBefore: func(ctx context.Context, objectKey, operation, recordID string, input, before, candidate map[string]any, principal principalmodel.Principal) error {
 			return dependencies.RunBefore(ctx, objectKey, operation, recordID, input, before, candidate, principal)
 		},
@@ -233,13 +227,7 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		Denied: func(ctx context.Context, objectKey, recordID string, principal principalmodel.Principal, err error, reason string, patch map[string]any) {
 			recordAppendUpdateDeniedAudit(ctx, service.audit, objectKey, recordID, principal, err, reason, patch)
 		},
-		ValidatePipeline: func(ctx context.Context, object definitionmodel.ObjectSchema, recordID string, data map[string]any, principal principalmodel.Principal) error {
-			return dependencies.Pipeline.ValidateDefaults(ctx, object, recordID, data, principal)
-		},
 		ValidateFiles: dependencies.ValidateFileReferences,
-		ApplyPipelineDefaults: func(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal, stagePatched bool) error {
-			return dependencies.Pipeline.ApplyItemDefaults(ctx, object, data, principal, stagePatched)
-		},
 		RunBefore: func(ctx context.Context, objectKey, operation, recordID string, input, before, candidate map[string]any, principal principalmodel.Principal) error {
 			return dependencies.RunBefore(ctx, objectKey, operation, recordID, input, before, candidate, principal)
 		},
@@ -283,6 +271,7 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		ExecutionRuntime:    dependencies.RecordMutationExecution,
 	})
 	importer := NewRecordImportApplicationService(RecordImportDependencies{
+		Vocabulary:        recordvalidation.ImportVocabulary{Labels: dependencies.ImportLabels},
 		Options:           service.ReferenceOptions,
 		TranslationPolicy: contextualFieldPolicy,
 		PrepareImport:     dependencies.Validation.PrepareImport,
@@ -309,6 +298,8 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		Execution:        service.recordMutationExecution,
 		Audit:            service.audit,
 	})
+	readDependencies.Policy = service.queryPolicy.ForReferenceExport()
+	exportReader := recordservice.NewRecordReadDomainService(readDependencies)
 	exporter := NewRecordExportApplicationService(RecordExportDependencies{
 		Repository:           dependencies.Repository,
 		Objects:              service.schemaMap,
@@ -316,14 +307,13 @@ func NewRecordApplicationService(dependencies RecordApplicationDependencies) *Re
 		NormalizeQuery: func(object definitionmodel.ObjectSchema, query recordmodel.RecordListQuery, principal principalmodel.Principal) recordmodel.RecordListQuery {
 			return service.queryPolicy.NormalizeListQueryForAction(object, query, principal, "export")
 		},
-		ListRecords: reader.ListRecords,
+		ListExportReferences: exportReader.ListRecords,
 		ListIdentityUsers: func(ctx context.Context) ([]identitysdk.User, error) {
 			if service.IdentityProjection() == nil {
 				return nil, nil
 			}
 			return service.IdentityProjection().ListUsers(ctx, identitysdk.ProjectionQuery{})
 		},
-		RecordDisplay: recordApplicationDisplay,
 		ProjectRecords: func(ctx context.Context, principal principalmodel.Principal, object definitionmodel.ObjectSchema, records []recordmodel.Record, action string) ([]recordmodel.Record, error) {
 			return service.ProjectRecordFields(ctx, principal, object, records, action)
 		},

@@ -7,6 +7,7 @@ import (
 	recordrepository "github.com/domainry/domainry-runtime/runtime/domain/record/repository"
 	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 
+	definitioncontract "github.com/domainry/domainry-runtime/runtime/domain/definition/contract"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 
 	"bytes"
@@ -15,12 +16,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	dataexchange "github.com/domainry/domainry-data-exchange-sdk"
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	principalpolicy "github.com/domainry/domainry-runtime/runtime/domain/principal/policy"
 )
 
 const recordExportBatchSize = 200
@@ -41,9 +45,8 @@ type RecordExportDependencies struct {
 	Objects              func() map[string]definitionmodel.ObjectSchema
 	EnsureSnapshotAccess func(definitionmodel.ObjectSchema, string, principalmodel.Principal) error
 	NormalizeQuery       func(definitionmodel.ObjectSchema, recordmodel.RecordListQuery, principalmodel.Principal) recordmodel.RecordListQuery
-	ListRecords          func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error)
+	ListExportReferences func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error)
 	ListIdentityUsers    func(context.Context) ([]identitysdk.User, error)
-	RecordDisplay        func(definitionmodel.ObjectSchema, recordmodel.Record) (string, string)
 	ProjectRecords       func(context.Context, principalmodel.Principal, definitionmodel.ObjectSchema, []recordmodel.Record, string) ([]recordmodel.Record, error)
 	ValidateAssurance    func(context.Context, definitionmodel.ObjectSchema, principalmodel.Principal, map[string]any, string) (map[string]string, error)
 	Audit                func(context.Context, string, string, string, principalmodel.Principal, string, map[string]any, map[string]any, map[string]any)
@@ -278,86 +281,161 @@ func recordExportFieldValue(principal principalmodel.Principal, objectKey string
 	return normalized, nil
 }
 
-func (s *RecordExportApplicationService) relationLabels(ctx context.Context, source definitionmodel.ObjectSchema, fields []definitionmodel.FieldSchema, records []recordmodel.Record, principal principalmodel.Principal) map[string]map[string]string {
+// A batch shares the target query, never the decision about which fields
+// may be copied into a particular source column.
+type referenceExportBatch struct {
+	target  definitionmodel.ObjectSchema
+	columns map[string][]string
+	ids     map[string]bool
+}
+
+func exportReferenceID(record recordmodel.Record, projected map[string]recordmodel.Record, field string) string {
+	id := strings.TrimSpace(fmt.Sprint(record.Data[field]))
+	if id == "<nil>" {
+		id = ""
+	}
+	if projected != nil {
+		visible := strings.TrimSpace(fmt.Sprint(projected[record.RecordID].Data[field]))
+		if visible == "<nil>" {
+			visible = ""
+		}
+		if visible != id {
+			return ""
+		}
+	}
+	return id
+}
+
+func (s *RecordExportApplicationService) relationLabels(ctx context.Context, prepared recordExportPrepared, records []recordmodel.Record, projected map[string]recordmodel.Record) map[string]map[string]string {
 	labels := map[string]map[string]string{}
-	requests := map[string]map[string]bool{}
-	fieldTargets := map[string]string{}
-	for _, field := range fields {
+	requests := map[string]*referenceExportBatch{}
+	objects := s.objects()
+	source, principal := prepared.object, prepared.principal
+	for _, field := range prepared.fields {
 		if field.Type != "relation" || recordpolicy.RecordFieldExportMaskedForPrincipal(principal, source.Key, field.Key) {
 			continue
 		}
-		target := recordvalidation.RecordRelationTarget(field)
-		if target == "" {
+		key := recordvalidation.RecordRelationTarget(field)
+		target := objects[key]
+		if key == definitioncontract.IdentityUserObjectKey {
+			target = definitionmodel.ObjectSchema{Key: key}
+		} else if key == "" || target.Key != key || target.ExportAssurancePolicy != nil {
 			continue
 		}
-		fieldTargets[field.Key] = target
-		labels[field.Key] = map[string]string{}
-		if requests[target] == nil {
-			requests[target] = map[string]bool{}
-		}
-		for _, record := range records {
-			id := strings.TrimSpace(fmt.Sprint(record.Data[field.Key]))
-			if id != "" && id != "<nil>" {
-				requests[target][id] = true
-			}
-		}
-	}
-	targetLabels := map[string]map[string]string{}
-	for target, ids := range requests {
-		targetLabels[target] = map[string]string{}
-		if target == "identity_user" {
-			s.identityLabels(ctx, ids, principal, targetLabels[target])
-			continue
-		}
-		if s.dependencies.ListRecords == nil {
-			continue
-		}
-		idValues := make([]string, 0, len(ids))
-		for id := range ids {
-			idValues = append(idValues, id)
-		}
-		sort.Strings(idValues)
-		pageSize := len(idValues)
-		if pageSize > 200 {
-			pageSize = 200
-		}
-		page, err := s.dependencies.ListRecords(ctx, target, recordmodel.RecordListQuery{Pagination: recordmodel.OffsetPage(1, pageSize), Filters: map[string]any{"record_id__in": idValues}}, principal)
+		display, err := recordReferenceDisplayFields(principal, source, field, target)
 		if err != nil {
 			continue
 		}
-		targetObject := s.objects()[target]
-		for _, record := range page.Items {
-			label := record.RecordID
-			if s.dependencies.RecordDisplay != nil {
-				_, label = s.dependencies.RecordDisplay(targetObject, record)
+		if key == definitioncontract.IdentityUserObjectKey {
+			if !slices.Contains(display, "name") {
+				continue
 			}
-			targetLabels[target][record.RecordID] = label
+		} else {
+			display = exportReferenceFields(principal, target, display)
+			if len(display) == 0 {
+				continue
+			}
+		}
+		batch := requests[key]
+		if batch == nil {
+			batch = &referenceExportBatch{target: target, columns: map[string][]string{}, ids: map[string]bool{}}
+			requests[key] = batch
+		}
+		batch.columns[field.Key] = display
+		labels[field.Key] = map[string]string{}
+		for _, record := range records {
+			if id := exportReferenceID(record, projected, field.Key); id != "" {
+				batch.ids[id] = true
+			}
 		}
 	}
-	for fieldKey, target := range fieldTargets {
-		for id, label := range targetLabels[target] {
-			labels[fieldKey][id] = label
+	for _, batch := range requests {
+		if len(batch.ids) == 0 {
+			continue
 		}
+		if batch.target.Key == definitioncontract.IdentityUserObjectKey {
+			names := map[string]string{}
+			s.identityLabels(ctx, batch.ids, principal, names)
+			for field := range batch.columns {
+				labels[field] = names
+			}
+			continue
+		}
+		s.resolveReferenceBatch(ctx, prepared, batch, labels)
 	}
 	return labels
 }
 
-// identityUsersListAction is owned by identity:builtin. Runtime only uses the
-// exact cross-owner grant to decide whether an export may resolve other users'
-// projection labels.
-const identityUsersListAction = "identity.users.list"
+func exportReferenceFields(principal principalmodel.Principal, target definitionmodel.ObjectSchema, display []string) []string {
+	allowed := make([]string, 0, len(display))
+	for _, key := range display {
+		if key == "id" {
+			break
+		}
+		for _, field := range target.Fields {
+			if field.Key == key && recordpolicy.RecordCanReadObjectFieldForPrincipal(principal, target, field) &&
+				recordpolicy.RecordCanExportObjectFieldForPrincipal(principal, target, field) &&
+				!recordpolicy.RecordFieldReadMaskedForPrincipal(principal, target.Key, key) &&
+				!recordpolicy.RecordFieldExportMaskedForPrincipal(principal, target.Key, key) {
+				allowed = append(allowed, key)
+				break
+			}
+		}
+	}
+	return allowed
+}
 
-func (s *RecordExportApplicationService) identityLabels(ctx context.Context, ids map[string]bool, principal principalmodel.Principal, labels map[string]string) {
-	canRead := principal.HasExactPermission(identityUsersListAction)
-	if s.dependencies.ListIdentityUsers == nil || (!canRead && !ids[principal.UserID]) {
+func (s *RecordExportApplicationService) resolveReferenceBatch(ctx context.Context, prepared recordExportPrepared, batch *referenceExportBatch, labels map[string]map[string]string) {
+	if s.dependencies.ListExportReferences == nil {
 		return
 	}
-	users, err := s.dependencies.ListIdentityUsers(ctx)
+	ids := make([]string, 0, len(batch.ids))
+	for id := range batch.ids {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var selection []string
+	for _, fields := range batch.columns {
+		for _, field := range fields {
+			selection = appendUniqueReferenceField(selection, field)
+		}
+	}
+	sort.Strings(selection)
+	for chunk := range slices.Chunk(ids, recordExportBatchSize) {
+		query := recordmodel.RecordListQuery{
+			Pagination: recordmodel.OffsetPage(1, len(chunk)), Filters: map[string]any{"record_id__in": chunk},
+			SelectFields: selection, Locale: prepared.options.Query.Locale, FallbackLocale: prepared.options.Query.FallbackLocale,
+		}
+		page, err := s.dependencies.ListExportReferences(ctx, batch.target.Key, query, prepared.principal)
+		if err != nil {
+			continue
+		}
+		items := page.Items
+		if s.dependencies.ProjectRecords != nil {
+			items, err = s.dependencies.ProjectRecords(ctx, prepared.principal, batch.target, items, "export")
+			if err != nil {
+				continue
+			}
+		}
+		for _, record := range items {
+			for field, display := range batch.columns {
+				labels[field][record.RecordID] = recordReferenceLabel(record, display)
+			}
+		}
+	}
+}
+
+func (s *RecordExportApplicationService) identityLabels(ctx context.Context, ids map[string]bool, principal principalmodel.Principal, labels map[string]string) {
+	scope, ok := principalpolicy.UserDirectory(principal)
+	if !ok || s.dependencies.ListIdentityUsers == nil || (!scope.CanListOthers() && !ids[principal.UserID]) {
+		return
+	}
+	users, err := s.dependencies.ListIdentityUsers(requestcontext.WithTenantID(ctx, principal.TenantID))
 	if err != nil {
 		return
 	}
 	for _, user := range users {
-		if ids[user.UserID] && (canRead || user.UserID == principal.UserID) {
+		if ids[user.UserID] && scope.AllowsName(user) {
 			label := strings.TrimSpace(user.Name)
 			if label == "" {
 				label = user.UserID

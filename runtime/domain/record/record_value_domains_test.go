@@ -16,17 +16,18 @@ func TestEnrichObjectsWithFieldValueDomainsAndCoerceImportValue(t *testing.T) {
 		map[string]any{"key": "open", "value": "open", "label": "Open"},
 		map[string]any{"key": "closed", "value": "closed", "label": "Closed"},
 	}}
-	if value, issue := recordvalidation.RecordCoerceImportValue("ticket", field, "Closed"); value != "closed" || issue != "" {
+	vocabulary := recordvalidation.ImportVocabulary{}
+	if value, issue := vocabulary.CoerceValue("ticket", field, "Closed"); value != "closed" || issue != "" {
 		t.Fatalf("value=%#v issue=%q", value, issue)
 	}
-	if value, issue := recordvalidation.RecordCoerceImportValue("ticket", field, "Unknown"); value != nil || issue != "backend.import.invalid_value_domain_option" {
+	if value, issue := vocabulary.CoerceValue("ticket", field, "Unknown"); value != nil || issue != "backend.import.invalid_value_domain_option" {
 		t.Fatalf("value=%#v issue=%q", value, issue)
 	}
 }
 
 func TestImportHeaderAliasesAndErrorSummary(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "ticket", Fields: []definitionmodel.FieldSchema{{Key: "assignee_id", Name: "Assignee", Config: map[string]any{"aliases": []any{"Owner", "负责人"}}}}}
-	aliases := recordvalidation.RecordImportFieldHeaderAliases(object)
+	aliases := recordvalidation.ImportVocabulary{}.FieldHeaderAliases(object)
 	if aliases["owner"].Key != "assignee_id" || aliases["负责人"].Key != "assignee_id" || aliases["assigneeid"].Key != "assignee_id" {
 		t.Fatalf("aliases=%#v", aliases)
 	}

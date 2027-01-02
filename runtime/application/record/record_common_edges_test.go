@@ -10,6 +10,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/apperror"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
 type recordCodedError struct {
@@ -96,7 +97,7 @@ func TestRecordVersionAcceptedRepresentations(t *testing.T) {
 		{name: "unsupported", value: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, ok := parseRecordVersion(test.value)
+			got, ok := transactionmodel.ParseRecordVersion(test.value)
 			if got != test.want || ok != test.ok {
 				t.Fatalf("got=(%d,%v), want=(%d,%v)", got, ok, test.want, test.ok)
 			}

@@ -22,11 +22,7 @@ func (e *WorkflowProcessEngine) Simulate(ctx context.Context, workflow definitio
 	if err := workflowpolicy.WorkflowValidateProcessGraph(workflow); err != nil {
 		return nil, err
 	}
-	process := workflowmodel.WorkflowProcessInstance{
-		WorkflowKey: workflow.Key, WorkflowName: workflow.Name, DefinitionVersionID: workflow.DefinitionVersionID, DefinitionVersion: workflowpolicy.WorkflowPublishedVersion(workflow),
-		DefinitionSnapshot: workflow, ObjectKey: workflowpolicy.WorkflowPayloadString(variables, "object_key"), RecordID: workflowpolicy.WorkflowPayloadString(variables, "record_id"),
-		InitiatorID: principal.UserID, InitiatorRoleKey: principal.RoleKey, Variables: workflowpolicy.WorkflowCloneMap(variables),
-	}
+	process := workflowProcessInput(workflow, variables, principal)
 	trigger := workflowpolicy.WorkflowGraphTrigger(workflow.Graph)
 	queue := []string{trigger.ID}
 	visited := map[string]bool{}

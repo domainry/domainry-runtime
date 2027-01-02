@@ -5,13 +5,14 @@ package lifecyclemodule
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	auditsdk "github.com/domainry/domainry-audit-sdk"
 	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
 	lifecyclecontract "github.com/domainry/domainry-lifecycle-sdk/contract"
 	"github.com/domainry/domainry-lifecycle-sdk/modulehost"
+	ormdialect "github.com/domainry/domainry-orm/dialect"
+	ormdriver "github.com/domainry/domainry-orm/driver"
 	database "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database"
 )
 
@@ -36,7 +37,7 @@ func (h Host) Dialect() modulehost.Dialect   { return h.store.RuntimeRenderer() 
 func (h Host) Migrations() modulehost.MigrationRegistrar {
 	return migrationRegistrar{store: h.store}
 }
-func (h Host) Transactions() modulehost.Transactor { return transactor{db: h.store.DB()} }
+func (h Host) Transactions() modulehost.Transactor { return transactor{store: h.store} }
 
 func (h Host) AuditAppender() auditcontract.Appender {
 	if h.audit == nil {
@@ -66,21 +67,47 @@ func (r migrationRegistrar) ApplyOwnedMigrations(ctx context.Context, owner stri
 	return r.store.ApplyORMOwnedMigrations(ctx, owner, values)
 }
 
-type transactor struct{ db *sql.DB }
+type transactor struct{ store *database.RuntimeStore }
+
+func (t transactor) begin(ctx context.Context) (ormdriver.Transaction, error) {
+	// Lifecycle reads the current policy before publishing its successor.
+	// Reserve SQLite's writer before the read to avoid upgrading an obsolete
+	// WAL snapshot. Keep the host's normal isolation on server databases.
+	if profile := t.store.RuntimeProfile(); profile.Name() == ormdialect.SQLite {
+		return profile.BeginWrite(ctx, t.store.DB())
+	}
+	tx, err := t.store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	return ormdriver.StandardTransaction{Tx: tx}, nil
+}
 
 func (t transactor) WithinTransaction(ctx context.Context, operation func(context.Context, modulehost.DBTX) error) error {
-	if t.db == nil || operation == nil {
+	if t.store == nil || t.store.DB() == nil || operation == nil {
 		return fmt.Errorf("lifecycle transaction requires database and operation")
 	}
-	tx, err := t.db.BeginTx(ctx, nil)
+	tx, err := t.begin(ctx)
 	if err != nil {
 		return err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+		}
+	}()
 	if err := operation(modulehost.WithExecutor(ctx, tx), tx); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
-	return tx.Commit()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 var _ modulehost.Host = Host{}

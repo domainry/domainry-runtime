@@ -18,7 +18,6 @@ import (
 	"context"
 
 	"errors"
-	"fmt"
 
 	"strings"
 	"time"
@@ -144,19 +143,12 @@ type recordRestorePlannedMutation struct {
 func (s *RecordRestoreApplicationService) planRestore(ctx context.Context, objectKey string, object definitionmodel.ObjectSchema, record recordmodel.Record, expectedUpdatedAt string, principal, authorizationPrincipal principalmodel.Principal, authorizationScope *recordmodel.RecordScopeExpression) (recordRestorePlannedMutation, error) {
 	readRevision := record.UpdatedAt
 	beforeData := recordvalidation.RecordCloneData(record.Data)
-	if !strings.EqualFold(strings.TrimSpace(fmt.Sprint(beforeData["status"])), "deleted") {
+	if !record.Deleted || beforeData["status"] != "deleted" {
 		return recordRestorePlannedMutation{}, recordRestoreError(apperror.KindBadRequest, "backend.record.not_deleted", nil)
 	}
 	nextData := recordvalidation.RecordCloneData(record.Data)
 	nextData["status"] = recordpolicy.RecordRestoreStatus(object)
 	nextData["deleted_at"], nextData["deleted_by"] = "", ""
-	if recordvalidation.RecordFieldExists(object, "version") {
-		currentVersion, ok := parseRecordVersion(beforeData["version"])
-		if !ok {
-			currentVersion = 1
-		}
-		nextData["version"] = currentVersion + 1
-	}
 	var err error
 	nextData, err = s.dependencies.PrepareInput.normalizeCandidate(object, nextData)
 	if err != nil {

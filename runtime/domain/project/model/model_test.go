@@ -105,6 +105,51 @@ func TestRuntimeObjectsResolveIdentityOrganizationUnitRelation(t *testing.T) {
 	t.Fatal("site.organization_unit was not compiled")
 }
 
+func TestProjectObjectReferencePermissionRequiresDeclaredDisplay(t *testing.T) {
+	source := strings.Replace(validModelJSON(), `"objects":{`, `"objects":{"visit":{"name":"Visit","fields":{"contact":"relation->customer"}} ,`, 1)
+	source = strings.Replace(source, `"permissions":["customer.read;all"]`, `"permissions":["customer.read;all","visit.read;all"],"reference_permissions":[{
+		"source_object_key":"visit","relation_field_key":"contact","target_object_key":"customer","mode":"selected_fields","display_fields":["name"]}]`, 1)
+	if _, err := Decode([]byte(source)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ from, to, field string }{
+		{`["name"]`, `["missing"]`, "display_fields/0"},
+		{`["name"]`, `[]`, "display_fields"},
+		{`"selected_fields"`, `"bogus"`, "mode"},
+	} {
+		if _, err := Decode([]byte(strings.Replace(source, tc.from, tc.to, 1))); err == nil ||
+			!strings.Contains(err.Error(), "/roles/administrator/reference_permissions/0/"+tc.field) {
+			t.Errorf("invalid %s accepted or mislocated: %v", tc.field, err)
+		}
+	}
+}
+
+func TestProjectIdentityUserReferencePermissions(t *testing.T) {
+	source := strings.Replace(validModelJSON(), `"name":"text!"`, `"contact":"relation->identity_user"`, 1)
+	source = strings.Replace(source, `"permissions":["customer.read;all"]`, `"permissions":["customer.read;all"],"reference_permissions":[{
+		"source_object_key":"customer","relation_field_key":"contact","target_object_key":"identity_user","mode":"selected_fields","display_fields":["name"]}]`, 1)
+	model, err := Decode([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects, err := RuntimeObjects(model)
+	if err != nil || len(objects) != 1 || len(objects[0].ProjectRelations) != 0 || objects[0].Fields[0].Validation.Target != "identity_user" {
+		t.Fatalf("identity relation became a local object: %+v %v", objects, err)
+	}
+	for _, tc := range []struct{ from, to, pointer string }{
+		{`["name"]`, `["email"]`, "/roles/administrator/reference_permissions/0/display_fields/0"},
+		{`["name"]`, `[]`, "/roles/administrator/reference_permissions/0/display_fields"},
+		{`"selected_fields"`, `"bogus"`, "/roles/administrator/reference_permissions/0/mode"},
+		{`"relation_field_key":"contact"`, `"relation_field_key":"missing"`, "/roles/administrator/reference_permissions/0"},
+		{`"objects":{`, `"objects":{"identity_user":{"name":"Local","fields":{"name":"text"}},`, "/objects/identity_user"},
+		{`"objects":{`, `"objects":{"identity_organization_unit":{"name":"Local","fields":{"name":"text"}},`, "/objects/identity_organization_unit"},
+	} {
+		if _, err := Decode([]byte(strings.Replace(source, tc.from, tc.to, 1))); err == nil || !strings.Contains(err.Error(), tc.pointer) {
+			t.Errorf("input %q: %v, want pointer %s", tc.to, err, tc.pointer)
+		}
+	}
+}
+
 func TestDecodeRejectsDuplicateUnknownBehaviorAndPresentationFields(t *testing.T) {
 	tests := []struct {
 		name string

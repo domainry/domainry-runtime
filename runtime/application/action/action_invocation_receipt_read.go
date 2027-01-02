@@ -28,6 +28,12 @@ func receiptReadDenied() error {
 	return apperror.New(apperror.KindForbidden, "backend.action.receipt_read_denied", nil, nil)
 }
 
+// Reading a receipt checks current scope, never the old business state.
+func (entry ActionCatalogEntry) requiresScopedReceipt() bool {
+	d := entry.HandlerBinding.Descriptor
+	return entry.Owner == ActionOwnerBusinessHandler && (d.RecordTimer != nil || usesLedger(d) || requiresSourceRecord(entry.Definition))
+}
+
 func (s *ActionApplicationService) receiptRecordReadable(ctx context.Context, objectKey, recordID string, p principalmodel.Principal) error {
 	if objectKey == "" || recordID == "" || s.dependencies.ReceiptRecordReadable == nil {
 		return receiptReadDenied()
@@ -65,7 +71,7 @@ func (s *ActionApplicationService) AgentSharedActionReceiptDefinition(ctx contex
 func (s *ActionApplicationService) authorizeInvocationReceiptOwner(ctx context.Context, in actionmodel.ActionInvocation, action definitionmodel.ActionSchema, ownerUserID string) error {
 	p := in.Principal
 	if s.dependencies.Catalog != nil {
-		if entry, ok := s.dependencies.Catalog.Entry(action.Key); ok && entry.Owner == ActionOwnerBusinessHandler && requiresScopedReceipt(entry.HandlerBinding.Descriptor) {
+		if entry, ok := s.dependencies.Catalog.Entry(action.Key); ok && entry.requiresScopedReceipt() {
 			if err := s.authorizeScopedReceipt(ctx, in, action); err != nil {
 				return err
 			}

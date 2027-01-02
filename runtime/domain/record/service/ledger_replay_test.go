@@ -51,6 +51,7 @@ func TestLedgerScheduledReplayValidatesAcrossPagesAndFailsClosed(t *testing.T) {
 		}
 		data := recordLedgerConditionData()
 		data["entry_kind"], data["amount"], data["direction"] = "payment", "0.01", "increase"
+		data["balance_after"] = fmt.Sprintf("%d.%02d", i/100, i%100)
 		data["sequence"], data["application_key"], data["business_at"] = i, stream.ApplicationKey, at.Format(time.RFC3339Nano)
 		data["source_reference"], data["business_key"], data["occurred_at"] = source, "total", at.Format(time.RFC3339Nano)
 		row, err := RecordLedgerBuildEvidence(object, recordmodel.Record{RecordID: id, Data: data}, journal.head.Hash, key)

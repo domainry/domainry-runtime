@@ -36,9 +36,9 @@ func TestProjectFieldLockAfterAutomation(t *testing.T) {
 				prev, next, op := change.Before, change.Candidate.Data, change.Operation
 				return catalog.Validate(obj, prev, next, op, "", actor)
 			}
-			deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
+			deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) (bool, error) {
 				effects++
-				next["amount"] = tc.amount
+				change.Candidate.Data["amount"] = tc.amount
 				return true, nil
 			}
 			deps.AfterOutbox = func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error) {
@@ -83,9 +83,9 @@ func TestProjectAssertionsRecheckSelfEffectsBeforeOutbox(t *testing.T) {
 				prev, next, op := change.Before, change.Candidate.Data, change.Operation
 				return catalog.Validate(obj, prev, next, op, "", actor)
 			}
-			deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
+			deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) (bool, error) {
 				effects++
-				next[tc.key] = tc.value
+				change.Candidate.Data[tc.key] = tc.value
 				return true, nil
 			}
 			deps.AfterOutbox = func(context.Context, string, string, map[string]any, recordmodel.Record, principalmodel.Principal) ([]publicationmodel.Message, error) {

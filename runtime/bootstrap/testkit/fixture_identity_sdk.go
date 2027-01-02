@@ -95,7 +95,7 @@ func NewDefaultIdentityFactory() identitysdk.Factory {
 
 func defaultIdentityFixturePermissions() []string {
 	permissions := []string{}
-	for _, contract := range endpointmodel.EndpointContracts {
+	for _, contract := range endpointmodel.CompiledEndpointContracts {
 		definition, err := endpointmodel.AuthorizationActionDefinition(contract)
 		if err == nil && definition.Permission != nil {
 			permissions = append(permissions, definition.Permission.Key)

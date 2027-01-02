@@ -141,9 +141,12 @@ func TestOrderedClaimEntryPoints(t *testing.T) {
 				case "workflow":
 					current = p.workflow(t, p.operator, "assign", "assign", map[string]any{"initiating_user_id": "other"}, "")
 				default:
-					// record_id is accepted as invocation metadata. Neither it
-					// nor the caller can choose which invoice the queue returns.
-					out, err := p.invoke(t, p.operator, entry, "take", "", "assign", map[string]any{"record_id": first})
+					// The empty request contract rejects a caller-selected target
+					// before the queue is touched, even on a previously used key.
+					if _, err := p.invoke(t, p.operator, entry, "take", "", "assign", map[string]any{"record_id": first}); apperror.CodeOf(err) != "backend.validation.unknown_field" {
+						t.Fatalf("unexpected queue input: %v", err)
+					}
+					out, err := p.invoke(t, p.operator, entry, "take", "", "assign", map[string]any{})
 					if err != nil || out["claimed"] != true || out["record_id"] != second {
 						t.Fatalf("claim: %s %v %+v", apperror.CodeOf(err), err, out)
 					}
@@ -167,7 +170,7 @@ func TestOrderedClaimEntryPoints(t *testing.T) {
 				if out, err := p.invoke(t, p.restricted, entry, "take", "", "empty", nil); err != nil || out["claimed"] != false || out["record_id"] != nil {
 					t.Fatalf("empty authorized queue: %v %v", out, err)
 				}
-				if _, err := p.invoke(t, p.restricted, entry, "take", "", "assign", map[string]any{"record_id": first}); apperror.KindOf(err) != apperror.KindForbidden {
+				if _, err := p.invoke(t, p.restricted, entry, "take", "", "assign", map[string]any{}); apperror.KindOf(err) != apperror.KindForbidden {
 					t.Fatalf("restricted claim receipt: %s %v", apperror.CodeOf(err), err)
 				}
 				if _, err := p.invoke(t, p.operator, entry, "take", first, "chosen", nil); apperror.CodeOf(err) != "backend.action.record_action_required" {

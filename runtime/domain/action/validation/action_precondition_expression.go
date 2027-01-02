@@ -3,15 +3,12 @@ package validation
 import (
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
+
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 var actionPreconditionFieldPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]*$`)
-
-var actionPreconditionRuntimeConstants = map[string]bool{
-	"current stage is terminal": true,
-}
 
 // ActionPreconditionExpression is the normalized executable grammar shared by
 // Action validation and conservative consumers of formally declared
@@ -24,6 +21,23 @@ type ActionPreconditionExpression struct {
 	Operands []string
 }
 
+// ComparisonField identifies a second field only for ordered comparisons.
+// Equality and membership always take literals, even when a literal happens
+// to be the name of another field.
+func (e ActionPreconditionExpression) ComparisonField() string {
+	if len(e.Operands) != 1 {
+		return ""
+	}
+	switch e.Operator {
+	case ">", ">=", "<", "<=":
+		right := e.Operands[0]
+		if right != "today" && actionPreconditionFieldPattern.MatchString(right) {
+			return right
+		}
+	}
+	return ""
+}
+
 // ActionParsePreconditionExpression parses the exact precondition grammar the
 // Runtime validates. Callers must still restrict which operators they can
 // safely interpret; parsing an expression does not broaden its semantics.
@@ -31,9 +45,6 @@ func ActionParsePreconditionExpression(value string) (ActionPreconditionExpressi
 	text := strings.TrimSpace(strings.ToLower(value))
 	if text == "" {
 		return ActionPreconditionExpression{}, fmt.Errorf("precondition is empty")
-	}
-	if actionPreconditionRuntimeConstants[text] {
-		return ActionPreconditionExpression{Operator: "constant", Operands: []string{text}}, nil
 	}
 	if strings.HasSuffix(text, " is present") {
 		field := strings.TrimSpace(strings.TrimSuffix(text, " is present"))
@@ -53,11 +64,11 @@ func ActionParsePreconditionExpression(value string) (ActionPreconditionExpressi
 		}
 		operands := []string{}
 		for _, item := range strings.Split(parts[1], ",") {
-			item = strings.TrimSpace(item)
-			if item == "" {
-				return ActionPreconditionExpression{}, fmt.Errorf("membership value is empty")
+			value, err := preconditionOperand(item)
+			if err != nil {
+				return ActionPreconditionExpression{}, err
 			}
-			operands = append(operands, item)
+			operands = append(operands, value)
 		}
 		return ActionPreconditionExpression{Field: field, Operator: strings.TrimSpace(operator), Operands: operands}, nil
 	}
@@ -70,19 +81,32 @@ func ActionParsePreconditionExpression(value string) (ActionPreconditionExpressi
 		if err := actionValidatePreconditionField(field); err != nil {
 			return ActionPreconditionExpression{}, err
 		}
-		right := strings.TrimSpace(parts[1])
-		validatedRight := strings.Trim(right, "\"'")
-		if validatedRight == "" {
-			return ActionPreconditionExpression{}, fmt.Errorf("comparison value is empty")
+		right, err := preconditionOperand(parts[1])
+		if err != nil {
+			return ActionPreconditionExpression{}, err
 		}
-		if operator != " == " && operator != " != " && validatedRight != "today" {
-			if _, err := strconv.ParseFloat(validatedRight, 64); err != nil && !actionPreconditionFieldPattern.MatchString(validatedRight) {
-				return ActionPreconditionExpression{}, fmt.Errorf("comparison operand %q must be a field, number or today", validatedRight)
+		if operator != " == " && operator != " != " && right != "today" && !actionPreconditionFieldPattern.MatchString(right) {
+			if _, err := recordmodel.CompareNormalizedNumbers(right, "0"); err != nil {
+				return ActionPreconditionExpression{}, fmt.Errorf("comparison operand %q must be a field, number or today", right)
 			}
 		}
 		return ActionPreconditionExpression{Field: field, Operator: strings.TrimSpace(operator), Operands: []string{right}}, nil
 	}
 	return ActionPreconditionExpression{}, fmt.Errorf("unsupported precondition grammar")
+}
+
+func preconditionOperand(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if strings.Trim(value, "\"'") != value {
+		if len(value) < 2 || value[0] != value[len(value)-1] {
+			return "", fmt.Errorf("unmatched comparison quotes")
+		}
+		value = strings.TrimSpace(value[1 : len(value)-1])
+	}
+	if value == "" {
+		return "", fmt.Errorf("comparison value is empty")
+	}
+	return value, nil
 }
 
 func ActionValidatePreconditionExpression(value string) error {

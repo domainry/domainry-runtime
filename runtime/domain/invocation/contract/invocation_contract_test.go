@@ -12,6 +12,17 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
+func TestActionInvocationBindsProjectRevision(t *testing.T) {
+	action := definitionmodel.ActionSchema{Key: "document.edit", ObjectKey: "document", OptimisticConcurrency: true, ConcurrencyField: "revision"}
+	if issues := ValidateAction(action, "document", nil, nil); len(issues) != 1 || issues[0].Field != "expected_version" || issues[0].Code != "invocation.input_required" {
+		t.Fatalf("missing token: %v", issues)
+	}
+	env := bindingcontract.NewEnvironment(bindingcontract.Fact{Reference: "$record.revision", Type: bindingcontract.TypeInteger})
+	if issues := ValidateAction(action, "document", map[string]any{"expected_version": "$record.revision"}, env); len(issues) != 0 {
+		t.Fatalf("bound revision rejected: %v", issues)
+	}
+}
+
 func TestActionInvocationClosesRequiredUnknownTypeAndOptions(t *testing.T) {
 	action := definitionmodel.ActionSchema{Key: "document.record", ObjectKey: "document", PayloadFields: []definitionmodel.ActionPayloadField{
 		{Key: "count", Type: "integer", Required: true},

@@ -5,11 +5,10 @@ import (
 	"strings"
 
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
-func ActionNotificationAuditMetadata(action definitionmodel.ActionSchema, sourceObject definitionmodel.ObjectSchema, record recordmodel.Record, principal principalmodel.Principal, rendered map[string]any) map[string]any {
+func ActionNotificationAuditMetadata(action definitionmodel.ActionSchema, sourceObject definitionmodel.ObjectSchema, record recordmodel.Record, rendered map[string]any) map[string]any {
 	kind := actionFirstRenderedString(rendered, "kind", "type")
 	if kind == "" {
 		kind = "action_notification"
@@ -18,13 +17,9 @@ func ActionNotificationAuditMetadata(action definitionmodel.ActionSchema, source
 	if channel == "" {
 		channel = "internal"
 	}
+	// Audit only the rendered target. Neither an object field nor the actor
+	// establishes who the project intended to notify.
 	recipient := actionFirstRenderedString(rendered, "recipient", "to", "target")
-	if recipient == "" {
-		recipient = actionFirstRenderedString(record.Data, "owner")
-	}
-	if recipient == "" {
-		recipient = principal.UserID
-	}
 	subject := actionFirstRenderedString(rendered, "subject", "title")
 	if subject == "" {
 		subject = action.Label

@@ -294,6 +294,20 @@ func recordMutationPredicateSQL(store *database.RuntimeStore, object definitionm
 	return query.PreparePredicate(store.SQLRenderer, prepared, placeholder-1)
 }
 
+func appendOptimisticPredicates(s *database.RuntimeStore, predicates []query.Predicate, commit transactionmodel.RecordMutationCommit) ([]query.Predicate, error) {
+	guard := commit.Optimistic
+	if guard.ExpectedVersion != nil || guard.VersionField != "" {
+		if guard.ExpectedVersion == nil || !commit.Object.HasRevisionField(guard.VersionField) {
+			return nil, fmt.Errorf("invalid optimistic revision field %q on %s", guard.VersionField, commit.Object.Key)
+		}
+		predicates = append(predicates, query.Equal(guard.VersionField, *guard.ExpectedVersion))
+	}
+	if expected := strings.TrimSpace(commit.OptimisticUpdatedAt()); expected != "" {
+		predicates = append(predicates, query.Equal("updated_at", recordTimestampDBValue(s.RuntimeEngine, expected)))
+	}
+	return predicates, nil
+}
+
 func recordMutationPredicate(object definitionmodel.ObjectSchema, predicate transactionmodel.MutationPredicate, profile persistencedriver.EngineProfile) (query.Predicate, error) {
 	field := strings.TrimSpace(predicate.Field)
 	allowed := field == "updated_at"

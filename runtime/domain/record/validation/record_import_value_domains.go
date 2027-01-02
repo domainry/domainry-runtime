@@ -1,20 +1,15 @@
 package validation
 
 import (
-	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
-	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
-
 	"fmt"
 	"strings"
 
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
-
-	localization "github.com/domainry/domainry-runtime/runtime/platform/localization"
+	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
-var importValueDomainLookup = localization.Lookup
-
-func coerceImportValue(objectKey string, field definitionmodel.FieldSchema, value string) (any, string) {
+func (v ImportVocabulary) CoerceValue(objectKey string, field definitionmodel.FieldSchema, value string) (any, string) {
 	if field.Type == recordmodel.RecordFileFieldType || field.Type == recordmodel.RecordFileListFieldType {
 		normalized, err := recordmodel.RecordDecodeFileFieldValue(field, value)
 		if err != nil {
@@ -35,7 +30,7 @@ func coerceImportValue(objectKey string, field definitionmodel.FieldSchema, valu
 		}
 		mapped := make([]string, 0, len(values))
 		for _, item := range values {
-			if option, ok := importValueDomainValue(objectKey, field, item); ok {
+			if option, ok := v.valueDomainValue(objectKey, field, item); ok {
 				mapped = append(mapped, option)
 				continue
 			}
@@ -57,7 +52,7 @@ func coerceImportValue(objectKey string, field definitionmodel.FieldSchema, valu
 		}
 		return normalized, ""
 	}
-	if mapped, ok := importValueDomainValue(objectKey, field, value); ok {
+	if mapped, ok := v.valueDomainValue(objectKey, field, value); ok {
 		return mapped, ""
 	}
 	if importFieldRequiresValueDomain(field) {
@@ -85,11 +80,7 @@ func coerceImportValue(objectKey string, field definitionmodel.FieldSchema, valu
 	return value, ""
 }
 
-func RecordCoerceImportValue(objectKey string, field definitionmodel.FieldSchema, value string) (any, string) {
-	return coerceImportValue(objectKey, field, value)
-}
-
-func importValueDomainValue(objectKey string, field definitionmodel.FieldSchema, raw string) (string, bool) {
+func (v ImportVocabulary) valueDomainValue(objectKey string, field definitionmodel.FieldSchema, raw string) (string, bool) {
 	needle := normalizeImportValueDomainText(raw)
 	if needle == "" {
 		return "", false
@@ -109,7 +100,7 @@ func importValueDomainValue(objectKey string, field definitionmodel.FieldSchema,
 				return value, true
 			}
 		}
-		for _, candidate := range importValueDomainI18nAliases(objectKey, field.Key, value) {
+		for _, candidate := range v.optionLabels(objectKey, field.Key, value) {
 			if normalizeImportValueDomainText(candidate) == needle {
 				return value, true
 			}
@@ -264,9 +255,9 @@ func importValueDomainAliases(item appschemamodel.DictionaryItemSchema) []string
 	return aliases
 }
 
-func importValueDomainI18nAliases(objectKey string, fieldKey string, value string) []string {
+func (v ImportVocabulary) optionLabels(objectKey string, fieldKey string, value string) []string {
 	value = strings.TrimSpace(value)
-	if value == "" {
+	if value == "" || v.Labels == nil {
 		return nil
 	}
 	keys := []string{
@@ -276,12 +267,8 @@ func importValueDomainI18nAliases(objectKey string, fieldKey string, value strin
 	}
 	aliases := []string{}
 	seen := map[string]bool{}
-	for _, locale := range localization.SupportedLocales() {
-		for _, key := range keys {
-			label, ok := importValueDomainLookup(locale, key)
-			if !ok {
-				continue
-			}
+	for _, key := range keys {
+		for _, label := range v.Labels(key) {
 			label = strings.TrimSpace(label)
 			if label == "" || seen[label] {
 				continue

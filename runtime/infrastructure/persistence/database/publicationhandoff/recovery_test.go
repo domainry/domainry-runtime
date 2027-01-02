@@ -1,6 +1,8 @@
 package publicationhandoff
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -89,5 +91,50 @@ func TestOutboxRecoveryRotatesTenantsAcrossFullBatches(t *testing.T) {
 	}
 	if len(seen) != tenants {
 		t.Fatalf("only %d of %d busy tenants received a slot", len(seen), tenants)
+	}
+}
+
+func TestSQLiteWorkerQueuesOnlyLeaseWrites(t *testing.T) {
+	db := openPublicationDB(t)
+	if err := db.EnsureRuntimeSchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ledger := NewPublicationStore(db)
+	msg, err := ledger.InsertOutbox(t.Context(), "acme", publicationmodel.Message{
+		MessageID: "order-1", ConnectorKey: "crm", Operation: "upsert", DedupKey: "order-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := NewWorkerStore(db)
+	if cap(worker.sqliteWriter) != 1 {
+		t.Fatal("SQLite lease statements must share a single writer")
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	// Simulate an occupied slot. A waiting copy must honor cancellation
+	// without reserving a connection or submitting a delayed mutation.
+	worker.sqliteWriter <- struct{}{}
+	copyStore := worker
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	if _, claimed, err := copyStore.ClaimOutbox(ctx, "acme", msg.MessageID, "cancelled", now); claimed || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting claim: claimed=%v err=%v", claimed, err)
+	}
+	if row, found, err := ledger.GetOutbox(t.Context(), "acme", msg.MessageID); err != nil || !found || row.Status != "queued" || row.FencingToken != 0 {
+		t.Fatalf("cancelled claim changed the row: %+v %v", row, err)
+	}
+	// Another dispatcher has its own slot. Its durable claim still fences
+	// the first one when that local slot becomes available again.
+	other := NewWorkerStore(db)
+	row, claimed, err := other.ClaimOutbox(t.Context(), "acme", msg.MessageID, "other", now)
+	if err != nil || !claimed || row.FencingToken != 1 {
+		t.Fatalf("independent claim failed: %+v %v", row, err)
+	}
+	<-worker.sqliteWriter
+	if _, claimed, err := worker.ClaimOutbox(t.Context(), "acme", msg.MessageID, "late", now); err != nil || claimed {
+		t.Fatalf("second owner claimed a live lease: claimed=%v err=%v", claimed, err)
+	}
+	if _, err := other.UpdateOutboxStatus(t.Context(), "acme", msg.MessageID, "other", row.FencingToken, "accepted", "receipt", "", now); err != nil {
+		t.Fatal(err)
 	}
 }

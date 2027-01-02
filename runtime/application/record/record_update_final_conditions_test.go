@@ -42,12 +42,12 @@ func TestRecordUpdateSchedulerAndOptimisticConditionEdges(t *testing.T) {
 	}
 }
 
-func TestRecordUpdatePipelineStageAndOptionalShortCircuitEdges(t *testing.T) {
+func TestRecordUpdateProjectStageAndOptionalShortCircuitEdges(t *testing.T) {
 	principal := recordUpdateFinalPrincipal()
 	object := definitionmodel.ObjectSchema{Key: "pipeline_item", Fields: []definitionmodel.FieldSchema{
 		{Key: "name", Type: "text"}, {Key: "current_stage", Type: "text"}, {Key: "last_transition_at", Type: "datetime"}, {Key: "version", Type: "number"}, {Key: "status", Type: "text"},
 	}}
-	repository := &updateEdgeRepository{found: true, record: recordmodel.Record{RecordID: "item-1", UpdatedAt: "revision", Data: map[string]any{"current_stage": "old", "version": "invalid", "status": "open"}}}
+	repository := &updateEdgeRepository{found: true, record: recordmodel.Record{RecordID: "item-1", UpdatedAt: "revision", Data: map[string]any{"current_stage": "old", "version": float64(7), "status": "open"}}}
 	dependencies := recordUpdateEdgeDependencies(repository)
 	dependencies.ObjectForAction = func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error) {
 		return object, nil
@@ -56,8 +56,8 @@ func TestRecordUpdatePipelineStageAndOptionalShortCircuitEdges(t *testing.T) {
 	dependencies.CanWrite = nil
 	dependencies.Now = func() time.Time { return time.Date(2026, 7, 20, 7, 8, 9, 0, time.UTC) }
 	updated, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), object.Key, "item-1", map[string]any{"current_stage": "new"}, principal)
-	if err != nil || updated.Data["version"] != float64(2) {
-		t.Fatalf("pipeline update=%#v err=%v", updated, err)
+	if err != nil || updated.Data["version"] != float64(7) || updated.Data["last_transition_at"] != nil {
+		t.Fatalf("undeclared stage behavior in update=%#v err=%v", updated, err)
 	}
 	repository.record = recordmodel.Record{RecordID: "item-2", UpdatedAt: "revision", Data: map[string]any{"name": "before", "current_stage": "old", "version": float64(2), "status": "open"}}
 	if _, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), object.Key, "item-2", map[string]any{"name": "after"}, principal); err != nil {
@@ -96,19 +96,19 @@ func TestRecordUpdateSecondPassFailuresAndValidationEdges(t *testing.T) {
 
 	repository := &updateEdgeRepository{found: true, record: baseRecord}
 	dependencies := recordUpdateEdgeDependencies(repository)
-	pipelineCalls := 0
-	dependencies.ValidatePipeline = func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error {
-		pipelineCalls++
-		if pipelineCalls == 2 {
+	policyCalls := 0
+	dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
+		policyCalls++
+		if policyCalls == 2 {
 			return edgeErr
 		}
 		return nil
 	}
-	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error) {
+	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error) {
 		return true, nil
 	}
 	if _, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), "customer", "customer-1", map[string]any{"name": "after"}, principal); !errors.Is(err, edgeErr) {
-		t.Fatalf("second pipeline error = %v", err)
+		t.Fatalf("second policy error = %v", err)
 	}
 
 	repository = &updateEdgeRepository{found: true, record: baseRecord}
@@ -121,7 +121,7 @@ func TestRecordUpdateSecondPassFailuresAndValidationEdges(t *testing.T) {
 		}
 		return nil, nil
 	}
-	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error) {
+	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error) {
 		return true, nil
 	}
 	if _, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), "customer", "customer-1", map[string]any{"name": "after"}, principal); !errors.Is(err, edgeErr) {
@@ -129,7 +129,7 @@ func TestRecordUpdateSecondPassFailuresAndValidationEdges(t *testing.T) {
 	}
 	repository = &updateEdgeRepository{found: true, record: baseRecord}
 	dependencies = recordUpdateEdgeDependencies(repository)
-	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error) {
+	dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error) {
 		return false, nil
 	}
 	if _, err := NewRecordUpdateApplicationService(dependencies).Update(t.Context(), "customer", "customer-1", map[string]any{"name": "after"}, principal); err != nil {
@@ -199,9 +199,9 @@ func TestUpdateChecksNormalizedFinalImageWithoutReplayingSideEffects(t *testing.
 			before++
 			return nil
 		}
-		deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
+		deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) (bool, error) {
 			effects++
-			next["age"] = "20"
+			change.Candidate.Data["age"] = "20"
 			return true, nil
 		}
 		denied := errors.New("final value exceeds permitted limit")

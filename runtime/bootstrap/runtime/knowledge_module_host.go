@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	knowledgesdk "github.com/domainry/domainry-knowledge-sdk"
 	knowledgecontract "github.com/domainry/domainry-knowledge-sdk/contract"
 	knowledgemodulehost "github.com/domainry/domainry-knowledge-sdk/modulehost"
 	ormdriver "github.com/domainry/domainry-orm/driver"
@@ -36,6 +37,13 @@ func (r runtimeKnowledgeMigrationRegistrar) ApplyOwnedMigrations(ctx context.Con
 
 var _ knowledgemodulehost.Host = runtimeKnowledgeModuleHost{}
 
+// KnowledgeAuthorizationBinder receives live policy ports once, before a
+// standalone retrieval adapter is exposed to Agent tools or HTTP handlers.
+// It does not receive the host store or participate in its transactions.
+type KnowledgeAuthorizationBinder interface {
+	BindKnowledgeAuthorization(runtimeID string, library knowledgesdk.KnowledgeLibraryAuthorizer, source knowledgesdk.KnowledgeDocumentSourceAuthorizer) error
+}
+
 type runtimeKnowledgeOwner struct {
 	binding   knowledgemodulehost.ModuleBinding
 	service   knowledgecontract.Service
@@ -43,12 +51,29 @@ type runtimeKnowledgeOwner struct {
 }
 
 func openRuntimeKnowledge(ctx context.Context, runtimeID string, application identitysdk.ApplicationScope, store *persistence.RuntimeStore, principals identitysdk.PrincipalResolver, projection identitysdk.Projection, records *recordapplication.RecordApplicationService, factory knowledgemodulehost.Factory, configured knowledgecontract.Options) (owner runtimeKnowledgeOwner, err error) {
+	var binder KnowledgeAuthorizationBinder
 	if factory == nil {
-		return standaloneKnowledge(configured)
+		owner, err = standaloneKnowledge(configured)
+		if err != nil || owner.retrieval == nil {
+			return owner, err
+		}
+		binder, _ = owner.retrieval.(KnowledgeAuthorizationBinder)
+		if binder == nil {
+			return owner, nil
+		}
+	}
+	if records == nil {
+		return runtimeKnowledgeOwner{}, errors.New("Knowledge authorization requires the Runtime record service")
 	}
 	authority, err := knowledgehost.New(runtimeID, application, principals, projection, records)
 	if err != nil {
 		return runtimeKnowledgeOwner{}, fmt.Errorf("configure Knowledge application host: %w", err)
+	}
+	if binder != nil {
+		if err := binder.BindKnowledgeAuthorization(runtimeID, authority, authority); err != nil {
+			return runtimeKnowledgeOwner{}, fmt.Errorf("bind remote Knowledge authorization: %w", err)
+		}
+		return owner, nil
 	}
 	if configured.LibraryAuthorizer != nil || configured.SourceAuthorizer != nil || configured.PrincipalDirectory != nil || configured.AccessExplainer != nil {
 		return runtimeKnowledgeOwner{}, fmt.Errorf("Knowledge Identity and record policy ports are Runtime-owned")

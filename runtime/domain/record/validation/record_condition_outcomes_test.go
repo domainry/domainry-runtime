@@ -169,7 +169,9 @@ func TestRecordObjectRuleConditionOutcomes(t *testing.T) {
 	_ = run(definitionmodel.ValidationSchema{Type: "state_transition", FieldKey: "a", Config: map[string]any{"allowed_from": []string{"x"}}}, map[string]any{"a": ""}, nil)
 	_ = run(definitionmodel.ValidationSchema{Type: "state_transition", FieldKey: "a", Config: map[string]any{"allowed_from": []string{"x"}}}, map[string]any{"a": "x"}, nil)
 	_ = run(definitionmodel.ValidationSchema{Type: "relation_exists", FieldKey: "a"}, map[string]any{"a": "present"}, nil)
-	_ = run(definitionmodel.ValidationSchema{Type: "capability_available", Config: map[string]any{"capability": "x"}}, nil, nil)
+	if err := run(definitionmodel.ValidationSchema{Type: "capability_available", Config: map[string]any{"capability": "x"}}, nil, nil); err == nil {
+		t.Fatal("accepted a project rule with no runtime evaluator")
+	}
 	_ = run(definitionmodel.ValidationSchema{Type: "state_machine", FieldKey: "a", Config: map[string]any{"state_field": "a", "transitions": []any{map[string]any{"from": "old", "to": "new"}}}}, map[string]any{"a": "same"}, map[string]any{"a": "same"})
 	_ = run(definitionmodel.ValidationSchema{Type: "composite_unique", Fields: []string{"", "a"}}, map[string]any{"a": "present"}, nil)
 }
@@ -245,12 +247,12 @@ func TestRecordTimePolicyAndUtilityConditionOutcomes(t *testing.T) {
 }
 
 func TestRecordImportContextAndErrorConditionOutcomes(t *testing.T) {
-	_ = RecordImportFieldHeaderAliases(definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "", Name: "", Config: map[string]any{"label": ""}}}})
-	_, _ = RecordCoerceImportValue("o", definitionmodel.FieldSchema{Type: "percent"}, "12.5")
+	_ = (ImportVocabulary{}).FieldHeaderAliases(definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "", Name: "", Config: map[string]any{"label": ""}}}})
+	_, _ = (ImportVocabulary{}).CoerceValue("o", definitionmodel.FieldSchema{Type: "percent"}, "12.5")
 	_ = importValueDomainAliases(appschemamodel.DictionaryItemSchema{Config: map[string]any{"alias": ""}})
 	_ = importStringListFromAny("")
 	field := definitionmodel.FieldSchema{Key: "status", Type: "select", Config: map[string]any{"options": []string{"open"}}}
-	_, _ = importValueDomainValue("order", field, "not-localized")
+	_, _ = (ImportVocabulary{}).valueDomainValue("order", field, "not-localized")
 	object := definitionmodel.ObjectSchema{Validations: []definitionmodel.ValidationSchema{{Type: "other"}, {Type: "relation_context", Severity: "warning"}, {Type: "relation_context", Fields: []string{"", "customer"}}}}
 	_ = RecordValidateRelationContextPolicies(object, map[string]any{"customer": "x"}, "update")
 	for _, code := range []string{"A.code", "1.code", "-.code", "{.code", "bad code.x"} {

@@ -34,17 +34,18 @@ func (s *RecordExportApplicationService) projectExportPage(ctx context.Context, 
 	if err != nil {
 		return recordExportProjectedPage{}, recordExportInternalError("export records", err)
 	}
-	relationLabels := s.relationLabels(ctx, prepared.object, prepared.fields, page.Items, prepared.principal)
-	projectedByID := map[string]recordmodel.Record{}
+	var projectedByID map[string]recordmodel.Record
 	if s.dependencies.ProjectRecords != nil {
 		projectedRecords, projectErr := s.dependencies.ProjectRecords(ctx, prepared.principal, prepared.object, page.Items, "export")
 		if projectErr != nil {
 			return recordExportProjectedPage{}, projectErr
 		}
+		projectedByID = make(map[string]recordmodel.Record, len(projectedRecords))
 		for _, projected := range projectedRecords {
 			projectedByID[projected.RecordID] = projected
 		}
 	}
+	relationLabels := s.relationLabels(ctx, prepared, page.Items, projectedByID)
 	rows := make([][]string, 0, len(page.Items))
 	for _, record := range page.Items {
 		if err := ctx.Err(); err != nil {
@@ -69,11 +70,8 @@ func (s *RecordExportApplicationService) projectExportPage(ctx context.Context, 
 			}
 			row = append(row, value)
 			if field.Type == "relation" {
-				display := ""
-				if _, visible := projected.Data[field.Key]; visible {
-					display = relationLabels[field.Key][strings.TrimSpace(fmt.Sprint(record.Data[field.Key]))]
-				}
-				row = append(row, display)
+				id := exportReferenceID(record, projectedByID, field.Key)
+				row = append(row, relationLabels[field.Key][id])
 			}
 		}
 		rows = append(rows, row)

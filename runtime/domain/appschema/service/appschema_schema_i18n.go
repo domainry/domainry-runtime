@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	agentsdk "github.com/domainry/domainry-agent-sdk"
@@ -110,7 +111,7 @@ func cloneSchemaSnapshotForLocalization(snapshot appschemamodel.ApplicationSchem
 	}
 	snapshot.Actions = append([]definitionmodel.ActionSchema(nil), snapshot.Actions...)
 	for index := range snapshot.Actions {
-		snapshot.Actions[index].PayloadFields = append([]definitionmodel.ActionPayloadField(nil), snapshot.Actions[index].PayloadFields...)
+		snapshot.Actions[index].PayloadFields = slices.Clone(snapshot.Actions[index].PayloadFields)
 	}
 	snapshot.GuardedWrites = append([]appschemamodel.ApplicationSchemaGuardedWriteContract(nil), snapshot.GuardedWrites...)
 	snapshot.Workflows = append([]definitionmodel.WorkflowSchema(nil), snapshot.Workflows...)

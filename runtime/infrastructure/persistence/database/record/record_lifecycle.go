@@ -43,11 +43,11 @@ func (records RecordStore) lifecycleSpecs(objects ...definitionmodel.ObjectSchem
 		}
 		spec := lifecyclepersistence.RelationalCleanupSpec{
 			PolicyKey: "record.object.default.v1", Table: object.Key, IDColumn: recordBusinessIDColumn(object.Key), TenantColumn: "tenant_id", TimeColumn: "deleted_at", StatusColumn: "status", EligibleStatuses: []string{"deleted"},
-			ReferenceChecks: []lifecyclepersistence.RelationalReferenceCheck{{Table: "_workflow_process_instances", TenantColumn: "tenant_id", ReferenceColumn: "record_id", FixedColumn: "object_key", FixedValue: object.Key}},
+			ReferenceChecks:     []lifecyclepersistence.RelationalReferenceCheck{{Table: "_workflow_process_instances", TenantColumn: "tenant_id", ReferenceColumn: "record_id", FixedColumn: "object_key", FixedValue: object.Key}},
+			AdditionalPredicate: func(string) query.Predicate { return query.Equal("deleted", true) },
 		}
 		if object.HasRecordRetention() {
 			spec.PolicyKey = object.LifecyclePolicy.Retention.PolicyKey
-			spec.AdditionalPredicate = func(string) query.Predicate { return query.Equal("deleted", true) }
 			spec.PurgeGuard = records.purgeGuard(object.Key, spec.PolicyKey)
 		}
 		specs = append(specs, spec)

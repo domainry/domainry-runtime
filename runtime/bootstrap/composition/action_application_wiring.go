@@ -2,7 +2,6 @@ package composition
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -49,9 +48,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 			},
 		})
 	})
-	pipelineTransitions := newPipelineTransitionApplicationService(records)
-	pipelineDescriptor := actionapplication.SystemOperationDescriptor{Key: "pipeline.transition", Matches: pipelineTransitions.IsAction, WriteOperation: "update"}
-	systemCatalog := actionapplication.NewRuntimeSystemOperationCatalog(pipelineDescriptor)
+	systemCatalog := actionapplication.NewRuntimeSystemOperationCatalog()
 	recordHandlers := actionapplication.NewRecordSystemOperationHandlers(actionapplication.RecordSystemOperationDependencies{
 		ObjectForKey: func(key string) (definitionmodel.ObjectSchema, bool) {
 			object, ok := records.schema[key]
@@ -63,19 +60,7 @@ func assembleActionApplication(records *runtimeAssembly, policy recordQueryPolic
 		PlanRestoreMutation:   records.recordApplicationService.PlanRestoreMutation,
 		PlanConditionalUpdate: records.recordApplicationService.PlanConditionalUpdateMutation,
 	})
-	systemExecutor := actionapplication.NewRuntimeSystemOperationExecutor(systemCatalog, recordHandlers,
-		actionapplication.SystemOperationBinding{Key: pipelineDescriptor.Key, Handler: func(ctx context.Context, invocation actionmodel.ActionInvocation, action definitionmodel.ActionSchema, payload map[string]any) (actionapplication.ActionExecutionResult, error) {
-			result, plans, err := pipelineTransitions.Plan(ctx, action.ObjectKey, invocation.RecordID, action, payload, invocation.Principal)
-			if err != nil {
-				return actionapplication.ActionExecutionResult{}, err
-			}
-			commits := make([]transactionmodel.RecordMutationCommit, len(plans))
-			for index := range plans {
-				commits[index] = plans[index].CanonicalCommit()
-			}
-			return actionapplication.ActionExecutionResult{Record: &result, Commits: commits}, nil
-		}},
-	)
+	systemExecutor := actionapplication.NewRuntimeSystemOperationExecutor(systemCatalog, recordHandlers)
 	actions := make([]definitionmodel.ActionSchema, 0, len(records.actions))
 	for _, action := range records.actions {
 		actions = append(actions, action)
@@ -427,13 +412,13 @@ func actionAssuranceValidator(records *runtimeAssembly, assurance *actionservice
 			audit(ctx, "action_assurance_denied", invocation.ObjectKey, invocation.RecordID, invocation.Principal, "Action assurance denied", map[string]any{"action_key": action.Key, "error_code": apperror.CodeOf(appErr)})
 			return nil, appErr
 		}
-		if actionAssuranceContains(action.AssurancePolicy.RequiredMethods, definitionmodel.ActionAssuranceWorkflowApproval) {
+		if action.AssurancePolicy.Requires(definitionmodel.ActionAssuranceWorkflowApproval) {
 			object := records.schema[invocation.ObjectKey]
 			record, found, getErr := records.recordRepo.GetRecord(ctx, invocation.Principal.TenantID, object, invocation.RecordID)
 			if getErr != nil {
 				return nil, getErr
 			}
-			if !found || fmt.Sprint(record.Data[action.AssurancePolicy.ApprovalVersionField]) != evidence.ApprovalVersion || fmt.Sprint(record.Data[action.AssurancePolicy.ApprovalHashField]) != evidence.ApprovalHash {
+			if !found || !actionpolicy.ActionApprovalMatches(action.AssurancePolicy, record, evidence.ApprovalVersion, evidence.ApprovalHash) {
 				appErr := apperror.New(apperror.KindConflict, "backend.action.assurance_approval_stale", nil, nil)
 				audit(ctx, "action_assurance_denied", invocation.ObjectKey, invocation.RecordID, invocation.Principal, "Action approval assurance became stale", map[string]any{"action_key": action.Key, "grant_id": evidence.GrantID, "error_code": apperror.CodeOf(appErr)})
 				return nil, appErr
@@ -446,13 +431,4 @@ func actionAssuranceValidator(records *runtimeAssembly, assurance *actionservice
 
 func actionAssuranceOnlyNormalLogin(methods []string) bool {
 	return len(methods) == 1 && strings.TrimSpace(methods[0]) == definitionmodel.ActionAssuranceNormalLogin
-}
-
-func actionAssuranceContains(methods []string, expected string) bool {
-	for _, method := range methods {
-		if strings.TrimSpace(method) == expected {
-			return true
-		}
-	}
-	return false
 }

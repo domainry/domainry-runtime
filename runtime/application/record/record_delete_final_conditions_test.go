@@ -33,20 +33,20 @@ func TestRecordDeleteAuthorizationSchedulerAndSoftValidationEdges(t *testing.T) 
 		t.Fatalf("scheduler guard error = %v", err)
 	}
 
-	requiredObject := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "name", Type: "text", Required: true}}}
+	requiredObject := definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "name", Type: "text", Required: true}}}
 	repository = &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active"}}}
 	dependencies = recordDeleteEdgeDependencies(repository, requiredObject)
 	if err := NewRecordDeleteApplicationService(dependencies).Delete(t.Context(), "customer", "customer-1", principal); apperror.CodeOf(err) != "backend.validation.required" {
 		t.Fatalf("soft-delete validation error = %v", err)
 	}
-	invalidObject := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "age", Type: "number"}}}
+	invalidObject := definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "age", Type: "number"}}}
 	repository = &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active", "age": "invalid"}}}
 	dependencies = recordDeleteEdgeDependencies(repository, invalidObject)
 	if err := NewRecordDeleteApplicationService(dependencies).Delete(t.Context(), "customer", "customer-1", principal); apperror.CodeOf(err) != "backend.validation.number" {
 		t.Fatalf("soft-delete normalization error = %v", err)
 	}
 
-	writableObject := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}}}
+	writableObject := definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}}}
 	repository = &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active"}}}
 	dependencies = recordDeleteEdgeDependencies(repository, writableObject)
 	denied := principal
@@ -57,7 +57,7 @@ func TestRecordDeleteAuthorizationSchedulerAndSoftValidationEdges(t *testing.T) 
 }
 
 func TestRecordSoftDeleteMissingOptionalFieldsAndPorts(t *testing.T) {
-	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}}}
+	object := definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}}}
 	repository := &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active"}}}
 	dependencies := recordDeleteEdgeDependencies(repository, object)
 	dependencies.CanAccess = nil

@@ -142,7 +142,9 @@ func NewRecordSystemOperationHandlers(dependencies RecordSystemOperationDependen
 			// empty patch: the mutation committed nothing while the action
 			// still reported success and wrote an "Executed action" audit
 			// event. Fail closed instead of silently doing nothing.
-			if len(actionservice.ActionDataPatch(object, payload)) == 0 {
+			patch := actionservice.ActionDataPatch(object, payload)
+			field := object.TransitionField()
+			if _, supplied := patch[field]; len(patch) == 0 || (field != "" && !supplied) {
 				return ActionExecutionResult{}, apperror.New(apperror.KindBadRequest, "backend.action.transition_payload_required", nil, map[string]string{"action": action.Key, "object": action.ObjectKey})
 			}
 			return update(ctx, invocation, action, payload)
@@ -178,7 +180,7 @@ func NewRecordSystemOperationHandlers(dependencies RecordSystemOperationDependen
 				return ActionExecutionResult{}, apperror.New(apperror.KindInternal, "backend.action.object_schema_missing", nil, map[string]string{"object": action.ObjectKey})
 			}
 			patch := actionservice.ActionDataPatch(object, payload)
-			if expected, ok := payload["expected_version"]; ok {
+			if expected, ok := payload["expected_version"]; ok && !action.UsesRevisionToken() {
 				patch["expected_version"] = expected
 			}
 			if expected := strings.TrimSpace(fmt.Sprint(payload["expected_updated_at"])); expected != "" && expected != "<nil>" {
@@ -201,7 +203,13 @@ func recordUpdateSystemOperation(dependencies RecordSystemOperationDependencies)
 		}
 		// Record planning consumes concurrency controls from its patch. Keep the
 		// confirmed invocation intact for the Action commit-time version gate.
-		plan, record, err := dependencies.PlanUpdateMutation(ctx, action.ObjectKey, invocation.RecordID, actionCloneMap(payload), ActionPersistencePrincipal(invocation.Principal, action, "update"))
+		patch := actionCloneMap(payload)
+		if action.UsesRevisionToken() {
+			// The Action commit checks its declared field. Passing this token to
+			// direct Record update would also require a column named version.
+			delete(patch, "expected_version")
+		}
+		plan, record, err := dependencies.PlanUpdateMutation(ctx, action.ObjectKey, invocation.RecordID, patch, ActionPersistencePrincipal(invocation.Principal, action, "update"))
 		if err != nil {
 			return ActionExecutionResult{}, err
 		}

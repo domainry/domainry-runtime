@@ -44,6 +44,8 @@ func TestActionNormalizePayloadContractDefaultsExtrasAndValidation(t *testing.T)
 			{Key: "amount", Type: "number", Required: true},
 			{Key: "note", Type: "text", DefaultValue: "field-default"},
 			{Key: "mode", Type: "select", Options: []string{"fast", "safe"}},
+			{Key: "request_ref", Type: "text"},
+			{Key: "approved", Type: "boolean"},
 		},
 		Defaults: map[string]any{"note": "action-default", "mode": "safe", "request_ref": "generated", "undeclared": "ignored", "also_undeclared": true},
 	}
@@ -59,10 +61,8 @@ func TestActionNormalizePayloadContractDefaultsExtrasAndValidation(t *testing.T)
 	if got["amount"] != 12.5 || got["note"] != "action-default" || got["mode"] != "safe" || got["request_ref"] != "generated" {
 		t.Fatalf("normalized declared/default payload=%#v", got)
 	}
-	for _, key := range []string{"approved"} {
-		if got[key] != input[key] {
-			t.Fatalf("extra key %q lost: %#v", key, got)
-		}
+	if got["approved"] != true {
+		t.Fatalf("declared boolean lost: %#v", got)
 	}
 	if _, exists := got["undeclared"]; exists {
 		t.Fatalf("undeclared default leaked into contract payload=%#v", got)
@@ -79,6 +79,55 @@ func TestActionNormalizePayloadContractDefaultsExtrasAndValidation(t *testing.T)
 	}
 	if _, err := ActionNormalizePayload(action, map[string]any{"amount": map[string]any{"invalid": true}}); apperror.KindOf(err) != apperror.KindBadRequest {
 		t.Fatalf("normalization error=%v kind=%s", err, apperror.KindOf(err))
+	}
+}
+
+func TestActionInputUsesOnlyDeclaredFields(t *testing.T) {
+	for _, key := range []string{"approved", "approval_token", "approval_id", "request_ref", "record_id", "expected_version", "expected_updated_at"} {
+		t.Run(key, func(t *testing.T) {
+			for _, fields := range [][]definitionmodel.ActionPayloadField{nil, {}, {{Key: "rows", Type: "text", Repeated: true}}} {
+				action := definitionmodel.ActionSchema{Key: "item.test", InputType: "example.Input", PayloadFields: fields}
+				if _, err := ActionNormalizePayload(action, map[string]any{key: "provided"}); apperror.CodeOf(err) != "backend.validation.unknown_field" || apperror.ParamsOf(err)["field"] != key {
+					t.Fatalf("undeclared %s (%v): %v", key, fields, err)
+				}
+				action.PayloadFields = append(fields, definitionmodel.ActionPayloadField{Key: key, Type: "boolean"})
+				if _, err := ActionNormalizePayload(action, map[string]any{key: "false"}); apperror.CodeOf(err) != "backend.validation.boolean" {
+					t.Fatalf("quoted boolean accepted for %s: %v", key, err)
+				}
+				got, err := ActionNormalizePayload(action, map[string]any{key: false})
+				if err != nil || businessHandlerInput(action, got)[key] != false {
+					t.Fatalf("declared %s: %+v %v", key, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestActionInputRequiresExactConcurrencyToken(t *testing.T) {
+	action := definitionmodel.ActionSchema{InputType: "example.Empty", OptimisticConcurrency: true, ConcurrencyField: "revision"}
+	for _, bad := range []map[string]any{
+		nil, {"expected_updated_at": "now"}, {"expected_version": "5"}, {"expected_version": 4.5}, {"expected_version": float64(1 << 53)},
+	} {
+		if _, err := ActionNormalizePayload(action, bad); apperror.KindOf(err) != apperror.KindBadRequest {
+			t.Fatalf("bad revision: %v %v", bad, err)
+		}
+	}
+	in := map[string]any{"expected_version": json.Number("9007199254740993")}
+	got, err := ActionNormalizePayload(action, in)
+	if err != nil || got["expected_version"] != int64(9007199254740993) || len(businessHandlerInput(action, got)) != 0 {
+		t.Fatalf("implicit token: %v %v", got, err)
+	}
+	action.PayloadFields = []definitionmodel.ActionPayloadField{{Key: "expected_version", Type: "integer"}}
+	got, err = ActionNormalizePayload(action, in)
+	if err != nil || businessHandlerInput(action, got)["expected_version"] != int64(9007199254740993) || action.PayloadFields[0].Required {
+		t.Fatalf("explicit token: %v %v", got, err)
+	}
+	action.PayloadFields, action.ConcurrencyField = nil, "updated_at"
+	if _, err := ActionNormalizePayload(action, in); apperror.CodeOf(err) != "backend.validation.unknown_field" {
+		t.Fatalf("timestamp Action accepted a revision: %v", err)
+	}
+	if _, err := ActionNormalizePayload(action, map[string]any{"expected_updated_at": "2027-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -31,10 +31,6 @@ func timerDenied() error {
 	return apperror.New(apperror.KindForbidden, "backend.record_timer.denied", nil, nil)
 }
 
-func requiresScopedReceipt(d runtimeext.HandlerDescriptor) bool {
-	return d.RecordTimer != nil || usesLedger(d)
-}
-
 // An ordinary business job also carries ActionSourceRecordTimer. Only the
 // dedicated dispatcher can supply the lease that authorizes a timer target.
 func validTimerDispatch(entry ActionCatalogEntry, in actionmodel.ActionInvocation, source actionmodel.ActionSource) bool {

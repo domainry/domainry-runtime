@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"runtime/debug"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	app "github.com/domainry/domainry-runtime/runtime/application/publicationhandoff"
 	publicationmodel "github.com/domainry/domainry-runtime/runtime/domain/publication/model"
 	outbox "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/database/publicationhandoff"
+	"github.com/domainry/domainry-runtime/testsupport/testmodules"
 )
 
 const checkpoint = "publication-receiver-synced"
@@ -113,6 +113,10 @@ func TestSQLitePublicationRecovery(t *testing.T) {
 		runUntilCrash(t, child)
 		return
 	}
+	sqlite, err := testmodules.Read(t).Pin("modernc.org/sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	started := time.Now()
 	load := produce(t, dir)
@@ -206,17 +210,7 @@ func TestSQLitePublicationRecovery(t *testing.T) {
 	if result.Accepted != messages || result.Effects != messages || result.Replayed != 1 || result.Duplicates != 0 || result.Lost != 0 || result.Probes != messages || result.Leaks != 0 {
 		t.Fatalf("invalid recovery: %+v", result)
 	}
-	var driver string
-	if build, ok := debug.ReadBuildInfo(); ok {
-		for _, dep := range build.Deps {
-			if dep.Path == "modernc.org/sqlite" {
-				driver = dep.Path + "@" + dep.Version
-			}
-		}
-	}
-	if driver == "" {
-		t.Fatal("missing SQLite driver version")
-	}
+	driver := sqlite.Path + "@" + sqlite.Version
 	report, err := json.Marshal(map[string]any{
 		"database": driver, "tenants": tenants, "hot_rows": hotRows, "rows_per_small_tenant": smallRows,
 		"messages": messages, "producers": tenants, "recovery_slots": recoverySlots,

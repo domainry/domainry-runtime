@@ -10,6 +10,7 @@ import (
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -165,51 +166,64 @@ func TestExportPaginationAccessFilteringAndMidPageCancellation(t *testing.T) {
 	}
 }
 
+func customerReferenceExport(fields ...definitionmodel.FieldSchema) recordExportPrepared {
+	access := recordFullAccessBundle()
+	for _, field := range fields {
+		access.ReferencePolicies = append(access.ReferencePolicies, accessfixture.ReferencePolicyFixture{
+			SourceObjectKey: "order", RelationFieldKey: field.Key, TargetObjectKey: "customer", DisplayFields: []string{"name"},
+		})
+	}
+	return recordExportPrepared{
+		object: definitionmodel.ObjectSchema{Key: "order", Fields: fields}, fields: fields,
+		principal: accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "admin"}}, access),
+	}
+}
+
 func TestExportRelationLabelFallbackEdges(t *testing.T) {
 	source := definitionmodel.ObjectSchema{Key: "order"}
 	maskedField := definitionmodel.FieldSchema{Key: "secret_customer", Type: "relation", Config: map[string]any{"object_key": "customer"}}
 	missingTarget := definitionmodel.FieldSchema{Key: "untyped_relation", Type: "relation"}
 	principal := accessfixture.Attach(principalmodel.Principal{}, accessfixture.Bundle{FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: source.Key, FieldKey: maskedField.Key, Export: true, Masked: true}}})
 	service := NewRecordExportApplicationService(RecordExportDependencies{})
-	labels := service.relationLabels(t.Context(), source, []definitionmodel.FieldSchema{maskedField, missingTarget}, []recordmodel.Record{{Data: map[string]any{maskedField.Key: "customer-1"}}}, principal)
+	prepared := recordExportPrepared{object: source, fields: []definitionmodel.FieldSchema{maskedField, missingTarget}, principal: principal}
+	labels := service.relationLabels(t.Context(), prepared, []recordmodel.Record{{Data: map[string]any{maskedField.Key: "customer-1"}}}, nil)
 	if len(labels) != 0 {
 		t.Fatalf("masked/missing-target labels=%#v", labels)
 	}
 
 	field := definitionmodel.FieldSchema{Key: "customer_id", Type: "relation", Config: map[string]any{"object_key": "customer"}}
 	records := []recordmodel.Record{{Data: map[string]any{field.Key: "customer-1"}}}
-	labels = service.relationLabels(t.Context(), source, []definitionmodel.FieldSchema{field}, records, principalmodel.Principal{})
+	service.dependencies.Objects = referenceOptionObjects
+	prepared = customerReferenceExport(field)
+	labels = service.relationLabels(t.Context(), prepared, records, nil)
 	if len(labels[field.Key]) != 0 {
 		t.Fatalf("labels without resolver=%#v", labels)
 	}
 	secondField := definitionmodel.FieldSchema{Key: "primary_customer_id", Type: "relation", Config: map[string]any{"object_key": "customer"}}
-	labels = service.relationLabels(t.Context(), source, []definitionmodel.FieldSchema{field, secondField}, []recordmodel.Record{
+	labels = service.relationLabels(t.Context(), customerReferenceExport(field, secondField), []recordmodel.Record{
 		{Data: map[string]any{field.Key: "", secondField.Key: nil}},
 		{Data: map[string]any{field.Key: "customer-1", secondField.Key: "customer-2"}},
-	}, principalmodel.Principal{})
+	}, nil)
 	if len(labels) != 2 {
 		t.Fatalf("shared target labels=%#v", labels)
 	}
 
-	service.dependencies.ListRecords = func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error) {
+	service.dependencies.ListExportReferences = func(context.Context, string, recordmodel.RecordListQuery, principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 		return recordmodel.RecordPageResult{}, errors.New("resolver unavailable")
 	}
-	labels = service.relationLabels(t.Context(), source, []definitionmodel.FieldSchema{field}, records, principalmodel.Principal{})
+	labels = service.relationLabels(t.Context(), prepared, records, nil)
 	if len(labels[field.Key]) != 0 {
 		t.Fatalf("labels after resolver failure=%#v", labels)
 	}
 
-	service.dependencies.Objects = func() map[string]definitionmodel.ObjectSchema {
-		return map[string]definitionmodel.ObjectSchema{"customer": {Key: "customer"}}
-	}
-	service.dependencies.ListRecords = func(_ context.Context, _ string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
+	service.dependencies.ListExportReferences = func(_ context.Context, _ string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
 		if query.Pagination.PageSize() != 1 {
 			t.Fatalf("query=%#v", query)
 		}
 		return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: "customer-1"}}}, nil
 	}
-	labels = service.relationLabels(t.Context(), source, []definitionmodel.FieldSchema{field}, records, principalmodel.Principal{})
-	if labels[field.Key]["customer-1"] != "customer-1" {
+	labels = service.relationLabels(t.Context(), prepared, records, nil)
+	if label, resolved := labels[field.Key]["customer-1"]; !resolved || label != "" {
 		t.Fatalf("fallback labels=%#v", labels)
 	}
 }
@@ -220,47 +234,78 @@ func TestExportRelationLabelCapsLookupAndIdentityProjectionFallbacks(t *testing.
 	for index := range records {
 		records[index] = recordmodel.Record{Data: map[string]any{field.Key: "customer-" + strings.Repeat("x", index+1)}}
 	}
+	var batches []int
 	service := NewRecordExportApplicationService(RecordExportDependencies{
-		ListRecords: func(_ context.Context, _ string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
-			if query.Pagination.PageSize() != 200 {
-				t.Fatalf("page size=%d", query.Pagination.PageSize())
+		Objects: referenceOptionObjects,
+		ListExportReferences: func(_ context.Context, _ string, query recordmodel.RecordListQuery, _ principalmodel.Principal) (recordmodel.RecordPageResult, error) {
+			ids := query.Filters["record_id__in"].([]string)
+			batches = append(batches, len(ids))
+			if query.Pagination.PageSize() != len(ids) || len(ids) > 200 {
+				t.Fatalf("page size=%d, ids=%d", query.Pagination.PageSize(), len(ids))
 			}
-			return recordmodel.RecordPageResult{}, nil
+			return recordmodel.RecordPageResult{Items: []recordmodel.Record{{RecordID: ids[len(ids)-1], Data: map[string]any{"name": "last"}}}}, nil
 		},
 	})
-	service.relationLabels(t.Context(), definitionmodel.ObjectSchema{Key: "order"}, []definitionmodel.FieldSchema{field}, records, principalmodel.Principal{})
+	resolved := service.relationLabels(t.Context(), customerReferenceExport(field), records, nil)
+	if len(batches) != 2 || batches[0] != 200 || batches[1] != 1 || resolved[field.Key][records[200].Data[field.Key].(string)] != "last" {
+		t.Fatalf("incomplete bounded reference queries: %v", batches)
+	}
 
+	actor := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1"}, "")
 	labels := map[string]string{}
-	service.identityLabels(t.Context(), map[string]bool{"user-2": true}, principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1"}}, labels)
+	service.identityLabels(t.Context(), map[string]bool{"user-2": true}, actor, labels)
 	if len(labels) != 0 {
 		t.Fatalf("unauthorized labels=%#v", labels)
 	}
 	service.dependencies.ListIdentityUsers = func(context.Context) ([]identitysdk.User, error) {
 		return nil, errors.New("projection unavailable")
 	}
-	service.identityLabels(t.Context(), map[string]bool{"user-2": true}, principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1"}}, labels)
-	service.identityLabels(t.Context(), map[string]bool{"user-1": true}, principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1"}}, labels)
+	service.identityLabels(t.Context(), map[string]bool{"user-2": true}, actor, labels)
+	service.identityLabels(t.Context(), map[string]bool{"user-1": true}, actor, labels)
 	if len(labels) != 0 {
 		t.Fatalf("failed projection labels=%#v", labels)
 	}
 	service.dependencies.ListIdentityUsers = func(context.Context) ([]identitysdk.User, error) {
 		return []identitysdk.User{{UserID: "user-1", Name: " "}, {UserID: "user-2", Name: "Other"}}, nil
 	}
-	service.identityLabels(t.Context(), map[string]bool{"user-1": true, "user-2": true}, principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1"}}, labels)
+	service.identityLabels(t.Context(), map[string]bool{"user-1": true, "user-2": true}, actor, labels)
 	if labels["user-1"] != "user-1" || labels["user-2"] != "" {
 		t.Fatalf("self labels=%#v", labels)
 	}
 	siblingLabels := map[string]string{}
-	siblingReader := accessfixture.Attach(principalmodel.Principal{}, recordFullAccessBundle("identity.users.get"))
+	siblingReader := accessfixture.Attach(actor, recordFullAccessBundle("identity.users.get"))
 	service.identityLabels(t.Context(), map[string]bool{"user-2": true}, siblingReader, siblingLabels)
 	if len(siblingLabels) != 0 {
 		t.Fatalf("sibling Action resolved projection labels=%#v", siblingLabels)
 	}
 	adminLabels := map[string]string{}
-	directoryReader := accessfixture.Attach(principalmodel.Principal{}, recordFullAccessBundle(identityUsersListAction))
+	directoryReader := accessfixture.Attach(actor, recordFullAccessBundle("identity.users.list"))
 	service.identityLabels(t.Context(), map[string]bool{"user-2": true}, directoryReader, adminLabels)
 	if adminLabels["user-2"] != "Other" {
 		t.Fatalf("admin labels=%#v", adminLabels)
+	}
+}
+
+func TestExportIdentityLabelsRespectDirectoryScope(t *testing.T) {
+	var tenant string
+	service := NewRecordExportApplicationService(RecordExportDependencies{
+		ListIdentityUsers: func(ctx context.Context) ([]identitysdk.User, error) {
+			tenant = requestcontext.TenantID(ctx)
+			return []identitysdk.User{
+				{UserID: "a", OrgID: "west", Name: "Anna"},
+				{UserID: "b", OrgID: "east", Name: "Bo"},
+				{UserID: "c", Name: "Carol"},
+			}, nil
+		},
+	})
+	permissions := []string{"identity.users.list"}
+	reader := accessfixture.Attach(principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{
+		Known: true, TenantID: "tenant-a", UserID: "operator", OrgID: "east",
+	}, ""), accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOrg)})
+	labels := map[string]string{}
+	service.identityLabels(requestcontext.WithTenantID(t.Context(), "other"), map[string]bool{"a": true, "b": true, "c": true}, reader, labels)
+	if tenant != reader.TenantID || len(labels) != 1 || labels["b"] != "Bo" {
+		t.Fatalf("directory projection tenant=%q labels=%v", tenant, labels)
 	}
 }
 

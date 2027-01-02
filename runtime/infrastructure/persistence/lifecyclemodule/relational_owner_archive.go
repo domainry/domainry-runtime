@@ -10,11 +10,12 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (e OwnerExecutor) archiveCandidate(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, spec cleanupSpec, key any) (bool, error) {
+var errCleanupCandidateChanged = errors.New("cleanup candidate changed")
+
+func (e OwnerExecutor) archiveCandidate(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, spec cleanupSpec, resourceID string, predicate query.Predicate) (bool, error) {
 	if e.archives == nil {
 		return false, fmt.Errorf("Lifecycle archive store is unavailable")
 	}
-	resourceID := fmt.Sprint(key)
 	exists, err := e.archives.Archived(ctx, job.TenantID, spec.table, resourceID, policy.Policy.Key)
 	if err != nil {
 		return false, err
@@ -22,7 +23,6 @@ func (e OwnerExecutor) archiveCandidate(ctx context.Context, job lifecyclemodel.
 	if exists {
 		return false, nil
 	}
-	predicate := query.Predicate(query.Equal(spec.idColumn, key))
 	builder := query.NewSelectBuilder(e.renderer, spec.table).Projections(query.Project(query.Star()))
 	if spec.tenantColumn != "" {
 		builder = query.NewTenantSelectBuilder(e.renderer, spec.table, job.TenantID).Projections(query.Project(query.Star()))
@@ -40,7 +40,10 @@ func (e OwnerExecutor) archiveCandidate(ctx context.Context, job lifecyclemodel.
 		return false, errors.Join(err, rows.Close())
 	}
 	if !rows.Next() {
-		return false, errors.Join(rows.Err(), rows.Close())
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return false, err
+		}
+		return false, errCleanupCandidateChanged
 	}
 	values, pointers := make([]any, len(columns)), make([]any, len(columns))
 	for index := range values {

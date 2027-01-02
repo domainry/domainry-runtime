@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	knowledgesdk "github.com/domainry/domainry-knowledge-sdk"
 	knowledgecontract "github.com/domainry/domainry-knowledge-sdk/contract"
+	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	transportbootstrap "github.com/domainry/domainry-runtime/runtime/bootstrap/transport"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
 )
@@ -94,3 +96,46 @@ func TestStandaloneRetrievalRejectsModuleOptionsAndUnscopedFallback(t *testing.T
 }
 
 type unscopedRetrievalFixture struct{ knowledgecontract.Knowledge }
+
+type authorizedRetrievalFixture struct {
+	scopedRetrievalFixture
+	runtimeID string
+	library   knowledgesdk.KnowledgeLibraryAuthorizer
+	source    knowledgesdk.KnowledgeDocumentSourceAuthorizer
+	err       error
+}
+
+func (f *authorizedRetrievalFixture) BindKnowledgeAuthorization(runtimeID string, library knowledgesdk.KnowledgeLibraryAuthorizer, source knowledgesdk.KnowledgeDocumentSourceAuthorizer) error {
+	f.runtimeID, f.library, f.source = runtimeID, library, source
+	return f.err
+}
+
+func TestRemoteRetrievalGetsRuntimePolicyWithoutManagement(t *testing.T) {
+	app := identitysdk.ApplicationScope{TenantID: "tenant-a", ApplicationKey: "orders"}
+	principals := struct{ identitysdk.PrincipalResolver }{}
+	directory := struct{ identitysdk.Projection }{}
+	open := func(source *authorizedRetrievalFixture, records *recordapplication.RecordApplicationService) (runtimeKnowledgeOwner, error) {
+		return openRuntimeKnowledge(t.Context(), "runtime-a", app, nil, principals, directory, records, nil, knowledgecontract.Options{Knowledge: source})
+	}
+	reader := &authorizedRetrievalFixture{}
+	records := &recordapplication.RecordApplicationService{}
+	owner, err := open(reader, records)
+	if err != nil || owner.retrieval != reader || owner.service != nil || owner.binding != nil {
+		t.Fatalf("unexpected remote owner: %+v err=%v", owner, err)
+	}
+	if reader.runtimeID != "runtime-a" || reader.library == nil || reader.source == nil {
+		t.Fatal("missing Runtime authorization on standalone retrieval")
+	}
+	foreign := knowledgesdk.Authority{Known: true, RuntimeID: "other", TenantID: "tenant-a", UserID: "reader"}
+	source := knowledgesdk.KnowledgeDocumentSourceAccess{Namespace: knowledgesdk.KnowledgeDocumentSourceNamespaceRuntimeRecord, ResourceType: "purchase", ResourceID: "PO-1"}
+	if err := reader.source.AuthorizeKnowledgeDocumentSource(t.Context(), source, foreign); err == nil {
+		t.Fatal("foreign Runtime read accepted")
+	}
+	if got, err := open(&authorizedRetrievalFixture{}, nil); err == nil || got.retrieval != nil {
+		t.Fatal("missing record owner accepted")
+	}
+	rejected := errors.New("binding refused")
+	if got, err := open(&authorizedRetrievalFixture{err: rejected}, records); !errors.Is(err, rejected) || got.retrieval != nil {
+		t.Fatalf("failed binding exposed retrieval: %+v %v", got, err)
+	}
+}

@@ -19,7 +19,7 @@ func TestActionNextSelectOption(t *testing.T) {
 	if next, ok := ActionNextSelectOption(object, "status", "draft"); !ok || next != "open" {
 		t.Fatalf("next=%q ok=%v", next, ok)
 	}
-	if next, ok := ActionNextSelectOption(object, "status", "open"); ok || next != "" {
+	if next, ok := ActionNextSelectOption(object, "status", "open"); !ok || next != "lost" {
 		t.Fatalf("lost transition next=%q ok=%v", next, ok)
 	}
 	if next, ok := ActionNextSelectOption(object, "status", "lost"); ok || next != "" {
@@ -36,40 +36,45 @@ func TestActionNextSelectOption(t *testing.T) {
 }
 
 func TestActionMakerCheckerPolicies(t *testing.T) {
-	object := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "owner", Type: "user"}}}
-	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "maker"}}
-	if err := ActionValidateMakerChecker(definitionmodel.ActionSchema{}, object, recordmodel.Record{}, principal); err != nil {
-		t.Fatalf("disabled=%v", err)
+	principal := principalmodel.Principal{Principal: identitysdk.Principal{Known: true, UserID: "checker"}}
+	action := definitionmodel.ActionSchema{AssurancePolicy: &definitionmodel.ActionAssurancePolicy{
+		RequiredMethods: []string{definitionmodel.ActionAssuranceMakerChecker}, MakerField: "entered_by",
+	}}
+	for _, test := range []struct {
+		name    string
+		maker   any
+		allowed bool
+	}{
+		{"self", " checker ", false},
+		{"other", "sender", true},
+		{"missing", nil, false},
+		{"blank", " ", false},
+		{"not a user id", []string{"sender"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			row := recordmodel.Record{Data: map[string]any{
+				"entered_by": test.maker, "created_by": "someone", "submitted_by": "someone", "owner": "checker",
+			}}
+			err := ActionValidateMakerChecker(action, row, principal)
+			if test.allowed && err != nil || !test.allowed && apperror.CodeOf(err) != "backend.action.maker_checker_denied" {
+				t.Fatalf("maker check = %v", err)
+			}
+		})
 	}
-	action := definitionmodel.ActionSchema{AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{definitionmodel.ActionAssuranceMakerChecker}, MakerField: "submitted_by"}}
-	blankActor := principal
-	blankActor.UserID = ""
-	if err := ActionValidateMakerChecker(action, object, recordmodel.Record{}, blankActor); err != nil {
-		t.Fatalf("blank actor=%v", err)
+	row := recordmodel.Record{Data: map[string]any{"entered_by": "sender", "created_by": "sender"}}
+	for _, actor := range []principalmodel.Principal{
+		{Principal: identitysdk.Principal{Known: true}}, {Principal: identitysdk.Principal{UserID: "checker"}},
+	} {
+		if err := ActionValidateMakerChecker(action, row, actor); err == nil {
+			t.Error("accepted unidentified actor")
+		}
 	}
-	if err := ActionValidateMakerChecker(action, object, recordmodel.Record{Data: map[string]any{"submitted_by": "maker"}}, principal); apperror.CodeOf(err) != "backend.action.maker_checker_denied" {
-		t.Fatalf("same maker=%v", err)
+	action.AssurancePolicy.MakerField = ""
+	if err := ActionValidateMakerChecker(action, row, principal); err == nil {
+		t.Error("inferred the maker from another field")
 	}
-	if err := ActionValidateMakerChecker(action, object, recordmodel.Record{Data: map[string]any{"submitted_by": "other"}}, principal); err != nil {
-		t.Fatalf("different checker=%v", err)
-	}
-	if err := ActionValidateMakerChecker(action, object, recordmodel.Record{Data: map[string]any{"submitted_by": "", "owner": "maker"}}, principal); apperror.CodeOf(err) != "backend.action.maker_checker_denied" {
-		t.Fatalf("candidate fallback=%v", err)
-	}
-	if err := ActionValidateMakerChecker(action, object, recordmodel.Record{Data: map[string]any{}}, principal); err != nil {
-		t.Fatalf("missing maker should be allowed: %v", err)
-	}
-	if !makerCheckerEnabled(action) {
-		t.Fatal("typed maker-checker method should enable policy")
-	}
-	if makerCheckerEnabled(definitionmodel.ActionSchema{AssurancePolicy: &definitionmodel.ActionAssurancePolicy{RequiredMethods: []string{"other"}}}) {
-		t.Fatal("unrelated assurance method enabled maker-checker policy")
-	}
-	if got := makerFieldCandidates(definitionmodel.ActionSchema{AssurancePolicy: &definitionmodel.ActionAssurancePolicy{MakerField: " "}}, definitionmodel.ObjectSchema{}); len(got) != 2 {
-		t.Fatalf("blank maker field candidates = %#v", got)
-	}
-	if got := makerFieldCandidates(definitionmodel.ActionSchema{}, definitionmodel.ObjectSchema{}); len(got) != 2 {
-		t.Fatalf("ownerless maker candidates = %#v", got)
+	if err := ActionValidateMakerChecker(definitionmodel.ActionSchema{}, row, principal); err != nil {
+		t.Fatalf("disabled policy: %v", err)
 	}
 }
 
@@ -86,46 +91,6 @@ func TestActionScalarHelpers(t *testing.T) {
 	}
 	if !actionIsEmptyValue(nil) || !actionIsEmptyValue(" ") || actionIsEmptyValue(0) {
 		t.Fatal("empty-value classification mismatch")
-	}
-	if _, ok := actionDateOnly(nil); ok {
-		t.Fatal("nil date should be invalid")
-	}
-	if _, ok := actionDateOnly(""); ok {
-		t.Fatal("blank date should be invalid")
-	}
-	if parsed, ok := actionDateOnly("2026-07-19T12:00:00Z"); !ok || parsed.Day() != 19 {
-		t.Fatalf("date=%v ok=%v", parsed, ok)
-	}
-}
-
-func TestActionOwnerFieldResolution(t *testing.T) {
-	identityObject := definitionmodel.ObjectSchema{
-		Fields: []definitionmodel.FieldSchema{{Key: "profile", Type: "relation", Config: map[string]any{"object_key": "identity_user"}}},
-	}
-	if got := actionOwnerFieldKey(identityObject); got != "profile" {
-		t.Fatalf("identity owner=%q", got)
-	}
-	for name, object := range map[string]definitionmodel.ObjectSchema{
-		"invalid config":       {Fields: []definitionmodel.FieldSchema{{Key: "profile", Type: "relation", Config: map[string]any{"object_key": true}}}},
-		"missing key":          {Fields: []definitionmodel.FieldSchema{{Key: "other", Type: "relation", Config: map[string]any{"object_key": "other"}}}},
-		"wrong relation type":  {Fields: []definitionmodel.FieldSchema{{Key: "profile", Type: "text", Config: map[string]any{"object_key": "identity_user"}}}},
-		"wrong preferred type": {Fields: []definitionmodel.FieldSchema{{Key: "assignee", Type: "text"}}},
-		"no user field":        {Fields: []definitionmodel.FieldSchema{{Key: "description", Type: "text"}}},
-	} {
-		if got := actionOwnerFieldKey(object); got != "" {
-			t.Fatalf("%s owner=%q", name, got)
-		}
-	}
-	preferred := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "other", Type: "user"}, {Key: "assignee", Type: "user"}}}
-	if got := actionOwnerFieldKey(preferred); got != "assignee" {
-		t.Fatalf("preferred owner=%q", got)
-	}
-	fallback := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "reviewer", Type: "user"}}}
-	if got := actionOwnerFieldKey(fallback); got != "reviewer" {
-		t.Fatalf("fallback owner=%q", got)
-	}
-	if got := actionOwnerFieldKey(definitionmodel.ObjectSchema{}); got != "" {
-		t.Fatalf("empty owner=%q", got)
 	}
 }
 

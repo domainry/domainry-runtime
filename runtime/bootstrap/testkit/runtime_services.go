@@ -8,6 +8,7 @@ import (
 	notificationmodel "github.com/domainry/domainry-notification-sdk/contract"
 	"github.com/domainry/domainry-runtime/pkg/runtimeext"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
+	"github.com/domainry/domainry-runtime/runtime/bootstrap/composition"
 	connectormodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	profilebindingmodel "github.com/domainry/domainry-runtime/runtime/domain/profilebinding/model"
@@ -36,6 +37,8 @@ type RuntimeServicesConfig struct {
 	// when callers do not override it so project tests exercise the same
 	// non-empty contract as a real Runtime deployment.
 	RuntimeInstanceID           string
+	IdentityAudience            string
+	KnowledgeFiles              composition.KnowledgeFileStore
 	SchemaVersion               string
 	Name                        string
 	Objects                     []definitionmodel.ObjectSchema

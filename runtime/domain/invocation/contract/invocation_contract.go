@@ -52,7 +52,7 @@ func ValidateAction(action definitionmodel.ActionSchema, expectedObject string, 
 	if strings.TrimSpace(action.Key) == "" {
 		return issues
 	}
-	issues = append(issues, ValidateInput(InputContract{Fields: action.PayloadFields, Defaults: action.Defaults, Bindings: bindings, Input: input, FieldOwner: action.Key})...)
+	issues = append(issues, ValidateInput(InputContract{Fields: action.InvocationFields(), Defaults: action.Defaults, Bindings: bindings, Input: input, FieldOwner: action.Key})...)
 	return issues
 }
 

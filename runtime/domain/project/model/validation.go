@@ -63,8 +63,8 @@ func Validate(model Model, knownPermissions map[string]bool) error {
 		if !stableKeyPattern.MatchString(key) || object.Key != key {
 			add("project_model.object_key_invalid", path, "object map key must be a stable lowercase identifier")
 		}
-		if runtimeOwnedObjectKeys[key] {
-			add("project_model.object_key_reserved", path, "object key is owned by Runtime infrastructure")
+		if runtimeOwnedObjectKeys[key] || definitioncontract.IsFoundationObjectKey(key) {
+			add("project_model.object_key_reserved", path, "object key is owned by Runtime or Identity")
 		}
 		if strings.TrimSpace(object.Name) == "" {
 			add("project_model.object_name_required", path+"/name", "object name is required")
@@ -300,13 +300,26 @@ func validateRoleObjectPolicies(model Model, role Role, path string, add func(st
 		}
 	}
 	for index, policy := range role.ReferencePermissions {
-		object, exists := model.Objects[policy.SourceObjectKey]
-		if !exists || !fieldExists(policy.SourceObjectKey, policy.RelationFieldKey) || model.Objects[policy.TargetObjectKey].Key == "" || !relationTargets(object, policy.RelationFieldKey, policy.TargetObjectKey) {
-			add("project_model.reference_permission_target_invalid", fmt.Sprintf("%s/reference_permissions/%d", path, index), "reference permission must match a declared relation")
+		pointer := fmt.Sprintf("%s/reference_permissions/%d", path, index)
+		source := model.Objects[policy.SourceObjectKey]
+		identityUser := policy.TargetObjectKey == definitioncontract.IdentityUserObjectKey
+		if !relationTargets(source, policy.RelationFieldKey, policy.TargetObjectKey) || (!identityUser && model.Objects[policy.TargetObjectKey].Key == "") {
+			add("project_model.reference_permission_target_invalid", pointer, "reference permission must match a declared relation")
+			continue
 		}
-		for _, field := range policy.DisplayFields {
-			if !fieldExists(policy.TargetObjectKey, field) {
-				add("project_model.reference_display_field_unknown", fmt.Sprintf("%s/reference_permissions/%d/display_fields", path, index), fmt.Sprintf("target field %q is not declared", field))
+		if policy.Mode != "" && policy.Mode != "selected_fields" && policy.Mode != "deny" {
+			add("project_model.reference_permission_mode_invalid", pointer+"/mode", "reference mode must be selected_fields or deny")
+		}
+		if policy.Mode == "selected_fields" && len(policy.DisplayFields) == 0 {
+			add("project_model.reference_display_field_required", pointer+"/display_fields", "select id or a target display field")
+		}
+		for i, field := range policy.DisplayFields {
+			valid := fieldExists(policy.TargetObjectKey, field)
+			if identityUser {
+				valid = definitioncontract.IdentityUserReferenceField(field)
+			}
+			if !valid {
+				add("project_model.reference_display_field_unknown", fmt.Sprintf("%s/display_fields/%d", pointer, i), fmt.Sprintf("target field %q is not declared", field))
 			}
 		}
 	}
@@ -490,6 +503,7 @@ func RuntimeObjects(model Model) ([]definitionmodel.ObjectSchema, error) {
 		if object.LedgerPolicy != nil {
 			fields = append(fields, ledgerColumns()...)
 			validations = append(validations, definitionmodel.ValidationSchema{Key: "ledger_sequence", ObjectKey: objectKey, Type: "composite_unique", Fields: []string{"application_key", "sequence"}})
+			validations = append(validations, definitionmodel.ValidationSchema{Key: "ledger_account_sequence", ObjectKey: objectKey, Type: "ordinary_index", Fields: []string{"application_key", "account_id", "sequence"}})
 		}
 		result = append(result, definitionmodel.ObjectSchema{
 			Key: objectKey, Name: object.Name, Description: object.Description, I18n: object.I18n, Fields: fields, Validations: validations,

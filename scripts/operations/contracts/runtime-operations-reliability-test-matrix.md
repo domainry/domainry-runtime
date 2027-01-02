@@ -98,8 +98,11 @@ actions. Evidence artifacts are uploaded even when the release workflow fails.
 Run `GOWORK=off scripts/operations/verify_runtime_operations_reliability.sh deterministic`
 from the Runtime repository. The script resolves each Go test selection before
 executing the profile. An empty selection, a missing exact alternative or a
-package without a passing top-level test fails the gate. A filtered suite also
-fails on skipped top-level tests. The v2 summary records per-suite counts.
+package without a passing top-level test fails the gate. Each execution pairs
+the selected package and test names with the top-level results. An exclusion
+such as `GOFLAGS=-skip=TestSecond` can leave no event for the excluded test.
+That missing result fails every profile. Filtered suites also reject explicit
+skip events. The v2 summary records per-suite counts.
 Repeated tests across suites count as separate executions. Counts exclude
 subtests. JSON logs retain the underlying Go events.
 

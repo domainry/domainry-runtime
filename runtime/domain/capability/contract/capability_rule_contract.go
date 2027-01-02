@@ -1,16 +1,9 @@
 package contract
 
-// CapabilityKind identifies a reusable business capability attached to an object.
+// CapabilityKind identifies a framework-level record policy.
 type CapabilityKind string
 
-const (
-	CapabilityPromotion    CapabilityKind = "promotion"
-	CapabilityPricing      CapabilityKind = "pricing"
-	CapabilityLoyalty      CapabilityKind = "loyalty"
-	CapabilityInventory    CapabilityKind = "inventory"
-	CapabilityApproval     CapabilityKind = "approval"
-	CapabilityStateMachine CapabilityKind = "state_machine"
-)
+const CapabilityStateMachine CapabilityKind = "state_machine"
 
 // CapabilityConfig describes the runtime parameters of an attached capability.
 type CapabilityConfig struct {

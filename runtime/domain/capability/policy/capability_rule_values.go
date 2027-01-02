@@ -24,21 +24,6 @@ func numericAny(value any) (float64, bool) {
 	}
 }
 
-func boolAny(value any) (bool, bool) {
-	switch typed := value.(type) {
-	case bool:
-		return typed, true
-	case string:
-		switch strings.ToLower(strings.TrimSpace(typed)) {
-		case "true", "1", "yes":
-			return true, true
-		case "false", "0", "no":
-			return false, true
-		}
-	}
-	return false, false
-}
-
 func stringConfig(config map[string]any, key string) (string, bool) {
 	value, ok := config[key].(string)
 	return value, ok && strings.TrimSpace(value) != ""

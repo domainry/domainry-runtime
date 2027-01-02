@@ -142,6 +142,9 @@ func (e OwnerExecutor) Preview(ctx context.Context, tenantID string, policy life
 }
 
 func (e OwnerExecutor) ProcessBatch(ctx context.Context, job lifecyclemodel.CleanupJob, policy lifecyclemodel.PolicyVersion, holds []lifecyclemodel.LegalHold, batchSize int) (lifecyclemodel.CleanupBatchResult, error) {
+	if job.Operation != lifecyclemodel.OperationArchive && job.Operation != lifecyclemodel.OperationPurge {
+		return lifecyclemodel.CleanupBatchResult{}, fmt.Errorf("invalid lifecycle cleanup operation")
+	}
 	specs := e.policySpecs(policy.Policy.Key)
 	if len(specs) == 0 {
 		return lifecyclemodel.CleanupBatchResult{}, fmt.Errorf("no cleanup specification for policy %s", policy.Policy.Key)

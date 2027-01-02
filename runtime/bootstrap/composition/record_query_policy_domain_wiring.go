@@ -6,13 +6,11 @@ import (
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	recordmutation "github.com/domainry/domainry-runtime/runtime/application/recordmutation"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordpolicy "github.com/domainry/domainry-runtime/runtime/domain/record/policy"
-	recordservice "github.com/domainry/domainry-runtime/runtime/domain/record/service"
 	transactionmodel "github.com/domainry/domainry-runtime/runtime/domain/transaction/model"
 )
 
@@ -50,40 +48,6 @@ func (a recordReadPolicyAdapter) NormalizeListQuery(object definitionmodel.Objec
 
 func (a recordReadPolicyAdapter) CanAccessRecord(principal principalmodel.Principal, object definitionmodel.ObjectSchema, record recordmodel.Record) bool {
 	return a.policy.canAccessRecord(principal, object, record)
-}
-
-type recordMutationPolicy interface {
-	validatePipelineDefaults(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error
-	applyPipelineItemDefaults(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error
-	validateRelationReferences(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
-	validateDomainPolicies(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, string, principalmodel.Principal) error
-	validateUnique(context.Context, string, string, definitionmodel.ObjectSchema, string, map[string]any) error
-	validateDuplicateIdentity(context.Context, string, definitionmodel.ObjectSchema, string, map[string]any) error
-}
-
-type recordMutationPolicyAdapter struct {
-	pipeline   *pipelineapplication.PipelineApplicationService
-	validation *recordservice.RecordValidationDomainService
-}
-
-func (a recordMutationPolicyAdapter) validatePipelineDefaults(ctx context.Context, object definitionmodel.ObjectSchema, recordID string, data map[string]any, principal principalmodel.Principal) error {
-	return a.pipeline.ValidateDefaults(ctx, object, recordID, data, principal)
-}
-
-func (a recordMutationPolicyAdapter) applyPipelineItemDefaults(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal, overwriteSLA bool) error {
-	return a.pipeline.ApplyItemDefaults(ctx, object, data, principal, overwriteSLA)
-}
-
-func (a recordMutationPolicyAdapter) validateRelationReferences(ctx context.Context, object definitionmodel.ObjectSchema, data map[string]any, principal principalmodel.Principal) error {
-	return a.validation.ValidateRelations(ctx, object, data, principal)
-}
-
-func (a recordMutationPolicyAdapter) validateUnique(ctx context.Context, tenantID, objectKey string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
-	return a.validation.ValidateUnique(ctx, tenantID, objectKey, object, currentID, data)
-}
-
-func (a recordMutationPolicyAdapter) validateDuplicateIdentity(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, currentID string, data map[string]any) error {
-	return a.validation.ValidateDuplicateIdentity(ctx, tenantID, object, currentID, data)
 }
 
 type recordApplicationRuntimeAdapter struct{ records *runtimeAssembly }

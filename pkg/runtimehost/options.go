@@ -27,9 +27,14 @@ import (
 	"github.com/domainry/domainry-runtime/pkg/databasecredential"
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
 	"github.com/domainry/domainry-runtime/pkg/runtimefile"
+	bootstrap "github.com/domainry/domainry-runtime/runtime/bootstrap/runtime"
 	schedulersdk "github.com/domainry/domainry-scheduler-sdk"
 	toolsdk "github.com/domainry/domainry-tools-sdk"
 )
+
+// KnowledgeAuthorizationBinder is implemented by remote LibraryKnowledge
+// adapters that need Runtime's live library and source-record authorization.
+type KnowledgeAuthorizationBinder = bootstrap.KnowledgeAuthorizationBinder
 
 // Options is the complete project-owned input to Runtime process composition.
 // Project code supplies build identities and extensions, never Runtime
@@ -88,6 +93,7 @@ type Options struct {
 	// With no KnowledgeFactory, only Options.Knowledge is accepted and it must
 	// implement contract.LibraryKnowledge. This installs scoped retrieval for
 	// Agent tools without Knowledge storage, management HTTP or document workers.
+	// Runtime calls KnowledgeAuthorizationBinder before exposing such an adapter.
 	KnowledgeOptionsFactory func(string, string) (knowledgecontract.Options, error)
 	// KnowledgeFiles is the independent generic file service used by governed
 	// project handlers. Runtime always derives its authority from the active

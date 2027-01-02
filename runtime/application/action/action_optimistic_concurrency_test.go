@@ -15,7 +15,7 @@ func optimisticActionFixture(field string) (definitionmodel.ActionSchema, action
 	action := definitionmodel.ActionSchema{Key: "case.assign", ObjectKey: "case", OptimisticConcurrency: true, ConcurrencyField: field}
 	invocation := actionmodel.ActionInvocation{RecordID: "case-1", Input: map[string]any{"expected_updated_at": "client-v1", "expected_version": 7}}
 	commits := []transactionmodel.RecordMutationCommit{{
-		Operation: "update", Object: definitionmodel.ObjectSchema{Key: "case"},
+		Operation: "update", Object: definitionmodel.ObjectSchema{Key: "case", Fields: []definitionmodel.FieldSchema{{Key: "version", Type: "integer"}, {Key: "revision", Type: "integer"}}},
 		Record:     recordmodel.Record{RecordID: "case-1"},
 		Optimistic: transactionmodel.OptimisticPrecondition{ExpectedUpdatedAt: "planner-current"},
 	}}
@@ -45,8 +45,51 @@ func TestActionOptimisticConcurrencyInjectsBusinessVersionPredicate(t *testing.T
 	if governed[0].Optimistic.ExpectedVersion == nil || *governed[0].Optimistic.ExpectedVersion != 7 {
 		t.Fatalf("optimistic metadata=%+v", governed[0].Optimistic)
 	}
-	if len(governed[0].Predicates) != 1 || governed[0].Predicates[0].Field != "version" || governed[0].Predicates[0].ErrorCode != "backend.record.version_conflict" {
-		t.Fatalf("predicates=%+v", governed[0].Predicates)
+	if governed[0].Optimistic.VersionField != "version" || len(governed[0].Predicates) != 0 {
+		t.Fatalf("expected one named optimistic condition, got %+v", governed[0])
+	}
+}
+
+func TestActionRevisionPreservesHandlerGuards(t *testing.T) {
+	action, invocation, commits := optimisticActionFixture("revision")
+	commits[0].Predicates = []transactionmodel.MutationPredicate{
+		{Field: "revision", Operator: "eq", Value: 7, ErrorCode: "project.conflict"},
+	}
+	governed, err := enforceActionOptimisticConcurrency(action, invocation, commits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := governed[0].Optimistic
+	if guard.VersionField != "revision" || guard.ExpectedVersion == nil || *guard.ExpectedVersion != 7 || guard.ExpectedUpdatedAt != "planner-current" {
+		t.Fatalf("lost storage or caller token: %+v", guard)
+	}
+	if commits[0].Predicates[0].ErrorCode != "project.conflict" || commits[0].Optimistic.ExpectedVersion != nil {
+		t.Fatal("planner input mutated")
+	}
+	reject := func() {
+		t.Helper()
+		if _, err := enforceActionOptimisticConcurrency(action, invocation, commits); apperror.CodeOf(err) != "backend.action.optimistic_precondition_mismatch" {
+			t.Fatalf("conflicting guard accepted: %v", err)
+		}
+	}
+	commits[0].Predicates[0].Value = 6
+	reject()
+	commits[0].Predicates = nil
+	commits[0].Optimistic = guard
+	commits[0].Optimistic.VersionField = "version"
+	reject()
+	commits[0].Optimistic = transactionmodel.OptimisticPrecondition{}
+	action.ConcurrencyField = "unknown"
+	reject()
+}
+
+func TestActionRevisionRequiresExactInteger(t *testing.T) {
+	action, invocation, commits := optimisticActionFixture("revision")
+	for _, value := range []any{nil, true, 7.25, float64(1 << 53), "9223372036854775808"} {
+		invocation.Input["expected_version"] = value
+		if _, err := enforceActionOptimisticConcurrency(action, invocation, commits); apperror.CodeOf(err) != "backend.action.expected_version_required" {
+			t.Fatalf("invalid token %v: %v", value, err)
+		}
 	}
 }
 

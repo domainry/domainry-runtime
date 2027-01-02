@@ -153,6 +153,9 @@ func (e *BusinessHandlerExecutor) execute(ctx context.Context, governed governed
 	if requestIdentity, ok := identitysdk.RequestIdentityFromContext(ctx); ok {
 		session.requestIdentity = requestIdentity
 	}
+	if err := session.checkSourceRecord(ctx); err != nil {
+		return ActionExecutionResult{}, err
+	}
 	if err := session.initializeTargetOrganization(ctx); err != nil {
 		return ActionExecutionResult{}, err
 	}

@@ -180,7 +180,10 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 			}
 			predicates = append(predicates, predicate)
 		}
-		predicates = appendOptimisticPredicates(s, predicates, commit)
+		predicates, guardErr := appendOptimisticPredicates(s, predicates, commit)
+		if guardErr != nil {
+			return guardErr
+		}
 		queryValue, args, buildErr := builder.Where(query.And(predicates...)).Build()
 		if buildErr != nil {
 			return buildErr
@@ -236,7 +239,10 @@ func (r RecordStore) applyRecordMutationTx(ctx context.Context, tx TransactionEx
 			}
 			predicates = append(predicates, authorizationPredicate)
 		}
-		predicates = appendOptimisticPredicates(s, predicates, commit)
+		predicates, guardErr := appendOptimisticPredicates(s, predicates, commit)
+		if guardErr != nil {
+			return guardErr
+		}
 		queryValue, args, buildErr := query.NewTenantDeleteBuilder(s.SQLRenderer, commit.Object.Key, tenantID).Where(query.And(predicates...)).Build()
 		if buildErr != nil {
 			return buildErr
@@ -385,14 +391,4 @@ func (r RecordStore) applyConditionalUpdateManyTx(ctx context.Context, tx Transa
 		return mutation.PolicyConflict("backend.action.conditional_update_many_affected_mismatch", commit.Object.Key, commit.Record.RecordID, "affected_count")
 	}
 	return nil
-}
-
-func appendOptimisticPredicates(s *database.RuntimeStore, predicates []query.Predicate, commit transactionmodel.RecordMutationCommit) []query.Predicate {
-	if expected := commit.Optimistic.ExpectedVersion; expected != nil {
-		predicates = append(predicates, query.Equal("version", *expected))
-	}
-	if expected := strings.TrimSpace(commit.OptimisticUpdatedAt()); expected != "" {
-		predicates = append(predicates, query.Equal("updated_at", recordTimestampDBValue(s.RuntimeEngine, expected)))
-	}
-	return predicates
 }

@@ -26,7 +26,7 @@ func (c OrderedClaim) Valid() bool {
 	if c.QueueField == "" && c.QueueValue != "" || c.QueueField != "" && !valid(c.QueueValue) {
 		return false
 	}
-	seen := map[string]bool{"version": true}
+	seen := map[string]bool{}
 	for _, key := range c.Fields() {
 		if !valid(key) || seen[key] {
 			return false

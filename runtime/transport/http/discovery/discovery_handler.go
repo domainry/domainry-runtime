@@ -5,12 +5,14 @@ import (
 	"strings"
 
 	appschemaapplication "github.com/domainry/domainry-runtime/runtime/application/appschema"
+	"github.com/domainry/domainry-runtime/runtime/domain/appschema/projection"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 
 	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 )
 
 type DiscoveryHandler struct {
+	catalog    localization.ProjectCatalog
 	schema     *appschemaapplication.ApplicationSchemaQueryApplicationService
 	principal  func(*http.Request) principalmodel.Principal
 	writeJSON  func(http.ResponseWriter, int, any)
@@ -18,6 +20,7 @@ type DiscoveryHandler struct {
 }
 
 type DiscoveryDependencies struct {
+	Catalog    localization.ProjectCatalog
 	Schema     *appschemaapplication.ApplicationSchemaQueryApplicationService
 	Principal  func(*http.Request) principalmodel.Principal
 	WriteJSON  func(http.ResponseWriter, int, any)
@@ -25,18 +28,18 @@ type DiscoveryDependencies struct {
 }
 
 func NewDiscoveryHandler(deps DiscoveryDependencies) *DiscoveryHandler {
-	return &DiscoveryHandler{schema: deps.Schema, principal: deps.Principal, writeJSON: deps.WriteJSON, writeError: deps.WriteError}
+	return &DiscoveryHandler{catalog: deps.Catalog, schema: deps.Schema, principal: deps.Principal, writeJSON: deps.WriteJSON, writeError: deps.WriteError}
 }
 
 func (h *DiscoveryHandler) i18nLocales(w http.ResponseWriter, _ *http.Request) {
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"default_locale": localization.DefaultLocale, "locales": localization.SupportedLocales(),
-		"catalog_version": localization.CatalogVersion(),
+		"catalog_version": h.catalog.Version(),
 	})
 }
 
 func (h *DiscoveryHandler) i18nResources(w http.ResponseWriter, r *http.Request) {
-	payload, ok := localization.Resources(r.URL.Query().Get("locale"), r.URL.Query().Get("namespace"))
+	payload, ok := h.catalog.Resources(r.URL.Query().Get("locale"), r.URL.Query().Get("namespace"))
 	if !ok {
 		h.writeError(w, r, http.StatusBadRequest, "localization.unsupported_locale")
 		return
@@ -49,6 +52,31 @@ func (h *DiscoveryHandler) i18nResources(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, payload)
+}
+
+func (h *DiscoveryHandler) businessSystemSnapshot(w http.ResponseWriter, r *http.Request) {
+	value, err := h.schema.AdministrationSnapshot(r.Context(), h.principal(r), r.URL.Query().Get("locale"))
+	h.writeInspection(w, r, value, err)
+}
+
+func (h *DiscoveryHandler) businessReferenceGraph(w http.ResponseWriter, r *http.Request) {
+	value, err := h.schema.ReferenceGraph(r.Context(), h.principal(r), r.URL.Query().Get("locale"))
+	h.writeInspection(w, r, value, err)
+}
+
+func (h *DiscoveryHandler) businessReferenceImpact(w http.ResponseWriter, r *http.Request) {
+	target := projection.ResourceID{Type: r.PathValue("resourceType"), Key: r.PathValue("resourceKey")}
+	value, err := h.schema.ReferenceImpact(r.Context(), h.principal(r), r.URL.Query().Get("locale"), target)
+	h.writeInspection(w, r, value, err)
+}
+
+func (h *DiscoveryHandler) writeInspection(w http.ResponseWriter, r *http.Request, value any, err error) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if err != nil {
+		h.writeError(w, r, http.StatusForbidden, "auth.permission_denied")
+		return
+	}
+	h.writeJSON(w, http.StatusOK, value)
 }
 
 func (h *DiscoveryHandler) getSchema(w http.ResponseWriter, r *http.Request) {

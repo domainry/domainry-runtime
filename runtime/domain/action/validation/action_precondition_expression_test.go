@@ -11,7 +11,7 @@ func TestActionValidatePreconditionExpressionRejectsIgnoredProse(t *testing.T) {
 			t.Fatalf("valid precondition %q rejected: %v", valid, err)
 		}
 	}
-	for _, invalid := range []string{"available balance covers requested days", "response deadline has not passed", "buy route requires vendor"} {
+	for _, invalid := range []string{"current stage is terminal", "available balance covers requested days", "response deadline has not passed", "buy route requires vendor"} {
 		if err := ActionValidatePreconditionExpression(invalid); err == nil {
 			t.Fatalf("unsupported prose %q was accepted", invalid)
 		}
@@ -27,7 +27,6 @@ func TestActionParsePreconditionExpressionExposesValidatedGrammar(t *testing.T) 
 		{"status in READY, draft", "status", "in", []string{"ready", "draft"}},
 		{"amount > other_amount", "amount", ">", []string{"other_amount"}},
 		{"customer is present", "customer", "is present", nil},
-		{"current stage is terminal", "", "constant", []string{"current stage is terminal"}},
 	}
 	for _, test := range tests {
 		expression, err := ActionParsePreconditionExpression(test.input)

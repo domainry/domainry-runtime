@@ -37,16 +37,24 @@ func TestRecordSchedulerCRUDSoftDeleteAndRestorePolicy(t *testing.T) {
 		}
 	}
 	soft := definitionmodel.ObjectSchema{Fields: []definitionmodel.FieldSchema{{Key: "status"}, {Key: "deleted_at"}, {Key: "deleted_by"}}}
-	if !RecordUsesSoftDelete(soft) || RecordUsesSoftDelete(definitionmodel.ObjectSchema{Fields: soft.Fields[:2]}) {
-		t.Fatal("soft delete classification mismatch")
-	}
-	for _, test := range []struct {
-		config map[string]any
-		want   string
-	}{{map[string]any{"restore_status": " restored ", "active_status": "active"}, "restored"}, {map[string]any{"restore_status": "", "active_status": " enabled "}, "enabled"}, {map[string]any{"restore_status": nil, "active_status": " enabled "}, "enabled"}, {nil, "active"}} {
-		if got := RecordRestoreStatus(definitionmodel.ObjectSchema{Config: test.config}); got != test.want {
-			t.Fatalf("restore %#v = %q", test.config, got)
+	soft.Config = map[string]any{"restore_status": "restored", "active_status": "enabled"}
+	for _, mode := range []*definitionmodel.ObjectLifecyclePolicy{nil, {Mode: definitionmodel.ObjectLifecycleMutable}} {
+		soft.LifecyclePolicy = mode
+		if RecordUsesSoftDelete(soft) || RecordRestoreStatus(soft) != "" {
+			t.Fatal("ordinary fields and config must not opt into restoration")
 		}
+	}
+	soft.LifecyclePolicy = &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}
+	if !RecordUsesSoftDelete(soft) || RecordRestoreStatus(soft) != "active" {
+		t.Fatal("expected declared soft deletion with the default target")
+	}
+	soft.LifecyclePolicy.RestoreStatus = "ready"
+	if RecordRestoreStatus(soft) != "ready" {
+		t.Fatal("declared restore target ignored")
+	}
+	soft.Fields = soft.Fields[:2]
+	if RecordUsesSoftDelete(soft) || RecordRestoreStatus(soft) != "" {
+		t.Fatal("incomplete markers must not allow restoration")
 	}
 }
 

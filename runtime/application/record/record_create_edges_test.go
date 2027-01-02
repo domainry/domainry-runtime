@@ -89,7 +89,7 @@ func TestCreatePrefersRelationAwareCandidateScopeAuthorization(t *testing.T) {
 
 func TestCreateDependencyFailuresStopBeforeCommit(t *testing.T) {
 	stages := []string{
-		"cancelled", "object", "normalize", "pipeline validation", "pipeline defaults",
+		"cancelled", "object", "normalize",
 		"write scope", "replay", "before", "cancelled after before", "relations",
 		"policies", "unique", "duplicate", "workflow",
 	}
@@ -118,14 +118,6 @@ func TestCreateDependencyFailuresStopBeforeCommit(t *testing.T) {
 				}
 				data = map[string]any{"age": "not-a-number"}
 				wantCode = "backend.validation.number"
-			case "pipeline validation":
-				dependencies.ValidatePipeline = func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error {
-					return failure
-				}
-			case "pipeline defaults":
-				dependencies.ApplyPipelineDefaults = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error {
-					return failure
-				}
 			case "write scope":
 				dependencies.CanWrite = func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return false }
 				wantCode = "backend.record.owner_write_denied"
@@ -239,7 +231,7 @@ func TestPlanCreateMutationCoversInputAuthorizationReplayAndPlannerEdges(t *test
 	})
 	t.Run("planning dependency", func(t *testing.T) {
 		dependencies := recordCreateEdgeDependencies(&createRepositoryProbe{})
-		dependencies.ValidatePipeline = func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error {
+		dependencies.ValidatePolicies = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) error {
 			return failure
 		}
 		_, _, err := NewRecordCreateApplicationService(dependencies).PlanCreateMutation(t.Context(), "customer", nil, "", principal)

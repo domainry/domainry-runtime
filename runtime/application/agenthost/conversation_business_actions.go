@@ -57,25 +57,6 @@ func (h *ConversationBusinessHost) businessActionVersion(action definitionmodel.
 	return conversationBusinessDigest([]any{"runtime-conversation-action-v1", h.source, action})
 }
 
-// Publish the concurrency input required by the Runtime even when it is not a
-// business field. Other legacy invocation extras are not model-owned input.
-func businessActionPayloadFields(action definitionmodel.ActionSchema) []definitionmodel.ActionPayloadField {
-	fields := append([]definitionmodel.ActionPayloadField{}, action.PayloadFields...)
-	if !action.OptimisticConcurrency {
-		return fields
-	}
-	field := definitionmodel.ActionPayloadField{Key: "expected_updated_at", Type: "text", Required: true, Description: "Use the version returned by get_record or query_records for this target."}
-	if action.ConcurrencyField != "" && action.ConcurrencyField != "updated_at" {
-		field.Key, field.Type, field.Description = "expected_version", "integer", "Use the current value of the published concurrency_field on the target record."
-	}
-	for _, existing := range fields {
-		if existing.Key == field.Key {
-			return fields
-		}
-	}
-	return append(fields, field)
-}
-
 func businessActionError(class agentsdk.ErrorClass, code string) error {
 	return &agentsdk.Error{Class: class, Code: code}
 }
@@ -142,9 +123,7 @@ func (h *ConversationBusinessHost) prepareBusinessActionAccess(ctx context.Conte
 		return action, in, businessActionError("bad_request", "business_action_invalid")
 	}
 	declared := map[string]bool{}
-	inputContract := action
-	inputContract.PayloadFields = businessActionPayloadFields(action)
-	for _, field := range inputContract.PayloadFields {
+	for _, field := range action.InvocationFields() {
 		declared[field.Key] = true
 	}
 	for key := range data {
@@ -152,7 +131,7 @@ func (h *ConversationBusinessHost) prepareBusinessActionAccess(ctx context.Conte
 			return action, in, businessActionError("bad_request", "business_action_invalid")
 		}
 	}
-	payload, err := actionapplication.ActionNormalizePayload(inputContract, data)
+	payload, err := actionapplication.ActionNormalizePayload(action, data)
 	if err != nil {
 		return action, in, businessActionHostError(err)
 	}

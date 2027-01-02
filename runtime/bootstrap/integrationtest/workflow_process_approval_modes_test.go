@@ -11,6 +11,7 @@ import (
 
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
@@ -73,6 +74,62 @@ func TestWorkflowApprovalModesAggregateTasks(t *testing.T) {
 			final, err := application.DecideTask(t.Context(), second.TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: "approved"}, secondPrincipal)
 			if err != nil || final.Status != test.wantFinal {
 				t.Fatalf("expected final %s, got %#v err=%v cause=%v", test.wantFinal, final, err, errors.Unwrap(err))
+			}
+		})
+	}
+}
+
+func TestWorkflowApprovalDecisionsBeyondTaskListPage(t *testing.T) {
+	// The first two tasks are older than the newest 500 returned by ListTasks.
+	const total = 502
+	for _, mode := range []string{"any", "all", "sequential"} {
+		t.Run(mode, func(t *testing.T) {
+			store, records := approvalModeTestRuntime(t, mode, func(workflow *definitionmodel.WorkflowSchema) {
+				users := make([]string, total)
+				for i := range users {
+					users[i] = "u" + strconv.Itoa(1000+i)
+				}
+				workflow.Graph.Nodes[1].Contract.Approval.Resolvers[0].UserIDs = users
+			})
+			defer store.Close()
+			process, err := runWorkflowProcess(t, store, records, "approval_modes", nil, quorumPrincipal("initiator", "workflow.approval_modes.run"))
+			if err != nil || process.Status != "waiting" {
+				t.Fatalf("start status=%s err=%v", process.Status, err)
+			}
+			repo := workflowProcessStore(store)
+			first, err := repo.ListTasks(t.Context(), process.TenantID, process.ProcessID, "u1000", "", 1)
+			if err != nil || len(first) != 1 || first[0].Sequence != 1 {
+				t.Fatalf("first task count=%d err=%v", len(first), err)
+			}
+			decision, want := "approved", "completed"
+			switch mode {
+			case "all":
+				decision, want = "rejected", "rejected"
+			case "sequential":
+				want = "waiting"
+			}
+			voter := quorumPrincipal(first[0].AssigneeUserID, integrationWorkflowTaskDecisionPermissions()...)
+			after, err := records.Applications().Workflows.DecideTask(t.Context(), first[0].TaskID, workflowmodel.WorkflowTaskDecisionRequest{Decision: decision}, voter)
+			if err != nil || after.Status != want {
+				t.Errorf("decision status=%q want=%q err=%v", after.Status, want, err)
+			}
+			tasks, err := repo.ListApprovalTasks(t.Context(), process.TenantID, process.ProcessID, first[0].NodeInstanceID)
+			if err != nil || len(tasks) != total {
+				t.Fatalf("node tasks=%d err=%v", len(tasks), err)
+			}
+			for i, task := range tasks {
+				wantStatus := "cancelled"
+				switch {
+				case i == 0:
+					wantStatus = decision
+				case mode == "sequential" && i == 1:
+					wantStatus = "open"
+				case mode == "sequential":
+					wantStatus = "pending"
+				}
+				if task.Status != wantStatus {
+					t.Fatalf("task %d status=%s want=%s", task.Sequence, task.Status, wantStatus)
+				}
 			}
 		})
 	}

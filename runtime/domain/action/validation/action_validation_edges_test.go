@@ -52,7 +52,7 @@ func TestActionDefinitionValidationIdentityKindAndIssueEdges(t *testing.T) {
 }
 
 func TestActionPreconditionExpressionCompleteGrammarMatrix(t *testing.T) {
-	for _, value := range []string{"current stage is terminal", "status not in closed,lost", "status != open", "status == arbitrary prose", "amount <= 2", "amount < other_field"} {
+	for _, value := range []string{"status not in closed,lost", "status != open", "status == arbitrary prose", "amount <= 2", "amount < other_field"} {
 		if err := ActionValidatePreconditionExpression(value); err != nil {
 			t.Fatalf("valid expression %q: %v", value, err)
 		}

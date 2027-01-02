@@ -26,6 +26,7 @@ func Mount(mux *http.ServeMux, engine runtimeengine.Engine) {
 	mux.Handle("GET "+quotes+"/items/{id}", guard.RequirePermission(domain.PermissionReadQuotes, detail[quoteView](engine, domain.QuoteObject)))
 	mux.Handle("POST "+quotes, guard.RequirePermission(domain.PermissionCreateQuote, createQuote(engine)))
 	mux.Handle("POST "+orders+"/actions/"+domain.OpenAction, guard.RequirePermission(domain.PermissionOpen, invoke[openInput](engine, domain.OpenAction)))
+	mux.Handle("POST "+item+"/actions/"+domain.AmendAction, guard.RequirePermission(domain.PermissionAmend, invoke[amendInput](engine, domain.AmendAction)))
 	mux.Handle("POST "+orders+"/actions/"+domain.PublishAction, guard.RequirePermission(domain.PermissionPublish, invoke[ruleInput](engine, domain.PublishAction)))
 	mux.Handle("POST "+item+"/actions/"+domain.SubmitAction, guard.RequirePermission(domain.PermissionSubmit, invoke[revisionInput](engine, domain.SubmitAction)))
 	mux.Handle("POST "+item+"/actions/"+domain.ReviewAction, guard.RequirePermission(domain.PermissionReview, invoke[revisionInput](engine, domain.ReviewAction)))

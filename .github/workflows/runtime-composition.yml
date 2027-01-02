@@ -43,6 +43,7 @@ jobs:
             .artifacts/runtime-composition/pr/project-entrypoints.json
             .artifacts/runtime-composition/pr/module-set.json
             .artifacts/runtime-composition/pr/composition.log
+            .artifacts/runtime-composition/pr/sqlite-writers.log
             .artifacts/runtime-composition/pr/trade-examples.log
           include-hidden-files: true
           if-no-files-found: error
@@ -112,6 +113,8 @@ jobs:
             .artifacts/runtime-composition/heavy/project-entrypoints.json
             .artifacts/runtime-composition/heavy/module-set.json
             .artifacts/runtime-composition/heavy/composition.log
+            .artifacts/runtime-composition/heavy/sqlite-writers.log
+            .artifacts/runtime-composition/heavy/race-sqlite-writers.log
             .artifacts/runtime-composition/heavy/trade-examples.log
             .artifacts/runtime-composition/heavy/race-composition.log
           include-hidden-files: true

@@ -46,7 +46,6 @@ func buildRecordApplicationDependencies(s *runtimeAssembly) recordapplication.Re
 		Repository:         s.recordRepo,
 		MutationKernel:     recordmutation.NewMutationKernelApplicationService(s.recordRepo, revisionResolver),
 		QueryPolicy:        s.RecordQueryPolicyDomainService,
-		Pipeline:           s.PipelineApplicationService,
 		Validation:         s.RecordValidationDomainService,
 		IdentityProjection: s.identityProjection,
 		Audit: func(ctx context.Context, event, objectKey, recordID string, principal principalmodel.Principal, summary string, before, after, metadata map[string]any) {
@@ -56,6 +55,7 @@ func buildRecordApplicationDependencies(s *runtimeAssembly) recordapplication.Re
 		RecordMutationExecution: s.RecordMutationExecutionRuntime,
 		DataExchange:            s.dataExchange,
 		DataExchangeProviders:   s.dataExchangeProviders,
+		ImportLabels:            s.projectCatalog.ProjectLabels,
 		ValidateFileReferences:  s.validateFileReferences,
 		ValidateExportAssurance: func(ctx context.Context, object definitionmodel.ObjectSchema, principal principalmodel.Principal, intent map[string]any, token string) (map[string]string, error) {
 			policy := object.ExportAssurancePolicy

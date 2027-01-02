@@ -31,17 +31,28 @@ func TestWorkflowApprovalTimingResolverAndAssigneeHelpers(t *testing.T) {
 	if got := WorkflowApprovalSubjectUserID(map[string]any{"employee": "user-1", "owner": "user-2"}, "employee"); got != "user-1" {
 		t.Fatalf("employee subject = %q", got)
 	}
-	if got := WorkflowApprovalSubjectUserID(map[string]any{"owner": "user-2"}, "employee"); got != "user-2" {
-		t.Fatalf("owner subject = %q", got)
+	if got := WorkflowApprovalSubjectUserID(map[string]any{"owner": "user-2"}, " owner "); got != "user-2" {
+		t.Fatalf("explicit owner subject = %q", got)
 	}
-	if got := WorkflowApprovalSubjectUserID(map[string]any{"initiating_user_id": "user-3"}, ""); got != "user-3" {
-		t.Fatalf("initiator subject = %q", got)
+	if got := WorkflowApprovalSubjectUserID(map[string]any{"initiating_user_id": "user-3"}, ""); got != "" {
+		t.Fatalf("implicit initiator subject = %q", got)
 	}
 	if WorkflowApprovalSubjectUserID(nil, "employee") != "" {
 		t.Fatal("missing subject resolved")
 	}
 	if got := WorkflowUniqueAssignees([]string{" a ", "", "a", "b"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("unique assignees = %#v", got)
+	}
+}
+
+func TestWorkflowApprovalResolverOrderKeepsAuthoredPositions(t *testing.T) {
+	resolvers := []definitionmodel.WorkflowAssigneeResolver{
+		{Type: "role", Priority: 3}, {Type: "users"}, {Type: "manager_of", Priority: 1},
+		{Type: "initiator_manager", Priority: 2},
+	}
+	want := []definitionmodel.WorkflowAssigneeResolver{resolvers[2], resolvers[1], resolvers[3], resolvers[0]}
+	if got := WorkflowOrderedApprovalResolvers(resolvers); !reflect.DeepEqual(got, want) {
+		t.Fatalf("expected explicit first, then ties in authored order, got %s", WorkflowCandidateSource(got))
 	}
 }
 

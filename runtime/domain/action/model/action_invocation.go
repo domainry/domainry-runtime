@@ -56,5 +56,6 @@ type ActionInvocationResult struct {
 	AuditEvidence  map[string]string   `json:"audit_evidence,omitempty"`
 	Record         *ActionResult       `json:"record,omitempty"`
 	Object         *ActionObjectResult `json:"object,omitempty"`
+	Replayed       bool                `json:"-"`
 	NoStore        bool                `json:"-"`
 }

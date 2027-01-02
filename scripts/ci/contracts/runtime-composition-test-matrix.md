@@ -12,9 +12,10 @@ logs distinguish passes, skips and failures. A filtered suite rejects skips.
 | Composition | Eight named tests for a full SQLite host, permission compensation, saved Agent tool results, callback replay and tenant-scoped SSE replay | The same tests run with the race detector and external DSNs cleared |
 | Host | Runtime composition, capability selection, application services, project writes, workflow decisions, business events, report export and approval notifications with a real embedded inbox and loopback HTTP acknowledgement faults. Public model and handler checks reuse the SQLite projects for approval, ledger, budget debits, ticket assignment and quote expiry. Quote tests cover concurrent cancellation and rescheduling, lease recovery, rollback, SQLite reopen and delivery through the host timer loop. Ledger tests cover account scope, reversal races, rollback and SQLite reopen | The same packages run under the race detector with external database settings |
 | External project | Compile module and SaaS consumers against a local Go module archive. Exercise authenticated procurement requests, SQLite reopen, shutdown failures, project models and handler bindings | Same prerequisite |
-| Procurement and trade examples | Check both project models, purchase policies, trade handlers and offline data ownership. Build both frontend archives and verify their files, digests and script order. The Go results are in `trade-examples.log`. The browser and independent business review run separately. | Same prerequisite |
+| Procurement and trade examples | Check both project models, purchase policies, trade handlers and offline data ownership. Exercise draft edits, rule history, quote ownership, contract scope and authorized participant names through the project and its domain, HTTP and Runtime bindings. Reopen SQLite and verify replay headers and row counts. Reject a changed amount under the same key. Build both frontend archives and verify their files, digests and script order. The [named cases](../verify_runtime_composition.sh#L61) must all run. The Go results are in `trade-examples.log`. The browser and independent business review run separately. | Same prerequisite |
 | Project policies | Registry snapshots, policy compilation, frozen aggregate dependencies, generated codes, development data, decimal bounds, write validation, Action identity, per-operation read and mutation grants, transition filters, notification receipt scope, ledger replay budgets, signing key redaction, record timer storage, lease expiry and dispatch identity, and physical schema checks | Same prerequisite |
 | Transaction | Final batch limits and rollback, tenant-scoped unique codes, Action receipts, notification relay, transaction cancellation and workflow execution persistence | Concurrent receipt claims, relay fencing and cancellation under the race detector |
+| SQLite writers | Reserve the Lifecycle writer before the policy read. Check cancelled claims, fencing, tenant rotation, refill and process recovery for 416 messages in `sqlite-writers.log`. The default run advances the worker clock for the interrupted lease and keeps the 25-second backlog deadline. | Repeat under the race detector in `race-sqlite-writers.log` |
 | Tenant owners and recovery | SQLite checks in the selected packages | Tenant isolation across owner tables, Lifecycle persistence, real locks, failures and operations recovery |
 
 The heavy profile requires `RUNTIME_POSTGRES_TEST_DSN` and
@@ -62,9 +63,25 @@ identifies a local build. Plane checks its published dependency separately.
 The [procurement consumer](../../../pkg/runtimehost/testdata/consumer/purchase_test.go)
 authenticates through the public handler without binding a socket. It reopens
 one SQLite database, replays creation and amendment, rejects a stale write and
-reads back one order with two lines. It also injects a Lifecycle close error.
+reads back one order with two lines. A separate consumer test declares a
+first-revision condition on the edit Handler, replays the successful edit and
+checks that a new edit is refused without changing the order. The default
+project has no such condition. The suite also injects a Lifecycle close error.
 Normal completion, callback failure and route mount failure must each close
 the binding once and return the close error alongside any earlier failure.
+
+The [input tests](../../../runtime/bootstrap/integrationtest/project_action_payload_test.go)
+check project declarations, error locations and rejection before Handler
+effects. The separate HTTP consumer submits four undeclared fields one at a
+time, then retries a valid edit on the same key. Workflow bindings, automation,
+Agent discovery and execution share the selected concurrency input. Batch
+tests cover missing, conflicting and unrelated per-record versions.
+
+The [record guard tests](../../../runtime/bootstrap/integrationtest/project_action_guard_test.go)
+check invalid declarations, concurrent requests, current scope on receipt
+reads and a verified grant bound to the declared maker field. The policy
+suite covers missing fields, precise comparisons and project-local dates.
+The approval provider is a fixture. Grant persistence uses SQLite.
 
 The host suite runs `runtime/bootstrap/transport` alongside the integration
 tests. `project-entrypoints.json` requires a passing event for each of the
@@ -180,9 +197,13 @@ selected versions against the module lock.
 ## Embedded composition
 
 The exact selector in [the CI script](../verify_runtime_composition.sh) must
-find every named test. The workflow retains the Go JSON events in
-`composition.log` and the observed module contract in `module-set.json`.
-The heavy job additionally retains `race-composition.log`.
+find every named test. The runner checks the actual top-level results against
+each package and test reported by `go test -list`. A test excluded by `-skip`
+can disappear without a skip event. A subtest or a pass in a different package
+does not satisfy that requirement. The workflow retains the Go JSON events in
+`composition.log` and `sqlite-writers.log` and the observed module contract
+in `module-set.json`. The heavy job also retains `race-composition.log` and
+`race-sqlite-writers.log`.
 
 - [The test host](../../../runtime/bootstrap/runtime/full_composition_test.go)
   opens the published Identity, Audit, Metadata, Lifecycle, Agent, Integration,
@@ -192,8 +213,12 @@ The heavy job additionally retains `race-composition.log`.
   any inference request. No external provider, listener or Knowledge binding
   is required.
 - [The contract check](../../../runtime/bootstrap/runtime/module_contract_test.go)
-  reads the actual bindings and the Go test binary's module versions and
-  checksums. Each digest covers a module descriptor with sorted capabilities,
+  reads the actual bindings and the test package dependency graph from
+  `go list -mod=readonly -deps -test -json=Module .`. Go 1.26 can omit
+  all dependency records in a test binary. When records are present, every
+  required implementation and SDK must also match the binary's version
+  and checksum. Missing pins and replacements fail the check. Each digest
+  covers a module descriptor with sorted capabilities,
   HTTP adapters, routes and persistence ownership. The aggregate digest covers
   the sorted pins including those digests. Ten owners must have clean entries
   in the host migration ledger. Monitoring has no schema. The first host,

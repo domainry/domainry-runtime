@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	embeddedlocales "github.com/domainry/domainry-runtime/runtime/platform/localization/locales"
 )
@@ -46,52 +45,55 @@ type ResourcesPayload struct {
 var catalogs = loadCatalog()
 var embeddedCatalogFS fs.FS = embeddedlocales.Files
 var localeRuntimeCaller = runtime.Caller
-var projectCatalogMu sync.RWMutex
-var projectCatalog *Catalog
 
-// ConfigureProjectExtension overlays project-owned locale files over the
-// embedded Runtime catalog. A missing directory means the project accepts all
-// Runtime defaults. Only already-supported locales may be extended.
-func ConfigureProjectExtension(dir string) error {
+// ProjectCatalog is a read-only view owned by one host. Its zero value uses
+// the embedded catalog and declares no project-specific import aliases.
+type ProjectCatalog struct {
+	merged    *Catalog
+	extension map[string]map[string]string
+}
+
+func LoadProjectCatalog(dir string) (ProjectCatalog, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		projectCatalogMu.Lock()
-		projectCatalog = nil
-		projectCatalogMu.Unlock()
-		return nil
+		return ProjectCatalog{}, nil
 	}
 	extension, err := loadProjectCatalogExtension(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		extension = map[string]map[string]string{}
-		err = nil
+		return ProjectCatalog{}, nil
 	}
 	if err != nil {
-		return err
+		return ProjectCatalog{}, err
 	}
-	hasValues := false
 	for _, values := range extension {
-		hasValues = hasValues || len(values) > 0
+		if len(values) > 0 {
+			merged := mergeCatalogExtension(catalogs, extension)
+			return ProjectCatalog{merged: &merged, extension: extension}, nil
+		}
 	}
-	if !hasValues {
-		projectCatalogMu.Lock()
-		projectCatalog = nil
-		projectCatalogMu.Unlock()
-		return nil
-	}
-	merged := mergeCatalogExtension(catalogs, extension)
-	projectCatalogMu.Lock()
-	projectCatalog = &merged
-	projectCatalogMu.Unlock()
-	return nil
+	return ProjectCatalog{}, nil
 }
 
-func activeCatalog() Catalog {
-	projectCatalogMu.RLock()
-	defer projectCatalogMu.RUnlock()
-	if projectCatalog != nil {
-		return *projectCatalog
+func (c ProjectCatalog) catalog() Catalog {
+	if c.merged != nil {
+		return *c.merged
 	}
 	return catalogs
+}
+
+// ProjectLabels excludes embedded UI text. Only the project's own labels
+// can extend the meaning of an imported column or dictionary value.
+func (c ProjectCatalog) ProjectLabels(key string) []string {
+	if len(c.extension) == 0 {
+		return nil
+	}
+	var labels []string
+	for _, locale := range c.catalog().Locales {
+		if label, ok := c.extension[locale][key]; ok {
+			labels = append(labels, label)
+		}
+	}
+	return labels
 }
 
 func NormalizeLocale(locale string) string {
@@ -129,17 +131,20 @@ func NormalizeLocale(locale string) string {
 }
 
 func SupportedLocales() []string {
-	return append([]string(nil), activeCatalog().Locales...)
+	return append([]string(nil), catalogs.Locales...)
 }
 
 func CatalogVersion() string {
-	return activeCatalog().CatalogVersion
+	return catalogs.CatalogVersion
+}
+
+func (c ProjectCatalog) Version() string {
+	return c.catalog().CatalogVersion
 }
 
 func T(locale string, key string) string {
 	locale = NormalizeLocale(locale)
-	catalog := activeCatalog()
-	values, ok := catalog.Resources[locale]
+	values, ok := catalogs.Resources[locale]
 	if !ok {
 		panic(fmt.Sprintf("unsupported locale %q", locale))
 	}
@@ -159,8 +164,12 @@ func Format(locale string, key string, values map[string]string) string {
 }
 
 func Lookup(locale string, key string) (string, bool) {
+	return ProjectCatalog{}.Lookup(locale, key)
+}
+
+func (c ProjectCatalog) Lookup(locale string, key string) (string, bool) {
 	locale = NormalizeLocale(locale)
-	values, ok := activeCatalog().Resources[locale]
+	values, ok := c.catalog().Resources[locale]
 	if !ok {
 		return "", false
 	}
@@ -169,8 +178,12 @@ func Lookup(locale string, key string) (string, bool) {
 }
 
 func Resources(locale string, namespace string) (ResourcesPayload, bool) {
+	return ProjectCatalog{}.Resources(locale, namespace)
+}
+
+func (c ProjectCatalog) Resources(locale string, namespace string) (ResourcesPayload, bool) {
 	locale = NormalizeLocale(locale)
-	catalog := activeCatalog()
+	catalog := c.catalog()
 	values, ok := catalog.Resources[locale]
 	if !ok {
 		return ResourcesPayload{}, false

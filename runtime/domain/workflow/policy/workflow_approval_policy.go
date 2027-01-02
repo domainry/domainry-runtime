@@ -30,27 +30,37 @@ func WorkflowCandidateSource(resolvers []definitionmodel.WorkflowAssigneeResolve
 }
 
 func WorkflowOrderedApprovalResolvers(resolvers []definitionmodel.WorkflowAssigneeResolver) []definitionmodel.WorkflowAssigneeResolver {
-	ordered := append([]definitionmodel.WorkflowAssigneeResolver(nil), resolvers...)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		left, right := ordered[i].Priority, ordered[j].Priority
-		if left == 0 {
-			left = i + 1
+	// An omitted priority refers to the original position, never the
+	// position a resolver happens to occupy during a comparison.
+	positions := make([]int, len(resolvers))
+	for i := range positions {
+		positions[i] = i
+	}
+	priority := func(i int) int {
+		if resolvers[i].Priority == 0 {
+			return i + 1
 		}
-		if right == 0 {
-			right = j + 1
-		}
-		return left < right
+		return resolvers[i].Priority
+	}
+	sort.SliceStable(positions, func(i, j int) bool {
+		return priority(positions[i]) < priority(positions[j])
 	})
+	ordered := make([]definitionmodel.WorkflowAssigneeResolver, len(resolvers))
+	for i, position := range positions {
+		ordered[i] = resolvers[position]
+	}
 	return ordered
 }
 
-func WorkflowApprovalSubjectUserID(variables map[string]any, employeeField string) string {
-	for _, field := range []string{employeeField, "owner", "initiating_user_id"} {
-		if userID := WorkflowPayloadString(variables, field); userID != "" {
-			return userID
-		}
+// Only a declared string ID can identify a user. Fallbacks belong to the
+// node's ordered resolvers and empty-assignee policy.
+func WorkflowApprovalSubjectUserID(variables map[string]any, field string) string {
+	field = strings.TrimSpace(field)
+	if field == "" {
+		return ""
 	}
-	return ""
+	userID, _ := variables[field].(string)
+	return strings.TrimSpace(userID)
 }
 
 func WorkflowUniqueAssignees(userIDs []string) []string {

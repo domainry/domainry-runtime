@@ -16,6 +16,16 @@ import (
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 )
 
+func TestLocalizationPreservesPublishedEmptyInput(t *testing.T) {
+	snapshot := appschemamodel.ApplicationSchemaSnapshot{Actions: []definitionmodel.ActionSchema{
+		{Key: "empty", PayloadFields: []definitionmodel.ActionPayloadField{}}, {Key: "absent"},
+	}}
+	got := cloneSchemaSnapshotForLocalization(snapshot)
+	if got.Actions[0].PayloadFields == nil || got.Actions[1].PayloadFields != nil {
+		t.Fatal("localization changed empty versus absent input contracts")
+	}
+}
+
 type metadataLocaleRepository struct {
 	values []metadatasdk.LocalizedText
 	err    error

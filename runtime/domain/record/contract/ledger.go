@@ -10,6 +10,7 @@ import (
 type LedgerJournal interface {
 	Head(context.Context, bool) (recordmodel.LedgerHead, error)
 	Entry(context.Context, string) (recordmodel.Record, bool, error)
+	LastEntry(context.Context, recordmodel.RecordLedgerBalanceKey) (recordmodel.Record, bool, error)
 	Reversed(context.Context, string) (bool, error)
 	Records(context.Context, int64, int) ([]recordmodel.Record, error)
 	Append(context.Context, recordmodel.LedgerHead, recordmodel.Record, recordmodel.LedgerHead) error

@@ -6,7 +6,13 @@
 
 启用 `ProjectHTTP` 后，业务项目负责注册采购接口。Plane 的采购联测将本例的 `internal/` 放到生成项目的 `backend/internal/`，调整本项目导入路径，在 `internal/composition` 中注册 `purchase.Handlers()`、`purchase.Policies()` 和[采购路由](internal/httpapi/purchase/routes.go)的 `Mount`。漏掉最后一步时，登录仍然可用，创建采购单会返回 404。
 
-采购页只注册 15 条明确的路由。Identity SDK 先核对每个操作的[权限](internal/domain/purchase/permissions.go)。[读取](internal/httpapi/purchase/read.go)通过 `runtimeengine.Engine` 按当前用户查询，关联明细先验证主单可读，报价响应不带扫描回执。[写入](internal/httpapi/purchase/write.go)要求幂等键，创建报价走 `CreateRecordIdempotent`，建单、发布规则、提交、复核和经理审批走 `InvokeAction`。合同版本、改单和删单没有挂到该页面。下文独立宿主仍可用于验证完整的样例能力。
+采购页注册 16 条明确的路由。Identity SDK 先核对每个操作的[权限](internal/domain/purchase/permissions.go)。[读取](internal/httpapi/purchase/read.go)通过 `runtimeengine.Engine` 按当前用户查询，关联明细先验证主单可读，报价响应不带扫描回执。[写入](internal/httpapi/purchase/write.go)要求幂等键，创建报价走 `CreateRecordIdempotent`，建单、修改草稿明细、发布规则、提交、复核和经理审批走 `InvokeAction`。合同版本和删单没有挂到该页面。下文独立宿主仍可用于验证完整的样例能力。
+
+[创建人姓名](../../pkg/runtimeengine/engine.go)从 Identity 的当前显示信息读取，项目引擎单独提供 `CreatedByID` 和 `CreatedByName`。这两个值不进入业务字段，也不随通用记录自动序列化。采购接口只在已授权的申请人或审批记录操作者与创建人编号一致时返回姓名。当前负责人可以另有其人。姓名缺失时页面保留已授权的编号，权限判断始终使用身份编号。
+
+**原请求重试**　页面用相同的请求编号和数据重试。Runtime 再次核对当前访问权限，只有返回已完成的回执时，[项目引擎](../../pkg/runtimeengine/engine.go)的 `ActionResult.Replayed` 才为真。报价创建由 `CreateRecordIdempotent` 单独返回重放结果。两种写入都由[采购接口](internal/httpapi/purchase/write.go)在成功重放时返回 `Idempotency-Replayed: true`。[采购页](web/app.js)还会核对单号、版本及回读内容。同一请求编号改金额会被拒绝。
+
+在 Runtime 根目录运行 `go test -count=1 ./examples/procurement/cmd/review -run '^TestProjectPurchaseReplay$'`。[项目路由回归](cmd/review/project_http_test.go)使用同一份临时 SQLite，经过登录、发布门槛、建单、提交、复核，重启后再重放四个操作，核对数据量和冲突响应。不会访问开发实例。
 
 ## 本地浏览器验收
 
@@ -19,7 +25,7 @@
 | 选择账号 | 可复核的操作 |
 |---|---|
 | [规则管理员](http://127.0.0.1:8196/#role=rule_admin) | 首次发布 5,000 元。若已是该金额，直接换人。旧版发布应返回 409 |
-| [采购员](http://127.0.0.1:8196/#role=buyer) | 新建两行采购单、保存、原请求重试、提交。5,000 元交复核，5,000.01 元交经理。尝试越权审批和发布门槛 |
+| [采购员](http://127.0.0.1:8196/#role=buyer) | 新建采购单、修改草稿明细、原请求重试、提交。5,000 元交复核，5,000.01 元交经理。尝试越权审批和发布门槛 |
 | [复核员](http://127.0.0.1:8196/#role=reviewer) | 通过等于或低于门槛的单据，尝试处理经理待办应被拒绝 |
 | [采购经理](http://127.0.0.1:8196/#role=manager) | 通过超过门槛且由其他人提交的单据 |
 | [兼任经理](http://127.0.0.1:8196/#role=buyer_manager) | 同一账号提交超额单并尝试本人审批，应收到 `purchase.self_approval`，状态和审批记录数不变 |
@@ -53,6 +59,12 @@
 在 Plane 执行 `make procurement-review-data-test` 可用临时 SQLite 复验[跨轮恢复和幂等重放](../../runtime/bootstrap/integrationtest/project_purchase_reviewdata_test.go)，无需停止当前服务。该测试不启动浏览器，也不读取现用演示库。
 
 ## 建单和差量修改
+
+在[采购页](web/app.js)选择草稿，点“修改明细”。同租户有改单权限的采购员可以协作，只有申请人能提交。供应商和原有报价单保持不变。物料允许改名、增行和移除，保存时至少保留一行，最多 100 行。点击“取消”放弃本次输入。已提交的单据不再显示修改按钮。
+
+用下面第 1 步的 5,000 元草稿测试审批边界。把 USB 数量改为 3，移除 SSD，新增 CPU，数量 1，单价 4,995.51 元。合计应为 5,000.01 元。保存后仍是原单，修订号为 2。门槛为 5,000 元时，提交后应由经理审批。另一位采购员若还停留在第 1 次修订，保存会提示“草稿已被修改”，显示最新数据。请核对后重新编辑。
+
+[项目接口](internal/httpapi/purchase/routes.go)将改单操作限定在 `POST /api/records/purchase/items/{id}/actions/purchase.amend_draft`，用 `Idempotency-Key` 和 `{"data":…}` 传递修改内容。下方第 2 步演示另一组金额的差量格式。网络断开后点“原请求重试”，沿用同一操作和输入。[HTTP 回归](cmd/review/project_http_test.go)可在 Runtime 根目录执行 `GOWORK=off go test -mod=readonly -count=1 ./examples/procurement/cmd/review -run '^TestProjectAmendDraft$'`。下方第 3 步的作废操作仅用于独立宿主测试。
 
 下列 JSON 是 Action 的输入。由宿主提供当前租户、操作者、目标记录和幂等键。每次新操作使用新键，同一次重试复用原键和原输入。
 
@@ -113,6 +125,10 @@
 [审批领域规则](internal/domain/purchase/approval.go)按租户和本项目采购流程确定作用范围。[规则绑定](internal/runtimebindings/purchase/approval.go)只追加新版本，写入发布人和 UTC 生效时间，事务提交即可见，不支持预约发布。版本号唯一，两个管理员从同一版本发布时，仅一人成功。旧版本冲突由业务版本检查或提交时的唯一约束拒绝，调用方应重新读取规则。
 
 草稿提交时固定规则版本和门槛。已提交的 6000 元单即便在第 2 版发布后审批，仍按第 1 版由经理处理。每次提交和审核都在更新主单的事务内追加 `purchase_decision`，记录操作者、金额、修订号、状态变化、规则版本和门槛。更新失败或审批记录写入失败均整笔回滚。R17 校验状态转换，R19 锁定已提交的交易条件。金额门槛始终由项目管理。
+
+**跨版本重试**　在两个浏览器分别登录采购员和规则管理员。采购员按 5,000 元门槛保存 6,000 元草稿，保留该页。管理员将门槛调到 8,000 元。采购员直接提交，页面会说明门槛变化并显示“待复核”。另一人复核通过后，采购员在原页面点“原请求重试”。[采购页](web/app.js#L181)按原单号、修订号、申请人、审批人和审批路径核对两条记录，同时展示提交去向和当前状态。
+
+规则管理员可在旧页面重试发布，页面会分别显示原版本和当前版本。版本超出最近 10 条时，[项目接口](internal/httpapi/purchase/read.go#L124)允许有规则读取权限的账号按 `rule_version` 精确查询。`GET /api/records/purchase_rule` 的 `filters` 参数传入经过 URL 编码的 `{"rule_version":1}`。查阅人无此权限。[接口复验](cmd/review/project_http_test.go#L178)覆盖连续发布 11 版后的重试、旧版本读取和拒绝访问。
 
 规则版本并发发布时，读到新版或在创建校验时发现 `rule_version` 重复，项目返回 `purchase.rule_conflict`。若两个写入都通过校验，提交时唯一约束仍会拒绝重复版本，Runtime 返回 `backend.mutation.unique_conflict`。两种情况都应重新读取当前版本，不能自动覆盖已发布内容。
 

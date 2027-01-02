@@ -12,7 +12,9 @@ import (
 	"testing"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 )
 
 type relationRepositoryProbe struct {
@@ -138,29 +140,103 @@ func TestRelationValidatorValidatesTargetAndIdentityProjection(t *testing.T) {
 	profile := definitionmodel.ObjectSchema{Key: "employee_profile", Fields: []definitionmodel.FieldSchema{{Key: "identity_user", Type: "relation", Config: map[string]any{"object_key": "identity_user"}}}}
 	err = validator.Validate(t.Context(), profile, map[string]any{"identity_user": "user-1"}, principalmodel.Principal{})
 	assertRecordAppError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "check identity user relation"})
-	plannedIdentityContext := RecordWithPlannedIdentityUsers(t.Context(), "user-1")
-	if err := validator.Validate(plannedIdentityContext, profile, map[string]any{"identity_user": "user-1"}, principalmodel.Principal{}); err != nil {
+	actor := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1"}, "")
+	plannedIdentityContext := PlannedIdentityRelation{TenantID: actor.TenantID, ObjectKey: profile.Key, FieldKey: "identity_user", UserID: "user-1"}.Bind(t.Context())
+	if err := validator.Validate(plannedIdentityContext, profile, map[string]any{"identity_user": "user-1"}, actor); err != nil {
 		t.Fatalf("same-UoW planned Identity user relation rejected: %v", err)
 	}
-	err = validator.Validate(plannedIdentityContext, profile, map[string]any{"identity_user": "sibling-user"}, principalmodel.Principal{})
+	err = validator.Validate(plannedIdentityContext, profile, map[string]any{"identity_user": "sibling-user"}, actor)
 	assertRecordAppError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "check identity user relation"})
 
 	validator = NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{found: true}})
-	if err := validator.Validate(t.Context(), profile, map[string]any{"identity_user": "user-1"}, principalmodel.Principal{}); err != nil {
+	if err := validator.Validate(t.Context(), profile, map[string]any{"identity_user": "user-1"}, actor); err != nil {
 		t.Fatalf("existing identity relation rejected: %v", err)
 	}
 	validator = NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{}})
-	err = validator.Validate(t.Context(), profile, map[string]any{"identity_user": "missing"}, principalmodel.Principal{})
+	reader := accessfixture.Attach(actor, accessfixture.Bundle{Permissions: []string{"identity.users.list"}})
+	err = validator.Validate(t.Context(), profile, map[string]any{"identity_user": "missing"}, reader)
 	assertRecordAppError(t, err, apperror.KindBadRequest, "backend.relation.record_missing", map[string]string{"field": "identity_user", "object": "identity_user"})
 
 	transfer := definitionmodel.ObjectSchema{Key: "transfer", Fields: []definitionmodel.FieldSchema{{Key: "organization_unit", Type: "relation", Config: map[string]any{"target": "identity_organization_unit"}}}}
 	validator = NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{organizationUnitFound: true}})
-	if err := validator.Validate(t.Context(), transfer, map[string]any{"organization_unit": "organization-unit-1"}, principalmodel.Principal{}); err != nil {
+	if err := validator.Validate(t.Context(), transfer, map[string]any{"organization_unit": "organization-unit-1"}, actor); err != nil {
 		t.Fatalf("existing identity organization unit relation rejected: %v", err)
 	}
 	validator = NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{}})
-	err = validator.Validate(t.Context(), transfer, map[string]any{"organization_unit": "missing"}, principalmodel.Principal{})
+	err = validator.Validate(t.Context(), transfer, map[string]any{"organization_unit": "missing"}, actor)
 	assertRecordAppError(t, err, apperror.KindBadRequest, "backend.relation.record_missing", map[string]string{"field": "organization_unit", "object": "identity_organization_unit"})
+}
+
+type scopedIdentityLookup struct {
+	identityProjectionNoop
+	user   identitysdk.User
+	tenant string
+}
+
+func (p *scopedIdentityLookup) FindUser(ctx context.Context, _ identitysdk.UserLookup) (identitysdk.User, bool, error) {
+	p.tenant = requestcontext.TenantID(ctx)
+	return p.user, true, nil
+}
+
+func (p *scopedIdentityLookup) FindOrganizationUnit(ctx context.Context, _ identitysdk.OrganizationUnitLookup) (identitysdk.OrganizationUnit, bool, error) {
+	p.tenant = requestcontext.TenantID(ctx)
+	return identitysdk.OrganizationUnit{OrganizationUnitID: "east"}, true, nil
+}
+
+func TestIdentityRelationUsesActorTenantAndCurrentDirectory(t *testing.T) {
+	projection := &scopedIdentityLookup{user: identitysdk.User{UserID: "person", OrgID: "east"}}
+	validator := NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: projection})
+	object := definitionmodel.ObjectSchema{Key: "task", Fields: []definitionmodel.FieldSchema{
+		{Key: "contact", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_user"}},
+		{Key: "team", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_organization_unit"}},
+	}}
+	permissions := []string{"identity.users.list"}
+	actor := accessfixture.Attach(principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{
+		Known: true, TenantID: "tenant-a", UserID: "reader", OrgID: "east",
+	}, ""), accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, identitysdk.DataScopeOrg)})
+	check := func(key, id, code string) {
+		t.Helper()
+		projection.tenant = ""
+		err := validator.Validate(requestcontext.WithTenantID(t.Context(), "other"), object, map[string]any{key: id}, actor)
+		if projection.tenant != actor.TenantID || (code == "" && err != nil) || (code != "" && apperror.CodeOf(err) != code) {
+			t.Errorf("%s=%q tenant=%q err=%v want=%q", key, id, projection.tenant, err, code)
+		}
+	}
+	check("contact", "person", "")
+	check("contact", "another", "backend.relation.record_missing")
+	check("team", "east", "")
+	check("team", "west", "backend.relation.record_missing")
+	projection.user.OrgID = "west"
+	check("contact", "person", "backend.record.outside_scope")
+}
+
+func TestPlannedIdentityRelationAuthorizesOnlyTheStagedBinding(t *testing.T) {
+	binding := PlannedIdentityRelation{TenantID: "tenant-a", ObjectKey: "profile", FieldKey: "user", UserID: "new-user"}
+	ctx := binding.Bind(t.Context())
+	validator := NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{}})
+	check := func(ctx context.Context, candidate PlannedIdentityRelation, want bool) {
+		t.Helper()
+		actor := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, TenantID: candidate.TenantID, UserID: "operator"}, "")
+		object := definitionmodel.ObjectSchema{Key: candidate.ObjectKey, Fields: []definitionmodel.FieldSchema{
+			{Key: candidate.FieldKey, Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_user"}},
+		}}
+		err := validator.Validate(ctx, object, map[string]any{candidate.FieldKey: candidate.UserID}, actor)
+		if (err == nil) != want {
+			t.Fatalf("binding %+v allowed=%v err=%v", candidate, want, err)
+		}
+	}
+	check(ctx, binding, true)
+	check((PlannedIdentityRelation{}).Bind(ctx), binding, false)
+	for _, mutate := range []func(*PlannedIdentityRelation){
+		func(b *PlannedIdentityRelation) { b.TenantID = "tenant-b" },
+		func(b *PlannedIdentityRelation) { b.ObjectKey = "other" },
+		func(b *PlannedIdentityRelation) { b.FieldKey = "sibling" },
+		func(b *PlannedIdentityRelation) { b.UserID = "different" },
+	} {
+		other := binding
+		mutate(&other)
+		check(ctx, other, false)
+	}
 }
 
 func TestRelationValidatorWrapsRepositoryAndIdentityErrors(t *testing.T) {
@@ -177,12 +253,13 @@ func TestRelationValidatorWrapsRepositoryAndIdentityErrors(t *testing.T) {
 
 	profile := definitionmodel.ObjectSchema{Key: "employee_profile", Fields: []definitionmodel.FieldSchema{{Key: "identity_user", Type: "relation", Config: map[string]any{"target": "identity_user"}}}}
 	validator = NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{err: errors.New("projection unavailable")}})
-	err = validator.Validate(t.Context(), profile, map[string]any{"identity_user": "user-1"}, principalmodel.Principal{})
+	actor := principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1"}, "")
+	err = validator.Validate(t.Context(), profile, map[string]any{"identity_user": "user-1"}, actor)
 	assertRecordAppError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "check identity user relation"})
 
 	transfer := definitionmodel.ObjectSchema{Key: "transfer", Fields: []definitionmodel.FieldSchema{{Key: "organization_unit", Type: "relation", Config: map[string]any{"target": "identity_organization_unit"}}}}
 	validator = NewRecordRelationValidator(RecordRelationValidationDependencies{Identity: identityLookupProbe{organizationUnitErr: errors.New("projection unavailable")}})
-	err = validator.Validate(t.Context(), transfer, map[string]any{"organization_unit": "organization-unit-1"}, principalmodel.Principal{})
+	err = validator.Validate(t.Context(), transfer, map[string]any{"organization_unit": "organization-unit-1"}, actor)
 	assertRecordAppError(t, err, apperror.KindInternal, "backend.internal", map[string]string{"operation": "check identity organization unit relation"})
 }
 
@@ -201,10 +278,10 @@ func TestPlannedRelationContextNilAndEmptyEdges(t *testing.T) {
 	if got := RecordPlannedRelations(nil); got != nil {
 		t.Fatalf("nil planned relations=%#v", got)
 	}
-	if got := RecordWithPlannedIdentityUsers(nil, "user-1"); got != nil {
+	if got := (PlannedIdentityRelation{UserID: "user-1"}).Bind(nil); got != nil {
 		t.Fatalf("nil planned Identity context became %#v", got)
 	}
-	if got := RecordWithPlannedIdentityUsers(ctx, " "); got != ctx {
+	if got := (PlannedIdentityRelation{UserID: " "}).Bind(ctx); got != ctx {
 		t.Fatal("empty planned Identity user replaced context")
 	}
 	plannedContext := RecordWithPlannedRelations(ctx, records)

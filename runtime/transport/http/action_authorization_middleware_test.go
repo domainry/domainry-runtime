@@ -76,7 +76,7 @@ func TestRuntimeActionGateResolvesConcreteObjectAndAuthoredActions(t *testing.T)
 
 func TestRuntimeActionGatePropagatesOnlyTheAuthorizedExactAction(t *testing.T) {
 	registry, err := actionservice.BuildAuthorizationRegistry(actionservice.AuthorizationRegistryInput{
-		ApplicationKey: "runtime", EndpointContracts: endpointmodel.EndpointContracts,
+		ApplicationKey: "runtime", EndpointContracts: endpointmodel.CompiledEndpointContracts,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -25,6 +25,7 @@ type RecordLedgerEntry struct {
 	EntryKind       string
 	Direction       string
 	BalanceBucket   string
+	BalanceAfter    string
 	Amount          string
 	Currency        string
 	SourceReference string
@@ -42,6 +43,10 @@ type RecordLedgerBalanceKey struct {
 	AccountID string `json:"account_id"`
 	Currency  string `json:"currency"`
 	Bucket    string `json:"bucket"`
+}
+
+func (e RecordLedgerEntry) BalanceKey() RecordLedgerBalanceKey {
+	return RecordLedgerBalanceKey{AccountID: e.AccountID, Currency: e.Currency, Bucket: e.BalanceBucket}
 }
 
 type RecordLedgerBalance struct {

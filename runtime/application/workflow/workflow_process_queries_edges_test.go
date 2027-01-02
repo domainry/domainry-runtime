@@ -145,6 +145,16 @@ func (s *workflowProcessStoreEdgeStub) ListTasks(context.Context, string, string
 	return s.tasks, s.listTasksErr
 }
 
+func (s *workflowProcessStoreEdgeStub) ListApprovalTasks(_ context.Context, _, _, nodeInstanceID string) ([]workflowmodel.WorkflowTask, error) {
+	var tasks []workflowmodel.WorkflowTask
+	for _, task := range s.tasks {
+		if task.NodeInstanceID == nodeInstanceID {
+			tasks = append(tasks, task)
+		}
+	}
+	return tasks, s.listTasksErr
+}
+
 func (s *workflowProcessStoreEdgeStub) GetTask(context.Context, string, string) (workflowmodel.WorkflowTask, bool, error) {
 	return s.getTaskValue, s.getTaskFound, s.getTaskErr
 }

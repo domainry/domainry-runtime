@@ -426,9 +426,12 @@ func (e *businessActionExecution) planIdentityProfileCreate(ctx context.Context,
 		WorkflowTriggers: []string{"action_executed:" + e.action.Key}, TargetOrganizationID: e.targetOrganization.ID,
 		ProfileBindingAuthorities: []recordmutation.ProfileBindingAuthority{{ObjectKey: binding.ObjectKey, ProfileID: binding.ProfileID, FieldKey: fieldKey, IdentityUserID: userID}},
 	})
-	ctx = recordservice.RecordWithPlannedIdentityUsers(ctx, userID)
+	principal := e.actionMutationPrincipal()
+	ctx = recordservice.PlannedIdentityRelation{
+		TenantID: principal.TenantID, ObjectKey: binding.ObjectKey, FieldKey: fieldKey, UserID: userID,
+	}.Bind(ctx)
 	ctx = e.withPlannedRelationRecords(ctx)
-	plan, record, err := e.dependencies.PlanCreateMutation(ctx, binding.ObjectKey, fields, binding.ProfileID, e.actionMutationPrincipal())
+	plan, record, err := e.dependencies.PlanCreateMutation(ctx, binding.ObjectKey, fields, binding.ProfileID, principal)
 	if err != nil {
 		return recordmodel.Record{}, err
 	}

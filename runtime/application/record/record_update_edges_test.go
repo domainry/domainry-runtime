@@ -40,7 +40,7 @@ func (r *updateEdgeRepository) CommitRecordMutation(_ context.Context, _ string,
 
 func recordUpdateEdgeObject() definitionmodel.ObjectSchema {
 	return definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{
-		{Key: "name", Type: "text"}, {Key: "status", Type: "text"}, {Key: "age", Type: "number"}, {Key: "version", Type: "number"},
+		{Key: "name", Type: "text"}, {Key: "status", Type: "text"}, {Key: "age", Type: "number"}, {Key: "version", Type: "integer"},
 	}}
 }
 
@@ -59,7 +59,7 @@ func TestUpdateDependencyFailuresAndCandidateGuards(t *testing.T) {
 	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	stages := []string{
 		"cancelled", "object", "not found", "expected timestamp", "expected version invalid", "expected version mismatch",
-		"normalize patch", "pipeline validation", "pipeline defaults", "before", "cancelled after before",
+		"normalize patch", "before", "cancelled after before",
 		"transition before", "normalize candidate", "write scope", "relations", "policies",
 		"self effects", "unique", "duplicate", "workflow", "commit", "cancelled after commit",
 	}
@@ -97,14 +97,6 @@ func TestUpdateDependencyFailuresAndCandidateGuards(t *testing.T) {
 			case "normalize patch":
 				patch = map[string]any{"age": "invalid"}
 				wantCode = "backend.validation.number"
-			case "pipeline validation":
-				dependencies.ValidatePipeline = func(context.Context, definitionmodel.ObjectSchema, string, map[string]any, principalmodel.Principal) error {
-					return failure
-				}
-			case "pipeline defaults":
-				dependencies.ApplyPipelineDefaults = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal, bool) error {
-					return failure
-				}
 			case "before":
 				dependencies.RunBefore = func(context.Context, string, string, string, map[string]any, map[string]any, map[string]any, principalmodel.Principal) error {
 					return failure
@@ -142,7 +134,7 @@ func TestUpdateDependencyFailuresAndCandidateGuards(t *testing.T) {
 					return failure
 				}
 			case "self effects":
-				dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error) {
+				dependencies.ApplySelfEffects = func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error) {
 					return false, failure
 				}
 			case "unique":
@@ -190,8 +182,8 @@ func TestUpdateSelfEffectRevalidatesChangedCandidate(t *testing.T) {
 	repository := &updateEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"name": "Before", "status": "open", "age": float64(20), "version": float64(2)}}}
 	dependencies := recordUpdateEdgeDependencies(repository)
 	validationCalls := 0
-	dependencies.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, _ map[string]any, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
-		next["name"] = "Self Effect"
+	dependencies.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) (bool, error) {
+		change.Candidate.Data["name"] = "Self Effect"
 		return true, nil
 	}
 	dependencies.PlanRelations = func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) ([]recordmodel.RelatedTargetVersion, error) {

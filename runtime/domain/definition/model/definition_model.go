@@ -416,6 +416,18 @@ type ActionAssurancePolicy struct {
 	MakerField                string   `json:"maker_field,omitempty"`
 }
 
+func (p *ActionAssurancePolicy) Requires(method string) bool {
+	if p == nil {
+		return false
+	}
+	for _, required := range p.RequiredMethods {
+		if strings.TrimSpace(required) == method {
+			return true
+		}
+	}
+	return false
+}
+
 const ObjectExportAssuranceActionPrefix = "record.export:"
 
 // ObjectExportAssuranceActionKey is the stable synthetic action binding used

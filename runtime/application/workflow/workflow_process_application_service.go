@@ -384,7 +384,7 @@ func (s *WorkflowApplicationService) DecideTask(ctx context.Context, taskID stri
 			if getErr != nil {
 				return workflowmodel.WorkflowProcessInstance{}, internalError("get workflow decision idempotency state", getErr)
 			}
-			key := workflowCommandKey("task.decision", task.TaskID, req.IdempotencyKey, map[string]any{"decision": strings.ToLower(strings.TrimSpace(req.Decision)), "comment": strings.TrimSpace(req.Comment)})
+			key := workflowTaskDecisionCommandKey(task.TaskID, req)
 			if processFound && workflowProcessHasCommand(process, "task.decision:"+task.TaskID, key) {
 				return workflowprojection.WorkflowProcessForPrincipal(process, false, s.workflowProjectionActions(ctx, principal)), nil
 			}

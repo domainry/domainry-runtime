@@ -27,7 +27,7 @@ func GeneratedCodeValue(rule definitionmodel.GeneratedCode, recordID string, cre
 }
 
 // RecordGenerateCodes writes only the candidate. Keep a separate snapshot
-// so pipeline defaults and before-automation cannot override these values.
+// so before-automation cannot override these values.
 func RecordGenerateCodes(object definitionmodel.ObjectSchema, data map[string]any, id string, created time.Time) (map[string]string, error) {
 	var expected map[string]string
 	for _, field := range object.Fields {

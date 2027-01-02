@@ -6,6 +6,7 @@ import (
 
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	recordvalidation "github.com/domainry/domainry-runtime/runtime/domain/record/validation"
 )
 
@@ -13,7 +14,7 @@ import (
 // reducer. Cross-object writes, Workflow dispatch and Audit are Business Action
 // responsibilities and are intentionally absent from this contract.
 type RecordStateMachineEffectDependencies struct {
-	ApplySelfPatch func(context.Context, map[string]any, map[string]any, string, principalmodel.Principal) bool
+	ApplySelfPatch func(map[string]any, recordmodel.Record, principalmodel.Principal) bool
 }
 
 // RecordStateMachineEffectApplicationService lowers declarative transition
@@ -27,11 +28,13 @@ func NewRecordStateMachineEffectApplicationService(dependencies RecordStateMachi
 	return &RecordStateMachineEffectApplicationService{dependencies: dependencies}
 }
 
-func (s *RecordStateMachineEffectApplicationService) ApplySelfEffects(ctx context.Context, object definitionmodel.ObjectSchema, before, next map[string]any, recordID string, principal principalmodel.Principal) (bool, error) {
-	if before == nil {
+func (s *RecordStateMachineEffectApplicationService) ApplySelfEffects(ctx context.Context, object definitionmodel.ObjectSchema, change recordmodel.PolicyChange, principal principalmodel.Principal) (bool, error) {
+	before, next := change.Before, change.Candidate.Data
+	if before == nil || s.dependencies.ApplySelfPatch == nil {
 		return false, nil
 	}
-	changed := false
+	// Resolve all transitions against the same candidate before applying any patch.
+	var transitions []map[string]any
 	for _, validation := range object.Validations {
 		if strings.TrimSpace(validation.Type) != "state_machine" || !recordvalidation.RecordValidationBlocks(validation) {
 			continue
@@ -46,7 +49,20 @@ func (s *RecordStateMachineEffectApplicationService) ApplySelfEffects(ctx contex
 			continue
 		}
 		transition, allowed := recordvalidation.RecordStateMachineTransition(validation, from, to)
-		if allowed && s.dependencies.ApplySelfPatch != nil && s.dependencies.ApplySelfPatch(ctx, transition, next, recordID, principal) {
+		if !allowed {
+			continue
+		}
+		if err := recordvalidation.RecordValidateSelfPatchReferences(object, transition); err != nil {
+			return false, err
+		}
+		transitions = append(transitions, transition)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	changed := false
+	for _, transition := range transitions {
+		if s.dependencies.ApplySelfPatch(transition, change.Candidate, principal) {
 			changed = true
 		}
 	}

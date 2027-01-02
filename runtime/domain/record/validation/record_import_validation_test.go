@@ -13,7 +13,7 @@ import (
 
 func TestRecordImportHeaderAliasesAndSummary(t *testing.T) {
 	field := definitionmodel.FieldSchema{Key: "customer_name", Name: "Customer Name", Config: map[string]any{"label": "Client", "aliases": []any{"Buyer", nil}, "ui": map[string]any{"display_label": "Display"}}}
-	aliases := RecordImportFieldHeaderAliases(definitionmodel.ObjectSchema{Key: "order", Fields: []definitionmodel.FieldSchema{field}})
+	aliases := (ImportVocabulary{}).FieldHeaderAliases(definitionmodel.ObjectSchema{Key: "order", Fields: []definitionmodel.FieldSchema{field}})
 	for _, key := range []string{"customername", "client", "buyer", "display"} {
 		if aliases[key].Key != "customer_name" {
 			t.Fatalf("missing %s: %#v", key, aliases)
@@ -45,12 +45,12 @@ func TestRecordImportValueDomains(t *testing.T) {
 	}
 	field := definitionmodel.FieldSchema{Key: "status", Type: "status", Config: map[string]any{"value_domain": map[string]any{"items": items}}}
 	for input, want := range map[string]string{"open": "OPEN", "Open": "OPEN", "active": "OPEN", "Finished": "CLOSED", "关闭": "CLOSED", "pending": "pending"} {
-		got, issue := RecordCoerceImportValue("order", field, input)
+		got, issue := (ImportVocabulary{}).CoerceValue("order", field, input)
 		if issue != "" || got != want {
 			t.Fatalf("%s => %#v %s", input, got, issue)
 		}
 	}
-	if got, issue := RecordCoerceImportValue("order", field, "unknown"); got != nil || issue != "backend.import.invalid_value_domain_option" {
+	if got, issue := (ImportVocabulary{}).CoerceValue("order", field, "unknown"); got != nil || issue != "backend.import.invalid_value_domain_option" {
 		t.Fatalf("%#v %s", got, issue)
 	}
 	candidates := RecordImportValueDomainCandidates(field)
@@ -73,7 +73,7 @@ func TestRecordImportValueDomains(t *testing.T) {
 		{definitionmodel.FieldSchema{Type: "boolean"}, "no", false},
 		{definitionmodel.FieldSchema{Type: "text"}, "x", "x"},
 	} {
-		got, issue := RecordCoerceImportValue("o", tc.field, tc.input)
+		got, issue := (ImportVocabulary{}).CoerceValue("o", tc.field, tc.input)
 		if issue != "" || got != tc.want {
 			t.Fatalf("%#v => %#v %s", tc, got, issue)
 		}
@@ -102,7 +102,7 @@ func TestRecordImportValueDomains(t *testing.T) {
 	if len(importValueDomainItems(optionField)) != 1 {
 		t.Fatal("validation options")
 	}
-	if importValueDomainItems(definitionmodel.FieldSchema{}) != nil || importValueDomainI18nAliases("o", "f", "") != nil {
+	if importValueDomainItems(definitionmodel.FieldSchema{}) != nil || (ImportVocabulary{}).optionLabels("o", "f", "") != nil {
 		t.Fatal("nil domain")
 	}
 	if got := normalizeImportValueDomainText(" A_B-C "); got != "abc" {
@@ -115,20 +115,20 @@ func TestRecordImportStructuredFieldsUseJSONAndValueDomains(t *testing.T) {
 		Key: "tags", Type: recordmodel.RecordMultiSelectFieldType,
 		Options: []any{map[string]any{"value": "red", "label": "Red"}, map[string]any{"value": "blue", "label": "Blue"}},
 	}
-	got, issue := RecordCoerceImportValue("item", multi, `["Blue","red","Blue"]`)
+	got, issue := (ImportVocabulary{}).CoerceValue("item", multi, `["Blue","red","Blue"]`)
 	if issue != "" || !reflect.DeepEqual(got, []string{"blue", "red"}) {
 		t.Fatalf("multi import=%#v issue=%q", got, issue)
 	}
-	if got, issue := RecordCoerceImportValue("item", multi, `["unknown"]`); got != nil || issue != "backend.import.invalid_value_domain_option" {
+	if got, issue := (ImportVocabulary{}).CoerceValue("item", multi, `["unknown"]`); got != nil || issue != "backend.import.invalid_value_domain_option" {
 		t.Fatalf("invalid multi=%#v issue=%q", got, issue)
 	}
 	jsonField := definitionmodel.FieldSchema{Key: "payload", Type: recordmodel.RecordJSONFieldType}
-	got, issue = RecordCoerceImportValue("item", jsonField, `{"count":9007199254740993}`)
+	got, issue = (ImportVocabulary{}).CoerceValue("item", jsonField, `{"count":9007199254740993}`)
 	object, ok := got.(map[string]any)
 	if issue != "" || !ok || fmt.Sprint(object["count"]) != "9007199254740993" {
 		t.Fatalf("json import=%#v issue=%q", got, issue)
 	}
-	if got, issue := RecordCoerceImportValue("item", jsonField, `[1]`); got != nil || issue != "backend.import.invalid_json" {
+	if got, issue := (ImportVocabulary{}).CoerceValue("item", jsonField, `[1]`); got != nil || issue != "backend.import.invalid_json" {
 		t.Fatalf("invalid json=%#v issue=%q", got, issue)
 	}
 }
@@ -163,10 +163,10 @@ func TestRecordImportAnyConversions(t *testing.T) {
 
 func TestRecordImportRemainingStatements(t *testing.T) {
 	field := definitionmodel.FieldSchema{Key: "stage", Type: "select", Config: map[string]any{"options": []any{map[string]any{"key": "open"}, map[string]any{}}}}
-	if value, ok := importValueDomainValue("o", field, " "); ok || value != "" {
+	if value, ok := (ImportVocabulary{}).valueDomainValue("o", field, " "); ok || value != "" {
 		t.Fatalf("%q %v", value, ok)
 	}
-	if value, ok := importValueDomainValue("o", field, "open"); !ok || value != "open" {
+	if value, ok := (ImportVocabulary{}).valueDomainValue("o", field, "open"); !ok || value != "open" {
 		t.Fatalf("%q %v", value, ok)
 	}
 	if issue := importValueDomainIssue(field, "unknown"); issue != "backend.import.invalid_value_domain_option" {
@@ -189,25 +189,23 @@ func TestRecordImportRemainingStatements(t *testing.T) {
 	if importValueDomainString(nil) != "" || importValueDomainString("<nil>") != "" || importValueDomainString(" x ") != "x" {
 		t.Fatal("domain string")
 	}
-	originalLookup := importValueDomainLookup
-	t.Cleanup(func() { importValueDomainLookup = originalLookup })
-	importValueDomainLookup = func(locale, key string) (string, bool) {
+	localized := ImportVocabulary{Labels: func(key string) []string {
 		if strings.HasSuffix(key, ".empty") {
-			return "", true
+			return []string{""}
 		}
 		if strings.HasSuffix(key, ".open") {
-			return " Open Localized ", true
+			return []string{" Open Localized "}
 		}
-		return "", false
-	}
-	aliases := importValueDomainI18nAliases("order", "status", "open")
+		return nil
+	}}
+	aliases := localized.optionLabels("order", "status", "open")
 	if len(aliases) != 1 || aliases[0] != "Open Localized" {
 		t.Fatalf("%#v", aliases)
 	}
 	localizedField := definitionmodel.FieldSchema{Key: "status", Type: "select", Config: map[string]any{"options": []string{"open"}}}
-	if value, ok := importValueDomainValue("order", localizedField, "Open Localized"); !ok || value != "open" {
+	if value, ok := localized.valueDomainValue("order", localizedField, "Open Localized"); !ok || value != "open" {
 		t.Fatalf("%q %v", value, ok)
 	}
-	_, _ = importValueDomainValue("order", localizedField, "Different")
-	_ = importValueDomainI18nAliases("order", "status", "empty")
+	_, _ = localized.valueDomainValue("order", localizedField, "Different")
+	_ = localized.optionLabels("order", "status", "empty")
 }

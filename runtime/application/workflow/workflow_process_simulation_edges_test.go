@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 	workflowmodel "github.com/domainry/domainry-runtime/runtime/domain/workflow/model"
 )
 
@@ -77,6 +79,48 @@ func TestWorkflowSimulateNodeTypeAndOutcomeMatrix(t *testing.T) {
 	}
 	if _, _, err := engine.simulateNode(t.Context(), process, definitionmodel.WorkflowGraphNode{ID: "unknown", Type: "unknown"}, principal); apperror.CodeOf(err) != "backend.workflow.graph_node_type_invalid" {
 		t.Fatalf("unknown node error=%v", err)
+	}
+}
+
+type simulationAssigneeReader struct {
+	workflowRecordReaderEdgeStub
+}
+
+func (simulationAssigneeReader) GetWorkflowRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, id string, principal principalmodel.Principal) (recordmodel.Record, bool, error) {
+	if tenantID != "tenant" || requestcontext.TenantID(ctx) != tenantID || principal.TenantID != tenantID || object.Key != "request" || id != "r1" {
+		return recordmodel.Record{}, false, nil
+	}
+	return recordmodel.Record{RecordID: id, Data: map[string]any{"responsible": "reviewer"}}, true, nil
+}
+
+func TestWorkflowSimulationAssigneeUsesProcessTenantAndTriggerObject(t *testing.T) {
+	engine := NewWorkflowProcessEngine(WorkflowDependencies{
+		Identity: workflowIdentityEdgeStub{}, RecordReader: simulationAssigneeReader{},
+		ObjectMap: func(context.Context) map[string]definitionmodel.ObjectSchema {
+			return map[string]definitionmodel.ObjectSchema{"request": {Key: "request"}}
+		},
+	})
+	approval := definitionmodel.WorkflowApprovalNodeContract{
+		Mode: "any", Resolvers: []definitionmodel.WorkflowAssigneeResolver{{Type: "record_user_field", Field: "responsible"}},
+	}
+	workflow := definitionmodel.WorkflowSchema{Key: "review",
+		TriggerContract: &definitionmodel.WorkflowTriggerContract{Type: "manual", ObjectKey: "request"},
+		Graph: &definitionmodel.WorkflowGraphSchema{Version: 2,
+			Nodes: []definitionmodel.WorkflowGraphNode{
+				{ID: "start", Type: "trigger"},
+				{ID: "review", Type: "approval", Contract: &definitionmodel.WorkflowNodeContract{Approval: &approval}},
+			},
+			Edges: []definitionmodel.WorkflowGraphEdge{{ID: "review", Source: "start", Target: "review"}},
+		},
+	}
+	for _, variables := range []map[string]any{
+		{"record_id": "r1", "tenant_id": "other", "object_key": "request"},
+		{"record_id": "r1"},
+	} {
+		nodes, err := engine.Simulate(t.Context(), workflow, variables, workflowProcessQueryPrincipal())
+		if err != nil || len(nodes) != 2 || len(nodes[1].ResolvedAssignees) != 1 || nodes[1].ResolvedAssignees[0] != "reviewer" {
+			t.Errorf("input %v: expected reviewer from tenant's record, nodes=%v err=%v", variables, nodes, err)
+		}
 	}
 }
 

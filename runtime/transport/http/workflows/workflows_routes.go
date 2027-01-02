@@ -14,6 +14,8 @@ func (h *WorkflowsHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /workflow/tasks/{taskID}/reject", h.rejectParticipantWorkflowTask)
 	mux.HandleFunc("POST /workflow/tasks/{taskID}/return", h.returnParticipantWorkflowTask)
 	mux.HandleFunc("POST /workflow/definitions/{workflowKey}/run", h.runParticipantWorkflow)
+	mux.HandleFunc("POST /workflow/definitions/{workflowKey}/validate", h.validateWorkflowDefinition)
+	mux.HandleFunc("POST /workflow/definitions/{workflowKey}/simulate", h.simulateWorkflow)
 	mux.HandleFunc("GET /workflow/recovery/executions", h.listOpsWorkflowExecutions)
 	mux.HandleFunc("POST /workflow/recovery/executions/process", h.processOpsWorkflowExecutions)
 	mux.HandleFunc("POST /workflow/recovery/executions/{executionID}/retry", h.retryOpsWorkflowExecution)

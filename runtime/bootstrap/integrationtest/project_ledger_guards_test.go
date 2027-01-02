@@ -73,6 +73,65 @@ func TestProjectLedgerRollbackAndFailClosed(t *testing.T) {
 	}
 }
 
+func TestProjectLedgerBalanceOverflowRollsBackBeforeCommit(t *testing.T) {
+	p := openLedgerProject(t, filepath.Join(t.TempDir(), "wallet.db"), ledgerTestKey)
+	a, b := p.wallet(t, "A"), p.wallet(t, "B")
+	const max = "9999999999999999999.99"
+	first := map[string]any{"source": "a-first", "amount": max}
+	ref := p.entry(t, "post", a, "first", first)
+	p.entry(t, "post", b, "other", map[string]any{"source": "b-first", "amount": "0.01"})
+	if got := p.entry(t, "post", a, "retry", first); got != ref {
+		t.Fatalf("replaying at capacity produced another entry: %s", got)
+	}
+	over := map[string]any{"source": "a-next", "amount": "0.01", "note": "changed"}
+	p.expectError(t, "post", a, "over", over, "backend.ledger.balance_invalid")
+	p.counts(t, 2, 1)
+	row, err := p.app.Records.GetRecord(t.Context(), "wallet", a, p.actor)
+	if err != nil || row.Data["note"] != "original" {
+		t.Fatalf("partial account mutation: %v %v", row, err)
+	}
+	if got := p.replay(t, "before-reversal", nil); got.Entries != 2 || len(got.Balances) != 2 {
+		t.Fatalf("overflow made the journal unreadable: %+v", got)
+	}
+	p.entry(t, "reverse", a, "undo", map[string]any{"source": "a-reverse", "reference": ref})
+	p.entry(t, "post", a, "retry-after-reversal", over)
+	got := p.replay(t, "after-reversal", nil)
+	if got.Entries != 4 || len(got.Balances) != 2 || got.Balances[0].Amount != "0.01" || got.Balances[1].Amount != "0.01" {
+		t.Fatalf("unexpected final balances: %+v", got)
+	}
+}
+
+func TestProjectLedgerConcurrentBalanceLimit(t *testing.T) {
+	p := openLedgerProject(t, filepath.Join(t.TempDir(), "wallet.db"), ledgerTestKey)
+	id := p.wallet(t, "A")
+	p.entry(t, "post", id, "initial", map[string]any{"amount": "9999999999999999999.98", "source": "initial"})
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i := range 2 {
+		go func() {
+			key := fmt.Sprintf("payment-%d", i)
+			<-start
+			_, err := p.invoke(t.Context(), "post", id, key, map[string]any{"amount": "0.01", "source": key})
+			results <- err
+		}()
+	}
+	close(start)
+	var accepted, rejected int
+	for range 2 {
+		if err := <-results; err == nil {
+			accepted++
+		} else if apperror.CodeOf(err) == "backend.ledger.balance_invalid" {
+			rejected++
+		} else {
+			t.Errorf("unexpected competing error: %v", err)
+		}
+	}
+	got := p.replay(t, "after-race", nil)
+	if accepted != 1 || rejected != 1 || got.Entries != 2 || len(got.Balances) != 1 || got.Balances[0].Amount != "9999999999999999999.99" {
+		t.Fatalf("accepted=%d rejected=%d replay=%+v", accepted, rejected, got)
+	}
+}
+
 func TestProjectLedgerGuards(t *testing.T) {
 	p := openLedgerProject(t, filepath.Join(t.TempDir(), "wallet.db"), ledgerTestKey)
 	a, b := p.wallet(t, "Alice"), p.wallet(t, "Bob")
@@ -158,7 +217,7 @@ func TestProjectLedgerConcurrentReversals(t *testing.T) {
 }
 
 func TestProjectLedgerAsOfAndCorruption(t *testing.T) {
-	for _, fault := range []string{"amount", "deleted", "sequence", "signature", "truncation", "head"} {
+	for _, fault := range []string{"amount", "balance_after", "deleted", "sequence", "signature", "truncation", "head"} {
 		t.Run(fault, func(t *testing.T) {
 			p := openLedgerProject(t, filepath.Join(t.TempDir(), "wallet.db"), ledgerTestKey)
 			a := p.wallet(t, "Alice")
@@ -185,6 +244,8 @@ func TestProjectLedgerAsOfAndCorruption(t *testing.T) {
 			case "amount":
 				// A generic decimal reader could round this to the signed 0.03.
 				stmt, args, err = query.NewTenantUpdateBuilder(p.store.SQLRenderer, "journal", p.actor.TenantID).Set("amount", "0.031").Where(pred).Build()
+			case "balance_after":
+				stmt, args, err = query.NewTenantUpdateBuilder(p.store.SQLRenderer, "journal", p.actor.TenantID).Set("balance_after", "10.05").Where(pred).Build()
 			case "deleted":
 				stmt, args, err = query.NewTenantUpdateBuilder(p.store.SQLRenderer, "journal", p.actor.TenantID).Set("deleted", true).Where(pred).Build()
 			case "sequence":

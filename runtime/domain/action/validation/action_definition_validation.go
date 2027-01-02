@@ -30,15 +30,9 @@ func ActionValidateDefinitionIssuesWithObjects(action definitionmodel.ActionSche
 			"field": "kind", "allowed": strings.Join(definitionmodel.ActionKindValues(), ","), "actual": action.Kind, "kind": action.Kind,
 		}))
 	}
-	for index, field := range action.PayloadFields {
-		if strings.TrimSpace(field.Key) == "idempotency_key" {
-			path := fmt.Sprintf("payload_fields[%d].key", index)
-			issues = append(issues, actionDefinitionValidationIssue("backend.action.definition_invalid", path, map[string]string{"field": path, "reason": "reserved Runtime invocation metadata"}))
-		}
-	}
 	issues = append(issues, ActionPayloadFieldStructureIssues(action, objects)...)
 	issues = append(issues, actionValidatePermissionPolicy(action)...)
-	issues = append(issues, actionValidateAssurancePolicy(action, objects)...)
+	issues = append(issues, ActionValidateAssurancePolicy(action, objects)...)
 	issues = append(issues, actionValidateTargetOrganizationPolicy(action)...)
 	issues = append(issues, actionValidateOrganizationUnitPolicy(action)...)
 	return issues
@@ -165,7 +159,9 @@ func actionOrganizationUnitNodeTypeValid(value string) bool {
 	return organizationunit.NodeType(value).ValidDeliveryChild()
 }
 
-func actionValidateAssurancePolicy(action definitionmodel.ActionSchema, objects []definitionmodel.ObjectSchema) []appschemamodel.ApplicationDefinitionValidationIssue {
+// ActionValidateAssurancePolicy also checks policies supplied by code-owned
+// Handler descriptors against the target project's actual fields.
+func ActionValidateAssurancePolicy(action definitionmodel.ActionSchema, objects []definitionmodel.ObjectSchema) []appschemamodel.ApplicationDefinitionValidationIssue {
 	policy := action.AssurancePolicy
 	if policy == nil {
 		return nil
@@ -207,7 +203,7 @@ func actionValidateAssurancePolicy(action definitionmodel.ActionSchema, objects 
 	objectFields, objectKnown := actionObjectFields(objects)[strings.TrimSpace(action.ObjectKey)]
 	hasField := func(fieldKey string) bool {
 		for _, field := range objectFields {
-			if strings.TrimSpace(field.Key) == fieldKey {
+			if field.DisabledAt == "" && strings.TrimSpace(field.Key) == fieldKey {
 				return true
 			}
 		}

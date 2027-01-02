@@ -121,6 +121,20 @@ func workflowProcessHasCommand(process workflowmodel.WorkflowProcessInstance, sc
 	return strings.TrimSpace(workflowStringValue(process.Result[workflowCommandResultField(scope)])) == strings.TrimSpace(key)
 }
 
+// A decision replay must identify the same vote and the same next step.
+// Keep normalization identical before the commit and on every replay path.
+func workflowTaskDecisionCommandKey(taskID string, req workflowmodel.WorkflowTaskDecisionRequest) string {
+	payload := map[string]any{"decision": strings.ToLower(strings.TrimSpace(req.Decision)), "comment": strings.TrimSpace(req.Comment)}
+	if req.NextStep != nil {
+		payload["next_step"] = map[string]any{
+			"step_key":           strings.TrimSpace(req.NextStep.StepKey),
+			"assignee_user_ids":  uniqueSortedStrings(req.NextStep.AssigneeUserIDs),
+			"required_approvals": req.NextStep.RequiredApprovals,
+		}
+	}
+	return workflowCommandKey("task.decision", taskID, req.IdempotencyKey, payload)
+}
+
 func workflowDecisionReplay(ctx context.Context, tenantID string, processes interface {
 	GetProcess(context.Context, string, string) (workflowmodel.WorkflowProcessInstance, bool, error)
 }, task workflowmodel.WorkflowTask, req workflowmodel.WorkflowTaskDecisionRequest) (workflowmodel.WorkflowProcessInstance, bool) {
@@ -128,7 +142,7 @@ func workflowDecisionReplay(ctx context.Context, tenantID string, processes inte
 	if err != nil || !found {
 		return workflowmodel.WorkflowProcessInstance{}, false
 	}
-	key := workflowCommandKey("task.decision", task.TaskID, req.IdempotencyKey, workflowTaskDecisionCommandPayload(strings.ToLower(strings.TrimSpace(req.Decision)), req))
+	key := workflowTaskDecisionCommandKey(task.TaskID, req)
 	return process, workflowProcessHasCommand(process, "task.decision:"+task.TaskID, key)
 }
 

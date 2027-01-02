@@ -86,6 +86,37 @@ func TestRecordSystemOperationHandlerMissingDependencies(t *testing.T) {
 	}
 }
 
+func TestSystemWritesSeparateRevisionTokenFromBusinessData(t *testing.T) {
+	object := definitionmodel.ObjectSchema{Key: "entry", StateMachineField: "phase", Fields: []definitionmodel.FieldSchema{
+		{Key: "version", Type: "text"}, {Key: "phase", Type: "select"}, {Key: "revision", Type: "integer"},
+	}}
+	var planned map[string]any
+	handlers := NewRecordSystemOperationHandlers(RecordSystemOperationDependencies{
+		ObjectForKey: func(string) (definitionmodel.ObjectSchema, bool) { return object, true },
+		PlanUpdateMutation: func(_ context.Context, _, _ string, patch map[string]any, _ principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+			planned = patch
+			return transactionmodel.MutationPlan{}, recordmodel.Record{}, nil
+		},
+		PlanConditionalUpdate: func(_ context.Context, _, _ string, input transactionmodel.ConditionalUpdateInput, _ principalmodel.Principal) (transactionmodel.MutationPlan, recordmodel.Record, error) {
+			planned = input.Patch
+			return transactionmodel.MutationPlan{}, recordmodel.Record{}, nil
+		},
+	})
+	action := definitionmodel.ActionSchema{Key: "entry.edit", ObjectKey: "entry", OptimisticConcurrency: true, ConcurrencyField: "revision"}
+	input := map[string]any{"phase": "ready", "version": "edition-A", "revision": 8, "expected_version": 7}
+	invocation := actionmodel.ActionInvocation{RecordID: "one", Input: input}
+	for name, handler := range map[string]SystemOperationHandler{"update": handlers.Update, "conditional": handlers.ConditionalUpdate, "transition": handlers.Transition} {
+		planned = nil
+		_, err := handler(t.Context(), invocation, action, input)
+		if err != nil || planned["version"] != "edition-A" || planned["revision"] != 8 || planned["expected_version"] != nil || input["expected_version"] != 7 {
+			t.Errorf("%s patch=%v input=%v err=%v", name, planned, input, err)
+		}
+	}
+	if _, err := handlers.Transition(t.Context(), invocation, action, map[string]any{"version": "edition-B"}); apperror.CodeOf(err) != "backend.action.transition_payload_required" {
+		t.Errorf("transition without phase: %v", err)
+	}
+}
+
 func TestRecordSystemOperationHandlerSuccessAndFailureEdges(t *testing.T) {
 	wantErr := errors.New("mutation failed")
 	fail := false

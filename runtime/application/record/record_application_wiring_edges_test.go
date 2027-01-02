@@ -33,7 +33,7 @@ func TestNewRecordApplicationServiceWiresOptionalCallbacks(t *testing.T) {
 		ExecuteWorkflow: func(context.Context, []workflowmodel.WorkflowExecution, principalmodel.Principal) {
 			counts["execute"]++
 		},
-		ApplyStateMachineSelfEffects: func(context.Context, definitionmodel.ObjectSchema, map[string]any, map[string]any, string, principalmodel.Principal) (bool, error) {
+		ApplyStateMachineSelfEffects: func(context.Context, definitionmodel.ObjectSchema, recordmodel.PolicyChange, principalmodel.Principal) (bool, error) {
 			counts["self_effects"]++
 			return true, nil
 		},
@@ -90,7 +90,7 @@ func TestNewRecordApplicationServiceWiresOptionalCallbacks(t *testing.T) {
 		t.Fatalf("audit=%#v", audit)
 	}
 
-	if changed, err := service.update.dependencies.ApplySelfEffects(t.Context(), object, nil, record.Data, record.RecordID, principal); err != nil || !changed {
+	if changed, err := service.update.dependencies.ApplySelfEffects(t.Context(), object, record.PolicyChange("update", nil, record.Data), principal); err != nil || !changed {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 	if err := service.update.dependencies.RunBefore(t.Context(), object.Key, "update", record.RecordID, nil, nil, record.Data, principal); err != nil {

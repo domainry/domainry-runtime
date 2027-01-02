@@ -6,9 +6,7 @@ import (
 
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 
-	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -27,7 +25,7 @@ func ActionDataPatch(object definitionmodel.ObjectSchema, data map[string]any) m
 	patch := map[string]any{}
 	for key, value := range data {
 		key = strings.TrimSpace(key)
-		if key != "" && key != "expected_version" && key != "expectedVersion" && key != "version" && fields[key] {
+		if key != "" && key != "expected_version" && key != "expected_updated_at" && fields[key] {
 			patch[key] = value
 		}
 	}
@@ -91,27 +89,12 @@ func ActionRenderValueWithInput(value any, record recordmodel.Record, input map[
 			return nil
 		}
 		return input[strings.TrimPrefix(text, "$input.")]
-	case text == "$document.ai_summary":
-		return ActionDocumentAISummary(record)
-	case text == "$document.ai_answer":
-		return ActionDocumentAIAnswer(record, input)
 	case text == "$record.id":
 		return record.RecordID
 	case text == "$record.created_at":
 		return record.CreatedAt
 	case text == "$record.updated_at":
 		return record.UpdatedAt
-	case text == "$record.version_group_id_or_id":
-		if groupID := actionpolicy.ActionNormalizedValue(record.Data["version_group_id"]); groupID != "" {
-			return groupID
-		}
-		return record.RecordID
-	case text == "$record.version_plus_one":
-		current, ok := integerValue(record.Data["version"])
-		if !ok {
-			current = 1
-		}
-		return current + 1
 	case strings.HasPrefix(text, "$record."):
 		return record.Data[strings.TrimPrefix(text, "$record.")]
 	case text == "$principal.user_id":
@@ -151,45 +134,5 @@ func ActionRenderRelatedValue(value any, record, source recordmodel.Record, prin
 		return source.Data[strings.TrimPrefix(text, "$source.")]
 	default:
 		return ActionRenderValue(value, record, principal)
-	}
-}
-
-func ActionDocumentAISummary(record recordmodel.Record) string {
-	parts := []string{}
-	for _, item := range []struct{ label, key string }{{"title", "title"}, {"file", "file_name"}, {"type", "document_type"}, {"status", "status"}, {"approval", "approval_status"}, {"version", "version"}} {
-		if value := actionpolicy.ActionNormalizedValue(record.Data[item.key]); value != "" {
-			parts = append(parts, item.label+" "+value)
-		}
-	}
-	if len(parts) == 0 {
-		return "This document has no readable metadata yet. Upload or sync the source file, then request a new summary."
-	}
-	return "Document summary: " + strings.Join(parts, "; ") + "."
-}
-
-func ActionDocumentAIAnswer(record recordmodel.Record, input map[string]any) string {
-	question := actionpolicy.ActionNormalizedValue(input["question"])
-	if question == "" {
-		question = "Summarize the key points and risks in this document."
-	}
-	return ActionDocumentAISummary(record) + " Answered question: " + question
-}
-
-func integerValue(value any) (int, bool) {
-	switch typed := value.(type) {
-	case int:
-		return typed, true
-	case int64:
-		return int(typed), true
-	case float64:
-		return int(typed), true
-	case json.Number:
-		parsed, err := typed.Int64()
-		return int(parsed), err == nil
-	case string:
-		parsed, err := strconv.Atoi(strings.TrimSpace(typed))
-		return parsed, err == nil
-	default:
-		return 0, false
 	}
 }

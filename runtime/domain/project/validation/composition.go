@@ -107,6 +107,12 @@ func ValidateComposition(model projectmodel.Model, registry *runtimeext.ProjectE
 			add("project_definition.handler_operation_invalid", "/definitions/handlers/"+handler.ActionKey, definitionErr.Error())
 		} else if target, found := model.Objects[definition.ObjectKey]; !found || target.LedgerPolicy != nil {
 			add("project_definition.handler_target_unknown", "/definitions/handlers/"+handler.ActionKey+"/object_key", fmt.Sprintf("handler targets unknown object %q", definition.ObjectKey))
+		} else if _, ok := definition.RevisionField(legacyObjectCatalog[definition.ObjectKey]); !ok {
+			add("project_definition.handler_concurrency_invalid", "/definitions/handlers/"+handler.ActionKey+"/concurrency_field", "concurrency_field requires optimistic concurrency and must be updated_at or an integer field of the target object")
+		}
+		if target, found := legacyObjectCatalog[definition.ObjectKey]; definitionErr == nil && found {
+			validateActionPayload(definition, runtimeObjects, add)
+			validateActionGuards(definition, target, add)
 		}
 		for _, capability := range handler.ObjectCapabilities {
 			object, found := legacyObjectCatalog[capability.ObjectKey]

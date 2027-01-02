@@ -112,6 +112,15 @@ func (s *workflowHTTPProcessStore) ListTasks(_ context.Context, _, processID, as
 	}
 	return tasks, nil
 }
+func (s *workflowHTTPProcessStore) ListApprovalTasks(_ context.Context, _, processID, nodeInstanceID string) ([]workflowmodel.WorkflowTask, error) {
+	var tasks []workflowmodel.WorkflowTask
+	for _, task := range s.tasks {
+		if task.ProcessID == processID && task.NodeInstanceID == nodeInstanceID {
+			tasks = append(tasks, task)
+		}
+	}
+	return tasks, s.err
+}
 func (s *workflowHTTPProcessStore) InsertEvent(_ context.Context, _ string, event workflowmodel.WorkflowProcessEvent) error {
 	if s.err == nil {
 		s.events[event.ProcessID] = append(s.events[event.ProcessID], event)

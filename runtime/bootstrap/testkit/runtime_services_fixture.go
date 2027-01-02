@@ -74,7 +74,11 @@ func NewRuntimeServices(ctx context.Context, config RuntimeServicesConfig) *comp
 		}
 	}
 	dependencies, reportBinding := focusedPersistenceDependencies(ctx, config)
-	dependencies.ApplicationKey = config.ProjectKey
+	dependencies.ApplicationKey = strings.TrimSpace(config.IdentityAudience)
+	if dependencies.ApplicationKey == "" {
+		dependencies.ApplicationKey = config.ProjectKey
+	}
+	dependencies.KnowledgeFiles = config.KnowledgeFiles
 	dependencies.RuntimeInstanceID = strings.TrimSpace(config.RuntimeInstanceID)
 	if dependencies.RuntimeInstanceID == "" {
 		dependencies.RuntimeInstanceID = "runtime-testkit"

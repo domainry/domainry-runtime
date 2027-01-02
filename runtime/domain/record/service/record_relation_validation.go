@@ -13,8 +13,10 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	definitioncontract "github.com/domainry/domainry-runtime/runtime/domain/definition/contract"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	principalpolicy "github.com/domainry/domainry-runtime/runtime/domain/principal/policy"
 )
 
 type RecordRelationValidationDependencies struct {
@@ -60,33 +62,37 @@ func (p plannedRelations) removes(tenantID, objectKey, recordID string) bool {
 	return found && row.Deleted && row.TenantID == tenantID && row.RecordID == recordID
 }
 
-type recordPlannedIdentityUsersContextKey struct{}
+type plannedIdentityKey struct{}
 
-// RecordWithPlannedIdentityUsers marks exact Identity users that a trusted
-// embedded Identity delivery will create in the same outer transaction. It is
-// used only for relation validation of the matching staged Runtime create.
-func RecordWithPlannedIdentityUsers(ctx context.Context, userIDs ...string) context.Context {
+// PlannedIdentityRelation permits only the profile binding staged alongside
+// a new Identity account. A second relation must pass its own directory check.
+type PlannedIdentityRelation struct {
+	TenantID  string
+	ObjectKey string
+	FieldKey  string
+	UserID    string
+}
+
+func (r PlannedIdentityRelation) Bind(ctx context.Context) context.Context {
 	if ctx == nil {
 		return nil
 	}
-	planned := map[string]bool{}
-	for _, userID := range userIDs {
-		if userID = strings.TrimSpace(userID); userID != "" {
-			planned[userID] = true
+	if strings.TrimSpace(r.TenantID) == "" || strings.TrimSpace(r.ObjectKey) == "" ||
+		strings.TrimSpace(r.FieldKey) == "" || strings.TrimSpace(r.UserID) == "" {
+		if _, ok := ctx.Value(plannedIdentityKey{}).(PlannedIdentityRelation); ok {
+			return context.WithValue(ctx, plannedIdentityKey{}, PlannedIdentityRelation{})
 		}
-	}
-	if len(planned) == 0 {
 		return ctx
 	}
-	return context.WithValue(ctx, recordPlannedIdentityUsersContextKey{}, planned)
+	return context.WithValue(ctx, plannedIdentityKey{}, r)
 }
 
-func recordPlannedIdentityUser(ctx context.Context, userID string) bool {
-	if ctx == nil {
+func (r PlannedIdentityRelation) staged(ctx context.Context) bool {
+	if ctx == nil || r.UserID == "" {
 		return false
 	}
-	planned, _ := ctx.Value(recordPlannedIdentityUsersContextKey{}).(map[string]bool)
-	return planned[strings.TrimSpace(userID)]
+	planned, ok := ctx.Value(plannedIdentityKey{}).(PlannedIdentityRelation)
+	return ok && planned == r
 }
 
 // RecordWithPlannedRelations exposes records already planned in the current
@@ -197,18 +203,26 @@ func (s *RecordRelationValidator) Plan(ctx context.Context, object definitionmod
 		}
 		recordID := strings.TrimSpace(fmt.Sprint(data[field.Key]))
 		if target == definitioncontract.IdentityUserObjectKey {
-			if recordPlannedIdentityUser(ctx, recordID) {
+			binding := PlannedIdentityRelation{TenantID: principal.TenantID, ObjectKey: object.Key, FieldKey: field.Key, UserID: recordID}
+			if binding.staged(ctx) {
 				continue
 			}
 			if s.identity == nil {
 				return nil, recordInternalError("check identity user relation", fmt.Errorf("identity projection is not configured"))
 			}
-			_, found, err := s.identity.FindUser(ctx, identitysdk.UserLookup{UserID: identitysdk.SubjectID(recordID)})
+			scope, ok := principalpolicy.UserDirectory(principal)
+			if !ok || !scope.CanLookup(recordID) {
+				return nil, recordServiceError(apperror.KindForbidden, "backend.record.outside_scope", nil, "field", field.Key, "object", target)
+			}
+			user, found, err := s.identity.FindUser(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.UserLookup{UserID: identitysdk.SubjectID(recordID)})
 			if err != nil {
 				return nil, recordInternalError("check identity user relation", err)
 			}
-			if !found {
+			if !found || user.UserID != recordID {
 				return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
+			}
+			if !scope.AllowsID(user) {
+				return nil, recordServiceError(apperror.KindForbidden, "backend.record.outside_scope", nil, "field", field.Key, "object", target)
 			}
 			continue
 		}
@@ -216,11 +230,14 @@ func (s *RecordRelationValidator) Plan(ctx context.Context, object definitionmod
 			if s.identity == nil {
 				return nil, recordInternalError("check identity organization unit relation", fmt.Errorf("identity projection is not configured"))
 			}
-			_, found, err := s.identity.FindOrganizationUnit(ctx, identitysdk.OrganizationUnitLookup{OrgID: recordID})
+			if _, err := principalmodel.NewTenantQueryScope(principal.TenantID); err != nil || !principal.Known {
+				return nil, recordServiceError(apperror.KindForbidden, "backend.tenant_scope_required", err)
+			}
+			unit, found, err := s.identity.FindOrganizationUnit(requestcontext.WithTenantID(ctx, principal.TenantID), identitysdk.OrganizationUnitLookup{OrgID: recordID})
 			if err != nil {
 				return nil, recordInternalError("check identity organization unit relation", err)
 			}
-			if !found {
+			if !found || unit.OrganizationUnitID != recordID {
 				return nil, recordServiceError(apperror.KindBadRequest, "backend.relation.record_missing", nil, "field", field.Key, "object", target)
 			}
 			continue

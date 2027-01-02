@@ -9,6 +9,7 @@ import (
 	accessfixture "github.com/domainry/domainry-runtime/testsupport/identitysdkfixture"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	definitionmodel "github.com/domainry/domainry-runtime/runtime/domain/definition/model"
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
 	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
@@ -69,13 +70,92 @@ func referenceOptionObjects() map[string]definitionmodel.ObjectSchema {
 }
 
 func referenceOptionPrincipal(withPolicy bool) principalmodel.Principal {
-	bundle := accessfixture.Bundle{Permissions: []string{"customer.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"customer.read"}, "all")}
+	permissions := []string{"order.read", "customer.read"}
+	bundle := accessfixture.Bundle{Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, "all")}
 	if withPolicy {
 		bundle.ReferencePolicies = []accessfixture.ReferencePolicyFixture{{
 			SourceObjectKey: "order", RelationFieldKey: "customer_id", TargetObjectKey: "customer", DisplayFields: []string{"name"},
 		}}
 	}
 	return accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "operator"}}, bundle)
+}
+
+type referenceUserDirectory struct {
+	identitysdk.Projection
+	tenant string
+}
+
+func (p *referenceUserDirectory) ListUsers(ctx context.Context, _ identitysdk.ProjectionQuery) ([]identitysdk.User, error) {
+	p.tenant = requestcontext.TenantID(ctx)
+	return []identitysdk.User{{UserID: "u1", Name: "Alina"}}, nil
+}
+
+func TestIdentityReferenceOptionsHonorDisplayFields(t *testing.T) {
+	projection := &referenceUserDirectory{}
+	objects := map[string]definitionmodel.ObjectSchema{"task": {
+		Key: "task", Fields: []definitionmodel.FieldSchema{{Key: "worker", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_user"}}},
+	}}
+	service := NewRecordApplicationService(RecordApplicationDependencies{
+		IdentityProjection: projection, SchemaMap: func() map[string]definitionmodel.ObjectSchema { return objects },
+	})
+	for _, tc := range []struct{ display, query, want string }{
+		{"id", "", "u1"}, {"id", "ali", ""}, {"id", "u1", "u1"}, {"name", "ali", "Alina"},
+		{"email", "", ""},
+	} {
+		principal := accessfixture.Attach(principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{
+			Known: true, TenantID: "tenant-a", UserID: "reader",
+		}, ""), accessfixture.Bundle{Permissions: []string{"task.read", "identity.users.list"}, ReferencePolicies: []accessfixture.ReferencePolicyFixture{{
+			SourceObjectKey: "task", RelationFieldKey: "worker", TargetObjectKey: "identity_user", DisplayFields: []string{tc.display},
+		}}})
+		projection.tenant = ""
+		page, err := service.ReferenceOptions(requestcontext.WithTenantID(t.Context(), "other"), "task", "worker", RecordReferenceOptionRequest{Query: tc.query}, principal)
+		if tc.display == "email" {
+			if apperror.CodeOf(err) != "backend.reference.permission_denied" || projection.tenant != "" {
+				t.Errorf("unsupported display queried %q, err=%v", projection.tenant, err)
+			}
+			continue
+		}
+		if err != nil || projection.tenant != "tenant-a" || (tc.want == "" && len(page.Items) != 0) ||
+			(tc.want != "" && (len(page.Items) != 1 || page.Items[0].Name != tc.want)) {
+			t.Errorf("display=%s query=%q, tenant=%q page=%+v err=%v", tc.display, tc.query, projection.tenant, page, err)
+		}
+	}
+}
+
+func TestIdentityReferenceOptionsRequireVisibleSourceField(t *testing.T) {
+	projection := &referenceUserDirectory{}
+	objects := map[string]definitionmodel.ObjectSchema{"task": {
+		Key: "task", Fields: []definitionmodel.FieldSchema{{Key: "worker", Type: "relation", Validation: definitionmodel.FieldValidation{Target: "identity_user"}}},
+	}}
+	service := NewRecordApplicationService(RecordApplicationDependencies{
+		IdentityProjection: projection, SchemaMap: func() map[string]definitionmodel.ObjectSchema { return objects },
+	})
+	for _, tc := range []struct {
+		name                          string
+		readObject, readField, masked bool
+	}{
+		{"no object read", false, true, false},
+		{"no field read", true, false, false},
+		{"masked field", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := accessfixture.Bundle{
+				Permissions:   []string{"identity.users.list"},
+				FieldPolicies: []accessfixture.FieldPolicyFixture{{ObjectKey: "task", FieldKey: "worker", Read: tc.readField, Masked: tc.masked}},
+				ReferencePolicies: []accessfixture.ReferencePolicyFixture{{
+					SourceObjectKey: "task", RelationFieldKey: "worker", TargetObjectKey: "identity_user", DisplayFields: []string{"name"},
+				}},
+			}
+			if tc.readObject {
+				spec.Permissions = append(spec.Permissions, "task.read")
+			}
+			reader := accessfixture.Attach(principalmodel.NewPrincipalFromIdentity(identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "reader"}, ""), spec)
+			_, err := service.ReferenceOptions(t.Context(), "task", "worker", RecordReferenceOptionRequest{}, reader)
+			if apperror.CodeOf(err) != "backend.reference.permission_denied" || projection.tenant != "" {
+				t.Fatalf("unauthorized directory lookup tenant=%q err=%v", projection.tenant, err)
+			}
+		})
+	}
 }
 
 func TestReferenceOptionsReturnsStableAuthorizedIDNameProjection(t *testing.T) {
@@ -147,14 +227,53 @@ func TestReferenceOptionsCanSearchByTechnicalIDWhenItIsTheDisplayFallback(t *tes
 	})
 	service := NewRecordApplicationService(RecordApplicationDependencies{Repository: repository, QueryPolicy: queryPolicy, SchemaMap: func() map[string]definitionmodel.ObjectSchema { return objects }})
 	principal := accessfixture.Attach(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}, accessfixture.Bundle{
-		Permissions: []string{"customer.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"customer.read"}, "all"),
+		Permissions: []string{"order.read", "customer.read"}, DataPolicies: accessfixture.DataPoliciesForPermissions([]string{"order.read", "customer.read"}, "all"),
 		ReferencePolicies: []accessfixture.ReferencePolicyFixture{{SourceObjectKey: "order", RelationFieldKey: "customer_id", TargetObjectKey: "customer", DisplayFields: []string{"id"}}},
 	})
 	page, err := service.ReferenceOptions(t.Context(), "order", "customer_id", RecordReferenceOptionRequest{Query: "customer-1"}, principal)
 	if err != nil || len(page.Items) != 1 || page.Items[0].Name != "customer-1" {
 		t.Fatalf("page=%#v err=%v", page, err)
 	}
-	if !reflect.DeepEqual(repository.query.SearchFields, []string{"id"}) || len(repository.query.SelectFields) != 0 {
+	if !reflect.DeepEqual(repository.query.SearchFields, []string{"record_id"}) || !reflect.DeepEqual(repository.query.SelectFields, []string{"id"}) {
 		t.Fatalf("id fallback query=%#v", repository.query)
+	}
+}
+
+func TestReferenceOptionsNeverInferDisplayFields(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fields  []string
+		noRead  bool
+		masked  bool
+		allowed bool
+	}{
+		{name: "empty grant uses only the public ID", allowed: true},
+		{name: "removed display field", fields: []string{"obsolete"}},
+		{name: "source not readable", fields: []string{"name"}, noRead: true},
+		{name: "source relation masked", fields: []string{"name"}, masked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			permissions := []string{"customer.read"}
+			if !tc.noRead {
+				permissions = append(permissions, "order.read")
+			}
+			principal := referenceOptionPrincipal(false)
+			accessfixture.Set(&principal, accessfixture.Bundle{
+				Permissions: permissions, DataPolicies: accessfixture.DataPoliciesForPermissions(permissions, "all"),
+				FieldPolicies:     []accessfixture.FieldPolicyFixture{{ObjectKey: "order", FieldKey: "customer_id", Read: true, Masked: tc.masked}},
+				ReferencePolicies: []accessfixture.ReferencePolicyFixture{{SourceObjectKey: "order", RelationFieldKey: "customer_id", TargetObjectKey: "customer", DisplayFields: tc.fields}},
+			})
+			repo := &referenceOptionRepository{}
+			page, err := referenceOptionService(repo).ReferenceOptions(t.Context(), "order", "customer_id", RecordReferenceOptionRequest{}, principal)
+			if !tc.allowed {
+				if apperror.CodeOf(err) != "backend.reference.permission_denied" || repo.query.Pagination.PageSize() != 0 {
+					t.Fatalf("unexpected lookup: %+v, %v", repo.query, err)
+				}
+				return
+			}
+			if err != nil || len(page.Items) != 1 || page.Items[0].Name != "customer-1" || !reflect.DeepEqual(repo.query.SelectFields, []string{"id"}) {
+				t.Fatalf("inferred display data: %+v, %v", page, err)
+			}
+		})
 	}
 }

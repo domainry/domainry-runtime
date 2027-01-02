@@ -125,7 +125,7 @@ func (e *businessActionExecution) initializeTargetOrganization(ctx context.Conte
 		if e.dependencies.ResolveRecordTargetOrganization == nil {
 			return missingExecutorPort("resolve_record_target_organization")
 		}
-		txCtx, err := e.unitOfWork.beginRecordOwnerResolution(ctx)
+		txCtx, err := e.unitOfWork.beginRecordCheck(ctx)
 		if err != nil {
 			return err
 		}

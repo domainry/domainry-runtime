@@ -2,6 +2,7 @@ package validation
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
@@ -69,6 +70,67 @@ func RecordValidateStateMachineEffectContract(validation definitionmodel.Validat
 			default:
 				return stateMachineError(apperror.KindBadRequest, "backend.transition.effect_requires_action", "effect", effectType)
 			}
+		}
+	}
+	return nil
+}
+
+var patchReference = regexp.MustCompile(`^\$[a-zA-Z_][a-zA-Z0-9_]*\.`)
+
+// RecordValidateSelfPatchReferences checks all patch forms before mutating
+// the candidate. The reducer only has the current record, principal and clock.
+func RecordValidateSelfPatchReferences(object definitionmodel.ObjectSchema, transition map[string]any) error {
+	check := func(field string, value any) error {
+		// Never coalesce two distinct keys into the same target while rendering.
+		target, exists := findFieldSchema(object, field)
+		if !exists || field == "" || strings.TrimSpace(field) != field {
+			return stateMachineError(apperror.KindBadRequest, "backend.transition.self_patch_invalid", "field", field)
+		}
+		if target.GeneratedCode.Enabled() {
+			return validationError(GeneratedCodeReadOnly, "field", field)
+		}
+		text, ok := value.(string)
+		if !ok || !patchReference.MatchString(text) {
+			return nil
+		}
+		switch text {
+		case "$principal.user_id", "$principal.role_key", "$record.id", "$record.created_at", "$record.updated_at":
+			return nil
+		}
+		if key, found := strings.CutPrefix(text, "$record."); found {
+			if _, exists := findFieldSchema(object, key); exists {
+				return nil
+			}
+		}
+		return stateMachineError(apperror.KindBadRequest, "backend.transition.self_patch_invalid", "field", field)
+	}
+	checkMap := func(patch map[string]any) error {
+		for field, value := range patch {
+			if err := check(field, value); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, key := range []string{"patch", "self_patch"} {
+		patch, _ := transition[key].(map[string]any)
+		if err := checkMap(patch); err != nil {
+			return err
+		}
+	}
+	for _, raw := range RecordTransitionEffects(transition) {
+		effect, _ := raw.(map[string]any)
+		patch, isMap := effect["patch"].(map[string]any)
+		field, hasField := effect["field"].(string)
+		if _, specified := effect["patch"]; specified && (!isMap || hasField) {
+			return stateMachineError(apperror.KindBadRequest, "backend.transition.self_patch_invalid", "field", "patch")
+		}
+		if len(patch) > 0 {
+			if err := checkMap(patch); err != nil {
+				return err
+			}
+		} else if err := check(field, effect["value"]); err != nil {
+			return err
 		}
 	}
 	return nil

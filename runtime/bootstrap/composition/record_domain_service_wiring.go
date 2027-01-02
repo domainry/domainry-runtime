@@ -4,8 +4,6 @@ import (
 	"context"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
-	actionapplication "github.com/domainry/domainry-runtime/runtime/application/action"
-	pipelineapplication "github.com/domainry/domainry-runtime/runtime/application/pipeline"
 	recordapplication "github.com/domainry/domainry-runtime/runtime/application/record"
 	actionbusiness "github.com/domainry/domainry-runtime/runtime/domain/action/service"
 	appschemamodel "github.com/domainry/domainry-runtime/runtime/domain/appschema/model"
@@ -40,9 +38,7 @@ func newRecordValidationService(schema CanonicalSchemaProvider, repository recor
 
 func newRecordStateMachineEffects() *recordapplication.RecordStateMachineEffectApplicationService {
 	return recordapplication.NewRecordStateMachineEffectApplicationService(recordapplication.RecordStateMachineEffectDependencies{
-		ApplySelfPatch: func(_ context.Context, transition, data map[string]any, sourceRecordID string, principal principalmodel.Principal) bool {
-			return actionbusiness.ActionApplyTransitionSelfPatch(transition, data, sourceRecordID, principal)
-		},
+		ApplySelfPatch: actionbusiness.ActionApplyTransitionSelfPatch,
 	})
 }
 
@@ -53,14 +49,6 @@ func workflowSchemaByKey(_ context.Context, schema CanonicalSchemaProvider, key 
 		}
 	}
 	return definitionmodel.WorkflowSchema{}, false
-}
-
-func newActionPreconditionService(pipeline *pipelineapplication.PipelineApplicationService) *actionapplication.ActionPreconditionApplicationService {
-	return actionapplication.NewActionPreconditionApplicationService(actionapplication.ActionPreconditionDependencies{
-		PipelineStage: func(ctx context.Context, tenantID, stageID string) (recordmodel.Record, error) {
-			return pipeline.GetStage(ctx, tenantID, stageID)
-		},
-	})
 }
 
 type recordQueryPolicy interface {
@@ -77,10 +65,7 @@ type recordQueryPolicyAdapter struct {
 	service *recordservice.RecordQueryPolicyDomainService
 }
 
-var (
-	_ recordQueryPolicy    = recordQueryPolicyAdapter{}
-	_ pipelineRecordAccess = recordQueryPolicyAdapter{}
-)
+var _ recordQueryPolicy = recordQueryPolicyAdapter{}
 
 func (a recordQueryPolicyAdapter) objectForAction(principal principalmodel.Principal, objectKey, action string) (definitionmodel.ObjectSchema, error) {
 	return a.service.ObjectForAction(principal, objectKey, action)

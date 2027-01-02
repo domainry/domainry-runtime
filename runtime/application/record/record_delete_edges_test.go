@@ -140,12 +140,12 @@ func TestDeletePreconditionFailuresStopBeforeCommit(t *testing.T) {
 }
 
 func TestSoftDeleteFailureEdges(t *testing.T) {
-	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "version", Type: "number"}}}
+	object := definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: []definitionmodel.FieldSchema{{Key: "status", Type: "text"}, {Key: "deleted_at", Type: "datetime"}, {Key: "deleted_by", Type: "text"}, {Key: "version", Type: "number"}}}
 	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
 	for _, stage := range []string{"already deleted", "write scope", "policy", "workflow", "commit", "cancelled after commit"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := errors.New(stage + " failed")
-			repository := &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active", "deleted_at": "", "deleted_by": "", "version": "invalid"}}}
+			repository := &deleteEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{"status": "active", "deleted_at": "", "deleted_by": "", "version": float64(9)}}}
 			dependencies := recordDeleteEdgeDependencies(repository, object)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

@@ -81,6 +81,8 @@ func workflowReferenceValidatorFixture(identity identitysdk.Projection) *Workflo
 		{Key: "defaulted", ObjectKey: "order", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "required", Required: true}}, Defaults: map[string]any{"required": "value"}},
 		{Key: "field-defaulted", ObjectKey: "order", PayloadFields: []definitionmodel.ActionPayloadField{{Key: "required", Required: true, DefaultValue: "value"}}, Defaults: map[string]any{}},
 		{Key: "free", ObjectKey: "order"},
+		{Key: "empty", ObjectKey: "order", InputType: "example.Empty"},
+		{Key: "revise", ObjectKey: "order", InputType: "example.Empty", OptimisticConcurrency: true, ConcurrencyField: "revision"},
 		{Key: "allowed-by-action", Label: "send", ObjectKey: "order"},
 	}
 	if identity == nil {
@@ -206,6 +208,15 @@ func TestWorkflowReferenceDependencyMapRecursiveAndActionBindingOutcomes(t *test
 	}
 	if issues := validator.validateWorkflowActionBinding(t.Context(), "node", "free", map[string]any{"anything": true}); len(issues) != 0 {
 		t.Fatalf("free input issues=%v", issues)
+	}
+	if issues := validator.validateWorkflowActionBinding(t.Context(), "node", "empty", map[string]any{"approved": true}); len(issues) != 1 {
+		t.Fatalf("undeclared business input accepted: %v", issues)
+	}
+	if issues := validator.validateWorkflowActionBinding(t.Context(), "node", "revise", nil); len(issues) != 1 {
+		t.Fatalf("missing concurrency input accepted: %v", issues)
+	}
+	if issues := validator.validateWorkflowActionBinding(t.Context(), "node", "revise", map[string]any{"expected_version": 1}); len(issues) != 0 {
+		t.Fatalf("valid concurrency input: %v", issues)
 	}
 	if workflowValueOrDefault(" value ", "fallback") != "value" || workflowValueOrDefault("", "fallback") != "fallback" {
 		t.Fatal("value default mismatch")

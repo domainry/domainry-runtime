@@ -136,11 +136,11 @@ func TestRecordLedgerReplayCoversOverflowAndBalanceSortKeys(t *testing.T) {
 	object.LedgerPolicy.Signature = ""
 	overflow := []map[string]any{recordLedgerConditionData(), recordLedgerConditionData()}
 	overflow[0]["amount"], overflow[1]["amount"] = "9.99", "9.99"
+	overflow[0]["balance_after"], overflow[1]["balance_after"] = "9.99", "0.00"
 	overflow[1]["sequence"], overflow[1]["occurred_at"] = 2, "2026-07-21T00:01:00Z"
 	records := recordLedgerBuildConditionRecords(t, object, overflow)
-	if _, err := RecordLedgerReplay(object, records, nil, nil); err == nil {
-		t.Fatal("balance overflow accepted")
-	}
+	_, err := RecordLedgerReplay(object, records, nil, nil)
+	assertRecordLedgerError(t, err, "backend.ledger.balance_invalid", records[1].RecordID, 2)
 
 	object = recordLedgerTestObject()
 	object.LedgerPolicy.Signature = ""
@@ -186,7 +186,7 @@ func TestRecordLedgerHelpersCoverSupportedAndRejectedInputs(t *testing.T) {
 }
 
 func recordLedgerConditionData() map[string]any {
-	return map[string]any{"application_key": "application", "account_id": "account", "business_key": "business", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "1.00", "currency": "cny", "source_reference": "source", "actor_id": "actor", "rule_version": "1", "occurred_at": "2026-07-21T00:00:00Z", "business_at": "2026-07-21T00:00:00Z", "sequence": 1, "reversal_of": ""}
+	return map[string]any{"application_key": "application", "account_id": "account", "business_key": "business", "entry_kind": "payment", "direction": "increase", "balance_bucket": "principal", "amount": "1.00", "balance_after": "1.00", "currency": "cny", "source_reference": "source", "actor_id": "actor", "rule_version": "1", "occurred_at": "2026-07-21T00:00:00Z", "business_at": "2026-07-21T00:00:00Z", "sequence": 1, "reversal_of": ""}
 }
 
 func cloneLedgerData(data map[string]any) map[string]any {

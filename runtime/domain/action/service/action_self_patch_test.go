@@ -6,6 +6,7 @@ import (
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 
 	principalmodel "github.com/domainry/domainry-runtime/runtime/domain/principal/model"
+	recordmodel "github.com/domainry/domainry-runtime/runtime/domain/record/model"
 )
 
 func TestActionApplyTransitionSelfPatchComposesLegacyAndEffectForms(t *testing.T) {
@@ -22,7 +23,7 @@ func TestActionApplyTransitionSelfPatchComposesLegacyAndEffectForms(t *testing.T
 		},
 	}
 	principal := principalmodel.Principal{Principal: identitysdk.Principal{UserID: "user-1"}}
-	if !ActionApplyTransitionSelfPatch(transition, data, "record-1", principal) {
+	if !ActionApplyTransitionSelfPatch(transition, recordmodel.Record{RecordID: "record-1", Data: data}, principal) {
 		t.Fatal("transition patch did not report changes")
 	}
 	for key, want := range map[string]any{"status": "draft", "owner_id": "user-1", "record_id": "record-1", "priority": "high", "unchanged": "same"} {
@@ -37,7 +38,19 @@ func TestActionApplyTransitionSelfPatchComposesLegacyAndEffectForms(t *testing.T
 
 func TestActionApplyTransitionSelfPatchReportsNoChange(t *testing.T) {
 	data := map[string]any{"status": "ready"}
-	if ActionApplyTransitionSelfPatch(map[string]any{"patch": map[string]any{"status": " ready "}}, data, "record-1", principalmodel.Principal{}) {
+	if ActionApplyTransitionSelfPatch(map[string]any{"patch": map[string]any{"status": " ready "}}, recordmodel.Record{RecordID: "record-1", Data: data}, principalmodel.Principal{}) {
 		t.Fatalf("whitespace-equivalent patch reported a change: %#v", data)
+	}
+}
+
+func TestSelfPatchRendersOneSnapshotPerStep(t *testing.T) {
+	data := map[string]any{"left": "L", "right": "R"}
+	transition := map[string]any{
+		"patch":      map[string]any{"left": "$record.right", "right": "$record.left"},
+		"self_patch": map[string]any{"copied": "$record.left"},
+	}
+	ActionApplyTransitionSelfPatch(transition, recordmodel.Record{RecordID: "id", Data: data}, principalmodel.Principal{})
+	if data["left"] != "R" || data["right"] != "L" || data["copied"] != "R" {
+		t.Fatalf("patch read a partially updated record: %v", data)
 	}
 }

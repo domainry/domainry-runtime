@@ -14,12 +14,8 @@ func ActionAssuranceMethods(action definitionmodel.ActionSchema) []string {
 }
 
 func ActionApprovalRequired(action definitionmodel.ActionSchema) bool {
-	for _, method := range ActionAssuranceMethods(action) {
-		if method == definitionmodel.ActionAssuranceMakerChecker || method == definitionmodel.ActionAssuranceWorkflowApproval {
-			return true
-		}
-	}
-	return false
+	return action.AssurancePolicy.Requires(definitionmodel.ActionAssuranceMakerChecker) ||
+		action.AssurancePolicy.Requires(definitionmodel.ActionAssuranceWorkflowApproval)
 }
 
 func ActionRiskLevel(action definitionmodel.ActionSchema) string {
@@ -51,10 +47,8 @@ func ActionRiskLevelRank(value string) int {
 }
 
 func actionInferredRiskLevel(action definitionmodel.ActionSchema) string {
-	for _, method := range ActionAssuranceMethods(action) {
-		if method == definitionmodel.ActionAssuranceMakerChecker || method == definitionmodel.ActionAssuranceWorkflowApproval {
-			return "critical"
-		}
+	if ActionApprovalRequired(action) {
+		return "critical"
 	}
 	for _, method := range ActionAssuranceMethods(action) {
 		if method == definitionmodel.ActionAssuranceOTP || method == definitionmodel.ActionAssuranceRecentReauth {

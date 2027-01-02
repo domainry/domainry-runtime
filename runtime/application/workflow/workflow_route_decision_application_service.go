@@ -74,6 +74,14 @@ func planRouteDecision(ctx context.Context, records *WorkflowProcessRuntime, pro
 		}
 		return plan, nil
 	}
+	if plan.nextStepGiven {
+		if plan.next.Status == "configurable" && !workflowprojection.WorkflowRouteConfigurerAllows(route, steps, plan.currentIndex+1, process, principal.UserID) {
+			return plan, workflowRouteDecisionError(apperror.KindForbidden, "backend.workflow.next_step_configurer_denied", "next_step", map[string]string{"step_key": plan.next.StepKey, "configurer": route.DeferredConfigurer})
+		}
+		if requested := strings.TrimSpace(req.NextStep.StepKey); requested != "" && requested != plan.next.StepKey {
+			return plan, workflowRouteDecisionError(apperror.KindBadRequest, "backend.workflow.next_step_not_configurable", "next_step.step_key", map[string]string{"step_key": requested, "expected": plan.next.StepKey})
+		}
+	}
 	if plan.next.Status != "configurable" {
 		// A template-fixed step already carries its approvers; a configuration
 		// for it would silently replace the route the initiator authored.
@@ -91,12 +99,6 @@ func planRouteDecision(ctx context.Context, records *WorkflowProcessRuntime, pro
 	}
 	if !plan.nextStepGiven {
 		return plan, workflowRouteDecisionError(apperror.KindBadRequest, "backend.workflow.next_step_required", "next_step", map[string]string{"step_key": plan.next.StepKey})
-	}
-	if !workflowprojection.WorkflowRouteConfigurerAllows(route, steps, plan.currentIndex+1, process, principal.UserID) {
-		return plan, workflowRouteDecisionError(apperror.KindForbidden, "backend.workflow.next_step_configurer_denied", "next_step", map[string]string{"step_key": plan.next.StepKey, "configurer": route.DeferredConfigurer})
-	}
-	if requested := strings.TrimSpace(req.NextStep.StepKey); requested != "" && requested != plan.next.StepKey {
-		return plan, workflowRouteDecisionError(apperror.KindBadRequest, "backend.workflow.next_step_not_configurable", "next_step.step_key", map[string]string{"step_key": requested, "expected": plan.next.StepKey})
 	}
 	electorate, err := workflowRouteEligibleAssignees(ctx, records.dependencies.Identity, process.DefinitionSnapshot, route)
 	if err != nil {

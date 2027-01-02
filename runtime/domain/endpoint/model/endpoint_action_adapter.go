@@ -84,11 +84,13 @@ func AuthorizationActionDefinition(contract RuntimeEndpointContractV1) (actionco
 
 func runtimeEndpointPermissionText(sourceOwner, resourceKey, operationKey string) actioncontract.PermissionLocalizedText {
 	groupEnglish := map[string]string{
+		"businesssystem": "System overview", "businessreferences": "Resource references",
 		"appschema": "Application schema", "automation": "Automation", "businessevents": "Business events", "discovery": "Runtime discovery",
 		"dispatch": "Dispatch", "notifications": "Runtime notifications", "operations": "Runtime operations", "publicationhandoff": "Publication handoff",
 		"records": "Business records", "root": "Runtime status", "uploads": "File uploads", "workflows": "Workflows", "tenantprovision": "Tenant administration",
 	}[strings.TrimSpace(sourceOwner)]
 	groupChinese := map[string]string{
+		"businesssystem": "系统概览", "businessreferences": "资源引用",
 		"appschema": "应用模型", "automation": "自动化", "businessevents": "业务事件", "discovery": "Runtime 发现",
 		"dispatch": "任务分发", "notifications": "Runtime 通知", "operations": "Runtime 运维", "publicationhandoff": "发布交接",
 		"records": "业务数据", "root": "Runtime 状态", "uploads": "文件上传", "workflows": "工作流", "tenantprovision": "工作区管理",
@@ -110,6 +112,9 @@ func runtimeEndpointPermissionText(sourceOwner, resourceKey, operationKey string
 		resourceChinese = groupChinese
 	}
 	operationEnglish := map[string]string{
+		"business_system_snapshot": "View system snapshot", "business_reference_graph": "View reference graph", "business_reference_impact": "Inspect reference impact",
+		"validate_workflow_definition": "Validate workflow", "simulate_workflow": "Simulate workflow",
+		"validate_automation_rule": "Validate automation rule", "simulate_rule_candidate": "Simulate candidate rule",
 		"ops_metadata_diagnostics": "View metadata diagnostics", "list_deliveries": "List deliveries",
 		"advance_database_retirement": "Advance database retirement", "apply_bulk_dead_letters": "Apply bulk failed-job action",
 		"capture_diagnostics": "Capture diagnostics", "disable_break_glass": "Disable break-glass access",
@@ -125,6 +130,9 @@ func runtimeEndpointPermissionText(sourceOwner, resourceKey, operationKey string
 		"provision_tenant": "Provision tenant", "reactivate_tenant": "Reactivate tenant", "suspend_tenant": "Suspend tenant",
 	}[operationKey]
 	operationChinese := map[string]string{
+		"business_system_snapshot": "查看系统快照", "business_reference_graph": "查看引用图", "business_reference_impact": "分析引用影响",
+		"validate_workflow_definition": "校验工作流", "simulate_workflow": "模拟工作流",
+		"validate_automation_rule": "校验自动化规则", "simulate_rule_candidate": "模拟候选规则",
 		"ops_metadata_diagnostics": "查看元数据诊断", "list_deliveries": "查看投递记录",
 		"advance_database_retirement": "推进数据库退役", "apply_bulk_dead_letters": "执行批量失败任务操作",
 		"capture_diagnostics": "采集诊断信息", "disable_break_glass": "关闭紧急访问",

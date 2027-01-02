@@ -15,7 +15,5 @@ func initializeSchemaAndRecordFoundation(s *runtimeAssembly, deps RuntimeService
 	queryPolicy := recordQueryPolicyAdapter{service: s.RecordQueryPolicyDomainService}
 	s.recordStateMachineEffects = newRecordStateMachineEffects()
 	s.RecordValidationDomainService = newRecordValidationService(s, deps.Records, queryPolicy, deps.IdentityProjection, policies)
-	s.PipelineApplicationService = newPipelineApplicationService(s, deps.Records, queryPolicy)
-	s.ActionPreconditionApplicationService = newActionPreconditionService(s.PipelineApplicationService)
 	return queryPolicy
 }

@@ -210,16 +210,20 @@ func TestDevelopmentHTTPExternalProject(t *testing.T) {
 	const consumer = "example.com/purchase"
 	root, project := externalProjectRepositoryRoot(t), t.TempDir()
 	candidate := writePinnedExternalProjectGoMod(t, root, project, consumer)
-	source, err := os.ReadFile(filepath.Join("testdata", "consumer", "purchase_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(project, "purchase_test.go"), source, 0600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"purchase_test.go", "ledger_test.go", "catalog_test.go", "directory_test.go", "identity_reference_test.go", "reference_export_test.go"} {
+		source, err := os.ReadFile(filepath.Join("testdata", "consumer", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(project, name), source, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	output := compileExternalProject(t, root, project, candidate, "external purchase project")
-	required := map[string]bool{"TestPurchaseReopen": true, "TestHostShutdown/success": true,
-		"TestHostShutdown/callback": true, "TestHostShutdown/mount": true}
+	required := map[string]bool{"TestPurchaseReopen": true, "TestProjectActionCondition": true, "TestHostShutdown/success": true,
+		"TestHostShutdown/callback": true, "TestHostShutdown/mount": true, "TestLedgerBalanceLimit": true,
+		"TestProjectCatalogIsolation": true, "TestProjectAssigneeDirectory": true, "TestProjectIdentityReference": true,
+		"TestProjectReferenceLabels": true}
 	for line := range bytes.Lines(output) {
 		var event struct{ Action, Package, Test string }
 		if json.Unmarshal(line, &event) == nil && event.Action == "pass" && event.Package == consumer {

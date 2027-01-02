@@ -219,6 +219,61 @@ func TestStructuredImportReportsConversionOnceAndKeepsIndependentIssues(t *testi
 	}
 }
 
+func TestImportUsesOnlyCurrentProjectLabels(t *testing.T) {
+	object := definitionmodel.ObjectSchema{Key: "ticket", Fields: []definitionmodel.FieldSchema{
+		{Key: "customer_name", Type: "text"},
+		{Key: "priority", Type: "select", Config: map[string]any{"options": []string{"high", "low"}}},
+	}}
+	labels := map[string][]string{
+		"field.ticket.customer_name":  {"来访人"},
+		"option.ticket.priority.high": {"加急"},
+	}
+	for _, tc := range []struct {
+		name, header, option string
+		localized, valid     bool
+	}{
+		{"declared", "来访人", "加急", true, true},
+		{"another project's header", "来访人", "high", false, false},
+		{"another project's option", "customer_name", "加急", false, false},
+		{"embedded UI header", "客户名称", "high", true, false},
+		{"embedded UI option", "customer_name", "高", true, false},
+		{"model keys", "customer_name", "high", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var vocabulary recordvalidation.ImportVocabulary
+			if tc.localized {
+				vocabulary.Labels = func(key string) []string { return labels[key] }
+			}
+			service := NewRecordImportApplicationService(RecordImportDependencies{
+				Vocabulary: vocabulary,
+				Repository: &importRepositoryProbe{existing: map[string]bool{}},
+				ObjectForAction: func(principalmodel.Principal, string, string) (definitionmodel.ObjectSchema, error) {
+					return object, nil
+				},
+				CanWrite: func(principalmodel.Principal, definitionmodel.ObjectSchema, map[string]any) bool { return true },
+			})
+			check := func(preview recordmodel.RecordImportPreview, err error) {
+				t.Helper()
+				if err != nil || preview.CanApply != tc.valid || len(preview.Rows) != 1 {
+					t.Fatalf("preview=%+v err=%v", preview, err)
+				}
+				row := preview.Rows[0]
+				if tc.valid {
+					if row.Data["customer_name"] != "Lin" || row.Data["priority"] != "high" {
+						t.Fatalf("wrong field or option mapping: %+v", row)
+					}
+				} else if len(row.Issues) != 1 || (row.Issues[0].Code != "backend.import.unknown_field" && row.Issues[0].Code != "backend.import.invalid_value_domain_option") {
+					t.Fatalf("wrong import error: %+v", row.Issues)
+				}
+			}
+			principal := recordImportEdgePrincipal()
+			check(service.Preview(t.Context(), object.Key, []byte(tc.header+",priority\nLin,"+tc.option+"\n"), principal))
+			check(service.PreviewRows(t.Context(), object.Key, []string{tc.header, "priority"},
+				[]dataexchange.ImportRow{{Number: 2, Values: []string{"Lin", tc.option}}}, principal))
+		})
+	}
+}
+
 func TestImportServiceConsumesStructuredDataExchangeRowsWithoutCSVRoundTrip(t *testing.T) {
 	object := definitionmodel.ObjectSchema{Key: "customer", Fields: []definitionmodel.FieldSchema{
 		{Key: "name", Name: "Name", Type: "text", Required: true, Unique: true},

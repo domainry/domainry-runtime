@@ -4,6 +4,7 @@ package retentionfixture
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -86,7 +87,13 @@ func (m *Module) Publish(t testing.TB, ctx context.Context, key string, duration
 		Revision: revision, ApprovalRef: "approval", ChangePlanRef: "change", Policy: policy,
 	}, m.Admin)
 	if err != nil {
-		t.Fatal(err)
+		// The SDK exposes a stable error code. Keep the driver's extended
+		// code for CI diagnosis without logging the policy or SQL arguments.
+		var driverError interface{ Code() int }
+		if errors.As(err, &driverError) {
+			t.Fatalf("publish retention policy revision %d: %v (%s code %d)", revision, err, m.store.Driver(), driverError.Code())
+		}
+		t.Fatalf("publish retention policy revision %d: %v (cause %T)", revision, err, errors.Unwrap(err))
 	}
 	return v
 }

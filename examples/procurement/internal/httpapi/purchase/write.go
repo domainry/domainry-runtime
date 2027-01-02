@@ -17,6 +17,11 @@ type openInput struct {
 	Lines    []domain.Item `json:"lines"`
 }
 
+type amendInput struct {
+	Revision int64          `json:"revision"`
+	Changes  domain.Changes `json:"changes"`
+}
+
 type ruleInput struct {
 	ExpectedVersion int64 `json:"expected_version"`
 	LimitCents      int64 `json:"limit_cents"`
@@ -75,12 +80,17 @@ func createQuote(engine runtimeengine.Engine) http.Handler {
 			failure(w, r, http.StatusServiceUnavailable, "purchase.quote_unavailable", nil)
 			return
 		}
-		record, _, err := writer.CreateRecordIdempotent(r.Context(), domain.QuoteObject, *data, key)
+		record, replayed, err := writer.CreateRecordIdempotent(r.Context(), domain.QuoteObject, *data, key)
 		if err != nil {
 			engineFailure(w, r, err)
 			return
 		}
-		writeRecord[quoteView](w, r, http.StatusCreated, record)
+		view, err := project[quoteView](record)
+		if err != nil {
+			engineFailure(w, r, err)
+			return
+		}
+		writeReceipt(w, http.StatusCreated, view, replayed)
 	})
 }
 
@@ -112,6 +122,13 @@ func invoke[T any](engine runtimeengine.Engine, action string) http.Handler {
 			}
 			view.Record = &item
 		}
-		httpresponse.WriteJSON(w, http.StatusOK, view)
+		writeReceipt(w, http.StatusOK, view, result.Replayed)
 	})
+}
+
+func writeReceipt(w http.ResponseWriter, status int, view any, replayed bool) {
+	if replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
+	}
+	httpresponse.WriteJSON(w, status, view)
 }

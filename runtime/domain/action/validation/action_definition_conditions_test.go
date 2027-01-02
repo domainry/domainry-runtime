@@ -47,7 +47,7 @@ func TestActionAssurancePolicyCoversMethodAndFieldMatrix(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			action.AssurancePolicy = &tc.policy
-			issues := actionValidateAssurancePolicy(action, tc.objects)
+			issues := ActionValidateAssurancePolicy(action, tc.objects)
 			if len(issues) < tc.minIssues {
 				t.Fatalf("issues=%#v want at least %d", issues, tc.minIssues)
 			}

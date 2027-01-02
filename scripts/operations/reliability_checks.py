@@ -73,7 +73,7 @@ def selected_tests(args):
     return names
 
 
-def check_results(log, *, require_all=False):
+def check_results(log, *, require_all=False, expected=()):
     passed, skipped, packages = set(), set(), set()
     with log.open() as stream:
         for line in stream:
@@ -91,6 +91,12 @@ def check_results(log, *, require_all=False):
     empty = packages - {package for package, _ in passed}
     if require_all and skipped:
         raise ValueError(f"{log.name}: required tests skipped: {sorted(skipped)}")
+    # Go's -skip can omit a selected test entirely, with no skip event.
+    # An identically named test in another package cannot stand in for it.
+    missing = set(expected) - passed - skipped
+    if missing:
+        names = ", ".join(f"{package}#{name}" for package, name in sorted(missing))
+        raise ValueError(f"{log.name}: missing top-level test results: {names}")
     if not passed or empty:
         raise ValueError(f"{log.name}: no passing tests in {sorted(empty)}")
     return {"passed": len(passed), "skipped": len(skipped)}
@@ -184,6 +190,7 @@ def sqlite_load(evidence, profile):
 
 
 def execute(log, args):
+    expected = selected_tests(args)
     with log.open("w") as stream:
         run = subprocess.run(["go", "test", "-mod=readonly", "-json", *args], stdout=stream)
     if run.returncode:
@@ -196,7 +203,7 @@ def execute(log, args):
                 if event.get("Test") in failed and "Output" in event:
                     print(event["Output"], end="", file=sys.stderr)
         raise ValueError(f"Go test failed, evidence: {log}")
-    return check_results(log, require_all="-run" in args)
+    return check_results(log, require_all="-run" in args, expected=expected)
 
 
 if __name__ == "__main__":

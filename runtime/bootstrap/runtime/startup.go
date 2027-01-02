@@ -251,7 +251,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 	var notificationRetention lifecyclecontract.OwnerLifecycleExecutor
 	notificationArchives := &notificationSDKRetentionArchiveStore{}
 	if notificationFactory != nil {
-		runtimeNotificationEventTypes, eventTypesErr := NotificationRuntimeEventTypes(projectDefinitions.NotificationEventTypes, localization.SupportedLocales(), localization.DefaultLocale, localization.Lookup)
+		runtimeNotificationEventTypes, eventTypesErr := NotificationRuntimeEventTypes(projectDefinitions.NotificationEventTypes, localization.SupportedLocales(), localization.DefaultLocale, startupOptions.ProjectCatalog.Lookup)
 		mustCompleteRuntimeStartup(eventTypesErr)
 		workflowNotificationTasks := workflowpersistence.NewWorkflowProcessStore(store)
 		notificationActionAuthorizers := notificationfacade.NewActionAuthorizerRegistry()
@@ -393,6 +393,7 @@ func newWithExtensionsUsingAllFactoriesAndStore(ctx context.Context, cfg config.
 		organizationUnitDeliveryBinder: organizationUnitDeliveryBinder,
 		tenantIdentityUsageBinder:      tenantIdentityUsageBinder,
 		blobStore:                      startupOptions.BlobStore,
+		projectCatalog:                 startupOptions.ProjectCatalog,
 		fileScanner:                    startupOptions.FileScanner,
 		knowledgeFiles:                 startupOptions.KnowledgeFiles,
 	})

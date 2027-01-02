@@ -18,11 +18,11 @@ func restoreFinalObject(fields ...definitionmodel.FieldSchema) definitionmodel.O
 		{Key: "deleted_at", Type: "text"},
 		{Key: "deleted_by", Type: "text"},
 	}
-	return definitionmodel.ObjectSchema{Key: "customer", Fields: append(base, fields...)}
+	return definitionmodel.ObjectSchema{Key: "customer", LifecyclePolicy: &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleSoftDeleteOnly}, Fields: append(base, fields...)}
 }
 
 func restoreFinalRepository(data map[string]any) *restoreEdgeRepository {
-	return &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: data}}
+	return &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Deleted: true, Data: data}}
 }
 
 func restoreFinalService(object definitionmodel.ObjectSchema, repository *restoreEdgeRepository) *RecordRestoreApplicationService {

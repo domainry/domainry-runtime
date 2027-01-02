@@ -11,6 +11,7 @@ import (
 	"github.com/domainry/domainry-runtime/pkg/runtimeengine"
 	"github.com/domainry/domainry-runtime/pkg/runtimefile"
 	projectmodel "github.com/domainry/domainry-runtime/runtime/domain/project/model"
+	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 	toolsdk "github.com/domainry/domainry-tools-sdk"
 )
 
@@ -18,6 +19,7 @@ import (
 // values are the decoded project model or persisted model metadata.
 type ProjectStartupOptions struct {
 	ProjectModel                   projectmodel.RuntimeModel
+	ProjectCatalog                 localization.ProjectCatalog
 	ConversationCodeRuntime        agentsdk.ConversationCodeRuntime
 	ConversationCodingRuntime      agentsdk.ConversationCodingRuntime
 	ConversationToolsFactory       toolsdk.ConversationToolFactory

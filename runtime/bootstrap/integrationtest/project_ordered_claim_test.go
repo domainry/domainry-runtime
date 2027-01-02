@@ -355,6 +355,9 @@ func TestProjectOrderedClaimConcurrentSameRequest(t *testing.T) {
 func TestProjectOrderedClaimUserAndVersion(t *testing.T) {
 	source := strings.Replace(supportQueue, `"assignee":"text"`, `"assignee":"user","version":"integer"`, 1)
 	f := projectWithExtensions(t, source, ticketExtensions())
-	id := f.create("ticket", ticketInput("returns", 3, 1))
+	row := ticketInput("returns", 3, 1)
+	row["version"] = 23
+	id := f.create("ticket", row)
 	expectAssignment(t, f, ticketActor("clerk", "all", "all", ""), "user", id)
+	f.expect("ticket", id, "version", int64(23))
 }

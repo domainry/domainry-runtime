@@ -25,6 +25,7 @@ mkdir -p "${evidence_dir}"
 evidence_dir="$(cd "${evidence_dir}" && pwd)"
 rm -f "${evidence_dir}/authoring.json" "${evidence_dir}/project-capabilities.json" \
   "${evidence_dir}/project-entrypoints.json" \
+  "${evidence_dir}/sqlite-writers.log" "${evidence_dir}/race-sqlite-writers.log" \
   "${evidence_dir}/module-set.json" "${evidence_dir}/composition.log" "${evidence_dir}/trade-examples.log"
 printf '==> verify pinned module graph\n'
 go mod verify
@@ -36,7 +37,6 @@ suite() {
   shift
   local log="${evidence_dir}/${name}.log"
   printf '==> %s\n' "${name}"
-  python3 -B scripts/operations/reliability_checks.py preflight "$@"
   python3 -B scripts/operations/reliability_checks.py execute "${log}" "$@"
 }
 
@@ -45,7 +45,40 @@ composition_suite() {
   shift
   suite "${name}" "$@" -count=1 -timeout=10m \
     ./runtime/bootstrap/runtime ./runtime/application/agenthost ./runtime/transport/http \
-    -run '^(TestFullModuleComposition|TestFullModulePermissionCompensation|TestPermissionSnapshotBusyRetry|TestIntegrationCallbackReplay|TestIntegrationCallbackIdentityAndScope|TestTenantEventReplay|TestConversationSourcePolicy|TestConversationSourcePolicyRejectsInvalidBatches)$'
+    -run '^(TestCompositionDependencyPin|TestFullModuleComposition|TestFullModulePermissionCompensation|TestPermissionSnapshotBusyRetry|TestIntegrationCallbackReplay|TestIntegrationCallbackIdentityAndScope|TestTenantEventReplay|TestConversationSourcePolicy|TestConversationSourcePolicyRejectsInvalidBatches)$'
+}
+
+sqlite_writer_suite() {
+  local name="$1"
+  shift
+  suite "${name}" "$@" -p=1 -count=1 -timeout=10m \
+    ./runtime/infrastructure/persistence/lifecyclemodule \
+    ./runtime/infrastructure/persistence/database/publicationhandoff \
+    ./runtime/application/publicationhandoff ./runtime/bootstrap/integrationtest/publication \
+    -run '^(TestLifecycleSQLiteReservesWriterBeforeReadingPolicy|TestSQLiteWorkerQueuesOnlyLeaseWrites|TestWorkerStoreOwnsClaimFencingAndCompletion|TestOutboxRecoveryRotatesTenantsAcrossFullBatches|TestRecoveryRefillsOnlyAfterProgressAndDoesNotSpin|TestSQLitePublicationRecovery)$'
+}
+
+trade_examples_suite() {
+  # Keep an exact selector so preflight catches a missing case and execute
+  # rejects skips, including when other tests in the same package pass.
+  local IFS='|'
+  local tests=(
+    TestPublicProjectCheck TestTradeProject TestLocalEnvironment TestOfflineReviewCommands
+    TestProjectPurchaseReplay TestProjectAmendDraft TestProjectRuleReceiptAfterRepublication
+    TestDeskRejectsUnregisteredWrites TestDeskQueryOnlyAcceptsPageControlsAndOwnedFilters
+    TestRuleLookupOnlyAcceptsOnePublishedVersion TestDeskWriteNeedsOneKeyAndOneTypedBody
+    TestQuoteResponseExcludesUploadReceipt TestCreatorNameRequiresVisibleMatchingParticipant
+    TestRuleChangeAndDecision TestOpenAmountsAndLimits TestAmendFinalSnapshot TestRejectIncompleteOrFinalOrder
+    TestQuoteBelongsToSupplierAndCannotBeReplaced TestContractInstant TestContractScopeAndBoundary
+    TestIntegerRejectsLossyOrMissingFields TestOwnQuoteRequiresBoundScanEvidence
+    TestLoadRejectsIncompleteOrForeignRows TestRulePublicationMapsOnlyVersionCollisions TestContractReadBoundary
+    TestTradeReviewIdentityAndKey TestEverySidecarMovesWithPrivateData TestOrphanedSidecarCannotInitializeAnotherDatabase
+    TestUploadTreeCannotImpersonateDatabaseOrKey TestUnsafeDataNeverMoves
+  )
+  suite trade-examples -count=1 -timeout=10m \
+    ./examples/procurement ./examples/inventory/trade ./examples/procurement/cmd/review ./examples/procurement/reviewdata \
+    ./examples/procurement/internal/domain/purchase ./examples/procurement/internal/httpapi/purchase \
+    ./examples/procurement/internal/runtimebindings/purchase -run "^(${tests[*]})$"
 }
 
 host_packages=(
@@ -59,8 +92,20 @@ host_packages=(
 )
 policy_packages=(
   ./runtime/platform/config
+  ./runtime/platform/localization
+  ./runtime/transport/http/discovery
   ./runtime/infrastructure/persistence/database/schema
   ./runtime/application/action
+  ./runtime/domain/action/policy
+  ./runtime/domain/action/validation
+  ./runtime/domain/action/model
+  ./runtime/domain/definition/model
+  ./runtime/domain/invocation/contract
+  ./runtime/domain/appschema/service
+  ./runtime/application/workflow
+  ./runtime/domain/workflow/contract
+  ./runtime/domain/workflow/policy
+  ./runtime/transport/http/workflows
   ./runtime/application/agenthost
   ./pkg/runtimeext
   ./pkg/runtimeext/recordop
@@ -103,14 +148,14 @@ transaction_packages=(
   unset RUNTIME_POSTGRES_TEST_DSN RUNTIME_MYSQL_TEST_DSN RUNTIME_REQUIRE_REAL_DIALECTS
   RUNTIME_OBSERVED_MODULE_SET="${evidence_dir}/module-set.json" composition_suite composition
   cmp config/runtime-module-set.lock.json "${evidence_dir}/module-set.json"
+  sqlite_writer_suite sqlite-writers
   if [[ "${profile}" == "heavy" ]]; then
     composition_suite race-composition -race -p=1
+    sqlite_writer_suite race-sqlite-writers -race
   fi
   RUNTIME_PROJECT_AUDIT_FILE="${evidence_dir}/authoring.json" suite host -count=1 -timeout=10m "${host_packages[@]}"
   suite external-project -count=1 -timeout=10m ./pkg/runtimehost -run '^Test(ProjectMainCompilesUsing|CheckProject|CheckModel|DevelopmentHTTP)'
-  suite trade-examples -count=1 -timeout=10m \
-    ./examples/procurement ./examples/inventory/trade ./examples/procurement/cmd/review ./examples/procurement/reviewdata \
-    -run '^(TestPublicProjectCheck|TestTradeProject|TestLocalEnvironment|TestOfflineReviewCommands|TestTradeReviewIdentityAndKey|TestEverySidecarMovesWithPrivateData|TestOrphanedSidecarCannotInitializeAnotherDatabase|TestUploadTreeCannotImpersonateDatabaseOrKey|TestUnsafeDataNeverMoves)$'
+  trade_examples_suite
   (
     cd examples/procurement/scripts
     bash -n review.sh
@@ -120,6 +165,10 @@ transaction_packages=(
   suite transaction -count=1 -timeout=10m "${transaction_packages[@]}"
 )
 
+(
+  cd scripts/operations
+  python3 -B -m unittest test_reliability_checks
+)
 python3 -B -m unittest scripts.ci.test_project_capability_evidence
 python3 -B scripts/ci/project_capability_evidence.py "${evidence_dir}"
 

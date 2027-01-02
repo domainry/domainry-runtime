@@ -5,7 +5,7 @@
 
 Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `optimistic_only`, `not_applicable`.
 
-## HTTP mutation routes (52)
+## HTTP mutation routes (56)
 
 | Owner | Entrypoint | Decision | Key/source | Source |
 |---|---|---|---|---|
@@ -13,6 +13,8 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `automation` | `POST /automation/rules/{ruleKey}/publish` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/automation/automation_routes.go` |
 | `automation` | `POST /automation/rules/{ruleKey}/simulate` | `not_applicable` | none | `runtime/transport/http/automation/automation_routes.go` |
 | `automation` | `POST /automation/rules/{ruleKey}/state` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/automation/automation_routes.go` |
+| `automation` | `POST /automation/simulate` | `not_applicable` | none | `runtime/transport/http/automation/automation_routes.go` |
+| `automation` | `POST /automation/validate` | `not_applicable` | none | `runtime/transport/http/automation/automation_routes.go` |
 | `automation` | `PUT /automation/rules/{ruleKey}/draft` | `natural_key` | tenant plus stable path resource | `runtime/transport/http/automation/automation_routes.go` |
 | `dispatch` | `POST /dispatch/executions` | `system_key_required` | upstream operation and resolved target identity | `runtime/transport/http/dispatch/dispatch_routes.go` |
 | `lifecycle` | `POST /operations/lifecycle/cleanup/jobs/{jobID}/run` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/lifecycle/lifecycle_routes.go` |
@@ -51,6 +53,8 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `tenantprovision` | `POST /tenants/{tenantCode}/suspend` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/tenantprovision/tenantprovision_routes.go` |
 | `uploads` | `POST /uploads` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/uploads/uploads_routes.go` |
 | `workflows` | `POST /workflow/definitions/{workflowKey}/run` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
+| `workflows` | `POST /workflow/definitions/{workflowKey}/simulate` | `not_applicable` | none | `runtime/transport/http/workflows/workflows_routes.go` |
+| `workflows` | `POST /workflow/definitions/{workflowKey}/validate` | `not_applicable` | none | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/processes/{processID}/retry` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/processes/{processID}/withdraw` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/recovery/executions/process` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
@@ -62,7 +66,7 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `workflows` | `POST /workflow/tasks/{taskID}/reject` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 | `workflows` | `POST /workflow/tasks/{taskID}/return` | `caller_key_required` | Idempotency-Key header | `runtime/transport/http/workflows/workflows_routes.go` |
 
-## Application mutation commands (135)
+## Application mutation commands (133)
 
 | Owner | Entrypoint | Decision | Key/source | Source |
 |---|---|---|---|---|
@@ -118,8 +122,6 @@ Decision values: `caller_key_required`, `system_key_required`, `natural_key`, `o
 | `operations` | `ResetLegacyReceipt` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_application_service.go` |
 | `operations` | `RetryLegacyReceipt` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/operations/operations_application_service.go` |
 | `operations` | `Set` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/operations/operations_control_application_service.go` |
-| `pipeline` | `ApplyItemDefaults` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/pipeline/pipeline_application_service.go` |
-| `pipeline` | `Execute` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/pipeline/pipeline_transition_application_service.go` |
 | `principal` | `ResolveBusinessPrincipal` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/principal/business_principal_application_service.go` |
 | `publicationhandoff` | `UpdatePublicationStatus` | `optimistic_only` | tenant plus aggregate identity and expected version | `runtime/application/publicationhandoff/publication_handoff_application_service.go` |
 | `readquery` | `Execute` | `caller_key_required` | use-case key propagated from transport or parent execution | `runtime/application/readquery/read_query_application_service.go` |

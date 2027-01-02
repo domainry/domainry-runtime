@@ -20,6 +20,7 @@ func TestRecordLedgerEvidenceReplayAndTamperDetection(t *testing.T) {
 	records := make([]recordmodel.Record, 0, len(inputs))
 	previous := ""
 	for index, data := range inputs {
+		data["balance_after"] = []string{"100.00", "20.00", "70.00"}[index]
 		record, err := RecordLedgerBuildEvidence(object, recordmodel.Record{RecordID: "entry-" + string(rune('1'+index)), Data: data}, previous, secret)
 		if err != nil {
 			t.Fatal(err)
@@ -53,6 +54,25 @@ func TestRecordLedgerEvidenceReplayAndTamperDetection(t *testing.T) {
 	badSignature := cloneLedgerRecords(records)
 	badSignature[1].Data["signature"] = "tampered"
 	assertRecordLedgerError(t, RecordLedgerReplayError(object, badSignature, secret), "backend.ledger.signature_mismatch", "entry-2", 2)
+}
+
+func TestRecordLedgerReplayRecomputesStoredBalance(t *testing.T) {
+	object := recordLedgerTestObject()
+	secret := []byte("tenant-ledger-signing-key")
+	row := recordmodel.Record{RecordID: "entry", Data: recordLedgerConditionData()}
+	for _, balance := range []any{nil, "1.001", "1", " 1.00", 1} {
+		row.Data["balance_after"] = balance
+		_, err := RecordLedgerBuildEvidence(object, row, "", secret)
+		assertRecordLedgerError(t, err, "backend.ledger.balance_invalid", "entry", 1)
+	}
+	// A well-formed entry with inconsistent arithmetic must also fail.
+	row.Data["balance_after"] = "2.00"
+	record, err := RecordLedgerBuildEvidence(object, row, "", secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = RecordLedgerReplay(object, []recordmodel.Record{record}, nil, secret)
+	assertRecordLedgerError(t, err, "backend.ledger.integrity_mismatch", "entry", 1)
 }
 
 func TestRecordLedgerRequiresAdjustmentKindForReversalReference(t *testing.T) {
@@ -89,7 +109,7 @@ func cloneLedgerRecords(records []recordmodel.Record) []recordmodel.Record {
 
 func recordLedgerTestObject() definitionmodel.ObjectSchema {
 	fields := []definitionmodel.FieldSchema{}
-	for _, key := range []string{"account_id", "business_key", "entry_kind", "direction", "balance_bucket", "currency", "source_reference", "actor_id", "rule_version", "reversal_of", "previous_hash", "entry_hash", "signature"} {
+	for _, key := range []string{"account_id", "business_key", "entry_kind", "direction", "balance_bucket", "balance_after", "currency", "source_reference", "actor_id", "rule_version", "reversal_of", "previous_hash", "entry_hash", "signature"} {
 		fields = append(fields, definitionmodel.FieldSchema{Key: key, Type: "text"})
 	}
 	fields = append(fields, definitionmodel.FieldSchema{Key: "amount", Type: "currency", Config: map[string]any{"precision": 19, "scale": 2}}, definitionmodel.FieldSchema{Key: "occurred_at", Type: "datetime"}, definitionmodel.FieldSchema{Key: "sequence", Type: "number"})

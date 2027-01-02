@@ -14,7 +14,10 @@ import (
 )
 
 func actionValidateInvocationAssurance(ctx context.Context, validate func(context.Context, actionmodel.ActionInvocation) (map[string]string, error), invocation actionmodel.ActionInvocation) (actionmodel.ActionInvocation, error) {
-	if invocation.AssuranceValidated || validate == nil {
+	// Only the validator attached to this invocation can attest to its grant.
+	invocation.AssuranceEvidence = nil
+	invocation.AssuranceValidated = false
+	if validate == nil {
 		return invocation, nil
 	}
 	evidence, err := validate(ctx, invocation)

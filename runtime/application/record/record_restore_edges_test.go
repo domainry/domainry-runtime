@@ -47,11 +47,11 @@ func recordRestoreEdgeDependencies(repository *restoreEdgeRepository) RecordRest
 
 func TestRestoreDependencyFailuresAndStateGuards(t *testing.T) {
 	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
-	for _, stage := range []string{"object", "not found", "not deleted", "relations", "write scope", "policies", "unique", "duplicate", "workflow", "commit"} {
+	for _, stage := range []string{"object", "not found", "not deleted", "live marker", "relations", "write scope", "policies", "unique", "duplicate", "workflow", "commit"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := errors.New(stage + " failed")
-			repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{
-				"status": "deleted", "deleted_at": "before", "deleted_by": "user-1", "version": "invalid", "name": "Acme",
+			repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Deleted: true, Data: map[string]any{
+				"status": "deleted", "deleted_at": "before", "deleted_by": "user-1", "version": float64(9), "name": "Acme",
 			}}}
 			dependencies := recordRestoreEdgeDependencies(repository)
 			wantCode := ""
@@ -63,6 +63,9 @@ func TestRestoreDependencyFailuresAndStateGuards(t *testing.T) {
 			case "not found":
 				repository.found = false
 				wantCode = "backend.record.not_found"
+			case "live marker":
+				repository.record.Deleted = false
+				wantCode = "backend.record.not_deleted"
 			case "not deleted":
 				repository.record.Data["status"] = "active"
 				wantCode = "backend.record.not_deleted"
@@ -113,18 +116,18 @@ func TestRestoreDependencyFailuresAndStateGuards(t *testing.T) {
 	}
 }
 
-func TestRestoreInvalidStoredVersionFallsBackAndIncrements(t *testing.T) {
-	repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{
+func TestRestoreRejectsCorruptNumericFieldWithoutRewritingIt(t *testing.T) {
+	repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Deleted: true, Data: map[string]any{
 		"status": "deleted", "deleted_at": "before", "deleted_by": "user-1", "version": "invalid", "name": "Acme",
 	}}}
 	restored, err := NewRecordRestoreApplicationService(recordRestoreEdgeDependencies(repository)).Restore(t.Context(), "customer", "customer-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
-	if err != nil || restored.Data["version"] != float64(2) {
+	if apperror.CodeOf(err) != "backend.validation.number" || repository.record.Data["version"] != "invalid" {
 		t.Fatalf("restored=%#v err=%v", restored, err)
 	}
 }
 
 func TestPlanRestoreWithMatchingExplicitRevision(t *testing.T) {
-	repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", UpdatedAt: "revision-1", Data: map[string]any{
+	repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Deleted: true, UpdatedAt: "revision-1", Data: map[string]any{
 		"status": "deleted", "deleted_at": "before", "deleted_by": "user-1", "version": float64(1), "name": "Acme",
 	}}}
 	plan, _, err := NewRecordRestoreApplicationService(recordRestoreEdgeDependencies(repository)).PlanRestoreMutation(t.Context(), "customer", "customer-1", "revision-1", recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}}))
@@ -135,7 +138,7 @@ func TestPlanRestoreWithMatchingExplicitRevision(t *testing.T) {
 
 func TestRestoreBusinessConflictAndPlannerLifecycleFailures(t *testing.T) {
 	principal := recordFullAccessPrincipal(principalmodel.Principal{Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a"}})
-	repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{
+	repository := &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Deleted: true, Data: map[string]any{
 		"status": "deleted", "deleted_at": "before", "deleted_by": "user", "version": float64(1), "name": "Acme",
 	}}, commitErr: mutation.PolicyConflict("backend.restore.conflict", "customer", "customer-1", "status")}
 	if _, err := NewRecordRestoreApplicationService(recordRestoreEdgeDependencies(repository)).Restore(t.Context(), "customer", "customer-1", principal); apperror.CodeOf(err) != "backend.restore.conflict" {
@@ -147,7 +150,7 @@ func TestRestoreBusinessConflictAndPlannerLifecycleFailures(t *testing.T) {
 	}
 	immutable := restoreTestObject()
 	immutable.LifecyclePolicy = &definitionmodel.ObjectLifecyclePolicy{Mode: definitionmodel.ObjectLifecycleImmutableAfterState, StateField: "status", ImmutableStates: []string{"deleted"}}
-	repository = &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Data: map[string]any{
+	repository = &restoreEdgeRepository{found: true, record: recordmodel.Record{RecordID: "customer-1", Deleted: true, Data: map[string]any{
 		"status": "deleted", "deleted_at": "before", "deleted_by": "user", "version": float64(1), "name": "Acme",
 	}}}
 	dependencies := recordRestoreEdgeDependencies(repository)

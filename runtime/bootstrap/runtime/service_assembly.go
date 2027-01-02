@@ -21,7 +21,6 @@ import (
 	connector "github.com/domainry/domainry-connector-sdk"
 	dataexchangesdk "github.com/domainry/domainry-data-exchange-sdk"
 	dataexchangemodulehost "github.com/domainry/domainry-data-exchange-sdk/modulehost"
-	"github.com/domainry/domainry-foundation/apperror"
 	workerplatform "github.com/domainry/domainry-foundation/worker"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	organizationunit "github.com/domainry/domainry-identity-sdk/organizationunit"
@@ -72,6 +71,7 @@ import (
 	lifecyclemodule "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/lifecyclemodule"
 	subjectevidence "github.com/domainry/domainry-runtime/runtime/infrastructure/persistence/subjectevidence"
 	"github.com/domainry/domainry-runtime/runtime/platform/config"
+	"github.com/domainry/domainry-runtime/runtime/platform/localization"
 )
 
 // runtimeServiceAssembly is the result of wiring domain ports to adapters.
@@ -121,6 +121,7 @@ type runtimeExtensionRegistries struct {
 	organizationUnitDeliveryBinder organizationunit.UnitOfWorkBinder
 	tenantIdentityUsageBinder      identitysdk.TenantIdentityUsageUnitOfWorkBinder
 	blobStore                      runtimefile.BlobStore
+	projectCatalog                 localization.ProjectCatalog
 	fileScanner                    runtimefile.FileScanner
 	knowledgeFiles                 knowledgefiles.Service
 }
@@ -160,6 +161,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 	var dataExchangeImportProvider dataexchangemodulehost.ImportProvider
 	var dataExchangeExportProvider dataexchangemodulehost.ExportProvider
 	var configuredBlobStore runtimefile.BlobStore
+	var projectCatalog localization.ProjectCatalog
 	var configuredFileScanner runtimefile.FileScanner
 	if len(extensionRegistries) > 0 && extensionRegistries[0].projectExtensions != nil {
 		projectExtensions = extensionRegistries[0].projectExtensions
@@ -211,6 +213,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		dataExchangeImportProvider = extensionRegistries[0].dataExchangeImportProvider
 		dataExchangeExportProvider = extensionRegistries[0].dataExchangeExportProvider
 		configuredBlobStore = extensionRegistries[0].blobStore
+		projectCatalog = extensionRegistries[0].projectCatalog
 		configuredFileScanner = extensionRegistries[0].fileScanner
 	}
 	uploadDirectory := cfg.UploadDir
@@ -514,8 +517,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 	var createDerivedFile func(context.Context, string, principalmodel.Principal, runtimeext.DerivedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.DerivedFileEvidence, error)
 	var ingestUploadedFile func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileRequest, recordmodel.RecordFileFieldPolicy) (runtimeext.FileVerificationEvidence, error)
 	var inspectUploadedFile func(context.Context, string, principalmodel.Principal, runtimeext.UploadedFileInspection) (runtimeext.FileVerificationEvidence, error)
-	var readKnowledgeFile func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error)
-	var bindKnowledgeFile func(context.Context, string, runtimeext.Principal, runtimeext.KnowledgeFileBindingRequest) error
+	var files composition.KnowledgeFileStore
 	var validateFileReferences func(context.Context, definitionmodel.ObjectSchema, map[string]any, principalmodel.Principal) error
 	if fileCapabilities != nil {
 		verifyFileClean = fileCapabilities.VerifyClean
@@ -526,27 +528,8 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 		inspectUploadedFile = fileCapabilities.InspectUploaded
 		validateFileReferences = fileCapabilities.ValidateRecordReferences
 	}
-	if len(extensionRegistries) > 0 && extensionRegistries[0].knowledgeFiles != nil {
-		files := extensionRegistries[0].knowledgeFiles
-		readKnowledgeFile = func(ctx context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileReadRequest) (runtimeext.KnowledgeFileEvidence, error) {
-			value, err := files.Get(ctx, knowledgefiles.Authority{RuntimeID: cfg.RuntimeInstanceID, TenantID: tenantID, SubjectID: principal.UserID}, request.FileID)
-			if err != nil {
-				return runtimeext.KnowledgeFileEvidence{}, classifyKnowledgeFileError(err)
-			}
-			return runtimeext.KnowledgeFileEvidence{
-				ID: value.ID, TenantID: value.TenantID, CreatedBy: value.CreatedBy, Filename: value.Filename,
-				ContentType: value.ContentType, SizeBytes: value.SizeBytes, SHA256: value.SHA256,
-			}, nil
-		}
-		bindKnowledgeFile = func(ctx context.Context, tenantID string, principal runtimeext.Principal, request runtimeext.KnowledgeFileBindingRequest) error {
-			err := files.Bind(ctx, knowledgefiles.Authority{RuntimeID: cfg.RuntimeInstanceID, TenantID: tenantID, SubjectID: principal.UserID}, request.FileID, knowledgefiles.Binding{
-				Owner: request.Owner, ResourceType: request.ResourceType, ResourceID: request.ResourceID, FieldKey: request.FieldKey,
-			})
-			if err != nil {
-				return classifyKnowledgeFileError(err)
-			}
-			return nil
-		}
+	if len(extensionRegistries) > 0 {
+		files = extensionRegistries[0].knowledgeFiles
 	}
 	services := composition.NewRuntimeServices(ctx, composition.RuntimeServicesConfig{
 		ProjectModel: projectModel, ProjectDefinitions: projectDefinitions,
@@ -571,6 +554,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			RecordExecutions:                    records,
 			DataExchange:                        dataExchangeBinding,
 			DataExchangeProviders:               dataExchangeProviders,
+			ProjectCatalog:                      projectCatalog,
 			Audit:                               auditRepository,
 			AuditApplication:                    auditApplication,
 			AuditExportTokenKey:                 []byte(cfg.AuditExportTokenKey),
@@ -612,8 +596,7 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			CreateDerivedFile:                   createDerivedFile,
 			IngestUploadedFile:                  ingestUploadedFile,
 			InspectUploadedFile:                 inspectUploadedFile,
-			ReadKnowledgeFile:                   readKnowledgeFile,
-			BindKnowledgeFile:                   bindKnowledgeFile,
+			KnowledgeFiles:                      files,
 			ValidateFileReferences:              validateFileReferences,
 			PrepareOutboxPayload: func(ctx context.Context, message publicationmodel.Message, payload map[string]any) (map[string]any, error) {
 				if strings.TrimSpace(message.ConnectorKey) != "email" || strings.TrimSpace(message.Operation) != "send_file_email" {
@@ -686,13 +669,6 @@ func assembleRuntimeServices(ctx context.Context, cfg config.Config, projectMode
 			services.Applications().RecordTimers.ConfigureWorker(recordtimerapplication.WorkerConfig{Enabled: cfg.RecordTimerEnabled, PollInterval: cfg.RecordTimerPollInterval, BatchSize: cfg.RecordTimerBatchSize, LeaseTTL: cfg.RecordTimerLeaseTTL})
 		},
 	)
-}
-
-func classifyKnowledgeFileError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return apperror.FromError(apperror.KindOf(err), err)
 }
 
 var errMissingRecordRetentionPort = errors.New("Lifecycle module lacks transactional record retention")

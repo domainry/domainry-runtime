@@ -75,8 +75,8 @@ func TestOwnedUpdateUsesExactAuthorizedParentDespiteDifferentChildOwner(t *testi
 						}
 					}
 					if scenario == "self effect redirects parent" {
-						deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, _, next map[string]any, _ string, _ principalmodel.Principal) (bool, error) {
-							next["case"] = "case-b"
+						deps.ApplySelfEffects = func(_ context.Context, _ definitionmodel.ObjectSchema, change recordmodel.PolicyChange, _ principalmodel.Principal) (bool, error) {
+							change.Candidate.Data["case"] = "case-b"
 							return true, nil
 						}
 					}

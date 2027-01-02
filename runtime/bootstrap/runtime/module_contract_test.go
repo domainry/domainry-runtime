@@ -13,6 +13,7 @@ import (
 
 	"github.com/domainry/domainry-foundation/moduleinfo"
 	"github.com/domainry/domainry-orm/query"
+	"github.com/domainry/domainry-runtime/testsupport/testmodules"
 )
 
 type modulePin struct {
@@ -41,22 +42,48 @@ func contractDigest(t *testing.T, value any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
-// Bind the observed HTTP routes, capabilities and storage mode to the
-// implementation and SDK linked into this binary, including MVS upgrades.
-func observedModuleSet(t *testing.T, inventory moduleinfo.Inventory) moduleSet {
+func TestCompositionDependencyPin(t *testing.T) {
+	const path = "example.com/impl"
+	pin := &debug.Module{Path: path, Version: "v1.0.0", Sum: "h1:abc"}
+	replaced := &debug.Module{Path: path, Version: pin.Version, Sum: pin.Sum, Replace: &debug.Module{Path: "../local"}}
+	for _, tc := range []struct {
+		name     string
+		selected *debug.Module
+		linked   *debug.Module
+		wantOK   bool
+	}{
+		{"empty_build_deps", pin, nil, true},
+		{"matching", pin, pin, true},
+		{"missing_selected", nil, pin, false},
+		{"missing_sum", &debug.Module{Path: path, Version: pin.Version}, nil, false},
+		{"missing_version", &debug.Module{Path: path, Sum: pin.Sum}, nil, false},
+		{"selected_replaced", replaced, nil, false},
+		{"partial_build_deps", pin, &debug.Module{Path: "example.com/other"}, false},
+		{"linked_replaced", pin, replaced, false},
+		{"linked_version", pin, &debug.Module{Path: path, Version: "v1.1.0", Sum: pin.Sum}, false},
+		{"linked_sum", pin, &debug.Module{Path: path, Version: pin.Version, Sum: "h1:other"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var linked []*debug.Module
+			if tc.linked != nil {
+				linked = append(linked, tc.linked)
+			}
+			deps := testmodules.New(map[string]*debug.Module{path: tc.selected}, linked)
+			got, err := deps.Pin(path)
+			if (err == nil) != tc.wantOK || (tc.wantOK && got != pin) {
+				t.Fatalf("pin = %+v, error = %v, want success = %t", got, err, tc.wantOK)
+			}
+		})
+	}
+}
+
+func observedModuleSet(t *testing.T, inventory moduleinfo.Inventory, deps testmodules.Dependencies) moduleSet {
 	t.Helper()
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		t.Fatal("missing Go build information")
-	}
-	deps := make(map[string]*debug.Module, len(info.Deps))
-	for _, dep := range info.Deps {
-		deps[dep.Path] = dep
-	}
 	require := func(path string) *debug.Module {
-		dep := deps[path]
-		if dep == nil || dep.Replace != nil || dep.Version == "" || dep.Sum == "" {
-			t.Fatalf("missing or unpinned package %q: %+v", path, dep)
+		t.Helper()
+		dep, err := deps.Pin(path)
+		if err != nil {
+			t.Fatal(err)
 		}
 		return dep
 	}
@@ -130,6 +157,7 @@ func compositionReceipts(t *testing.T, host *Runtime, inventory moduleinfo.Inven
 }
 
 func TestFullModuleComposition(t *testing.T) {
+	deps := testmodules.Read(t)
 	cfg := bootstrapTestConfig(t)
 	var set moduleSet
 	var receipts []migrationReceipt
@@ -143,7 +171,7 @@ func TestFullModuleComposition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			current := observedModuleSet(t, inventory)
+			current := observedModuleSet(t, inventory, deps)
 			rows := compositionReceipts(t, host, inventory)
 			if name == "first_open" {
 				set, receipts = current, rows
